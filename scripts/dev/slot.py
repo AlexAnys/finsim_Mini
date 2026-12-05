@@ -146,7 +146,10 @@ def describe(n):
     if state == 'ready' and not (info and info.get('ready') and alive(lease['pids'].get('app'))):
         state = 'unhealthy'
     keep = ('worktree', 'branch', 'sha', 'wip', 'ai', 'url', 'startedAt')
-    return dict({k: lease.get(k) for k in keep}, slot=n, state=state)
+    out = dict({k: lease.get(k) for k in keep}, slot=n, state=state)
+    if state != 'ready':
+        out['next'] = f'from {lease["worktree"]}: `slot.py logs {n} --source app` to see why, then `slot.py start {n}` to rebuild or `slot.py clean {n}`'
+    return out
 
 
 def base_env():
@@ -206,13 +209,15 @@ def start(a):
         if lease and not a.fresh and lease.get('state') == 'ready' and (lease['sha'], lease['wip'], lease['ai']) == (sha, wip, a.ai) \
                 and (ready(p['app']) or {}).get('ready'):
             return dict(lease, reused=True), 0
+        if a.ai == 'mock' and not (Path(wt) / 'tests/e2e/pilot/mock-ai-server.mjs').exists():
+            raise Refused('this worktree has no tests/e2e/pilot/mock-ai-server.mjs; rebase on origin/main or use --ai deepseek')
+        if a.ai == 'deepseek':
+            deepseek_secret()  # refuse before touching a running slot
         release(n, lease)
         busy = [f'{k}={v}' for k, v in p.items() if port_open(v)]
         if busy:
             raise Refused('ports already in use by another process: ' + ', '.join(busy) +
                           f' (find it with `lsof -nP -iTCP:{p["app"]} -sTCP:LISTEN`); nothing was started')
-        if a.ai == 'mock' and not (Path(wt) / 'tests/e2e/pilot/mock-ai-server.mjs').exists():
-            raise Refused('this worktree has no tests/e2e/pilot/mock-ai-server.mjs; rebase on origin/main or use --ai deepseek')
         rt = dict(token=secrets.token_hex(8), dbPassword=secrets.token_hex(16), authSecret=secrets.token_hex(32),
                   cronToken=secrets.token_hex(16), adminKey=secrets.token_hex(12), gitSha='development' if wip else sha)
         rt['databaseUrl'] = f'postgresql://finsim:{rt["dbPassword"]}@127.0.0.1:{p["db"]}/finsim_slot{n}'
@@ -302,11 +307,15 @@ def check(a):
         env['PLAYWRIGHT_EXPECTED_SHA'] = lease['sha']
     path = sdir(n) / 'check.log'
     with open(path, 'w') as log:
-        code = subprocess.run([str(Path(lease['worktree']) / 'node_modules/.bin/playwright'), 'test',
-                               '--config=playwright.pilot.config.ts'], cwd=lease['worktree'], env=env,
+        cmd = [str(Path(lease['worktree']) / 'node_modules/.bin/playwright'), 'test', '--config=playwright.pilot.config.ts']
+        code = subprocess.run(cmd + (['-g', a.grep] if a.grep else []), cwd=lease['worktree'], env=env,
                               stdout=log, stderr=subprocess.STDOUT).returncode
-    result.update(suite='pilot', passed=code == 0, log=str(path), tail=redact(n, path.read_text()).splitlines()[-12:],
+    text = redact(n, path.read_text())
+    failed = sorted({line.split('\u203a', 1)[-1].rsplit(' (', 1)[0].strip() for line in text.splitlines() if '\u2718' in line})
+    result.update(suite='pilot', passed=code == 0, failed=failed, log=str(path), tail=text.splitlines()[-12:],
                   report=str(Path(lease['worktree']) / 'playwright-report/pilot'))
+    if failed:
+        result['next'] = 'read the log, fix, then re-run only these: check %d --grep "<part of a title>"' % n
     return result, 0 if code == 0 else 1
 
 
@@ -378,6 +387,7 @@ def main():
     sp.add_argument('--fresh', action='store_true', help='rebuild even if the slot already serves this commit')
     sp.add_argument('--timeout', type=int, default=300)
     sub.choices['check'].add_argument('--suite', choices=('identity', 'pilot'), default='pilot')
+    sub.choices['check'].add_argument('--grep', help='only run pilot tests whose title matches (playwright -g)')
     sub.choices['preview'].add_argument('--page', default='/')
     sub.choices['preview'].add_argument('--shot', action='store_true')
     sub.choices['preview'].add_argument('--login', choices=tuple(ACCOUNTS))
