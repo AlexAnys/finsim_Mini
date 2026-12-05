@@ -22,7 +22,8 @@ jobs:
       pull-requests: read
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
-      shipped: ${{ steps.shipped.outputs.shipped }}
+      # False when only tests, CI, agent tooling or docs changed (change_policy.reaches_server).
+      shipped: ${{ steps.scope.outputs.shipped }}
       verified: ${{ steps.pr.outputs.verified }}
     steps:
       - uses: actions/checkout@v4
@@ -33,29 +34,11 @@ jobs:
         id: scope
         uses: ./.github/actions/change-scope
 
-      # Tests, CI, agent tooling and docs never reach the server (.dockerignore and
-      # archive-source exclude them), so a merge that touches only those does not
-      # rebuild or restart production. Anything else, or an unreadable range, deploys.
-      - name: Detect changes that reach the server
-        id: shipped
-        env:
-          BEFORE: ${{ github.event.before }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          shipped=true
-          if files=$(git diff --name-only "$BEFORE" "$SHA" 2>/dev/null); then
-            reaching=$(printf '%s\n' "$files" | grep -Ev '^(tests/|\.harness/|\.claude/|\.github/|agent_docs/|[^/]+\.md$|playwright\.config\.ts$|vitest\.config\.ts$|$)' || true)
-            if [ -z "$reaching" ]; then shipped=false; fi
-          fi
-          echo "shipped=$shipped" >> "$GITHUB_OUTPUT"
-          echo "Changes reach the server: $shipped" >> "$GITHUB_STEP_SUMMARY"
-
       # A squash merge of an up-to-date PR has exactly the tree that already passed
       # quality + staging-deploy. Prove that instead of re-running the checks.
       - name: Reuse the merged PR's passing checks when the tree is identical
         id: pr
-        if: steps.scope.outputs.docs_only != 'true' && steps.shipped.outputs.shipped == 'true'
+        if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.shipped == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
