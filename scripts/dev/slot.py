@@ -107,9 +107,14 @@ def need_lease(n):
     return lease
 
 
-def stop_pid(pid, marker):
-    """Stop a process group we started, but only if the pid still runs our command (pids get reused)."""
-    if not alive(pid) or marker not in run(['ps', '-o', 'command=', '-p', str(pid)]).stdout:
+def started_at(pid):
+    return run(['ps', '-o', 'lstart=', '-p', str(pid)]).stdout.strip()
+
+
+def stop_pid(pid, started):
+    """Stop a process group we started, but only if the pid is still that process (pids get reused).
+    Compares start times, not command lines: `next start` renames itself to `next-server`."""
+    if not alive(pid) or not started or started_at(pid) != started:
         return False
     for sig, wait in ((signal.SIGTERM, 50), (signal.SIGKILL, 10)):
         with contextlib.suppress(OSError):
@@ -124,10 +129,10 @@ def stop_pid(pid, marker):
 def release(n, lease):
     done = []
     if lease:
-        if stop_pid(lease.get('pids', {}).get('app'), str(lease['ports']['app'])):
-            done.append('app')
-        if stop_pid(lease.get('pids', {}).get('ai'), 'mock-ai-server'):
-            done.append('mock-ai')
+        pids, starts = lease.get('pids', {}), lease.get('pidStarts', {})
+        for key, label in (('app', 'app'), ('ai', 'mock-ai')):
+            if stop_pid(pids.get(key), starts.get(key)):
+                done.append(label)
     for cid in run(['docker', 'ps', '-aq', '--filter', f'label=finsim.slot={n}']).stdout.split():
         run(['docker', 'rm', '-f', cid])
         done.append('database')
@@ -269,6 +274,7 @@ def launch(a, n, wt, env, rt, lease):
         proc = subprocess.Popen(cmd, cwd=wt, env=dict(env, **(extra or {})), stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True)
         lease['pids'][key] = proc.pid
+        lease.setdefault('pidStarts', {})[key] = started_at(proc.pid)
         write_private(d / 'lease.json', lease)
         return proc
     if a.ai == 'mock':
