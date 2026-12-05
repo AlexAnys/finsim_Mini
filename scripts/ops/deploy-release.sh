@@ -32,8 +32,12 @@ OLD_CURRENT="$(readlink "$ROOT/current" 2>/dev/null || true)"
 PROMOTED=false
 SUCCESS=false
 compose() { docker compose --project-directory "$ROOT" --env-file "$CANDIDATE" -f "$RELEASE/$COMPOSE" -p "$PROJECT" "$@"; }
+# The new image is checked on a side port before it replaces the live container, then watched after.
+CHECK_NAME="$PROJECT-candidate"
+if [[ "$ENVIRONMENT" == production ]]; then CHECK_PORT=3002; WATCH_SECONDS=300; else CHECK_PORT=3003; WATCH_SECONDS=60; fi
 rollback() {
   result=$?
+  docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
   if [[ "$SUCCESS" != true ]]; then
     echo 'Deployment failed; preserving database/uploads and restoring prior app configuration.' >&2
     if [[ "$PROMOTED" == true ]]; then
@@ -75,6 +79,11 @@ done
 # A verified full backup is required before the new code can apply migrations.
 FINSIM_BACKUP_SOURCE="$RELEASE" bash "$SCRIPT_DIR/backup.sh" "$ROOT" "$ENVIRONMENT" "$CANDIDATE" > "$HISTORY/backup-path"
 compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
+# Start the new image beside the live one; if it is not healthy, nothing is switched.
+docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
+compose run -d --no-deps --name "$CHECK_NAME" -p "127.0.0.1:$CHECK_PORT:3000" "$APP" >/dev/null
+python3 "$SCRIPT_DIR/live-check.py" candidate "http://127.0.0.1:$CHECK_PORT" "$SHA"
+docker rm -f "$CHECK_NAME" >/dev/null
 # Preserve root entry points used by the existing external health guard.
 # Arm rollback before the first mutation, including partial promotion failures.
 PROMOTED=true
@@ -84,6 +93,8 @@ ln -s "current/$COMPOSE" "$ROOT/.compose-next"; mv -Tf "$ROOT/.compose-next" "$R
 compose up -d "$APP"
 compose exec -T -u root "$APP" sh -lc 'mkdir -p /data/uploads && chown -R 1001:1001 /data/uploads && chmod -R u+rwX /data/uploads'
 python3 "$SCRIPT_DIR/verify-ready.py" "$URL" "$SHA"
+# Repeated failures in the first minutes exit non-zero, and the trap restores the previous release.
+python3 "$SCRIPT_DIR/live-check.py" watch "$URL" "$SHA" --seconds "$WATCH_SECONDS"
 if [[ "$ENVIRONMENT" == production ]]; then
   python3 "$SCRIPT_DIR/update-health-guard.py"
 fi
