@@ -120,6 +120,8 @@ export function SpendingCardReview({
             {studentName ? `学生 ${studentName} · ` : ""}客户：{clientName} ·{" "}
             <span className={problems > 0 ? "font-semibold text-danger" : "text-success-deep"}>{cardProblemSummary(check)}</span>
           </p>
+          {/* 评分标准没到之前 AI 不看卡片打分（成绩相关，等老师定）；先说清楚，免得把 AI 分当成看过卡片的分 */}
+          <p className="m-0 mt-0.5 text-[11.5px] text-ink-4">AI 初评分目前只看对话，没看这张卡片；卡片部分以你的判断为准。</p>
         </div>
         <CardStatusChip status={answer.status} />
       </div>

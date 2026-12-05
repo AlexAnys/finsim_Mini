@@ -42,6 +42,7 @@ import { WizardStepSim } from "@/components/task-wizard/wizard-step-sim";
 import {
   StudentCardWizardSection,
   emptyStudentCardForm,
+  restoreStudentCardForm,
   toSpendingCardConfig,
   type StudentCardForm,
 } from "@/components/student-card/student-card-wizard-section";
@@ -364,6 +365,8 @@ export function TaskWizardModal({
     if (payload?.questionBankReview?.issues) {
       setQuestionBankIssues(payload.questionBankReview.issues);
     }
+    const restoredCard = restoreStudentCardForm(payload?.studentCard);
+    if (restoredCard) setStudentCardForm(restoredCard);
     if (payload?.form) {
       setForm((prev) => ({ ...prev, ...payload.form }));
       setSelectedSourceIds(initialDraft.sourceIds ?? payload.selectedSourceIds ?? []);
@@ -469,6 +472,7 @@ export function TaskWizardModal({
       teacherBrief,
       draftSourceLabel,
       selectedSourceIds,
+      studentCard: studentCardForm.enabled ? studentCardForm : undefined,
       questionBankReview: questionBankIssues.length > 0
         ? {
             action: questionBankWorking === "checkOptimize" ? "checkOptimize" : "import",
@@ -546,6 +550,8 @@ export function TaskWizardModal({
     if (payload?.teacherBrief !== undefined) setTeacherBrief(payload.teacherBrief);
     if (payload?.draftSourceLabel !== undefined) setDraftSourceLabel(payload.draftSourceLabel);
     if (payload?.questionBankReview?.issues) setQuestionBankIssues(payload.questionBankReview.issues);
+    const restoredCard = restoreStudentCardForm(payload?.studentCard);
+    if (restoredCard) setStudentCardForm(restoredCard);
     if (payload?.form) {
       setForm((prev) => ({ ...prev, ...payload.form }));
     }
@@ -1478,6 +1484,7 @@ function normalizeInitialDraftPayload(payload: unknown): {
   teacherBrief?: string;
   draftSourceLabel?: string;
   selectedSourceIds?: string[];
+  studentCard?: unknown;
   questionBankReview?: {
     action?: "import" | "checkOptimize";
     summary?: string;
@@ -1498,6 +1505,7 @@ function normalizeInitialDraftPayload(payload: unknown): {
         ? (data.form as Partial<FormData>)
         : undefined,
     teacherBrief: typeof data.teacherBrief === "string" ? data.teacherBrief : undefined,
+    studentCard: data.studentCard,
     draftSourceLabel:
       typeof data.draftSourceLabel === "string" ? data.draftSourceLabel : undefined,
     selectedSourceIds: Array.isArray(data.selectedSourceIds)

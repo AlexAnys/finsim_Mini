@@ -39,7 +39,7 @@ import { StudyBuddyPanel } from "./study-buddy-panel";
 import { SpendingCardPanel, MAX_CARD_SENDS } from "@/components/student-card/spending-card-panel";
 import { useSpendingCardDraft } from "@/components/student-card/use-spending-card-draft";
 import { useFeaturePaused, reportUsage } from "@/lib/hooks/use-feature";
-import { checkQuote, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { checkQuote, SPENDING_QUOTE_MAX, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 // ---------- Types ----------
 
@@ -279,6 +279,8 @@ export function SimulationRunner({
   const cardConfig = taskConfig.studentCard ?? null;
   const cardPaused = useFeaturePaused("student_card");
   const card = useSpendingCardDraft(cardConfig, `${buildDraftKey(userId, isPreview ?? false, taskInstanceId)}:card`);
+  // 卡片发出后到客户回应前锁住卡片：客户的表态只对应发出去的那一版
+  const [cardSending, setCardSending] = useState(false);
   const showCard = !!cardConfig && !!card.answer && cardPaused !== true;
   const cardClientName = cardConfig?.clientName || "客户";
   const cardQuoteMarks = card.answer ? card.answer.items.map((it) => checkQuote(it, messages)) : [];
@@ -627,9 +629,15 @@ export function SimulationRunner({
 
   // 学生作答卡：点客户的话「引用到 0N」
   function handleQuote(msg: TranscriptMessage, slot: number) {
+    if (cardSending) {
+      toast.info(`等${cardClientName}看完卡片再改`);
+      return;
+    }
+    // 原话格最多 500 字（和提交校验一致）；超长的话只引前 500 字，学生可再删改
+    const quote = msg.text.slice(0, SPENDING_QUOTE_MAX);
     card.edit((prev) => ({
       ...prev,
-      items: prev.items.map((it, i) => (i === slot ? { ...it, quote: msg.text, quoteMessageId: msg.id } : it)),
+      items: prev.items.map((it, i) => (i === slot ? { ...it, quote, quoteMessageId: msg.id } : it)),
     }));
     reportUsage("student_card", "quote", { targetType: "TaskInstance", targetId: taskInstanceId });
   }
@@ -643,6 +651,7 @@ export function SimulationRunner({
       return;
     }
     setIsSending(true);
+    setCardSending(true);
     card.setAnswer((prev) => ({ ...prev, status: "pending" }));
     const loadingToastId = toast.loading(`${cardClientName}正在看你的卡片...`);
     const aiMsgId = generateId();
@@ -677,6 +686,7 @@ export function SimulationRunner({
         toast.success(`${cardClientName}已回应你的卡片`);
       },
     });
+    setCardSending(false);
     setIsSending(false);
   }
 
@@ -953,7 +963,7 @@ export function SimulationRunner({
             config={cardConfig!}
             answer={card.answer!}
             quoteMarks={cardQuoteMarks}
-            disabled={!!evaluation}
+            disabled={!!evaluation || cardSending}
             sending={isSending}
             onEdit={card.edit}
             onSend={handleSendCard}

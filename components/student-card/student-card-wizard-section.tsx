@@ -35,6 +35,27 @@ export function emptyStudentCardForm(): StudentCardForm {
   };
 }
 
+/** 从任务草稿里恢复老师填了一半的卡片设置；形状不对就当没有。 */
+export function restoreStudentCardForm(raw: unknown): StudentCardForm | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const d = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const items = Array.isArray(d.items)
+    ? d.items.slice(0, 5).map((it) => {
+        const x = it && typeof it === "object" ? (it as Record<string, unknown>) : {};
+        return { category: str(x.category), original: str(x.original) };
+      })
+    : [];
+  return {
+    enabled: d.enabled === true,
+    clientName: str(d.clientName),
+    monthlyIncome: str(d.monthlyIncome),
+    monthlyExpense: str(d.monthlyExpense),
+    targetSurplus: str(d.targetSurplus),
+    items: items.length > 0 ? items : emptyStudentCardForm().items,
+  };
+}
+
 /** 没启用返回 { config: null }；填得不对返回 error（中文，给老师看）。 */
 export function toSpendingCardConfig(form: StudentCardForm): { config: SpendingCardConfig | null; error?: string } {
   if (!form.enabled) return { config: null };

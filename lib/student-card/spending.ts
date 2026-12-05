@@ -39,12 +39,15 @@ export type SpendingCardConfig = z.infer<typeof spendingCardConfigSchema>;
 
 const text = (max: number) => z.string().max(max).default("");
 
+/** 客户原话格的字数上限；点选引用时按这个截断 */
+export const SPENDING_QUOTE_MAX = 500;
+
 export const spendingCardItemAnswerSchema = z.object({
   category: text(40),
   original: text(20),
   adjusted: text(20),
   saved: text(20),
-  quote: text(500),
+  quote: text(SPENDING_QUOTE_MAX),
   /** 点「引用到卡片」时记下的消息 id；手打的引用没有 */
   quoteMessageId: z.string().max(120).optional(),
   motive: text(1000),

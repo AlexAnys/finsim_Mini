@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CardStatusChip } from "./spending-card-review";
 import {
   formatMoney,
+  SPENDING_QUOTE_MAX,
   type QuoteMark,
   type SpendingCardAnswer,
   type SpendingCardConfig,
@@ -116,7 +117,7 @@ export function SpendingCardPanel({
                   <Textarea
                     aria-label={`第 ${no} 笔的客户原话`}
                     rows={2}
-                    maxLength={500}
+                    maxLength={SPENDING_QUOTE_MAX}
                     disabled={disabled}
                     value={it.quote}
                     placeholder={`点左边${clientName}说的话下面的「引用到 ${no}」，或自己输入`}
