@@ -32,34 +32,16 @@ jobs:
             D() { timeout 30 docker "$@"; }
             M() { sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/x.x.x.x/g' | grep -viE 'token|secret|passw|api[_-]?key|bearer|authorization' | cut -c1-240; }
             s 'time'; date
-            s 'docker events for caddy, last 12 minutes'
-            D events --since 12m --until 0s --filter container=finsim-caddy --format '{{.Time}} {{.Action}} {{index .Actor.Attributes "signal"}} {{index .Actor.Attributes "exitCode"}}' | tail -30
-            s 'docker kill/stop/restart events for any container, last 12 minutes'
-            D events --since 12m --until 0s --filter event=kill --filter event=stop --filter event=restart --filter event=oom --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}} sig={{index .Actor.Attributes "signal"}}' | tail -30
-            s 'timers'; systemctl list-timers --all --no-pager 2>/dev/null | grep -iE 'guard|caddy|finsim|multica' 
-            s 'guard units'; systemctl list-units --all --no-pager 2>/dev/null | grep -iE 'guard|caddy|finsim|multica'
-            s 'guard service status'; systemctl status finsim-health-guard.service --no-pager 2>/dev/null | head -12 | M
-            s 'guard journal (last 15 min)'; journalctl -u finsim-health-guard.service --since '-15min' --no-pager 2>/dev/null | tail -40 | M
-            s 'guard dir'; ls -la /opt/finsim-health-guard/ 2>/dev/null
-            s 'guard script (secret-looking lines removed)'; cat /opt/finsim-health-guard/health-guard.sh 2>/dev/null | M
-            s 'cron entries mentioning docker/caddy (secret-looking lines removed)'; (crontab -l 2>/dev/null; cat /etc/crontab /etc/cron.d/* 2>/dev/null) | grep -iE 'docker|caddy|guard|restart|kill' | M
-            s 'caddy compose (secret-looking lines removed)'; ls /opt/finsim-caddy/ 2>/dev/null; cat /opt/finsim-caddy/docker-compose.yml 2>/dev/null | M
-            s 'dockerd'; ps -o pid,etime,rss,comm -C dockerd; systemctl show docker -p ActiveEnterTimestamp --no-pager 2>/dev/null; D info --format 'live-restore={{.LiveRestoreEnabled}} containers={{.Containers}} logdriver={{.LoggingDriver}} storage={{.Driver}}'
+            s 'all caddy processes: pid ppid elapsed, and which cgroup'
+            for pid in $(pgrep -x caddy); do echo "pid=$pid ppid=$(ps -o ppid= -p $pid) etime=$(ps -o etime= -p $pid) parent=$(ps -o comm= -p $(ps -o ppid= -p $pid))"; grep -m2 -E 'memory|pids|0::' /proc/$pid/cgroup | cut -c1-120; done
+            s 'container ids'; D ps -a --no-trunc --format '{{.ID}} {{.Names}}' | cut -c1-12,65-
+            s 'containers that could kill host processes (pid=host, privileged, docker.sock)'
+            for c in $(D ps -q); do D inspect -f '{{.Name}} pid={{.HostConfig.PidMode}} priv={{.HostConfig.Privileged}} net={{.HostConfig.NetworkMode}} mounts={{range .Mounts}}{{.Source}}->{{.Destination}} {{end}}' "$c" | grep -E 'pid=host|priv=true|docker.sock|net=host' | M; done
+            s 'guard log tail'; tail -25 /opt/finsim-health-guard/health-guard.log | M
+            s 'kernel messages tail (all)'; dmesg -T 2>/dev/null | tail -25 | M
+            s 'system journal around the last caddy death'
+            last=$(D events --since 3m --until 0s --filter container=finsim-caddy --filter event=die --format '{{.Time}}' | tail -1)
+            echo "last die epoch=$last"
+            if [ -n "$last" ]; then journalctl --since "@$((last-4))" --until "@$((last+2))" --no-pager 2>/dev/null | grep -v 'finsim-health-guard' | tail -40 | M; fi
+            s 'host processes besides containers with kill-ish names'; ps -eo pid,etime,comm | grep -iE 'watch|guard|monitor|kill|supervis|pm2|cloudmonitor|argus|aegis|aliyun' | grep -v grep | M
 
-      - name: Page weight and speed from outside (cross-border, lower bound)
-        run: |
-          set +e
-          for base in https://staging.finsim.anlanai.cn https://finsim.anlanai.cn; do
-            echo "== $base/login"
-            html=$(curl -s -m 60 "$base/login")
-            urls=$(printf '%s' "$html" | grep -oE '/_next/static/[^"]+\.(js|css)' | sort -u)
-            echo "assets: $(printf '%s\n' "$urls" | grep -c .)"
-            start=$(date +%s.%N); total=0
-            for u in $urls; do n=$(curl -s -o /dev/null -m 60 --compressed -w '%{size_download}' "$base$u"); total=$((total+n)); done
-            end=$(date +%s.%N)
-            echo "downloaded $total bytes (compressed) in $(python3 -c "print(round($end - $start, 1))") s"
-            curl -s -o /dev/null -m 60 -H 'Accept-Encoding: gzip, br' -w 'html: code=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s\n' "$base/login"
-            biggest=$(for u in $urls; do echo "$(curl -sI -m 30 "$base$u" | awk 'tolower($1)=="content-length:"{print $2+0}') $u"; done | sort -rn | head -1 | awk '{print $2}')
-            curl -s -o /dev/null -m 60 -w "largest asset uncompressed: bytes=%{size_download} speed=%{speed_download} B/s\n" "$base$biggest"
-            curl -sI -m 30 --compressed "$base$biggest" | grep -iE 'content-encoding|cache-control|server' 
-          done
