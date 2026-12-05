@@ -30,26 +30,21 @@ jobs:
             set +e
             s() { echo; echo "===== $1"; }
             D() { timeout 30 docker "$@"; }
-            s 'time'; date; uptime
-            s 'vmstat 2s x4'; vmstat 2 4
-            s 'memory'; free -m
-            s 'caddy state'
-            D inspect finsim-caddy -f 'status={{.State.Status}} restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} err={{.State.Error}} started={{.State.StartedAt}} finished={{.State.FinishedAt}} memlimit={{.HostConfig.Memory}} policy={{.HostConfig.RestartPolicy.Name}} net={{.HostConfig.NetworkMode}}'
-            D inspect finsim-caddy -f 'healthcheck={{json .Config.Healthcheck}}'
-            s 'caddy recent log (IPs masked)'
-            D logs --tail 40 finsim-caddy 2>&1 | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/x.x.x.x/g' | cut -c1-260
-            s 'listeners on 80/443'; ss -ltnp 2>/dev/null | grep -E ':(80|443) ' | sed -E 's/users:\(\(("[^"]+").*/\1/'
-            s 'kernel OOM / kill messages'; dmesg -T 2>/dev/null | grep -iE 'oom|killed process|out of memory' | tail -30 | cut -c1-200
-            s 'memory and swap by process name (MB)'
-            for p in /proc/[0-9]*; do awk '/^Name:/{n=$2} /^VmRSS:/{r=$2} /^VmSwap:/{w=$2} END{if(n!="") print n, r+0, w+0}' "$p/status" 2>/dev/null; done | awk '{r[$1]+=$2; w[$1]+=$3; c[$1]++} END{for(k in r) printf "%-22s n=%-3d rss=%5d swap=%5d\n", k, c[k], r[k]/1024, w[k]/1024}' | sort -k3 -t= -nr | head -25
-            s 'containers'; D ps -a --format '{{.Names}} | {{.Status}}'
-            s 'container restarts / OOM / limits'
-            for c in $(D ps -aq); do D inspect -f '{{.Name}} restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} started={{.State.StartedAt}} memlimit={{.HostConfig.Memory}}' "$c"; done
-            s 'page timing on the server (direct to app, then through caddy)'
-            t() { curl -s -o /dev/null -m 30 "$@" -w "code=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s\n"; }
-            for port in 3000 3001; do for p in /login /api/health/ready; do echo -n "app:$port$p "; t "http://127.0.0.1:$port$p"; done; done
-            for h in finsim.anlanai.cn staging.finsim.anlanai.cn; do echo -n "caddy $h/login "; t --resolve "$h:443:127.0.0.1" "https://$h/login"; done
-            s 'vmstat after'; vmstat 2 3
+            M() { sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/x.x.x.x/g' | grep -viE 'token|secret|passw|api[_-]?key|bearer|authorization' | cut -c1-240; }
+            s 'time'; date
+            s 'docker events for caddy, last 12 minutes'
+            D events --since 12m --until 0s --filter container=finsim-caddy --format '{{.Time}} {{.Action}} {{index .Actor.Attributes "signal"}} {{index .Actor.Attributes "exitCode"}}' | tail -30
+            s 'docker kill/stop/restart events for any container, last 12 minutes'
+            D events --since 12m --until 0s --filter event=kill --filter event=stop --filter event=restart --filter event=oom --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}} sig={{index .Actor.Attributes "signal"}}' | tail -30
+            s 'timers'; systemctl list-timers --all --no-pager 2>/dev/null | grep -iE 'guard|caddy|finsim|multica' 
+            s 'guard units'; systemctl list-units --all --no-pager 2>/dev/null | grep -iE 'guard|caddy|finsim|multica'
+            s 'guard service status'; systemctl status finsim-health-guard.service --no-pager 2>/dev/null | head -12 | M
+            s 'guard journal (last 15 min)'; journalctl -u finsim-health-guard.service --since '-15min' --no-pager 2>/dev/null | tail -40 | M
+            s 'guard dir'; ls -la /opt/finsim-health-guard/ 2>/dev/null
+            s 'guard script (secret-looking lines removed)'; cat /opt/finsim-health-guard/health-guard.sh 2>/dev/null | M
+            s 'cron entries mentioning docker/caddy (secret-looking lines removed)'; (crontab -l 2>/dev/null; cat /etc/crontab /etc/cron.d/* 2>/dev/null) | grep -iE 'docker|caddy|guard|restart|kill' | M
+            s 'caddy compose (secret-looking lines removed)'; ls /opt/finsim-caddy/ 2>/dev/null; cat /opt/finsim-caddy/docker-compose.yml 2>/dev/null | M
+            s 'dockerd'; ps -o pid,etime,rss,comm -C dockerd; systemctl show docker -p ActiveEnterTimestamp --no-pager 2>/dev/null; D info --format 'live-restore={{.LiveRestoreEnabled}} containers={{.Containers}} logdriver={{.LoggingDriver}} storage={{.Driver}}'
 
       - name: Page weight and speed from outside (cross-border, lower bound)
         run: |
