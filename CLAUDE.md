@@ -14,7 +14,7 @@ FinSim is a financial education platform for Chinese university courses. Core lo
 
 保留 coordinator / builder / qa 三角色，定义在 `.claude/agents/`。当前任务唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口时不启动旧 spec.md 的计划。
 
-流程与命令见 `.harness/WORKFLOW.md`。Stop 只做确定性的证据有效性检查，不调用模型，不在讨论/等待用户时阻断，不替代独立 QA。写入报告不会使源码 QA 失效，修改源码会。历史 progress.tsv/报告/交接保留只读，新结果使用带锁 JSONL ledger；归档默认预览且不删除原件。
+流程与命令见 `.harness/WORKFLOW.md`。Stop 只做确定性的证据有效性检查，不调用模型，不在讨论/等待用户时阻断，不替代独立 QA。写入报告不会使源码 QA 失效，修改源码会。历史 progress.tsv/交接保留只读；2026-12-05 前的旧报告、计划、截图已移出工作区（`git show faa487f:<路径>` 可查），截图不入库。新结果使用带锁 JSONL ledger；归档默认预览且不删除原件。
 
 ## Commands
 

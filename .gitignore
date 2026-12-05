@@ -68,6 +68,8 @@ agent_docs/export/
 
 # playwright artifacts (per-run output, not source)
 test-results/
+# QA/浏览器截图是本地证据，不入库（报告里写清路径即可）
+.harness/screenshots/
 playwright-report/
 tests/_debug_qa/
 
