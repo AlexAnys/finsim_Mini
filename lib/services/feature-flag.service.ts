@@ -12,7 +12,8 @@ import { summarizeUsage, type UsageSummary } from "@/lib/services/usage.service"
  *
  * 读失败时「是否打开」返回 false（宁可暂时看不到新功能），「是否紧急停用」返回 false
  * （不因为一次读库失败就把学生正在用的东西收起来）。
- * 结果在进程内缓存 15 秒，管理员修改后立即清掉本进程缓存。
+ * 结果在进程内缓存 15 秒，管理员修改后立即清掉本进程缓存；前端另有 1 分钟缓存，
+ * 所以管理员页写的是「1 分钟内生效」。
  */
 
 export type FeatureRolloutMode = "off" | "users" | "all";
@@ -26,8 +27,11 @@ export interface FeatureFlagSnapshot {
 const CACHE_TTL_MS = 15_000;
 const OFF: FeatureFlagSnapshot = { rollout: "off", paused: false, userIds: new Set() };
 const cache = new Map<string, { value: FeatureFlagSnapshot; expiresAt: number }>();
+// 每次清缓存加一；清缓存前已发出的读库结果回来时不再写回缓存，避免把旧值又存 15 秒
+let generation = 0;
 
 export function invalidateFeatureCache(key?: string) {
+  generation += 1;
   if (key) cache.delete(key);
   else cache.clear();
 }
@@ -36,6 +40,7 @@ async function loadFlag(key: string): Promise<FeatureFlagSnapshot> {
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && hit.expiresAt > now) return hit.value;
+  const startedAt = generation;
   const row = await prisma.featureFlag.findUnique({
     where: { key },
     include: { grants: { select: { userId: true } } },
@@ -47,7 +52,7 @@ async function loadFlag(key: string): Promise<FeatureFlagSnapshot> {
         userIds: new Set(row.grants.map((g) => g.userId)),
       }
     : OFF;
-  cache.set(key, { value, expiresAt: now + CACHE_TTL_MS });
+  if (startedAt === generation) cache.set(key, { value, expiresAt: now + CACHE_TTL_MS });
   return value;
 }
 
@@ -183,8 +188,9 @@ export async function updateFeatureFlag(
 }
 
 /**
- * 按邮箱把功能开放给某个人。只开名单时顺手把 rollout 设为 users，
- * 省得管理员加了人却忘了切换范围；已经是 all 的保持不变。
+ * 按邮箱把功能开放给某个人。
+ * 第一次给这个功能加人时（表里还没有这一行），开放范围直接设为「只给名单里的人」，
+ * 省得管理员加了人还要再切一次；之后管理员主动设成「关闭」的，加人不会把它重新打开。
  */
 export async function grantFeatureByEmail(key: string, email: string, actorId: string, note?: string) {
   requireDefinition(key);
@@ -194,18 +200,16 @@ export async function grantFeatureByEmail(key: string, email: string, actorId: s
   });
   if (!user) throw new Error("USER_NOT_FOUND");
 
-  const flag = await prisma.featureFlag.upsert({
-    where: { key },
-    create: { key, rollout: "users", updatedBy: actorId },
-    update: {},
-  });
-  if (flag.rollout === "off") {
-    await prisma.featureFlag.update({ where: { key }, data: { rollout: "users", updatedBy: actorId } });
-  }
-  await prisma.featureGrant.upsert({
-    where: { flagKey_userId: { flagKey: key, userId: user.id } },
-    create: { flagKey: key, userId: user.id, note: note ?? null, createdBy: actorId },
-    update: { note: note ?? null },
+  const { createdFlag, rollout } = await prisma.$transaction(async (tx) => {
+    const existing = await tx.featureFlag.findUnique({ where: { key } });
+    const flag =
+      existing ?? (await tx.featureFlag.create({ data: { key, rollout: "users", updatedBy: actorId } }));
+    await tx.featureGrant.upsert({
+      where: { flagKey_userId: { flagKey: key, userId: user.id } },
+      create: { flagKey: key, userId: user.id, note: note ?? null, createdBy: actorId },
+      update: { note: note ?? null },
+    });
+    return { createdFlag: !existing, rollout: flag.rollout as FeatureRolloutMode };
   });
   invalidateFeatureCache(key);
   await logAuditEvent({
@@ -214,14 +218,15 @@ export async function grantFeatureByEmail(key: string, email: string, actorId: s
     actorId,
     targetId: key,
     targetType: "FeatureFlag",
-    metadata: { userId: user.id, email: user.email },
+    metadata: { userId: user.id, email: user.email, createdFlag, rollout },
   });
-  return user;
+  return { ...user, rollout };
 }
 
 export async function revokeFeatureGrant(key: string, userId: string, actorId: string) {
   requireDefinition(key);
-  await prisma.featureGrant.deleteMany({ where: { flagKey: key, userId } });
+  const { count } = await prisma.featureGrant.deleteMany({ where: { flagKey: key, userId } });
+  if (count === 0) throw new Error("GRANT_NOT_FOUND");
   invalidateFeatureCache(key);
   await logAuditEvent({
     action: "feature_flag.revoke",

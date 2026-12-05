@@ -5,9 +5,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 
 const prismaMock = {
-  featureFlag: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn() },
+  featureFlag: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn(), create: vi.fn() },
   featureGrant: { upsert: vi.fn(), deleteMany: vi.fn() },
   user: { findFirst: vi.fn() },
+  $transaction: vi.fn(),
 };
 vi.mock("@/lib/db/prisma", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn() }));
@@ -29,6 +30,7 @@ async function load() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  prismaMock.$transaction.mockImplementation(async (fn: (tx: typeof prismaMock) => unknown) => fn(prismaMock));
 });
 
 describe("decideFeature", () => {
@@ -88,6 +90,24 @@ describe("isFeatureEnabled", () => {
   });
 });
 
+describe("缓存与修改的先后", () => {
+  it("修改前发出的读库结果晚回来时，不把旧值写回缓存", async () => {
+    const { svc } = await load();
+    let release: (v: unknown) => void = () => undefined;
+    prismaMock.featureFlag.findUnique.mockImplementationOnce(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    const slow = svc.isFeatureEnabled("student_card", T1);
+    svc.invalidateFeatureCache("student_card"); // 管理员在读库途中做了修改
+    release(flagRow("users", false, [T1]));
+    expect(await slow).toBe(true);
+
+    prismaMock.featureFlag.findUnique.mockResolvedValueOnce(flagRow("users", true, [T1]));
+    expect(await svc.isFeatureEnabled("student_card", T1)).toBe(false);
+    expect(prismaMock.featureFlag.findUnique).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("isFeaturePaused", () => {
   it("读库失败按未停用处理，不把学生正在用的内容收起", async () => {
     const { svc } = await load();
@@ -134,32 +154,59 @@ describe("管理员操作", () => {
     expect(prismaMock.featureGrant.upsert).not.toHaveBeenCalled();
   });
 
-  it("按邮箱加人：范围是关闭时自动切到只给名单里的人", async () => {
+  it("按邮箱加人：第一次加人时新建开关，范围为只给名单里的人", async () => {
     const { svc, logAuditEvent } = await load();
     prismaMock.user.findFirst.mockResolvedValue({ id: T1, name: "王老师", email: "t1@x.cn", role: "teacher" });
-    prismaMock.featureFlag.upsert.mockResolvedValue({ key: "student_card", rollout: "off", paused: false });
-    await svc.grantFeatureByEmail("student_card", " T1@x.cn ", "admin-1", "提出者");
+    prismaMock.featureFlag.findUnique.mockResolvedValue(null);
+    prismaMock.featureFlag.create.mockResolvedValue({ key: "student_card", rollout: "users", paused: false });
+    const res = await svc.grantFeatureByEmail("student_card", " T1@x.cn ", "admin-1", "提出者");
     expect(prismaMock.user.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { email: { equals: "T1@x.cn", mode: "insensitive" } } }),
     );
-    expect(prismaMock.featureFlag.update).toHaveBeenCalledWith({
-      where: { key: "student_card" },
-      data: { rollout: "users", updatedBy: "admin-1" },
+    expect(prismaMock.featureFlag.create).toHaveBeenCalledWith({
+      data: { key: "student_card", rollout: "users", updatedBy: "admin-1" },
     });
     expect(prismaMock.featureGrant.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: { flagKey: "student_card", userId: T1, note: "提出者", createdBy: "admin-1" },
       }),
     );
-    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "feature_flag.grant" }));
+    expect(res.rollout).toBe("users");
+    expect(logAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "feature_flag.grant",
+        metadata: expect.objectContaining({ createdFlag: true, rollout: "users" }),
+      }),
+    );
   });
 
-  it("按邮箱加人：已经对所有人打开时不改范围", async () => {
+  it("按邮箱加人：管理员已设为关闭的，加人不会重新打开", async () => {
     const { svc } = await load();
-    prismaMock.user.findFirst.mockResolvedValue({ id: T1, name: "王老师", email: "t1@x.cn", role: "teacher" });
-    prismaMock.featureFlag.upsert.mockResolvedValue({ key: "student_card", rollout: "all", paused: false });
-    await svc.grantFeatureByEmail("student_card", "t1@x.cn", "admin-1");
+    prismaMock.user.findFirst.mockResolvedValue({ id: T2, name: "李老师", email: "t2@x.cn", role: "teacher" });
+    prismaMock.featureFlag.findUnique.mockResolvedValue({ key: "student_card", rollout: "off", paused: false });
+    const res = await svc.grantFeatureByEmail("student_card", "t2@x.cn", "admin-1");
+    expect(prismaMock.featureFlag.create).not.toHaveBeenCalled();
     expect(prismaMock.featureFlag.update).not.toHaveBeenCalled();
+    expect(prismaMock.featureFlag.upsert).not.toHaveBeenCalled();
+    expect(res.rollout).toBe("off");
+  });
+
+  it("按邮箱加人：写名单失败时整体失败，不留审计", async () => {
+    const { svc, logAuditEvent } = await load();
+    prismaMock.user.findFirst.mockResolvedValue({ id: T1, name: "王老师", email: "t1@x.cn", role: "teacher" });
+    prismaMock.featureFlag.findUnique.mockResolvedValue(null);
+    prismaMock.featureFlag.create.mockResolvedValue({ key: "student_card", rollout: "users", paused: false });
+    prismaMock.featureGrant.upsert.mockRejectedValue(new Error("FK failed"));
+    await expect(svc.grantFeatureByEmail("student_card", "t1@x.cn", "admin-1")).rejects.toThrow("FK failed");
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+    expect(logAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it("移除不在名单里的人报 GRANT_NOT_FOUND，不写审计", async () => {
+    const { svc, logAuditEvent } = await load();
+    prismaMock.featureGrant.deleteMany.mockResolvedValue({ count: 0 });
+    await expect(svc.revokeFeatureGrant("student_card", "nobody", "admin-1")).rejects.toThrow("GRANT_NOT_FOUND");
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 
   it("移除名单写审计日志", async () => {

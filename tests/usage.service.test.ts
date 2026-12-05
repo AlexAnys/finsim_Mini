@@ -41,14 +41,6 @@ describe("recordUsage", () => {
     spy.mockRestore();
   });
 
-  it("浏览器不能上报只属于服务端的动作", async () => {
-    const { recordUsage } = await import("@/lib/services/usage.service");
-    const spy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    expect(await recordUsage({ feature: "student_card", action: "submit", source: "client" })).toBe(false);
-    expect(await recordUsage({ feature: "student_card", action: "quote", source: "client" })).toBe(true);
-    spy.mockRestore();
-  });
-
   it("写库失败返回 false，不抛错", async () => {
     const { recordUsage } = await import("@/lib/services/usage.service");
     prismaMock.usageEvent.create.mockRejectedValue(new Error("db down"));
@@ -71,13 +63,13 @@ describe("summarizeUsage", () => {
   it("按人汇总各动作次数和最近一次，按总次数排序", async () => {
     const { summarizeUsage } = await import("@/lib/services/usage.service");
     prismaMock.usageEvent.groupBy.mockResolvedValue([
-      { userId: "t1", action: "publish", _count: { _all: 2 }, _max: { createdAt: new Date("2026-12-01T00:00:00Z") } },
-      { userId: "t1", action: "teacher_view", _count: { _all: 5 }, _max: { createdAt: new Date("2026-12-03T00:00:00Z") } },
-      { userId: "s1", action: "submit", _count: { _all: 1 }, _max: { createdAt: new Date("2026-12-02T00:00:00Z") } },
+      { userId: "t1", role: "teacher", action: "publish", _count: { _all: 2 }, _max: { createdAt: new Date("2026-12-01T00:00:00Z") } },
+      { userId: "t1", role: "teacher", action: "teacher_view", _count: { _all: 5 }, _max: { createdAt: new Date("2026-12-03T00:00:00Z") } },
+      { userId: "s1", role: "student", action: "submit", _count: { _all: 1 }, _max: { createdAt: new Date("2026-12-02T00:00:00Z") } },
     ]);
     prismaMock.user.findMany.mockResolvedValue([
-      { id: "t1", name: "王老师", email: "t1@x.cn", role: "teacher" },
-      { id: "s1", name: "张三", email: "s1@x.cn", role: "student" },
+      { id: "t1", name: "王老师", email: "t1@x.cn" },
+      { id: "s1", name: "张三", email: "s1@x.cn" },
     ]);
     const since = new Date("2026-11-05T00:00:00Z");
     const summary = await summarizeUsage("student_card", { since });
@@ -95,6 +87,19 @@ describe("summarizeUsage", () => {
       lastAt: "2026-12-03T00:00:00.000Z",
     });
     expect(summary.users[1].name).toBe("张三");
+  });
+
+  it("角色取使用当时记下的，不取账号现在的角色", async () => {
+    const { summarizeUsage } = await import("@/lib/services/usage.service");
+    prismaMock.usageEvent.groupBy.mockResolvedValue([
+      { userId: "u1", role: "student", action: "quote", _count: { _all: 3 }, _max: { createdAt: new Date("2026-12-01T00:00:00Z") } },
+    ]);
+    prismaMock.user.findMany.mockResolvedValue([{ id: "u1", name: "转岗的人", email: "u1@x.cn" }]);
+    const summary = await summarizeUsage("student_card");
+    expect(summary.users[0].role).toBe("student");
+    expect(prismaMock.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { id: true, name: true, email: true } }),
+    );
   });
 
   it("没有记录时不查用户表", async () => {

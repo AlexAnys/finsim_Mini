@@ -18,7 +18,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return validationError("参数不合法", parsed.error.flatten());
     const user = await grantFeatureByEmail(key, parsed.data.email, result.session.user.id, parsed.data.note);
-    return success({ userId: user.id, name: user.name, email: user.email });
+    return success({ userId: user.id, name: user.name, email: user.email, rollout: user.rollout });
   } catch (err) {
     if (err instanceof Error && err.message === "FEATURE_NOT_FOUND") return notFound("没有这个试做功能");
     if (err instanceof Error && err.message === "USER_NOT_FOUND") return notFound("没有找到这个邮箱的账号");

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
-import { isAllowedAction, isKnownFeature } from "@/lib/features/registry";
+import { isServerAction } from "@/lib/features/registry";
 
 /**
  * 功能使用记录。
@@ -7,7 +7,7 @@ import { isAllowedAction, isKnownFeature } from "@/lib/features/registry";
  * - 写入失败不阻塞主流程：使用记录是参考数据，不能让学生交不上作业。
  * - feature / action 必须在 lib/features/registry.ts 登记过，未登记的直接丢弃并打日志，
  *   避免各处随手写出拼写不一的 action，日后统计对不上。
- * - source = "client" 时只接受登记为 clientActions 的动作。
+ * - 浏览器上报走 usage-client.service.ts 的 recordClientUsage，先过角色、开关和频率检查。
  */
 export interface RecordUsageInput {
   feature: string;
@@ -17,15 +17,13 @@ export interface RecordUsageInput {
   targetType?: string | null;
   targetId?: string | null;
   metadata?: Record<string, unknown> | null;
-  source?: "server" | "client";
 }
 
 const MAX_METADATA_CHARS = 2000;
 
 export async function recordUsage(input: RecordUsageInput): Promise<boolean> {
-  const source = input.source ?? "server";
-  if (!isKnownFeature(input.feature) || !isAllowedAction(input.feature, input.action, source)) {
-    console.warn(`[usage] 未登记的使用记录被丢弃: ${input.feature}/${input.action} (${source})`);
+  if (!isServerAction(input.feature, input.action)) {
+    console.warn(`[usage] 未登记的使用记录被丢弃: ${input.feature}/${input.action}`);
     return false;
   }
   let metadata = input.metadata ?? undefined;
@@ -75,7 +73,7 @@ export async function summarizeUsage(
 ): Promise<UsageSummary> {
   const since = options.since ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const rows = await prisma.usageEvent.groupBy({
-    by: ["userId", "action"],
+    by: ["userId", "role", "action"],
     where: { feature, createdAt: { gte: since } },
     _count: { _all: true },
     _max: { createdAt: true },
@@ -93,7 +91,13 @@ export async function summarizeUsage(
     entry.total += count;
     entry.actions[row.action] = (entry.actions[row.action] ?? 0) + count;
     const last = row._max.createdAt ? row._max.createdAt.toISOString() : null;
-    if (last && (!entry.lastAt || last > entry.lastAt)) entry.lastAt = last;
+    if (last && (!entry.lastAt || last > entry.lastAt)) {
+      entry.lastAt = last;
+      // 角色取使用当时记下的（最近一次），不取账号现在的角色
+      entry.role = row.role ?? entry.role;
+    } else if (!entry.role && row.role) {
+      entry.role = row.role;
+    }
     byUser.set(key, entry);
   }
 
@@ -101,14 +105,13 @@ export async function summarizeUsage(
   if (ids.length > 0) {
     const users = await prisma.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, name: true, email: true, role: true },
+      select: { id: true, name: true, email: true },
     });
     for (const u of users) {
       const entry = byUser.get(u.id);
       if (entry) {
         entry.name = u.name;
         entry.email = u.email;
-        entry.role = u.role;
       }
     }
   }

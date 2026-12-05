@@ -19,7 +19,8 @@ async function fetchEnabled(): Promise<Set<string>> {
     pending = fetch("/api/features")
       .then((res) => res.json())
       .then((json) => {
-        const value = new Set<string>(json?.success ? (json.data?.enabled ?? []) : []);
+        if (!json?.success) return new Set<string>(); // 失败不缓存，下次重试
+        const value = new Set<string>(json.data?.enabled ?? []);
         cached = { at: Date.now(), value };
         return value;
       })

@@ -93,7 +93,7 @@ export default function AdminFeaturesPage() {
         </div>
         <h1 className="mt-1 text-[26px] font-bold leading-tight tracking-tight text-ink">先给谁用、用得怎么样</h1>
         <p className="mt-1 text-[13px] text-ink-4">
-          新功能先只开给提出的老师，用熟、反馈好再开给所有人。这里的改动立即生效，不需要重新上线。
+          新功能先只开给提出的老师，用熟、反馈好再开给所有人。这里的改动 1 分钟内对所有人生效，不需要重新上线。
         </p>
       </header>
 
@@ -146,11 +146,14 @@ export default function AdminFeaturesPage() {
                 </Button>
               </div>
               <p className="text-[12px] text-ink-4">
-                紧急停用：所有人立刻看不到这个功能，已经发出去的内容按功能的设计先收起；数据不删，恢复后原样可见。
+                紧急停用：1 分钟内所有人都看不到这个功能，已经发出去的内容按功能的设计先收起；数据不删，恢复后原样可见。
               </p>
 
               <section className="space-y-2">
                 <h3 className="text-[13px] font-semibold text-ink-2">名单（{f.grants.length} 人）</h3>
+                {f.rollout === "off" && f.grants.length > 0 && (
+                  <p className="text-[12px] text-ochre">开放范围是“关闭”，名单里的人现在也看不到。</p>
+                )}
                 {f.grants.map((g) => (
                   <div key={g.userId} className="flex flex-wrap items-center gap-2 text-[13px]">
                     <span className="text-ink">{g.name}</span>

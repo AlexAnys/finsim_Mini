@@ -1,9 +1,11 @@
 /**
- * 试做功能相关路由：
- *   GET  /api/features                     当前用户能看到的功能
- *   POST /api/usage                        浏览器上报使用（只收 clientActions，身份取自登录态）
- *   PATCH /api/admin/features/[key]        仅管理员
- *   POST /api/admin/features/[key]/grants  仅管理员
+ * 试做功能相关路由，每个至少 200 + 401 + 403（无 403 的公开登录接口除外）：
+ *   GET    /api/features
+ *   POST   /api/usage
+ *   GET    /api/admin/features
+ *   PATCH  /api/admin/features/[key]
+ *   POST   /api/admin/features/[key]/grants
+ *   DELETE /api/admin/features/[key]/grants/[userId]
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fixtureUsers, mockAuthResult, mockAuthError } from "../_fixtures/users";
@@ -12,28 +14,37 @@ import { buildJsonRequest, makeRouteContext } from "../_fixtures/requests";
 vi.mock("@/lib/auth/guards", () => ({ requireAuth: vi.fn(), requireRole: vi.fn() }));
 vi.mock("@/lib/services/feature-flag.service", () => ({
   listEnabledFeatures: vi.fn(),
+  listFeaturesForAdmin: vi.fn(),
   updateFeatureFlag: vi.fn(),
   grantFeatureByEmail: vi.fn(),
+  revokeFeatureGrant: vi.fn(),
 }));
-vi.mock("@/lib/services/usage.service", () => ({ recordUsage: vi.fn() }));
+vi.mock("@/lib/services/usage-client.service", () => ({ recordClientUsage: vi.fn() }));
 
 const { requireAuth, requireRole } = await import("@/lib/auth/guards");
 const flags = await import("@/lib/services/feature-flag.service");
-const usage = await import("@/lib/services/usage.service");
+const usageClient = await import("@/lib/services/usage-client.service");
+
+const unauth = () => mockAuthError(401, "UNAUTHORIZED", "未登录") as never;
+const forbidden = () => mockAuthError(403, "FORBIDDEN", "权限不足") as never;
+const as = (u: (typeof fixtureUsers)[keyof typeof fixtureUsers]) => mockAuthResult(u) as never;
+
+const key = makeRouteContext({ key: "student_card" });
+const grantCtx = makeRouteContext({ key: "student_card", userId: fixtureUsers.teacher1.id });
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
 describe("GET /api/features", () => {
-  it("未登录 401", async () => {
-    vi.mocked(requireAuth).mockResolvedValue(mockAuthError(401, "UNAUTHORIZED", "未登录") as never);
+  it("401 未登录", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(unauth());
     const { GET } = await import("@/app/api/features/route");
     expect((await GET()).status).toBe(401);
   });
 
-  it("返回当前用户能看到的功能", async () => {
-    vi.mocked(requireAuth).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1) as never);
+  it("200 返回当前用户能看到的功能", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(as(fixtureUsers.teacher1));
     vi.mocked(flags.listEnabledFeatures).mockResolvedValue(["student_card"]);
     const { GET } = await import("@/app/api/features/route");
     const res = await GET();
@@ -43,105 +54,192 @@ describe("GET /api/features", () => {
 });
 
 describe("POST /api/usage", () => {
-  it("只属于服务端的动作被拒绝", async () => {
-    vi.mocked(requireAuth).mockResolvedValue(mockAuthResult(fixtureUsers.studentA1) as never);
+  const req = (body: unknown) => buildJsonRequest("/api/usage", "POST", body);
+
+  it("401 未登录", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(unauth());
     const { POST } = await import("@/app/api/usage/route");
-    const res = await POST(buildJsonRequest("/api/usage", "POST", { feature: "student_card", action: "submit" }));
-    expect(res.status).toBe(400);
-    expect(usage.recordUsage).not.toHaveBeenCalled();
+    expect((await POST(req({ feature: "student_card", action: "quote" }))).status).toBe(401);
+    expect(usageClient.recordClientUsage).not.toHaveBeenCalled();
   });
 
-  it("身份和角色取自登录态，不取请求体", async () => {
-    vi.mocked(requireAuth).mockResolvedValue(mockAuthResult(fixtureUsers.studentA1) as never);
-    vi.mocked(usage.recordUsage).mockResolvedValue(true);
+  it("400 不允许的动作", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(as(fixtureUsers.studentA1));
+    vi.mocked(usageClient.recordClientUsage).mockResolvedValue({ recorded: false, reason: "ACTION_NOT_ALLOWED" });
+    const { POST } = await import("@/app/api/usage/route");
+    expect((await POST(req({ feature: "student_card", action: "teacher_view" }))).status).toBe(400);
+  });
+
+  it("429 上报太频繁", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(as(fixtureUsers.studentA1));
+    vi.mocked(usageClient.recordClientUsage).mockResolvedValue({ recorded: false, reason: "RATE_LIMITED" });
+    const { POST } = await import("@/app/api/usage/route");
+    expect((await POST(req({ feature: "student_card", action: "quote" }))).status).toBe(429);
+  });
+
+  it("200 身份和角色取自登录态，不取请求体", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(as(fixtureUsers.studentA1));
+    vi.mocked(usageClient.recordClientUsage).mockResolvedValue({ recorded: true });
     const { POST } = await import("@/app/api/usage/route");
     const res = await POST(
-      buildJsonRequest("/api/usage", "POST", {
-        feature: "student_card",
-        action: "quote",
-        targetId: "ti-1",
-        userId: "someone-else",
-      }),
+      req({ feature: "student_card", action: "quote", targetId: "ti-1", userId: "someone-else", role: "admin" }),
     );
     expect(res.status).toBe(200);
-    expect(usage.recordUsage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        feature: "student_card",
-        action: "quote",
-        targetId: "ti-1",
-        userId: fixtureUsers.studentA1.id,
-        role: "student",
-        source: "client",
-      }),
-    );
+    expect(usageClient.recordClientUsage).toHaveBeenCalledWith({
+      feature: "student_card",
+      action: "quote",
+      targetId: "ti-1",
+      userId: fixtureUsers.studentA1.id,
+      role: "student",
+    });
+  });
+});
+
+describe("GET /api/admin/features", () => {
+  it("401 未登录", async () => {
+    vi.mocked(requireRole).mockResolvedValue(unauth());
+    const { GET } = await import("@/app/api/admin/features/route");
+    expect((await GET()).status).toBe(401);
+  });
+
+  it("403 非管理员", async () => {
+    vi.mocked(requireRole).mockResolvedValue(forbidden());
+    const { GET } = await import("@/app/api/admin/features/route");
+    expect((await GET()).status).toBe(403);
+    expect(flags.listFeaturesForAdmin).not.toHaveBeenCalled();
+  });
+
+  it("200 管理员", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
+    vi.mocked(flags.listFeaturesForAdmin).mockResolvedValue([]);
+    const { GET } = await import("@/app/api/admin/features/route");
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(requireRole).toHaveBeenCalledWith(["admin"]);
   });
 });
 
 describe("PATCH /api/admin/features/[key]", () => {
-  it("非管理员 403", async () => {
-    vi.mocked(requireRole).mockResolvedValue(mockAuthError(403, "FORBIDDEN", "权限不足") as never);
+  const req = (body: unknown) => buildJsonRequest("/api/admin/features/student_card", "PATCH", body);
+
+  it("401 未登录", async () => {
+    vi.mocked(requireRole).mockResolvedValue(unauth());
     const { PATCH } = await import("@/app/api/admin/features/[key]/route");
-    const res = await PATCH(
-      buildJsonRequest("/api/admin/features/student_card", "PATCH", { rollout: "all" }),
-      makeRouteContext({ key: "student_card" }),
-    );
-    expect(res.status).toBe(403);
+    expect((await PATCH(req({ rollout: "all" }), key)).status).toBe(401);
+  });
+
+  it("403 非管理员", async () => {
+    vi.mocked(requireRole).mockResolvedValue(forbidden());
+    const { PATCH } = await import("@/app/api/admin/features/[key]/route");
+    expect((await PATCH(req({ rollout: "all" }), key)).status).toBe(403);
     expect(flags.updateFeatureFlag).not.toHaveBeenCalled();
   });
 
-  it("空修改 400", async () => {
-    vi.mocked(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.admin) as never);
+  it("400 空修改", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
     const { PATCH } = await import("@/app/api/admin/features/[key]/route");
-    const res = await PATCH(
-      buildJsonRequest("/api/admin/features/student_card", "PATCH", {}),
-      makeRouteContext({ key: "student_card" }),
-    );
-    expect(res.status).toBe(400);
+    expect((await PATCH(req({}), key)).status).toBe(400);
   });
 
-  it("未登记的功能 404", async () => {
-    vi.mocked(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.admin) as never);
+  it("404 未登记的功能", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
     vi.mocked(flags.updateFeatureFlag).mockRejectedValue(new Error("FEATURE_NOT_FOUND"));
     const { PATCH } = await import("@/app/api/admin/features/[key]/route");
-    const res = await PATCH(
-      buildJsonRequest("/api/admin/features/nope", "PATCH", { paused: true }),
-      makeRouteContext({ key: "nope" }),
-    );
-    expect(res.status).toBe(404);
+    expect((await PATCH(req({ paused: true }), makeRouteContext({ key: "nope" }))).status).toBe(404);
   });
 
-  it("管理员修改，操作人取自登录态", async () => {
-    vi.mocked(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.admin) as never);
+  it("200 管理员修改，操作人取自登录态", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
     vi.mocked(flags.updateFeatureFlag).mockResolvedValue({ key: "student_card", rollout: "all", paused: false });
     const { PATCH } = await import("@/app/api/admin/features/[key]/route");
-    const res = await PATCH(
-      buildJsonRequest("/api/admin/features/student_card", "PATCH", { rollout: "all" }),
-      makeRouteContext({ key: "student_card" }),
-    );
-    expect(res.status).toBe(200);
+    expect((await PATCH(req({ rollout: "all" }), key)).status).toBe(200);
     expect(flags.updateFeatureFlag).toHaveBeenCalledWith("student_card", { rollout: "all" }, fixtureUsers.admin.id);
   });
 });
 
 describe("POST /api/admin/features/[key]/grants", () => {
-  it("邮箱格式不对 400", async () => {
-    vi.mocked(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.admin) as never);
+  const req = (body: unknown) => buildJsonRequest("/api/admin/features/student_card/grants", "POST", body);
+
+  it("401 未登录", async () => {
+    vi.mocked(requireRole).mockResolvedValue(unauth());
     const { POST } = await import("@/app/api/admin/features/[key]/grants/route");
-    const res = await POST(
-      buildJsonRequest("/api/admin/features/student_card/grants", "POST", { email: "not-an-email" }),
-      makeRouteContext({ key: "student_card" }),
-    );
-    expect(res.status).toBe(400);
+    expect((await POST(req({ email: "a@b.cn" }), key)).status).toBe(401);
   });
 
-  it("找不到账号 404", async () => {
-    vi.mocked(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.admin) as never);
+  it("403 非管理员", async () => {
+    vi.mocked(requireRole).mockResolvedValue(forbidden());
+    const { POST } = await import("@/app/api/admin/features/[key]/grants/route");
+    expect((await POST(req({ email: "a@b.cn" }), key)).status).toBe(403);
+    expect(flags.grantFeatureByEmail).not.toHaveBeenCalled();
+  });
+
+  it("400 邮箱格式不对", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
+    const { POST } = await import("@/app/api/admin/features/[key]/grants/route");
+    expect((await POST(req({ email: "not-an-email" }), key)).status).toBe(400);
+  });
+
+  it("404 找不到账号", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
     vi.mocked(flags.grantFeatureByEmail).mockRejectedValue(new Error("USER_NOT_FOUND"));
     const { POST } = await import("@/app/api/admin/features/[key]/grants/route");
-    const res = await POST(
-      buildJsonRequest("/api/admin/features/student_card/grants", "POST", { email: "a@b.cn" }),
-      makeRouteContext({ key: "student_card" }),
+    expect((await POST(req({ email: "a@b.cn" }), key)).status).toBe(404);
+  });
+
+  it("200 管理员加人", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
+    vi.mocked(flags.grantFeatureByEmail).mockResolvedValue({
+      id: fixtureUsers.teacher1.id,
+      name: "王教授",
+      email: fixtureUsers.teacher1.email,
+      role: "teacher",
+      rollout: "users",
+    } as never);
+    const { POST } = await import("@/app/api/admin/features/[key]/grants/route");
+    const res = await POST(req({ email: fixtureUsers.teacher1.email, note: "提出者" }), key);
+    expect(res.status).toBe(200);
+    expect(flags.grantFeatureByEmail).toHaveBeenCalledWith(
+      "student_card",
+      fixtureUsers.teacher1.email,
+      fixtureUsers.admin.id,
+      "提出者",
     );
-    expect(res.status).toBe(404);
+  });
+});
+
+describe("DELETE /api/admin/features/[key]/grants/[userId]", () => {
+  const req = () =>
+    buildJsonRequest(`/api/admin/features/student_card/grants/${fixtureUsers.teacher1.id}`, "DELETE");
+
+  it("401 未登录", async () => {
+    vi.mocked(requireRole).mockResolvedValue(unauth());
+    const { DELETE } = await import("@/app/api/admin/features/[key]/grants/[userId]/route");
+    expect((await DELETE(req(), grantCtx)).status).toBe(401);
+  });
+
+  it("403 非管理员", async () => {
+    vi.mocked(requireRole).mockResolvedValue(forbidden());
+    const { DELETE } = await import("@/app/api/admin/features/[key]/grants/[userId]/route");
+    expect((await DELETE(req(), grantCtx)).status).toBe(403);
+    expect(flags.revokeFeatureGrant).not.toHaveBeenCalled();
+  });
+
+  it("404 名单里没有这个人", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
+    vi.mocked(flags.revokeFeatureGrant).mockRejectedValue(new Error("GRANT_NOT_FOUND"));
+    const { DELETE } = await import("@/app/api/admin/features/[key]/grants/[userId]/route");
+    expect((await DELETE(req(), grantCtx)).status).toBe(404);
+  });
+
+  it("200 管理员移除", async () => {
+    vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
+    vi.mocked(flags.revokeFeatureGrant).mockResolvedValue(undefined);
+    const { DELETE } = await import("@/app/api/admin/features/[key]/grants/[userId]/route");
+    expect((await DELETE(req(), grantCtx)).status).toBe(200);
+    expect(flags.revokeFeatureGrant).toHaveBeenCalledWith(
+      "student_card",
+      fixtureUsers.teacher1.id,
+      fixtureUsers.admin.id,
+    );
   });
 });

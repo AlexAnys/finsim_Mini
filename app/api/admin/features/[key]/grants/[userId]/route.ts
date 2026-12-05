@@ -15,6 +15,7 @@ export async function DELETE(
     return success({ key, userId });
   } catch (err) {
     if (err instanceof Error && err.message === "FEATURE_NOT_FOUND") return notFound("没有这个试做功能");
+    if (err instanceof Error && err.message === "GRANT_NOT_FOUND") return notFound("名单里没有这个人");
     return handleServiceError(err);
   }
 }
