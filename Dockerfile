@@ -10,8 +10,8 @@ RUN npm ci
 # === builder stage: build the Next.js app ===
 FROM base AS builder
 WORKDIR /app
-ARG APP_GIT_SHA=development
-ENV APP_GIT_SHA=$APP_GIT_SHA
+# No commit SHA in the image: compose injects APP_GIT_SHA at runtime, so an identical
+# tree reuses the staging-built layers instead of rebuilding for production.
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate
@@ -23,8 +23,6 @@ RUN npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM base AS runner
 WORKDIR /app
-ARG APP_GIT_SHA=development
-ENV APP_GIT_SHA=$APP_GIT_SHA
 ENV NODE_ENV=production
 # The deploy target is in mainland China; the default Alpine CDN can stall long
 # enough to hit the GitHub Actions timeout while installing OCR runtime deps.

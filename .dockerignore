@@ -21,6 +21,8 @@ coverage
 Thumbs.db
 
 # === Project meta / docs (not needed at runtime) ===
+# Per-release manifest written by prepare-release.py (carries the commit SHA)
+.release.json
 *.md
 .claude
 .harness

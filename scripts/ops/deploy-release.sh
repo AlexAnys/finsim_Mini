@@ -22,17 +22,10 @@ flock -w 3600 9
 RELEASE="$(python3 "$SCRIPT_DIR/prepare-release.py" "$ROOT" "$ARCHIVE" "$SHA")"
 CANDIDATE="$ROOT/.candidate-$SHA.env"
 python3 "$SCRIPT_DIR/sync-env.py" "$ROOT/.env" "$CANDIDATE" "$ROOT" "$SHA" "$ENVIRONMENT" --policy "$RELEASE/lib/ai/text-model-policy.json"
-# User-authorized text/grading migration may proceed only after real Flash + Pro generation.
-if ! python3 "$SCRIPT_DIR/probe-deepseek.py" "$CANDIDATE" --output "$ROOT/.deepseek-probe-$SHA.json"; then
-  rm -f "$CANDIDATE"
-  echo 'DeepSeek real completion preflight failed; active config and database unchanged.' >&2
-  exit 1
-fi
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 HISTORY="$ROOT/deployment-history/$STAMP"
 mkdir -p "$HISTORY"
 chmod 700 "$ROOT/deployment-history" "$HISTORY"
-mv "$ROOT/.deepseek-probe-$SHA.json" "$HISTORY/deepseek-probe.json"
 cp -p "$ROOT/.env" "$HISTORY/runtime.env"
 if [[ -f "$ROOT/$COMPOSE" ]]; then cp -L "$ROOT/$COMPOSE" "$HISTORY/compose.yml"; fi
 OLD_CURRENT="$(readlink "$ROOT/current" 2>/dev/null || true)"
@@ -43,10 +36,6 @@ rollback() {
   result=$?
   if [[ "$SUCCESS" != true ]]; then
     echo 'Deployment failed; preserving database/uploads and restoring prior app configuration.' >&2
-    if [[ -f "$HISTORY/settings-migration-receipt.json" ]]; then
-      # CAS restore only this migration's unchanged settings; never undo schema/student data.
-      compose run --rm -T --no-deps --user root -v "$HISTORY:/private-migration" --entrypoint node "$APP" scripts/ops/migrate-text-ai-settings.mjs --restore-receipt /private-migration/settings-migration-receipt.json > "$HISTORY/settings-restore-result.json" || echo 'Settings CAS restore needs operator inspection.' >&2
-    fi
     if [[ "$PROMOTED" == true ]]; then
       cp -p "$HISTORY/runtime.env" "$ROOT/.env"
       if [[ -n "$OLD_CURRENT" ]]; then
@@ -78,13 +67,9 @@ for attempt in {1..30}; do
   sleep 2
 done
 [[ "$DB_READY" == true ]] || { echo 'database did not become ready before backup' >&2; exit 1; }
-cp "$HISTORY/deepseek-probe.json" "$HISTORY/deepseek-probe-prebuild.json"
-python3 "$SCRIPT_DIR/probe-deepseek.py" "$CANDIDATE" --output "$HISTORY/deepseek-probe.json" --reuse-if-fresh 300
 # A verified full backup is required before the new code can apply migrations.
 FINSIM_BACKUP_SOURCE="$RELEASE" bash "$SCRIPT_DIR/backup.sh" "$ROOT" "$ENVIRONMENT" "$CANDIDATE" > "$HISTORY/backup-path"
 compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
-python3 "$SCRIPT_DIR/probe-deepseek.py" "$CANDIDATE" --output "$HISTORY/deepseek-probe.json" --reuse-if-fresh 300
-compose run --rm -T --no-deps --user root -v "$HISTORY:/private-migration" --entrypoint node "$APP" scripts/ops/migrate-text-ai-settings.mjs --apply --backup-dir /private-migration --receipt-path /private-migration/settings-migration-receipt.json --probe-result /private-migration/deepseek-probe.json > "$HISTORY/settings-migration-result.json"
 # Preserve root entry points used by the existing external health guard.
 # Arm rollback before the first mutation, including partial promotion failures.
 PROMOTED=true
