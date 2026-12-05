@@ -55,11 +55,16 @@ rollback() {
 }
 trap rollback EXIT
 compose config --quiet
+# One image build at a time on this 4 GB host: a staging and a production build running
+# together exhausted memory on 2026-12-05 and left the proxy container crash-looping.
+mkdir -p /run/lock && exec 8>/run/lock/finsim-build.lock
+flock -w 3600 8
 # Shared staging needs memory released during builds; production keeps serving.
 if [[ "$ENVIRONMENT" == staging && -f "$ROOT/$COMPOSE" ]]; then
   docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f "$ROOT/$COMPOSE" -p "$PROJECT" stop "$APP"
 fi
 FINSIM_BUILD_CONTEXT="$RELEASE" compose build "$APP"
+flock -u 8
 compose up -d "$DB"
 DB_READY=false
 for attempt in {1..30}; do
