@@ -1,8 +1,7 @@
 name: Server health snapshot (temporary, read-only)
 
-# One-off: recreate the crash-looping finsim-caddy container (approved by the owner). Runs only on
-# pushes to its own branch; never merged. Prints nothing secret: no env, no compose config, no production app logs,
-# process names without arguments. This repository's Actions logs are public.
+# Temporary diagnostics; runs only on pushes to its own branch and is never merged.
+# Prints nothing secret. This repository's Actions logs are public.
 
 on:
   push:
@@ -14,26 +13,34 @@ permissions:
 jobs:
   server:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
-      - name: Runner CPU reference
-        run: time python3 -c 'print(sum(i*i for i in range(3000000)))'
-
-      - name: Collect read-only metrics on the server
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          command_timeout: 8m
-          script: |
-            set +e
-            s() { echo; echo "===== $1"; }
-            D() { timeout 60 docker "$@"; }
-            t() { curl -s -o /dev/null -m 15 "$@" -w "code=%{http_code} total=%{time_total}s\n"; }
-            s 'now'; date; D inspect finsim-caddy -f 'id={{slice .Id 0 12}} status={{.State.Status}} restarts={{.RestartCount}} started={{.State.StartedAt}}'
-            s 'caddy processes and their container'
-            for pid in $(pgrep -x caddy); do echo "pid=$pid etime=$(ps -o etime= -p $pid) cg=$(grep -m1 -oE 'docker/[0-9a-f]{12}' /proc/$pid/cgroup)"; done
-            s 'events last 12 min'; D events --since 12m --until 0s --filter container=finsim-caddy --format '{{.Time}} {{.Action}} {{index .Actor.Attributes "exitCode"}}' | grep -vE 'mount|exec_' | tail -10
-            s 'sites x3'; for i in 1 2 3; do for h in finsim.anlanai.cn staging.finsim.anlanai.cn; do echo -n "$h "; t --resolve "$h:443:127.0.0.1" "https://$h/login"; done; sleep 5; done
-            s 'guard log since repair'; awk '$1 >= "2026-12-05T08:39"' /opt/finsim-health-guard/health-guard.log | tail -10
+      - name: Ports, memory and cross-border throughput (nothing written on the server)
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          set +e
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=60 -o ServerAliveInterval=15)
+          ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" '
+            echo "== listening ports 3000-3099, 5000-5099"; ss -ltn | awk "{print \$4}" | grep -oE ":(30[0-9][0-9]|50[0-9][0-9])$" | sort -u | tr "\n" " "; echo
+            echo "== memory"; free -m | head -3
+            echo "== caddy"; docker inspect finsim-caddy -f "status={{.State.Status}} restarts={{.RestartCount}} started={{.State.StartedAt}}"
+            echo "== docker compose version"; docker compose version
+            echo "== registry image present?"; docker images --format "{{.Repository}}:{{.Tag}}" | grep -E "^registry" || echo none
+            echo "== disk"; df -h / | tail -1'
+          echo "== upload throughput runner -> server (32 MB of random data, discarded on arrival)"
+          head -c 33554432 /dev/urandom > /tmp/blob
+          start=$(date +%s.%N)
+          timeout 300 ssh "${o[@]}" -o Compression=no "$SERVER_USER@$SERVER_HOST" 'cat > /dev/null' < /tmp/blob; rc=$?
+          end=$(date +%s.%N)
+          python3 -c "d=$end-$start; print('rc=$rc seconds=%.1f MB/s=%.2f' % (d, 32/d))"
+          echo "== download throughput server -> runner (16 MB)"
+          start=$(date +%s.%N)
+          timeout 300 ssh "${o[@]}" -o Compression=no "$SERVER_USER@$SERVER_HOST" 'head -c 16777216 /dev/urandom' > /dev/null; rc=$?
+          end=$(date +%s.%N)
+          python3 -c "d=$end-$start; print('rc=$rc seconds=%.1f MB/s=%.2f' % (d, 16/d))"
+          rm -f ~/.ssh/k /tmp/blob
