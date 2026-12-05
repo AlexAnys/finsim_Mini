@@ -704,7 +704,7 @@ export function SimulationRunner({
             strictnessLevel: strictnessLevel || "MODERATE",
             transcript: messages.map(m => ({ role: m.role, text: m.text })),
             rubric: scoringCriteria.map(c => ({
-              id: c.id, name: c.label, description: c.description, maxPoints: c.maxScore,
+              id: c.id, name: c.label, description: c.description ?? undefined, maxPoints: c.maxScore,
             })),
             assets:
               allocations.length > 0

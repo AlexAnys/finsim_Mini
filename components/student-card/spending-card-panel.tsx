@@ -54,19 +54,20 @@ export function SpendingCardPanel({
       className={`w-full shrink-0 flex-col md:w-[400px] lg:w-[440px] ${className ?? "flex"}`}
       style={{ background: "var(--fs-surface)", borderLeft: "1px solid var(--fs-line)" }}
     >
-      <div className="flex items-start justify-between gap-3 px-[18px] py-3.5" style={{ borderBottom: "2px solid var(--fs-primary)" }}>
-        <div className="min-w-0">
-          <div className="text-[16px] font-bold" style={{ color: "var(--fs-primary)" }}>
+      {/* 状态放在标题旁边：右上角会被页面的「反馈」悬浮按钮挡住 */}
+      <div className="px-[18px] py-3.5" style={{ borderBottom: "2px solid var(--fs-primary)" }}>
+        <div className="flex items-center gap-2.5">
+          <span className="text-[16px] font-bold" style={{ color: "var(--fs-primary)" }}>
             消费优化卡
-          </div>
-          <p className="m-0 mt-0.5 text-[11.5px]" style={{ color: "var(--fs-ink-4)" }}>
-            客户：{clientName} · 边聊边填，填完发给{clientName}确认
-          </p>
+          </span>
+          <CardStatusChip status={answer.status} />
         </div>
-        <CardStatusChip status={answer.status} />
+        <p className="m-0 mt-0.5 text-[11.5px]" style={{ color: "var(--fs-ink-4)" }}>
+          客户：{clientName} · 边聊边填，填完发给{clientName}确认
+        </p>
       </div>
 
-      <div className="flex-1 space-y-3 overflow-y-auto px-[18px] py-3.5">
+      <div className="flex-1 space-y-3 overflow-y-auto px-[18px] pb-20 pt-3.5">
         <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-md px-3 py-2 text-[12px]" style={{ background: "var(--fs-bg-alt)", color: "var(--fs-ink-3)" }}>
           <span>月收入 {formatMoney(config.monthlyIncome)} 元</span>
           <span>原月支出 {formatMoney(config.monthlyExpense)} 元</span>
@@ -81,25 +82,28 @@ export function SpendingCardPanel({
             mark?.status === "linked" ? `引自第 ${mark.messageIndex} 句` : mark?.status === "found" ? `在第 ${mark.messageIndex} 句找到` : mark?.status === "not_found" ? "自己输入的" : "";
           return (
             <div key={i} className="overflow-hidden rounded-lg border" style={{ borderColor: "var(--fs-line)" }}>
-              <div className="flex flex-wrap items-center gap-2 px-3 py-2" style={{ background: "var(--fs-primary-soft)" }}>
-                <span className="text-[13px] font-bold" style={{ color: "var(--fs-primary)" }}>
-                  {no}
-                </span>
-                <input
-                  aria-label={`第 ${no} 笔要优化的消费`}
-                  value={it.category}
-                  maxLength={40}
-                  disabled={disabled}
-                  placeholder="要优化的消费"
-                  onChange={(e) => setItem(i, { category: e.target.value })}
-                  className={`${inputCls} min-w-0 flex-1 font-semibold`}
-                />
-                <span className="flex items-center gap-1 text-[12.5px]" style={{ color: "var(--fs-primary)" }}>
-                  <input aria-label={`第 ${no} 笔原来每月金额`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.original} placeholder="原" onChange={(e) => setItem(i, { original: e.target.value })} className={`${inputCls} w-[64px] text-right tabular-nums`} />
+              <div className="space-y-2 px-3 py-2.5" style={{ background: "var(--fs-primary-soft)" }}>
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] font-bold" style={{ color: "var(--fs-primary)" }}>
+                    {no}
+                  </span>
+                  <input
+                    aria-label={`第 ${no} 笔要优化的消费`}
+                    value={it.category}
+                    maxLength={40}
+                    disabled={disabled}
+                    placeholder="要优化的消费，例如：服饰鞋包"
+                    onChange={(e) => setItem(i, { category: e.target.value })}
+                    className={`${inputCls} min-w-0 flex-1 font-semibold`}
+                  />
+                </div>
+                <span className="flex flex-wrap items-center gap-1 pl-6 text-[12.5px]" style={{ color: "var(--fs-primary)" }}>
+                  <span>每月</span>
+                  <input aria-label={`第 ${no} 笔原来每月金额`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.original} placeholder="原金额" onChange={(e) => setItem(i, { original: e.target.value })} className={`${inputCls} w-[72px] text-right tabular-nums`} />
                   <span aria-hidden="true">→</span>
-                  <input aria-label={`第 ${no} 笔调整后每月金额`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.adjusted} placeholder="调整后" onChange={(e) => setItem(i, { adjusted: e.target.value })} className={`${inputCls} w-[64px] text-right tabular-nums`} />
-                  <span>元 省</span>
-                  <input aria-label={`第 ${no} 笔每月省多少`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.saved} placeholder="__" onChange={(e) => setItem(i, { saved: e.target.value })} className={`${inputCls} w-[56px] text-right tabular-nums`} />
+                  <input aria-label={`第 ${no} 笔调整后每月金额`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.adjusted} placeholder="调整后" onChange={(e) => setItem(i, { adjusted: e.target.value })} className={`${inputCls} w-[72px] text-right tabular-nums`} />
+                  <span>元，省</span>
+                  <input aria-label={`第 ${no} 笔每月省多少`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.saved} placeholder="__" onChange={(e) => setItem(i, { saved: e.target.value })} className={`${inputCls} w-[64px] text-right tabular-nums`} />
                   <span>元</span>
                 </span>
               </div>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cardProblemSummary } from "@/components/student-card/spending-card-review";
 import {
   checkQuote,
   checkSpendingCard,
@@ -182,5 +183,19 @@ describe("消费优化卡 · 发给客户的文字", () => {
   it("没填的格子写（没填）", () => {
     const text = renderCardForClient(config, emptySpendingAnswer(config));
     expect(text).toContain("→ （没填） 元");
+  });
+});
+
+describe("消费优化卡 · 批改页的一句话问题摘要", () => {
+  it("全填且都对：计算和原话都已核对", () => {
+    const check = checkSpendingCard(config, answer(), transcript);
+    expect(check.wrongCount).toBe(0);
+    expect(cardProblemSummary(check)).toBe("计算和原话都已核对");
+  });
+
+  it("空卡不能说成都已核对：数出没填的格子", () => {
+    const check = checkSpendingCard(config, emptySpendingAnswer(config), transcript);
+    // 2 笔各 1 个「省多少」+ 1 句原话，汇总 4 格
+    expect(cardProblemSummary(check)).toBe("8 处没填");
   });
 });

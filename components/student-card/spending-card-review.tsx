@@ -77,10 +77,18 @@ function QuoteMarkLine({ mark, clientName }: { mark: QuoteMark; clientName: stri
   return <span className="text-[11.5px] text-ink-5">学生没填</span>;
 }
 
+/** 没填的数字格和原话格（动机、做法是文字，不计入） */
+function blankCount(check: SpendingCardCheck): number {
+  const nums = [...check.items.map((x) => x.saved), ...Object.values(check.summary)];
+  return nums.filter((m) => m.status === "empty").length + check.items.filter((x) => x.quote.status === "empty").length;
+}
+
 export function cardProblemSummary(check: SpendingCardCheck): string {
   const parts: string[] = [];
   if (check.wrongCount > 0) parts.push(`${check.wrongCount} 处计算不对`);
   if (check.quoteMissingCount > 0) parts.push(`${check.quoteMissingCount} 句原话在对话里找不到`);
+  const blank = blankCount(check);
+  if (blank > 0) parts.push(`${blank} 处没填`);
   return parts.length > 0 ? parts.join(" · ") : "计算和原话都已核对";
 }
 
@@ -96,7 +104,7 @@ export function SpendingCardReview({
   studentName?: string;
 }) {
   const clientName = config.clientName || "客户";
-  const problems = check.wrongCount + check.quoteMissingCount;
+  const problems = check.wrongCount + check.quoteMissingCount + blankCount(check);
   const sums: Array<{ key: keyof SpendingCardCheck["summary"]; label: string; unit: string }> = [
     { key: "saved", label: "每月节省", unit: "元" },
     { key: "surplus", label: "月结余", unit: "元" },
