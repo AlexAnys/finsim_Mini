@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { spendingCardAnswerSchema } from "@/lib/student-card/spending";
 
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
 
@@ -126,6 +127,8 @@ export const createSimulationSubmissionSchema = z.object({
   taskVersion: z.number().int().min(1).optional(),
   transcript: z.array(transcriptMessageSchema).max(120),
   assets: assetAllocationSchema.optional(),
+  /** 学生作答卡填写内容；任务没启用卡片时服务端忽略 */
+  studentCard: spendingCardAnswerSchema.optional(),
 });
 
 // 创建提交 - 测验

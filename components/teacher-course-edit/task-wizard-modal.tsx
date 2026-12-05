@@ -39,6 +39,13 @@ import { WizardStepper } from "@/components/task-wizard/wizard-stepper";
 import { WizardStepType } from "@/components/task-wizard/wizard-step-type";
 import { WizardStepBasic } from "@/components/task-wizard/wizard-step-basic";
 import { WizardStepSim } from "@/components/task-wizard/wizard-step-sim";
+import {
+  StudentCardWizardSection,
+  emptyStudentCardForm,
+  toSpendingCardConfig,
+  type StudentCardForm,
+} from "@/components/student-card/student-card-wizard-section";
+import { useFeature } from "@/lib/hooks/use-feature";
 import { WizardStepQuiz } from "@/components/task-wizard/wizard-step-quiz";
 import { WizardStepSubjective } from "@/components/task-wizard/wizard-step-subjective";
 import { WizardStepReview } from "@/components/task-wizard/wizard-step-review";
@@ -326,6 +333,9 @@ export function TaskWizardModal({
 }: WizardModalProps) {
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<FormData>(() => makeInitialForm());
+  // 学生作答卡（试做功能）：只有开关对这位老师打开时显示
+  const studentCardFeature = useFeature("student_card");
+  const [studentCardForm, setStudentCardForm] = useState<StudentCardForm>(emptyStudentCardForm);
   const [submitting, setSubmitting] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [contextGenerating, setContextGenerating] = useState(false);
@@ -421,6 +431,7 @@ export function TaskWizardModal({
   function resetState() {
     setStep(0);
     setForm(makeInitialForm());
+    setStudentCardForm(emptyStudentCardForm());
     setErrors({});
     setSubmitting(false);
     setSavingDraft(false);
@@ -912,6 +923,8 @@ export function TaskWizardModal({
     if (form.taskType === "simulation") {
       if (!form.scenario.trim()) errs.scenario = "请输入场景描述";
       if (!form.openingLine.trim()) errs.openingLine = "请输入开场白";
+      const cardError = studentCardFeature ? toSpendingCardConfig(studentCardForm).error : undefined;
+      if (cardError) errs.studentCard = cardError;
     } else if (form.taskType === "quiz") {
       if (form.questions.length === 0) errs.questions = "请至少添加一道题目";
       form.questions.forEach((q, i) => {
@@ -1000,6 +1013,9 @@ export function TaskWizardModal({
             form.requirements.filter((r) => r.trim()).join("\n") || undefined,
           strictnessLevel: "MODERATE",
           systemPrompt,
+          ...(studentCardFeature && toSpendingCardConfig(studentCardForm).config
+            ? { studentCard: toSpendingCardConfig(studentCardForm).config }
+            : {}),
         };
         const validCriteria = form.scoringCriteria.filter((c) => c.name.trim());
         if (validCriteria.length > 0) {
@@ -1297,6 +1313,13 @@ export function TaskWizardModal({
                 onSimConstraints={(v) => updateForm("simConstraints", v)}
                 onGenerateFromContext={handleGenerateFromContext}
                 contextGenerating={contextGenerating}
+              />
+            )}
+            {step === 2 && form.taskType === "simulation" && studentCardFeature && (
+              <StudentCardWizardSection
+                value={studentCardForm}
+                onChange={setStudentCardForm}
+                error={errors.studentCard}
               />
             )}
             {step === 2 && form.taskType === "quiz" && (

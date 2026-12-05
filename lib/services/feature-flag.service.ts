@@ -94,6 +94,15 @@ export async function listEnabledFeatures(userId: string): Promise<string[]> {
   return enabled;
 }
 
+/** 正被紧急停用的试做功能（学生端据此收起已发布任务里的试做部分）。 */
+export async function listPausedFeatures(): Promise<string[]> {
+  const paused: string[] = [];
+  for (const def of FEATURES) {
+    if (await isFeaturePaused(def.key)) paused.push(def.key);
+  }
+  return paused;
+}
+
 // ---------- 管理员 ----------
 
 export interface FeatureGrantView {

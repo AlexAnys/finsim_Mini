@@ -14,6 +14,7 @@ import { buildJsonRequest, makeRouteContext } from "../_fixtures/requests";
 vi.mock("@/lib/auth/guards", () => ({ requireAuth: vi.fn(), requireRole: vi.fn() }));
 vi.mock("@/lib/services/feature-flag.service", () => ({
   listEnabledFeatures: vi.fn(),
+  listPausedFeatures: vi.fn(),
   listFeaturesForAdmin: vi.fn(),
   updateFeatureFlag: vi.fn(),
   grantFeatureByEmail: vi.fn(),
@@ -43,13 +44,24 @@ describe("GET /api/features", () => {
     expect((await GET()).status).toBe(401);
   });
 
-  it("200 返回当前用户能看到的功能", async () => {
+  it("200 返回当前用户能看到的功能和紧急停用的功能", async () => {
     vi.mocked(requireAuth).mockResolvedValue(as(fixtureUsers.teacher1));
     vi.mocked(flags.listEnabledFeatures).mockResolvedValue(["student_card"]);
+    vi.mocked(flags.listPausedFeatures).mockResolvedValue([]);
     const { GET } = await import("@/app/api/features/route");
     const res = await GET();
-    expect(await res.json()).toEqual({ success: true, data: { enabled: ["student_card"] } });
+    expect(await res.json()).toEqual({ success: true, data: { enabled: ["student_card"], paused: [] } });
     expect(flags.listEnabledFeatures).toHaveBeenCalledWith(fixtureUsers.teacher1.id);
+  });
+});
+
+describe("GET /api/features · 学生", () => {
+  it("200 学生看不到试做入口，但能知道哪些功能被紧急停用", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(as(fixtureUsers.studentA1));
+    vi.mocked(flags.listEnabledFeatures).mockResolvedValue([]);
+    vi.mocked(flags.listPausedFeatures).mockResolvedValue(["student_card"]);
+    const { GET } = await import("@/app/api/features/route");
+    expect(await (await GET()).json()).toEqual({ success: true, data: { enabled: [], paused: ["student_card"] } });
   });
 });
 

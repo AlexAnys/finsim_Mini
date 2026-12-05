@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetFeatureCache, subscribeFeatures } from "@/lib/hooks/use-feature";
 
-function respond(enabled: string[]) {
-  return Promise.resolve({ json: () => Promise.resolve({ success: true, data: { enabled } }) });
+function respond(enabled: string[], paused: string[] = []) {
+  return Promise.resolve({ json: () => Promise.resolve({ success: true, data: { enabled, paused } }) });
 }
 
 describe("subscribeFeatures：页面开着时开关变化 1 分钟内生效", () => {
@@ -25,7 +25,7 @@ describe("subscribeFeatures：页面开着时开关变化 1 分钟内生效", ()
     fetchMock.mockImplementationOnce(() => respond(["student_card"]));
     fetchMock.mockImplementationOnce(() => respond([]));
     const seen: boolean[] = [];
-    const stop = subscribeFeatures((set) => seen.push(set.has("student_card")));
+    const stop = subscribeFeatures((s) => seen.push(s.enabled.has("student_card")));
 
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -34,6 +34,15 @@ describe("subscribeFeatures：页面开着时开关变化 1 分钟内生效", ()
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(seen).toEqual([true, false]);
+    stop();
+  });
+
+  it("同时带回紧急停用的功能", async () => {
+    fetchMock.mockImplementationOnce(() => respond([], ["student_card"]));
+    const seen: boolean[] = [];
+    const stop = subscribeFeatures((s) => seen.push(s.paused.has("student_card")));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(seen).toEqual([true]);
     stop();
   });
 
@@ -53,7 +62,7 @@ describe("subscribeFeatures：页面开着时开关变化 1 分钟内生效", ()
     fetchMock.mockImplementationOnce(() => respond(["student_card"]));
     fetchMock.mockImplementationOnce(() => Promise.reject(new Error("offline")));
     const seen: boolean[] = [];
-    const stop = subscribeFeatures((set) => seen.push(set.has("student_card")));
+    const stop = subscribeFeatures((s) => seen.push(s.enabled.has("student_card")));
     await vi.advanceTimersByTimeAsync(120_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(seen).toEqual([true]);

@@ -61,6 +61,27 @@ describe("simulation-chat prompt builder (PR-1 E)", () => {
     expect(r.userPrompt).toMatchSnapshot();
   });
 
+  it("card_submission → systemPrompt 加作答卡确认段和 card_verdict 字段", () => {
+    const r = buildSimulationChatPrompt({ ...baseOpts, messageType: "card_submission", cardText: "消费优化卡（理财经理请你确认）:\n01 服饰鞋包：每月 1100 元 → 500 元（省 600 元）" });
+    expect(r.systemPrompt).toContain("【本轮交互类型 · 作答卡确认】");
+    expect(r.systemPrompt).toContain(`"deviated_dimensions": [],\n  "card_verdict": "confirmed"\n}`);
+    expect(r.systemPrompt).toMatchSnapshot();
+  });
+
+  it("card_submission → userPrompt 带卡片文字", () => {
+    const r = buildSimulationChatPrompt({ ...baseOpts, messageType: "card_submission", cardText: "消费优化卡（理财经理请你确认）:\n01 服饰鞋包" });
+    expect(r.userPrompt).toContain("01 服饰鞋包");
+    expect(r.userPrompt).toMatchSnapshot();
+  });
+
+  it("非卡片交互不出现作答卡内容", () => {
+    for (const messageType of ["user_message", "config_submission"] as const) {
+      const r = buildSimulationChatPrompt({ ...baseOpts, messageType, allocations: [] });
+      expect(r.systemPrompt).not.toContain("card_verdict");
+      expect(r.systemPrompt).not.toContain("作答卡");
+    }
+  });
+
   it("teacher-overridden systemPrompt replaces {scenario}", () => {
     const r = buildSimulationChatPrompt({
       ...baseOpts,

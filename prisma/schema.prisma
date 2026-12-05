@@ -400,6 +400,8 @@ model SimulationConfig {
   evaluatorPersona      String?         @db.Text
   strictnessLevel       StrictnessLevel @default(MODERATE)
   systemPrompt          String?         @db.Text
+  /// 学生作答卡设置（lib/student-card/），为空即不启用；随 taskSnapshot 冻结
+  studentCard           Json?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
 
@@ -615,6 +617,8 @@ model SimulationSubmission {
   assets       Json?
   evaluation   Json?
   conceptTags  String[] @default([])
+  /// 学生交的作答卡：设置、填写内容、服务端核对结果
+  studentCard  Json?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

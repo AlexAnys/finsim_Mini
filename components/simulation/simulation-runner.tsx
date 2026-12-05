@@ -36,6 +36,10 @@ interface AllocationSnapshot {
 }
 import { EvaluationView } from "./evaluation-view";
 import { StudyBuddyPanel } from "./study-buddy-panel";
+import { SpendingCardPanel, MAX_CARD_SENDS } from "@/components/student-card/spending-card-panel";
+import { useSpendingCardDraft } from "@/components/student-card/use-spending-card-draft";
+import { useFeaturePaused, reportUsage } from "@/lib/hooks/use-feature";
+import { checkQuote, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 // ---------- Types ----------
 
@@ -58,6 +62,8 @@ interface SimulationTaskConfig {
   allocationSections?: AllocationSection[];
   requirements?: string[];
   maxSubmissions?: number;
+  /** 学生作答卡（试做功能 student_card）；没有就是原来的资产配置右栏 */
+  studentCard?: SpendingCardConfig | null;
 }
 
 interface SimulationRunnerProps {
@@ -269,6 +275,14 @@ export function SimulationRunner({
   const [submitted, setSubmitted] = useState(false);
   const [gradingJob, setGradingJob] = useState<AsyncJobSnapshot | null>(null);
 
+  // 学生作答卡：任务配置了卡片就显示；功能被紧急停用时收起（已填内容仍保留并随提交带上）
+  const cardConfig = taskConfig.studentCard ?? null;
+  const cardPaused = useFeaturePaused("student_card");
+  const card = useSpendingCardDraft(cardConfig, `${buildDraftKey(userId, isPreview ?? false, taskInstanceId)}:card`);
+  const showCard = !!cardConfig && !!card.answer && cardPaused !== true;
+  const cardClientName = cardConfig?.clientName || "客户";
+  const cardQuoteMarks = card.answer ? card.answer.items.map((it) => checkQuote(it, messages)) : [];
+
   // Auto-send opening line
   useEffect(() => {
     if (messages.length === 0 && openingLine) {
@@ -391,7 +405,7 @@ export function SimulationRunner({
     body: Record<string, unknown>;
     aiMsgId: string;
     onError: (msg: string) => void;
-    onMeta?: () => void;
+    onMeta?: (data: Record<string, unknown>) => void;
   }) {
     const { body, aiMsgId, onError, onMeta } = args;
 
@@ -485,7 +499,7 @@ export function SimulationRunner({
               ),
             );
             setMood(newMood);
-            if (onMeta) onMeta();
+            if (onMeta) onMeta({ ...evt.data, reply: finalReplyText });
           } else if (evt.event === "error") {
             const msg =
               typeof evt.data?.message === "string"
@@ -611,6 +625,61 @@ export function SimulationRunner({
     );
   }
 
+  // 学生作答卡：点客户的话「引用到 0N」
+  function handleQuote(msg: TranscriptMessage, slot: number) {
+    card.edit((prev) => ({
+      ...prev,
+      items: prev.items.map((it, i) => (i === slot ? { ...it, quote: msg.text, quoteMessageId: msg.id } : it)),
+    }));
+    reportUsage("student_card", "quote", { targetType: "TaskInstance", targetId: taskInstanceId });
+  }
+
+  // 学生作答卡：把卡片发给客户确认，客户在对话里表态，表态记进「客户意见」
+  async function handleSendCard() {
+    const snapshot = card.answer;
+    if (isSending || !snapshot) return;
+    if (snapshot.sends.length >= MAX_CARD_SENDS) {
+      toast.error(`最多发给${cardClientName} ${MAX_CARD_SENDS} 次`);
+      return;
+    }
+    setIsSending(true);
+    card.setAnswer((prev) => ({ ...prev, status: "pending" }));
+    const loadingToastId = toast.loading(`${cardClientName}正在看你的卡片...`);
+    const aiMsgId = generateId();
+    await streamChatTurn({
+      body: {
+        taskId,
+        taskInstanceId,
+        transcript: messages.map((m) => ({ role: m.role, text: m.text, ...(m.hint ? { hint: m.hint } : {}) })),
+        scenario,
+        openingLine,
+        systemPrompt,
+        objectives: scoringCriteria.map((c) => c.label),
+        messageType: "card_submission",
+        card: snapshot,
+      },
+      aiMsgId,
+      onError: (msg) => {
+        toast.dismiss(loadingToastId);
+        toast.error(msg || "发送失败，请重试");
+        card.setAnswer((prev) => ({ ...prev, status: snapshot.status }));
+      },
+      onMeta: (data) => {
+        const verdict = data.cardVerdict === "confirmed" || data.cardVerdict === "objection" ? data.cardVerdict : undefined;
+        const reply = typeof data.reply === "string" ? data.reply : "";
+        card.setAnswer((prev) => ({
+          ...prev,
+          status: verdict ?? "pending",
+          clientOpinion: reply || prev.clientOpinion,
+          sends: [...prev.sends, { ts: new Date().toISOString(), messageId: aiMsgId, ...(verdict ? { verdict } : {}) }],
+        }));
+        toast.dismiss(loadingToastId);
+        toast.success(`${cardClientName}已回应你的卡片`);
+      },
+    });
+    setIsSending(false);
+  }
+
   // Finish conversation — preview mode: evaluate on frontend; student mode: submit directly
   async function handleFinishConversation() {
     if (messages.filter((m) => m.role === "student").length === 0) {
@@ -674,6 +743,7 @@ export function SimulationRunner({
             allocations.length > 0
               ? { sections: allocations, snapshots }
               : undefined,
+          studentCard: cardConfig && card.answer ? card.answer : undefined,
         }),
       });
       if (!res.ok) {
@@ -682,6 +752,7 @@ export function SimulationRunner({
       }
       const data = await res.json();
       localStorage.removeItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
+      card.clear();
       // PR-SIM-1c · D1 防作弊：不再立即 router.back()，展示"已提交·分析中"页面让学生看到状态确认
       finishSubmissionRequest(userId, taskInstanceId);
       setSubmitted(true);
@@ -718,6 +789,7 @@ export function SimulationRunner({
             allocations.length > 0
               ? { sections: allocations, snapshots }
               : undefined,
+          studentCard: cardConfig && card.answer ? card.answer : undefined,
           evaluation,
         }),
       });
@@ -732,6 +804,7 @@ export function SimulationRunner({
       setSubmitted(true);
       setGradingJob(data.data?.gradingJob ?? null);
       localStorage.removeItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
+      card.clear();
       toast.success("提交成功，AI 分析中");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "提交失败，请重试");
@@ -757,6 +830,7 @@ export function SimulationRunner({
     );
     // PR-FIX-3 C2: setSnapshots([]) 间接重置计数（snapshots.length=0）
     setSnapshots([]);
+    card.reset();
     localStorage.removeItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
   }
 
@@ -796,6 +870,7 @@ export function SimulationRunner({
           isSubmitting={isSubmitting}
           submitted={submitted}
           isPreview={isPreview}
+          studentCard={isPreview && cardConfig && card.answer ? { config: cardConfig, answer: card.answer } : undefined}
         />
         <StudyBuddyPanel taskId={taskId} taskInstanceId={taskInstanceId} preview={isPreview} />
       </>
@@ -868,9 +943,23 @@ export function SimulationRunner({
           messagesEndRef={messagesEndRef}
           scenario={scenario}
           className={mobileTab === "chat" ? "flex" : "hidden md:flex"}
+          quoteSlots={showCard ? card.answer!.items.length : 0}
+          onQuote={showCard ? handleQuote : undefined}
         />
 
-        {/* Right · alloc · md+ 320px；手机端非 alloc tab 时隐藏 */}
+        {/* Right · alloc · md+ 320px；手机端非 alloc tab 时隐藏。任务配了作答卡时换成卡片 */}
+        {showCard ? (
+          <SpendingCardPanel
+            config={cardConfig!}
+            answer={card.answer!}
+            quoteMarks={cardQuoteMarks}
+            disabled={!!evaluation}
+            sending={isSending}
+            onEdit={card.edit}
+            onSend={handleSendCard}
+            className={mobileTab === "alloc" ? "flex" : "hidden md:flex"}
+          />
+        ) : (
         <SimRightPanel
           allocations={allocations}
           maxSubmissions={maxSubmissions}
@@ -882,6 +971,7 @@ export function SimulationRunner({
           onReset={handleResetAllocation}
           className={mobileTab === "alloc" ? "flex" : "hidden md:flex"}
         />
+        )}
       </div>
 
       {/* Mobile bottom tab bar — 仅 < md 显示 */}
@@ -893,7 +983,7 @@ export function SimulationRunner({
           [
             { id: "info", label: "背景" },
             { id: "chat", label: "对话" },
-            { id: "alloc", label: "配置" },
+            { id: "alloc", label: showCard ? "卡片" : "配置" },
           ] as const
         ).map((t) => (
           <button
@@ -1222,6 +1312,8 @@ function SimChat({
   messagesEndRef,
   scenario,
   className,
+  quoteSlots = 0,
+  onQuote,
 }: {
   messages: TranscriptMessage[];
   isSending: boolean;
@@ -1232,6 +1324,9 @@ function SimChat({
   messagesEndRef: React.RefObject<HTMLDivElement | null>;
   scenario: string;
   className?: string;
+  /** 学生作答卡：客户消息下显示「引用到 01 / 02」 */
+  quoteSlots?: number;
+  onQuote?: (m: TranscriptMessage, slot: number) => void;
 }) {
   const [listening, setListening] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -1426,7 +1521,7 @@ function SimChat({
             </div>
 
             {messages.map((msg) => (
-              <SimMsg key={msg.id} m={msg} />
+              <SimMsg key={msg.id} m={msg} quoteSlots={quoteSlots} onQuote={onQuote} />
             ))}
 
             {isSending && (
@@ -1546,7 +1641,15 @@ function SimChat({
   );
 }
 
-function SimMsg({ m }: { m: TranscriptMessage }) {
+function SimMsg({
+  m,
+  quoteSlots = 0,
+  onQuote,
+}: {
+  m: TranscriptMessage;
+  quoteSlots?: number;
+  onQuote?: (m: TranscriptMessage, slot: number) => void;
+}) {
   const isAI = m.role === "ai";
   const moodInfo = isAI && m.mood ? MOOD_COLORS[m.mood] : null;
   const time = new Date(m.timestamp).toLocaleTimeString("zh-CN", {
@@ -1624,6 +1727,22 @@ function SimMsg({ m }: { m: TranscriptMessage }) {
           >
             <span aria-hidden>●</span>
             <span>{moodInfo.label}</span>
+          </div>
+        )}
+
+        {isAI && onQuote && quoteSlots > 0 && m.text.trim() && (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {Array.from({ length: quoteSlots }, (_, slot) => (
+              <button
+                key={slot}
+                type="button"
+                onClick={() => onQuote(m, slot)}
+                className="h-7 rounded-md px-2.5 text-[11.5px] font-medium"
+                style={{ border: "1px solid var(--fs-line)", background: "var(--fs-surface)", color: "var(--fs-primary)" }}
+              >
+                引用到 {String(slot + 1).padStart(2, "0")}
+              </button>
+            ))}
           </div>
         )}
 
