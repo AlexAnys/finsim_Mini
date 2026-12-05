@@ -1,0 +1,103 @@
+name: Server health snapshot (temporary, read-only)
+
+# Temporary diagnostics for "pages are slow". Runs only on pushes to its own branch; never merged.
+# Read-only, and prints nothing secret: no env, no compose config, no production app logs,
+# process names without arguments. This repository's Actions logs are public.
+
+on:
+  push:
+    branches: [claude-server-diagnose]
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Runner CPU reference
+        run: time python3 -c 'print(sum(i*i for i in range(3000000)))'
+
+      - name: Collect read-only metrics on the server
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          command_timeout: 15m
+          script: |
+            set +e
+            s() { echo; echo "===== $1"; }
+            s 'instance type'; curl -s -m 3 http://100.100.100.200/latest/meta-data/instance/instance-type; echo
+            s 'cpu / load'; nproc; cat /proc/loadavg; uptime
+            s 'cpu speed (same as runner reference)'; time python3 -c 'print(sum(i*i for i in range(3000000)))'
+            s 'vmstat 2s x6 (watch r, si/so, wa, st)'; vmstat 2 6
+            s 'pressure'; for f in cpu memory io; do echo "$f: $(head -1 /proc/pressure/$f 2>/dev/null)"; done
+            s 'memory'; free -m; swapon --show 2>/dev/null
+            s 'disk'; df -h / /opt /var/lib/docker 2>/dev/null | sort -u; df -i / | tail -1
+            s 'docker disk'; docker system df
+            s 'images'; docker images -q | wc -l; docker images --format '{{.Repository}}:{{.Tag}} {{.Size}} {{.CreatedSince}}' | head -40
+            s 'release / backup dirs'
+            for r in /opt/finsim /opt/finsim-staging; do
+              echo "$r releases=$(ls "$r/releases" 2>/dev/null | wc -l) backups=$(ls "$r/backups" 2>/dev/null | wc -l) history=$(ls "$r/deployment-history" 2>/dev/null | wc -l)"
+              du -sh "$r/releases" "$r/backups" "$r/deployment-history" 2>/dev/null
+            done
+            s 'containers'; docker ps -a --format '{{.Names}} | {{.Status}} | {{.Image}}'
+            s 'container stats'; docker stats --no-stream --format '{{.Name}} cpu={{.CPUPerc}} mem={{.MemUsage}} ({{.MemPerc}}) block={{.BlockIO}} net={{.NetIO}}'
+            s 'container restarts / OOM'
+            for c in $(docker ps -aq); do docker inspect -f '{{.Name}} restarts={{.RestartCount}} oom={{.State.OOMKilled}} started={{.State.StartedAt}} memlimit={{.HostConfig.Memory}}' "$c"; done
+            s 'top processes by CPU (names only)'; ps -eo pid,pcpu,pmem,rss,etime,stat,comm --sort=-pcpu | head -20
+            s 'top processes by memory (names only)'; ps -eo pid,pcpu,pmem,rss,etime,comm --sort=-rss | head -15
+            s 'leftover build/deploy processes'; ps -eo pid,etime,comm | grep -E 'buildkit|buildx|apk|flock|deploy|prisma|npm' | grep -v grep
+            s 'kernel OOM kills (recent)'; (dmesg -T 2>/dev/null || journalctl -k --no-pager 2>/dev/null) | grep -iE 'out of memory|oom-kill|killed process' | tail -15
+            s 'network throughput now (5s, KB/s)'
+            dev=$(ip route 2>/dev/null | awk '/default/{print $5; exit}'); a=$(grep "$dev:" /proc/net/dev); sleep 5; b=$(grep "$dev:" /proc/net/dev)
+            a=${a#*:}; b=${b#*:}
+            echo "$a" | awk -v b="$b" '{split(b,x," "); printf "rx=%.1f KB/s tx=%.1f KB/s\n", (x[1]-$1)/5120, (x[9]-$9)/5120}'
+            s 'server download speed from a domestic mirror'
+            curl -s -o /dev/null -m 30 -w 'bytes=%{size_download} time=%{time_total}s speed=%{speed_download} B/s\n' https://mirrors.aliyun.com/alpine/latest-stable/main/x86_64/APKINDEX.tar.gz
+            s 'databases'
+            Q1="select pg_size_pretty(pg_database_size(current_database())), (select count(*) from pg_stat_activity), (select count(*) from pg_stat_activity where state='active' and now()-query_start > interval '5 seconds');"
+            Q2="select relname, pg_size_pretty(pg_total_relation_size(relid)), n_live_tup from pg_stat_user_tables order by pg_total_relation_size(relid) desc limit 8;"
+            for c in $(docker ps --format '{{.Names}}' | grep -i postgres); do
+              echo "-- $c"
+              printf '%s\n%s\n' "$Q1" "$Q2" | docker exec -i "$c" sh -c 'psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -At' 2>&1 | head -12
+            done
+            s 'staging app error lines in the last hour (count, last 10, truncated)'
+            sc=$(docker ps --format '{{.Names}}' | grep -E 'staging.*app' | head -1)
+            docker logs --since 1h "$sc" 2>&1 | grep -ciE 'error|timeout|ECONN|heap' 
+            docker logs --since 1h "$sc" 2>&1 | grep -iE 'error|timeout|ECONN|heap' | tail -10 | cut -c1-180
+            s 'page timing on the server itself (no internet in between)'
+            t() { curl -s -o /dev/null -m 60 "$@" -w "code=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s size=%{size_download}\n"; }
+            for host in finsim.anlanai.cn staging.finsim.anlanai.cn; do
+              R="--resolve $host:443:127.0.0.1"
+              for p in /login /api/health/ready; do echo -n "$host$p "; t $R "https://$host$p"; done
+            done
+            echo '-- staging, logged in as seeded teacher1, each page twice'
+            H=staging.finsim.anlanai.cn; R="--resolve $H:443:127.0.0.1"; J=$(mktemp)
+            csrf=$(curl -s $R -c "$J" -b "$J" "https://$H/api/auth/csrf" | python3 -c 'import sys,json;print(json.load(sys.stdin)["csrfToken"])')
+            echo -n 'login '; t $R -c "$J" -b "$J" -X POST --data-urlencode "csrfToken=$csrf" --data-urlencode email=teacher1@finsim.edu.cn --data-urlencode password=password123 "https://$H/api/auth/callback/credentials"
+            for p in /teacher/dashboard /teacher/courses /teacher/tasks /teacher/instances /teacher/analytics-v2 '/api/lms/courses?take=20'; do
+              for i in 1 2; do echo -n "$p #$i "; t $R -b "$J" "https://$H$p"; done
+            done
+            rm -f "$J"
+            s 'vmstat after'; vmstat 2 3
+
+      - name: Page weight and speed from outside (cross-border, lower bound)
+        run: |
+          set +e
+          for base in https://staging.finsim.anlanai.cn https://finsim.anlanai.cn; do
+            echo "== $base/login"
+            html=$(curl -s -m 60 "$base/login")
+            urls=$(printf '%s' "$html" | grep -oE '/_next/static/[^"]+\.(js|css)' | sort -u)
+            echo "assets: $(printf '%s\n' "$urls" | grep -c .)"
+            start=$(date +%s.%N); total=0
+            for u in $urls; do n=$(curl -s -o /dev/null -m 60 --compressed -w '%{size_download}' "$base$u"); total=$((total+n)); done
+            end=$(date +%s.%N)
+            echo "downloaded $total bytes (compressed) in $(python3 -c "print(round($end - $start, 1))") s"
+            curl -s -o /dev/null -m 60 -H 'Accept-Encoding: gzip, br' -w 'html: code=%{http_code} ttfb=%{time_starttransfer}s total=%{time_total}s\n' "$base/login"
+            biggest=$(for u in $urls; do echo "$(curl -sI -m 30 "$base$u" | awk 'tolower($1)=="content-length:"{print $2+0}') $u"; done | sort -rn | head -1 | awk '{print $2}')
+            curl -s -o /dev/null -m 60 -w "largest asset uncompressed: bytes=%{size_download} speed=%{speed_download} B/s\n" "$base$biggest"
+            curl -sI -m 30 --compressed "$base$biggest" | grep -iE 'content-encoding|cache-control|server' 
+          done
