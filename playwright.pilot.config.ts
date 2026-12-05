@@ -1,10 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import { pilotTarget } from "./tests/e2e/pilot/target";
 
-const baseURL = process.env.PILOT_BASE_URL || "http://127.0.0.1:3107";
-const url = new URL(baseURL);
-if (!["127.0.0.1", "localhost"].includes(url.hostname) || url.port !== "3107") {
-  throw new Error("Pilot tests are restricted to the isolated local app on port 3107");
-}
+// Restricted to the CI pilot app (3107) or a local preview slot; see tests/e2e/pilot/target.ts.
+const { baseURL } = pilotTarget();
 export default defineConfig({
   testDir: "./tests/e2e/pilot",
   testMatch: "**/*.spec.ts",

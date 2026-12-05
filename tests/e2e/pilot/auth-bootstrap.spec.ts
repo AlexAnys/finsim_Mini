@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { pilotTarget } from "./target";
 
 test("cold login waits for the first real session response, then signs in exactly once", async ({ browser }) => {
-  const context = await browser.newContext({ baseURL: process.env.PILOT_BASE_URL || "http://127.0.0.1:3107" });
+  const context = await browser.newContext({ baseURL: pilotTarget().baseURL });
   const page = await context.newPage();
   let unblock: () => void = () => {};
   let observed: () => void = () => {};
