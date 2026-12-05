@@ -30,7 +30,8 @@ jobs:
   staging-deploy:
     needs: changes
     if: ${{ always() && !cancelled() && !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 cannot install browsers on.
+    runs-on: ubuntu-24.04
     concurrency:
       group: ${{ (needs.changes.outputs.docs_only == 'true' || needs.changes.result != 'success') && format('docs-staging-{0}', github.run_id) || 'staging-shared' }}
       cancel-in-progress: false
