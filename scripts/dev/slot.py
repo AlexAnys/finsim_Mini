@@ -145,7 +145,7 @@ def describe(n):
     state = lease.get('state')
     if state == 'ready' and not (info and info.get('ready') and alive(lease['pids'].get('app'))):
         state = 'unhealthy'
-    keep = ('worktree', 'branch', 'sha', 'wip', 'ai', 'url', 'startedAt')
+    keep = ('worktree', 'branch', 'sha', 'wip', 'ai', 'dev', 'url', 'startedAt')
     out = dict({k: lease.get(k) for k in keep}, slot=n, state=state)
     if state != 'ready':
         out['next'] = f'from {lease["worktree"]}: `slot.py logs {n} --source app` to see why, then `slot.py start {n}` to rebuild or `slot.py clean {n}`'
@@ -206,9 +206,11 @@ def start(a):
         if lease and os.path.realpath(lease['worktree']) != wt:
             raise Refused(f'slot {n} is leased to {lease["worktree"]} ({lease.get("branch")}); '
                           f'release it from there with `slot.py clean {n}`')
-        if lease and not a.fresh and lease.get('state') == 'ready' and (lease['sha'], lease['wip'], lease['ai']) == (sha, wip, a.ai) \
+        if lease and not a.fresh and lease.get('state') == 'ready' and (lease['sha'], lease['wip'], lease['ai'], lease.get('dev', False)) == (sha, wip, a.ai, a.dev) \
                 and (ready(p['app']) or {}).get('ready'):
             return dict(lease, reused=True), 0
+        if run(['docker', 'info'], timeout=20).returncode:
+            raise Refused('Docker is not running: open Docker Desktop or OrbStack, then run start again')
         if a.ai == 'mock' and not (Path(wt) / 'tests/e2e/pilot/mock-ai-server.mjs').exists():
             raise Refused('this worktree has no tests/e2e/pilot/mock-ai-server.mjs; rebase on origin/main or use --ai deepseek')
         if a.ai == 'deepseek':
@@ -224,7 +226,7 @@ def start(a):
         env = slot_env(wt, n, rt, a.ai, a.ai_limit)
         (d / 'uploads').mkdir(parents=True, exist_ok=True)
         write_private(d / 'runtime.json', rt)
-        lease = dict(slot=n, state='starting', worktree=wt, branch=branch, sha=sha, wip=wip, ai=a.ai, ports=p,
+        lease = dict(slot=n, state='starting', worktree=wt, branch=branch, sha=sha, wip=wip, ai=a.ai, dev=a.dev, ports=p,
                      url=f'http://slot{n}.localhost:{p["app"]}', container=container(n), pids={},
                      logs={k: str(d / f'{k}.log') for k in ('setup', 'app', 'ai')},
                      startedAt=time.strftime('%Y-%m-%dT%H:%M:%S%z'))
@@ -259,6 +261,8 @@ def launch(a, n, wt, env, rt, lease):
         step([bin_('prisma'), 'generate'])
         step([bin_('prisma'), 'migrate', 'deploy'])
         step([bin_('tsx'), 'prisma/seed.ts'])
+        if not a.dev:  # same compiled server as CI pilot: no first-visit compile lag, build errors surface here
+            step(['node', 'node_modules/next/dist/bin/next', 'build'])
 
     def spawn(key, cmd, extra=None):
         out = open(d / f'{key}.log', 'w')
@@ -269,7 +273,8 @@ def launch(a, n, wt, env, rt, lease):
         return proc
     if a.ai == 'mock':
         spawn('ai', ['node', 'tests/e2e/pilot/mock-ai-server.mjs'], {'PILOT_MOCK_AI_PORT': str(p['ai'])})
-    app = spawn('app', ['node', 'node_modules/next/dist/bin/next', 'dev', '--hostname', '127.0.0.1', '-p', str(p['app'])])
+    app = spawn('app', ['node', 'node_modules/next/dist/bin/next', 'dev' if a.dev else 'start',
+                        '--hostname', '127.0.0.1', '-p', str(p['app'])])
     deadline, info = time.time() + a.timeout, None
     while time.time() < deadline and app.poll() is None:
         info = ready(p['app'], timeout=30)
@@ -385,6 +390,7 @@ def main():
     sp.add_argument('--ai', choices=('mock', 'deepseek'), default='mock')
     sp.add_argument('--ai-limit', type=int, default=30, help='AI calls per user per feature per hour (deepseek only)')
     sp.add_argument('--fresh', action='store_true', help='rebuild even if the slot already serves this commit')
+    sp.add_argument('--dev', action='store_true', help='next dev with hot reload instead of a production build')
     sp.add_argument('--timeout', type=int, default=300)
     sub.choices['check'].add_argument('--suite', choices=('identity', 'pilot'), default='pilot')
     sub.choices['check'].add_argument('--grep', help='only run pilot tests whose title matches (playwright -g)')
