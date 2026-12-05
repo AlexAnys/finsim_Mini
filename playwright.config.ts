@@ -9,7 +9,7 @@ import { defineConfig, devices } from "@playwright/test";
  *   CI (staging):
  *     PLAYWRIGHT_BASE_URL=https://staging.finsim.anlanai.cn npx playwright test
  *
- * 3 个旧 *.config.ts (review / qa-fix-3 / codex-r4 / iw) 保留作历史 e2e debug, 不被 default 拾取.
+ * 其它浏览器验收只保留隔离 pilot（playwright.pilot.config.ts）；一次性调查脚本不入库。
  */
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
