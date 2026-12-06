@@ -42,6 +42,7 @@ python3 .github/scripts/check_docs.py --base origin/main --working-tree
 - 分类或文档检查失败，必需检查失败；不能把失败、缺失或未知结果当成文档成功。无法取得差异时保守选择完整路径。
 - 只有真正部署的任务占用共享 staging 锁。纯文档不等待该锁，关闭 PR 也不连接服务器清理环境。
 - 合并到 `main` 后，按这次 push 的前后版本判断。纯文档只完成轻量检查，生产部署 job 跳过。
+- 同一分类器还给出 `shipped`：变更只落在 `tests/`、`.harness/`、`.claude/`、`.github/`（`deploy.yml` 除外，它把密钥和模型设置写进生产环境）、`agent_docs/`、根目录 `*.md`、`playwright.config.ts`、`vitest.config.ts` 时，这些都不进生产镜像，生产不重建也不重启。改名按删除加新增计算，从运行时目录移走文件也会部署。合并提交与 PR head 的 tree 相同且 PR 的两项必需检查已通过时，生产不再重跑 quality。
 - 分支保护保持不变；不关闭保护、不伪造成功状态、不绕过检查。
 
 修改分类规则时运行：

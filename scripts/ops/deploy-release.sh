@@ -22,31 +22,24 @@ flock -w 3600 9
 RELEASE="$(python3 "$SCRIPT_DIR/prepare-release.py" "$ROOT" "$ARCHIVE" "$SHA")"
 CANDIDATE="$ROOT/.candidate-$SHA.env"
 python3 "$SCRIPT_DIR/sync-env.py" "$ROOT/.env" "$CANDIDATE" "$ROOT" "$SHA" "$ENVIRONMENT" --policy "$RELEASE/lib/ai/text-model-policy.json"
-# User-authorized text/grading migration may proceed only after real Flash + Pro generation.
-if ! python3 "$SCRIPT_DIR/probe-deepseek.py" "$CANDIDATE" --output "$ROOT/.deepseek-probe-$SHA.json"; then
-  rm -f "$CANDIDATE"
-  echo 'DeepSeek real completion preflight failed; active config and database unchanged.' >&2
-  exit 1
-fi
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 HISTORY="$ROOT/deployment-history/$STAMP"
 mkdir -p "$HISTORY"
 chmod 700 "$ROOT/deployment-history" "$HISTORY"
-mv "$ROOT/.deepseek-probe-$SHA.json" "$HISTORY/deepseek-probe.json"
 cp -p "$ROOT/.env" "$HISTORY/runtime.env"
 if [[ -f "$ROOT/$COMPOSE" ]]; then cp -L "$ROOT/$COMPOSE" "$HISTORY/compose.yml"; fi
 OLD_CURRENT="$(readlink "$ROOT/current" 2>/dev/null || true)"
 PROMOTED=false
 SUCCESS=false
 compose() { docker compose --project-directory "$ROOT" --env-file "$CANDIDATE" -f "$RELEASE/$COMPOSE" -p "$PROJECT" "$@"; }
+# The new image is checked on a side port before it replaces the live container, then watched after.
+CHECK_NAME="$PROJECT-candidate"
+if [[ "$ENVIRONMENT" == production ]]; then CHECK_PORT=3002; WATCH_SECONDS=300; else CHECK_PORT=3003; WATCH_SECONDS=60; fi
 rollback() {
   result=$?
+  docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
   if [[ "$SUCCESS" != true ]]; then
     echo 'Deployment failed; preserving database/uploads and restoring prior app configuration.' >&2
-    if [[ -f "$HISTORY/settings-migration-receipt.json" ]]; then
-      # CAS restore only this migration's unchanged settings; never undo schema/student data.
-      compose run --rm -T --no-deps --user root -v "$HISTORY:/private-migration" --entrypoint node "$APP" scripts/ops/migrate-text-ai-settings.mjs --restore-receipt /private-migration/settings-migration-receipt.json > "$HISTORY/settings-restore-result.json" || echo 'Settings CAS restore needs operator inspection.' >&2
-    fi
     if [[ "$PROMOTED" == true ]]; then
       cp -p "$HISTORY/runtime.env" "$ROOT/.env"
       if [[ -n "$OLD_CURRENT" ]]; then
@@ -66,11 +59,16 @@ rollback() {
 }
 trap rollback EXIT
 compose config --quiet
+# One image build at a time on this 4 GB host: a staging and a production build running
+# together exhausted memory on 2026-12-05 and left the proxy container crash-looping.
+mkdir -p /run/lock && exec 8>/run/lock/finsim-build.lock
+flock -w 3600 8
 # Shared staging needs memory released during builds; production keeps serving.
 if [[ "$ENVIRONMENT" == staging && -f "$ROOT/$COMPOSE" ]]; then
   docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f "$ROOT/$COMPOSE" -p "$PROJECT" stop "$APP"
 fi
 FINSIM_BUILD_CONTEXT="$RELEASE" compose build "$APP"
+flock -u 8
 compose up -d "$DB"
 DB_READY=false
 for attempt in {1..30}; do
@@ -78,13 +76,27 @@ for attempt in {1..30}; do
   sleep 2
 done
 [[ "$DB_READY" == true ]] || { echo 'database did not become ready before backup' >&2; exit 1; }
-cp "$HISTORY/deepseek-probe.json" "$HISTORY/deepseek-probe-prebuild.json"
-python3 "$SCRIPT_DIR/probe-deepseek.py" "$CANDIDATE" --output "$HISTORY/deepseek-probe.json" --reuse-if-fresh 300
+# Switching restarts production for about 10 seconds and cuts off AI replies in progress, so it waits
+# (up to 90 minutes) for a moment when nobody has used AI, answered or submitted for 10 minutes.
+if [[ "$ENVIRONMENT" == production ]]; then
+  RECENT="now() - interval '10 minutes'"
+  ACTIVITY_SQL="SELECT (SELECT count(*) FROM \"AiRun\" WHERE \"createdAt\" > $RECENT) + (SELECT count(*) FROM \"Submission\" WHERE \"updatedAt\" > $RECENT) + (SELECT count(*) FROM \"QuizAttempt\" WHERE \"updatedAt\" > $RECENT)"
+  for attempt in {1..90}; do
+    ACTIVE="$(compose exec -T "$DB" psql -U finsim -d finsim -tAc "$ACTIVITY_SQL" 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ "$ACTIVE" =~ ^[0-9]+$ ]] || { echo 'activity check unavailable; switching without waiting' >&2; break; }
+    [[ "$ACTIVE" == 0 ]] && break
+    echo "people are using the site ($ACTIVE actions in the last 10 minutes); waiting before switching"
+    sleep 60
+  done
+fi
 # A verified full backup is required before the new code can apply migrations.
 FINSIM_BACKUP_SOURCE="$RELEASE" bash "$SCRIPT_DIR/backup.sh" "$ROOT" "$ENVIRONMENT" "$CANDIDATE" > "$HISTORY/backup-path"
 compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
-python3 "$SCRIPT_DIR/probe-deepseek.py" "$CANDIDATE" --output "$HISTORY/deepseek-probe.json" --reuse-if-fresh 300
-compose run --rm -T --no-deps --user root -v "$HISTORY:/private-migration" --entrypoint node "$APP" scripts/ops/migrate-text-ai-settings.mjs --apply --backup-dir /private-migration --receipt-path /private-migration/settings-migration-receipt.json --probe-result /private-migration/deepseek-probe.json > "$HISTORY/settings-migration-result.json"
+# Start the new image beside the live one; if it is not healthy, nothing is switched.
+docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
+compose run -d --no-deps --name "$CHECK_NAME" -p "127.0.0.1:$CHECK_PORT:3000" "$APP" >/dev/null
+python3 "$SCRIPT_DIR/live-check.py" candidate "http://127.0.0.1:$CHECK_PORT" "$SHA"
+docker rm -f "$CHECK_NAME" >/dev/null
 # Preserve root entry points used by the existing external health guard.
 # Arm rollback before the first mutation, including partial promotion failures.
 PROMOTED=true
@@ -94,6 +106,8 @@ ln -s "current/$COMPOSE" "$ROOT/.compose-next"; mv -Tf "$ROOT/.compose-next" "$R
 compose up -d "$APP"
 compose exec -T -u root "$APP" sh -lc 'mkdir -p /data/uploads && chown -R 1001:1001 /data/uploads && chmod -R u+rwX /data/uploads'
 python3 "$SCRIPT_DIR/verify-ready.py" "$URL" "$SHA"
+# Repeated failures in the first minutes exit non-zero, and the trap restores the previous release.
+python3 "$SCRIPT_DIR/live-check.py" watch "$URL" "$SHA" --seconds "$WATCH_SECONDS"
 if [[ "$ENVIRONMENT" == production ]]; then
   python3 "$SCRIPT_DIR/update-health-guard.py"
 fi
