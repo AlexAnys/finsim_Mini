@@ -1,5 +1,6 @@
 "use client";
 
+import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -20,6 +21,7 @@ interface TaskSummary {
   simulationConfig?: {
     scenario?: string | null;
     strictnessLevel?: string | null;
+    studentCard?: unknown;
   } | null;
   quizConfig?: {
     mode?: string | null;
@@ -199,6 +201,12 @@ export function TaskConfigSummary({ taskId, returnTo }: Props) {
                     </span>
                   }
                 />
+                {task.taskType === "simulation" && parseSpendingCardConfig(task.simulationConfig?.studentCard) && (
+                  <SummaryRow
+                    label="学生作答卡"
+                    value={<span className="text-ink-3">消费优化卡（右栏代替资产配置）</span>}
+                  />
+                )}
                 {task.taskType === "simulation" && (
                   <SummaryRow
                     label="资产配置段"
