@@ -11,7 +11,7 @@ for (const [role, account] of roles) {
     const page = account ? await loginAs(browser, account) : await (await browser.newContext()).newPage();
     try {
       if (!account) await page.goto("/login");
-      const { visited, problems } = await sweepPages(page, ROLE_PAGES[role], { perShape: 1, limit: 25, settleMs: 5_000 });
+      const { visited, problems } = await sweepPages(page, ROLE_PAGES[role], { perShape: 1, limit: 25, settleMs: 5_000, expectedRefusal: /^\/api\/classes$/ });
       test.info().annotations.push({ type: "visited", description: visited.join(" ") });
       expect(visited.length).toBeGreaterThanOrEqual(ROLE_PAGES[role].length);
       expect(problems, problems.join("\n")).toEqual([]);

@@ -16,8 +16,9 @@ export const ROLE_PAGES = {
   admin: ["/admin/audit", "/admin/feedback"],
 } as const;
 
-// Text of the app's own error states (components/states). Empty lists and "no results" are fine.
-const BROKEN_TEXT = ["服务器开小差", "你还不能看这个页面", "页面不见了", "登录已过期", "看起来没网了"];
+// Tags of the app's own error states (components/states); titles can be customised, tags are not.
+// Empty lists and "no results" are fine.
+const BROKEN_TAG = /^(错误 · \d{3}|网络 · 已断开|登录 · 已过期)$/;
 const SKIP = /^\/api\/|logout|signout|download|export|\.(pdf|docx?|xlsx?|csv|zip)$/i;
 const ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+)$/i;
 export const pageShape = (path: string) => path.split("/").map((part) => (ID.test(part) ? ":id" : part)).join("/");
@@ -25,7 +26,7 @@ export const pageShape = (path: string) => path.split("/").map((part) => (ID.tes
 export async function sweepPages(
   page: Page,
   starts: readonly string[],
-  { perShape = 2, limit = 60, settleMs = 8_000 } = {},
+  { perShape = 2, limit = 60, settleMs = 8_000, expectedRefusal = /^$/ } = {},
 ): Promise<{ visited: string[]; problems: string[] }> {
   const origin = new URL(page.url()).origin; // the page is already on the site (after login, or on /login)
   const problems: string[] = [];
@@ -36,7 +37,10 @@ export async function sweepPages(
   });
   page.on("response", (response) => {
     const url = new URL(response.url());
-    if (url.origin === origin && response.status() >= 500) problems.push(`${current}: ${response.request().method()} ${url.pathname} 返回 ${response.status()}`);
+    // Any failed data request on a page the role reached by its own links means something it shows is broken.
+    const refused = url.pathname.startsWith("/api/") && response.status() >= 400 && !expectedRefusal.test(url.pathname);
+    const failed = response.status() >= 500 || refused;
+    if (url.origin === origin && failed) problems.push(`${current}: ${response.request().method()} ${url.pathname} 返回 ${response.status()}`);
   });
   // Never change data: only reads reach the app.
   await page.route((url) => url.origin === origin, (route) =>
@@ -62,9 +66,8 @@ export async function sweepPages(
     await page.waitForLoadState("networkidle", { timeout: settleMs }).catch(() => undefined);
     const landed = new URL(page.url()).pathname;
     if (landed.startsWith("/login") && !path.startsWith("/login")) problems.push(`${target}: 被退回登录页`);
-    for (const text of BROKEN_TEXT) {
-      if (await page.getByText(text, { exact: true }).count()) problems.push(`${target}: 显示「${text}」`);
-    }
+    const brokenTag = page.getByText(BROKEN_TAG);
+    if (await brokenTag.count()) problems.push(`${target}: 显示「${await brokenTag.first().innerText()}」`);
     const links = await page.locator("a[href^='/']").evaluateAll((anchors) => anchors.map((a) => a.getAttribute("href") ?? ""));
     for (const href of links) {
       const next = href.split("#")[0];
