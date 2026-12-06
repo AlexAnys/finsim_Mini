@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { login } from "./fixtures";
+import { pilotTarget } from "./target";
 import { ROLE_PAGES, sweepPages } from "../infra/page-sweep";
 
 // Every page each role can reach still opens on the compiled build: no error page, crash or 5xx.
@@ -34,7 +35,7 @@ test("the sweep itself reports forbidden and missing pages", async ({ browser })
 });
 
 async function anonymous(browser: import("@playwright/test").Browser) {
-  const context = await browser.newContext({ baseURL: process.env.PILOT_BASE_URL || "http://127.0.0.1:3107" });
+  const context = await browser.newContext({ baseURL: pilotTarget().baseURL });
   const page = await context.newPage();
   await page.goto("/login");
   return page;
