@@ -1,9 +1,10 @@
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { test as base, expect, type Page, type APIRequestContext, type Browser } from "@playwright/test";
 import JSZip from "jszip";
+import { pilotDatabase, pilotTarget } from "./target";
 
-export const mockURL = "http://127.0.0.1:3189";
+export const mockURL = pilotTarget().mockURL;
 export async function mockControl(data: Record<string, unknown>) {
   const response = await fetch(mockURL + "/_control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
   expect(response.ok).toBeTruthy();
@@ -15,7 +16,7 @@ export async function api(request: APIRequestContext, method: "get" | "post" | "
   expect(body.success).toBe(true); return body.data;
 }
 export async function login(browser: Browser, email: string) {
-  const context = await browser.newContext({ baseURL: process.env.PILOT_BASE_URL || "http://127.0.0.1:3107" }); const page = await context.newPage();
+  const context = await browser.newContext({ baseURL: pilotTarget().baseURL }); const page = await context.newPage();
   await page.goto("/login");
   await page.locator('input[type="email"]').fill(email);
   await page.locator('input[type="password"]').fill("password123");
@@ -33,14 +34,10 @@ export async function answerDocx(text: string) {
 export type Pilot = { db: PrismaClient; teacher: Page; student: Page; stranger: Page; courseId: string; classId: string; chapterId: string; sectionId: string; studentId: string; prefix: string };
 export const test = base.extend<{ pilot: Pilot }>({
   pilot: async ({ browser }, runFixture, info) => {
-    const databaseURL = process.env.PILOT_DATABASE_URL;
-    if (!databaseURL) throw new Error("PILOT_DATABASE_URL must explicitly target isolated finsim_pilot");
-    const dbURL = new URL(databaseURL);
-    if (!["127.0.0.1", "localhost"].includes(dbURL.hostname) || dbURL.port !== "55439" || dbURL.pathname !== "/finsim_pilot") throw new Error("Refusing to write outside the isolated pilot database");
-    const identity = await (await fetch((process.env.PILOT_BASE_URL || "http://127.0.0.1:3107") + "/api/version")).json();
-    const expectedDbHash = createHash("sha256").update(JSON.stringify({ host: dbURL.hostname === "localhost" ? "127.0.0.1" : dbURL.hostname, port: dbURL.port || "5432", database: dbURL.pathname })).digest("hex");
+    const { databaseURL, hash: expectedDbHash } = pilotDatabase();
+    const identity = await (await fetch(pilotTarget().baseURL + "/api/version")).json();
     expect(identity.data?.app).toBe("finsim"); expect(identity.data?.databaseHash).toBe(expectedDbHash);
-    await info.attach("environment-identity", { body: JSON.stringify({ ...identity.data, aiSource: "loopback protocol fixture 127.0.0.1:3189; no model-quality claim" }), contentType: "application/json" });
+    await info.attach("environment-identity", { body: JSON.stringify({ ...identity.data, aiSource: `loopback protocol fixture ${mockURL}; no model-quality claim` }), contentType: "application/json" });
     const db = new PrismaClient({ datasources: { db: { url: databaseURL } } });
     const [teacher, student, stranger] = await Promise.all([login(browser, "teacher1@finsim.edu.cn"), login(browser, "student1@finsim.edu.cn"), login(browser, "teacher2@finsim.edu.cn")]);
     const me = await api(student.request, "get", "/api/users/me");
