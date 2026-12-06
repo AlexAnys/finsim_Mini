@@ -82,7 +82,8 @@ compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate 
 # Start the new image beside the live one; if it is not healthy, nothing is switched.
 docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
 compose run -d --no-deps --name "$CHECK_NAME" -p "127.0.0.1:$CHECK_PORT:3000" "$APP" >/dev/null
-python3 "$SCRIPT_DIR/live-check.py" candidate "http://127.0.0.1:$CHECK_PORT" "$SHA"
+# DRILL (temporary, reverted next): expect a wrong version so the candidate check fails and nothing switches.
+python3 "$SCRIPT_DIR/live-check.py" candidate "http://127.0.0.1:$CHECK_PORT" 0000000000000000000000000000000000000000
 docker rm -f "$CHECK_NAME" >/dev/null
 # Preserve root entry points used by the existing external health guard.
 # Arm rollback before the first mutation, including partial promotion failures.
