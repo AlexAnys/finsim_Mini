@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Ports, memory and cross-border throughput (nothing written on the server)
+      - name: Which version staging serves after the deploy drill (nothing written on the server)
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -26,21 +26,16 @@ jobs:
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
           o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=60 -o ServerAliveInterval=15)
           ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" '
-            echo "== listening ports 3000-3099, 5000-5099"; ss -ltn | awk "{print \$4}" | grep -oE ":(30[0-9][0-9]|50[0-9][0-9])$" | sort -u | tr "\n" " "; echo
-            echo "== memory"; free -m | head -3
-            echo "== caddy"; docker inspect finsim-caddy -f "status={{.State.Status}} restarts={{.RestartCount}} started={{.State.StartedAt}}"
-            echo "== docker compose version"; docker compose version
-            echo "== registry image present?"; docker images --format "{{.Repository}}:{{.Tag}}" | grep -E "^registry" || echo none
-            echo "== disk"; df -h / | tail -1'
-          echo "== upload throughput runner -> server (32 MB of random data, discarded on arrival)"
-          head -c 33554432 /dev/urandom > /tmp/blob
-          start=$(date +%s.%N)
-          timeout 300 ssh "${o[@]}" -o Compression=no "$SERVER_USER@$SERVER_HOST" 'cat > /dev/null' < /tmp/blob; rc=$?
-          end=$(date +%s.%N)
-          python3 -c "d=$end-$start; print('rc=$rc seconds=%.1f MB/s=%.2f' % (d, 32/d))"
-          echo "== download throughput server -> runner (16 MB)"
-          start=$(date +%s.%N)
-          timeout 300 ssh "${o[@]}" -o Compression=no "$SERVER_USER@$SERVER_HOST" 'head -c 16777216 /dev/urandom' > /dev/null; rc=$?
-          end=$(date +%s.%N)
-          python3 -c "d=$end-$start; print('rc=$rc seconds=%.1f MB/s=%.2f' % (d, 16/d))"
-          rm -f ~/.ssh/k /tmp/blob
+            ready() { curl -s -m 10 "$1/api/health/ready" | python3 -c "import json,sys; d=json.load(sys.stdin).get(\"data\") or {}; print(\"ready=%s gitSha=%s\" % (d.get(\"ready\"), d.get(\"gitSha\")))"; }
+            echo "== staging app container"; docker inspect finsim-staging-app -f "image={{.Config.Image}} status={{.State.Status}} started={{.State.StartedAt}} restarts={{.RestartCount}}"
+            echo "== staging serves (local)"; ready http://127.0.0.1:3001
+            echo "== production serves (local)"; ready http://127.0.0.1:3000
+            echo "== leftover candidate containers"; docker ps -a --filter name=candidate --format "{{.Names}} {{.Status}}" | grep . || echo none
+            echo "== side ports 3002/3003 listening?"; ss -ltn | awk "{print \$4}" | grep -E ":300[23]$" || echo none
+            echo "== staging release pointers"; basename "$(readlink /opt/finsim-staging/current)"; cat /opt/finsim-staging/last-deployed-sha
+            echo "== build lock file"; ls -l /run/lock/finsim-build.lock 2>&1 | awk "{print \$1, \$6, \$7, \$8, \$9}"
+            echo "== caddy"; docker inspect finsim-caddy -f "status={{.State.Status}} restarts={{.RestartCount}}"
+            echo "== memory"; free -m | head -3'
+          echo "== staging serves (public, from GitHub)"
+          curl -s -m 20 https://staging.finsim.anlanai.cn/api/health/ready | python3 -c "import json,sys; d=json.load(sys.stdin).get('data') or {}; print('ready=%s gitSha=%s' % (d.get('ready'), d.get('gitSha')))"
+          rm -f ~/.ssh/k
