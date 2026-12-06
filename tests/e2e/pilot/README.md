@@ -2,7 +2,7 @@
 
 These are real Chromium → local Next app → isolated PostgreSQL tests. Only the external AI transport is a loopback fixture; they do not measure teaching accuracy or prove that a real provider/key works.
 
-The suite requires app `http://127.0.0.1:3107`, database `127.0.0.1:55439/finsim_pilot` through `PILOT_DATABASE_URL`, and the mock server on `127.0.0.1:3189`. It rejects other app ports/databases and checks the application's non-secret database identity hash before creating data. Each test creates its own uniquely named course/task fixtures; cleanup checks ownership before removing them. Audit records and synthetic uploads may remain in a manually managed local test database/directory; CI removes its entire owned database container and ephemeral workspace.
+The suite requires app `http://127.0.0.1:3107`, database `127.0.0.1:55439/finsim_pilot` through `PILOT_DATABASE_URL`, and the mock server on `127.0.0.1:3189`, or one of the two local preview slots (`scripts/dev/slot.py`, see `agent_docs/preview-slots.md`) with its own paired database and mock server. It rejects other app ports/databases and mismatched pairs (`target.ts`) and checks the application's non-secret database identity hash before creating data. Each test creates its own uniquely named course/task fixtures; cleanup checks ownership before removing them. Audit records and synthetic uploads may remain in a manually managed local test database/directory; CI removes its entire owned database container and ephemeral workspace.
 
 After starting the local app with DEEPSEEK_BASE_URL=http://127.0.0.1:3189/v1 and a synthetic key:
 

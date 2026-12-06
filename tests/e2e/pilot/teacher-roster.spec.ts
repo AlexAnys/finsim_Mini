@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { PrismaClient } from "@prisma/client";
 import { test as base, expect, type Page, type APIRequestContext, type TestInfo } from "@playwright/test";
 import * as XLSX from "xlsx";
 import { compare } from "bcryptjs";
 import { api, login } from "./fixtures";
+import { pilotDatabase, pilotTarget } from "./target";
 
 type Roster = {
   db: PrismaClient; teacher: Page; stranger: Page; prefix: string;
@@ -13,14 +14,8 @@ type Roster = {
 };
 const test = base.extend<{ roster: Roster }>({
   roster: async ({ browser }, runFixture, info) => {
-    const databaseURL = process.env.PILOT_DATABASE_URL;
-    if (!databaseURL) throw new Error("Explicit isolated pilot database required");
-    const url = new URL(databaseURL);
-    if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.port !== "55439" || url.pathname !== "/finsim_pilot") {
-      throw new Error("Refusing roster writes outside owned local pilot database");
-    }
-    const identity = await (await fetch("http://127.0.0.1:3107/api/version")).json();
-    const hash = createHash("sha256").update(JSON.stringify({ host: "127.0.0.1", port: "55439", database: "/finsim_pilot" })).digest("hex");
+    const { databaseURL, hash } = pilotDatabase();
+    const identity = await (await fetch(pilotTarget().baseURL + "/api/version")).json();
     expect(identity.data.databaseHash).toBe(hash);
     await info.attach("environment", { body: JSON.stringify(identity.data), contentType: "application/json" });
     const db = new PrismaClient({ datasources: { db: { url: databaseURL } } });

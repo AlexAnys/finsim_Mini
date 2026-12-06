@@ -65,6 +65,8 @@ gh pr view --web
 # 7. 应用/配置变更部署生产；纯文档不部署，feature 分支自动删
 ```
 
+两个分支要在本机同时预览或同时跑 pilot 浏览器测试时，用本地预览槽位 `python3 scripts/dev/slot.py`（见 [本地预览槽位](agent_docs/preview-slots.md)），不要在多个 worktree 各开 `npm run dev`。
+
 ## 四、core-change 标签（核心功能防火墙）
 
 PR 改到下面任一路径会自动打 `core-change` 红色标签（**提醒，不阻塞**）：
