@@ -1,0 +1,3 @@
+# 自动退回只恢复代码、不恢复数据库。删除/改名/改类型/改必填/批量改数据的迁移，以及对已上线迁移的任何修改，
+# 要产品负责人（Yangsen）同意后，把迁移目录名写在下面一行一个，并注明日期和同意的内容，再提交。
+# 见 .github/scripts/migration_guard.py 与 agent_docs/deployment.md。

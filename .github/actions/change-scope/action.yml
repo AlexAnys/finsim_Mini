@@ -15,6 +15,9 @@ runs:
           --event "$GITHUB_EVENT_PATH" \
           --result "$RUNNER_TEMP/finsim-change-scope.json" \
           --github-output "$GITHUB_OUTPUT"
+    - name: Hold database changes a rollback cannot undo
+      shell: bash
+      run: python3 .github/scripts/migration_guard.py --scope "$RUNNER_TEMP/finsim-change-scope.json"
     - name: Check documentation and references
       shell: bash
       run: python3 .github/scripts/check_docs.py --scope "$RUNNER_TEMP/finsim-change-scope.json"
