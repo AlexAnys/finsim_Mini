@@ -26,6 +26,7 @@ jobs:
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
           o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=60 -o ServerAliveInterval=15)
           ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" '
+            echo "== last staging deploy finished at"; cat /opt/finsim-staging/last-deployed-at
             ready() { curl -s -m 10 "$1/api/health/ready" | python3 -c "import json,sys; d=json.load(sys.stdin).get(\"data\") or {}; print(\"ready=%s gitSha=%s\" % (d.get(\"ready\"), d.get(\"gitSha\")))"; }
             echo "== staging app container"; docker inspect finsim-staging-app -f "image={{.Config.Image}} status={{.State.Status}} started={{.State.StartedAt}} restarts={{.RestartCount}}"
             echo "== staging serves (local)"; ready http://127.0.0.1:3001
