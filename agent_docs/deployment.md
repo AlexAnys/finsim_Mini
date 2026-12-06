@@ -14,16 +14,16 @@
 |----------|---------|------|
 | `ci.yml` | PR opened/synchronize/reopened 或手动dispatch | 先分类；纯文档轻量检查，其余类型检查 + lint + 测试；核心改动打标签 |
 | `deploy-staging.yml` | PR 开/同步/重开/转 ready_for_review | 纯文档报告轻量检查成功；其余部署 staging、迁移、健康检查与 Playwright smoke |
-| `deploy.yml` | push 到 main（PR merge 触发） | 纯文档只检查文档；其余 tarball→scp→build→docker compose up→prod SHA + schema-ready smoke |
+| `deploy.yml` | push 到 main（PR merge 触发） | 纯文档只检查文档；只改测试/CI/Agent 工具也不部署；其余 tarball→scp→build→docker compose up→prod SHA + schema-ready smoke |
 | `cleanup-staging.yml` | PR closed | 纯文档不连接服务器；其余仅在 staging 属于这个 PR 时 down |
 
 分类范围与本地命令见 [按变更范围验证](validation-routing.md)。只有完整路径占用共享 staging 锁；文档失败会明确报告失败，不把整个必需检查留在等待状态。
 
-完整路径的部署架构（不走 ghcr.io）：runner 跑 quality → `git archive` 成 tarball → scp 到阿里云 → 服务器本地 `docker compose build + up`。规避国际带宽问题。
+完整路径的部署架构（不走 ghcr.io）：合并提交与 PR head 的 tree 相同且 PR 的两项必需检查已通过时直接部署，否则 runner 补跑 quality → `git archive` 成 tarball → scp 到阿里云 → 服务器本地 `docker compose build + up`。规避国际带宽问题。镜像不含 commit SHA（`APP_GIT_SHA` 由 compose 在运行时注入），所以与 staging 内容相同的生产构建直接命中服务器上的构建缓存。
 
 ## 干净版本发布与运行身份
 
-完整路径由 `scripts/ops/deploy-release.sh` 统一执行：tarball 解到全新的 `releases/<完整SHA>/`，构建 `finsim-app:<SHA>`（staging为 `finsim-staging-app:<SHA>`），等待 PostgreSQL ready → 私有备份 → migrate → 切换 current/根 compose → 启动 → 校验 `/api/health/ready` 中实际 SHA 与必要数据库列/表 → 安装定时任务 → 写 last-deployed。不会覆盖解包旧源码，不 reseed、不删卷、不自动回滚数据库迁移。
+完整路径由 `scripts/ops/deploy-release.sh` 统一执行：tarball 解到全新的 `releases/<完整SHA>/`，构建 `finsim-app:<SHA>`（staging为 `finsim-staging-app:<SHA>`），等待 PostgreSQL ready → 生产先等一个空闲时刻（最近 10 分钟没有 AI 调用、答题或提交，最多等 90 分钟，查不到就不等；切换会让站点中断约 10 秒并打断进行中的 AI 回复）→ 私有备份 → migrate → 新镜像先在旁路端口（生产 3002、staging 3003）启动，`live-check.py candidate` 确认就绪、SHA、`/login` 及其静态资源，不通过就不切换 → 切换 current/根 compose → 启动 → 校验 `/api/health/ready` 中实际 SHA 与必要数据库列/表 → 观察期（生产 5 分钟、staging 1 分钟，每 10 秒一次）连续 3 次失败自动退回上一版本 → 安装定时任务 → 写 last-deployed。同一台机器上同一时间只构建一个镜像（`/run/lock/finsim-build.lock`）。不会覆盖解包旧源码，不 reseed、不删卷、不自动回滚数据库迁移。
 
 根 `.env` 保留原位置。Compose 顶层 name 固定；根 compose 指向 current 中同名文件，`.env` 的 FINSIM_BUILD_CONTEXT 指向 current，兼容既有 health-guard 的 `/opt/finsim/docker-compose.yml` 入口。运维命令仍应显式传 `--project-directory /opt/finsim --env-file /opt/finsim/.env -f /opt/finsim/docker-compose.yml -p finsim`，staging替换对应目录/项目名。
 
@@ -100,7 +100,7 @@ rm /tmp/dump.sql
 
 ## 日常开发部署流程
 
-先分类。纯说明文档只运行轻量检查，并确认新增媒体的实际展示；两个必需检查成功后正常合并，不部署 staging 或生产。以下为完整验证路径：
+先分类。纯说明文档只运行轻量检查，并确认新增媒体的实际展示；两个必需检查成功后正常合并，不部署 staging 或生产。只改测试、CI、Agent 工具（`deploy.yml` 除外）的 PR 照常完整验证，合并后不部署生产，见 [按变更范围验证](validation-routing.md)。以下为完整验证路径：
 
 ```
 feat 分支开发 → push → 自动开 PR
@@ -182,12 +182,12 @@ gh pr view <revert-pr-number>
 
 CI不再同时监听push与pull_request，避免同一候选重复跑完整E2E；strict protection仍要求追平最新base，update-branch生成新head并触发synchronize。手动workflow_dispatch明确走完整路径。标题/正文修改不触发重验。
 
-## DeepSeek文本迁移（用户已授权）
+## DeepSeek文本迁移（用户已授权，已完成）
 
 文字交互与常规任务默认V4 Flash，复杂评价/主观批改/生成/洞察用V4 Pro，单源为lib/ai/text-model-policy.json。本次迁移MiMo/空文本默认，不改语音/OCR端点或媒体密钥，其他明确自定义provider/model保留。DEEPSEEK_MODEL默认留空，避免遮盖feature策略。
 
-部署先对官方HTTPS api.deepseek.com的Flash/Pro各做一次真实generation，不能用mock、/models、标签或过期记录通过。私有证明绑定key摘要、端点、两模型与时间；构建/备份过久会有界刷新。有效证明后才迁移DB设置和切配置。settings迁移由新镜像的一次性root进程运行，挂载700权限的deployment-history，不要求宿主Node。迁移前备份映射，事务内落盘固定receipt；后续发布失败先CAS恢复仅本次未被用户改过的provider/model，再恢复旧应用env/image，不逆schema/学生数据。
+迁移已于 2026-09 完成。2026-12-05 起部署不再真调 DeepSeek 做前置探测，也不再迁移 DB 设置：探测曾因接口抖动挡住部署，而每次重跑迁移会把 AI 设置里手动选的 MiMo 改回 DeepSeek。`scripts/ops/probe-deepseek.py`（对官方 Flash/Pro 各做一次真实 generation）与 `scripts/ops/migrate-text-ai-settings.mjs`（迁移前备份映射、事务内写 receipt）保留，需要时手动运行。
 
-2026-09-12 [官方模型说明](https://api-docs.deepseek.com/quick_start/pricing/)确认旧请求名 `deepseek-v4-flash` 仍接受，实际由 V4.1-Flash 提供并返回 `deepseek-flash`。部署验证对该请求只接受旧名或这个已公布的新名；Pro只接受 `deepseek-v4-pro`。凭证保留 requestedModel/actualModel，复用时也逐条验证；跨模型、未知后缀仍拒绝。应用配置保留用户原策略，不把请求别名当作底层版本。
+2026-09-12 [官方模型说明](https://api-docs.deepseek.com/quick_start/pricing/)确认旧请求名 `deepseek-v4-flash` 仍接受，实际由 V4.1-Flash 提供并返回 `deepseek-flash`。探测脚本对该请求只接受旧名或这个已公布的新名；Pro只接受 `deepseek-v4-pro`。凭证保留 requestedModel/actualModel，复用时也逐条验证；跨模型、未知后缀仍拒绝。应用配置保留用户原策略，不把请求别名当作底层版本。
 
 CI使用同DeepSeek调用路径、loopback协议fixture，正式业务的真实模型验证单独记录。协议E2E不能替代官方模型/密钥成功及教学效果评估。

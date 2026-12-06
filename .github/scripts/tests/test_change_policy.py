@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from change_policy import classify, event_refs, is_doc_path
+from change_policy import classify, event_refs, is_doc_path, reaches_server
 from check_docs import check, references
 
 
@@ -18,6 +18,13 @@ class PathPolicyTests(unittest.TestCase):
     def test_runtime_and_unknown_paths_fail_closed(self):
         for p in ["app/page.tsx", "lib/ai/prompts/prompt.md", "package-lock.json", "prisma/schema.prisma", "Dockerfile", ".github/workflows/ci.yml", ".github/scripts/change_policy.py", "AGENTS.md", "CLAUDE.md", ".claude/agents/qa.md", ".harness/spec.md", "docs/skills/SKILL.md", "docs/prompts/system.md", "public/guide.md", "docs/guide.mdx", "docs/assets/run.js", "mystery.md", "docs/../app/page.md", "/README.md", "docs\\guide.md"]:
             with self.subTest(path=p): self.assertFalse(is_doc_path(p))
+
+    def test_server_reach(self):
+        for p in ["tests/e2e/a.spec.ts", ".github/workflows/ci.yml", ".github/scripts/change_policy.py", ".claude/agents/qa.md", ".harness/x.json", "agent_docs/deployment.md", "AGENTS.md", "README.md", "playwright.config.ts", "vitest.config.ts"]:
+            with self.subTest(path=p): self.assertFalse(reaches_server(p))
+        # The production workflow maps secrets and model settings into the runtime env.
+        for p in [".github/workflows/deploy.yml", "app/page.tsx", "scripts/ops/deploy-release.sh", "docs/guide.md", "lib/ai/prompts/prompt.md", "playwright.pilot.config.ts", "Dockerfile", "", "/tests/x", "tests/../app/x.ts", "tests\\x"]:
+            with self.subTest(path=p): self.assertTrue(reaches_server(p))
 
     def test_event_ranges(self):
         repo = {"default_branch": "main"}
@@ -66,6 +73,14 @@ class RepositoryTests(unittest.TestCase):
     def test_code_renamed_to_markdown_is_full(self):
         self.git("mv", "app/main.ts", "docs/main.md"); self.commit()
         self.assertFalse(self.scope()["docs_only"])
+
+    def test_server_routing(self):
+        self.write("tests/unit.test.ts", "test\n"); self.write(".github/workflows/ci.yml", "name: CI\n"); self.commit()
+        self.assertFalse(self.scope()["shipped"])
+        # A route moved into tests/ is a deletion production must receive.
+        self.git("mv", "app/main.ts", "tests/main.ts"); self.commit()
+        self.assertTrue(self.scope()["shipped"])
+        self.assertTrue(classify(self.repo, "missing-ref")["shipped"])
 
     def test_uncommitted_code_and_untracked_files_are_included(self):
         self.write("README.md", "# Pending docs\n")

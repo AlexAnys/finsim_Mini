@@ -4,6 +4,9 @@ outputs:
   docs_only:
     description: True only for non-runtime documentation paths.
     value: ${{ steps.scope.outputs.docs_only }}
+  shipped:
+    description: False only when every changed path stays out of the production image and its runtime config.
+    value: ${{ steps.scope.outputs.shipped }}
 runs:
   using: composite
   steps:

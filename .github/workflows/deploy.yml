@@ -5,56 +5,90 @@ on:
     branches:
       - main
 
-# 部署架构：runner 跑 quality 检查 → 打包源码 tarball → scp 到阿里云服务器 →
-# 服务器本地 docker compose build + up。不再走 ghcr.io 镜像推拉，规避国际带宽问题。
+# 部署架构：确认合并内容就是已通过 PR 检查的那一份（否则补跑 quality）→ 打包源码 tarball → scp 到阿里云服务器 →
+# 服务器本地 docker compose build + up。镜像不含 commit SHA，内容与 staging 相同时直接命中构建缓存。
+# 不再走 ghcr.io 镜像推拉，规避国际带宽问题。
 #
 # 备用方案（A+E）：如本路径出现问题，可 git revert 此 workflow 切回 ghcr.io 推拉路径。
 # Dockerfile / .dockerignore 已是优化版本（standalone 分层 + 排除非必要文件），
 # 无论走哪条路径都受益。
 
 jobs:
-  quality:
+  changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
-      docs_only: ${{ steps.changes.outputs.docs_only }}
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+      # False when only tests, CI, agent tooling or docs changed (change_policy.reaches_server).
+      shipped: ${{ steps.scope.outputs.shipped }}
+      verified: ${{ steps.pr.outputs.verified }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Select validation scope
-        id: changes
+        id: scope
         uses: ./.github/actions/change-scope
 
+      # A squash merge of an up-to-date PR has exactly the tree that already passed
+      # quality + staging-deploy. Prove that instead of re-running the checks.
+      - name: Reuse the merged PR's passing checks when the tree is identical
+        id: pr
+        if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.shipped == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          verified=false
+          head=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty' || true)
+          if [ -n "$head" ]; then
+            merged_tree=$(git rev-parse "$SHA^{tree}")
+            head_tree=$(gh api "repos/$REPO/git/commits/$head" --jq '.tree.sha')
+            passed=$(gh api "repos/$REPO/commits/$head/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select((.name == "quality" or .name == "staging-deploy") and .conclusion == "success") | .name] | unique | length')
+            if [ "$merged_tree" = "$head_tree" ] && [ "$passed" = 2 ]; then verified=true; fi
+            echo "PR head $head tree=$head_tree merged tree=$merged_tree passing required checks=$passed"
+          fi
+          echo "verified=$verified" >> "$GITHUB_OUTPUT"
+          echo "Reuse PR verification: $verified" >> "$GITHUB_STEP_SUMMARY"
+
+  # Fallback only: an admin merge, a stale branch or a direct push gets the full static checks again.
+  quality:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && needs.changes.outputs.verified != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
-        if: steps.changes.outputs.docs_only != 'true'
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
-        if: steps.changes.outputs.docs_only != 'true'
         run: npm ci
 
       - name: Generate Prisma Client
-        if: steps.changes.outputs.docs_only != 'true'
         run: npx prisma generate
 
       - name: Type check
-        if: steps.changes.outputs.docs_only != 'true'
         run: npm run typecheck
 
       - name: Lint
-        if: steps.changes.outputs.docs_only != 'true'
         run: npm run lint
 
       - name: Test
-        if: steps.changes.outputs.docs_only != 'true'
         run: npx vitest run --passWithNoTests
 
   deploy:
-    needs: quality
-    if: needs.quality.outputs.docs_only != 'true'
+    needs: [changes, quality]
+    if: ${{ always() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') }}
     concurrency:
       group: deploy-main
       cancel-in-progress: false
@@ -149,7 +183,7 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           envs: GIT_SHA,PR_NUMBER,CRON_TOKEN,MIMO_API_KEY,MIMO_BASE_URL,DEEPSEEK_API_KEY,DEEPSEEK_BASE_URL,AI_PROVIDER,AI_FALLBACK_PROVIDER,AI_SIMULATION_PROVIDER,AI_SIMULATION_MODEL,AI_EVALUATION_PROVIDER,AI_EVALUATION_MODEL,AI_EVALUATION_FALLBACK_PROVIDER,AI_EVALUATION_FALLBACK_MODEL,AI_QUIZ_GRADE_PROVIDER,AI_QUIZ_GRADE_MODEL,AI_SUBJECTIVE_GRADE_PROVIDER,AI_SUBJECTIVE_GRADE_MODEL,AI_TASK_DRAFT_PROVIDER,AI_TASK_DRAFT_MODEL,AI_QUIZ_DRAFT_PROVIDER,AI_QUIZ_DRAFT_MODEL,AI_SUBJECTIVE_DRAFT_PROVIDER,AI_SUBJECTIVE_DRAFT_MODEL,AI_LESSON_POLISH_PROVIDER,AI_LESSON_POLISH_MODEL,AI_IDEOLOGY_MINING_PROVIDER,AI_IDEOLOGY_MINING_MODEL,AI_QUESTION_ANALYSIS_PROVIDER,AI_QUESTION_ANALYSIS_MODEL,AI_EXAM_CHECK_PROVIDER,AI_EXAM_CHECK_MODEL,AI_STUDY_BUDDY_PROVIDER,AI_STUDY_BUDDY_MODEL,AI_IMPORT_PROVIDER,AI_IMPORT_MODEL,AI_INSIGHTS_PROVIDER,AI_INSIGHTS_MODEL,AI_WEEKLY_INSIGHT_PROVIDER,AI_WEEKLY_INSIGHT_MODEL
-          command_timeout: 60m
+          command_timeout: 180m
           script: |
             set -euo pipefail
             cd /opt/finsim
