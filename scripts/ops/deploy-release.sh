@@ -82,8 +82,7 @@ compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate 
 # Start the new image beside the live one; if it is not healthy, nothing is switched.
 docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
 compose run -d --no-deps --name "$CHECK_NAME" -p "127.0.0.1:$CHECK_PORT:3000" "$APP" >/dev/null
-# DRILL (temporary, reverted next): expect a wrong version so the candidate check fails and nothing switches.
-python3 "$SCRIPT_DIR/live-check.py" candidate "http://127.0.0.1:$CHECK_PORT" 0000000000000000000000000000000000000000
+python3 "$SCRIPT_DIR/live-check.py" candidate "http://127.0.0.1:$CHECK_PORT" "$SHA"
 docker rm -f "$CHECK_NAME" >/dev/null
 # Preserve root entry points used by the existing external health guard.
 # Arm rollback before the first mutation, including partial promotion failures.
@@ -95,7 +94,8 @@ compose up -d "$APP"
 compose exec -T -u root "$APP" sh -lc 'mkdir -p /data/uploads && chown -R 1001:1001 /data/uploads && chmod -R u+rwX /data/uploads'
 python3 "$SCRIPT_DIR/verify-ready.py" "$URL" "$SHA"
 # Repeated failures in the first minutes exit non-zero, and the trap restores the previous release.
-python3 "$SCRIPT_DIR/live-check.py" watch "$URL" "$SHA" --seconds "$WATCH_SECONDS"
+# DRILL (temporary, reverted next): watch expects a wrong version so the switched release is rolled back.
+python3 "$SCRIPT_DIR/live-check.py" watch "$URL" 0000000000000000000000000000000000000000 --seconds "$WATCH_SECONDS"
 if [[ "$ENVIRONMENT" == production ]]; then
   python3 "$SCRIPT_DIR/update-health-guard.py"
 fi
