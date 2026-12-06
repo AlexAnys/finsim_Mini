@@ -25,10 +25,27 @@ export interface KpiSummary {
   weakInstanceCount: number;
 }
 
+/** 得分率低于这个百分比算“低分”；薄弱任务 = 均分低于它的任务。 */
+export const LOW_SCORE_PERCENT = 60;
+
+/** 交过的人数：同一学生交多次只算一人（服务端 submittedStudentCount，旧数据退回提交份数）。 */
+function submittedStudents(ti: RawTaskInstance): number {
+  return Number(ti.submittedStudentCount ?? ti._count?.submissions ?? 0);
+}
+
+// analytics 只在有已批改提交时才有；submissionCount 明确为 0 的不算。
+function isWeakInstance(ti: RawTaskInstance): boolean {
+  const v = ti.analytics?.avgScore;
+  if (v == null || v === "" || Number(ti.analytics?.submissionCount ?? 1) === 0) return false;
+  const avg = Number(v);
+  return Number.isFinite(avg) && avg < LOW_SCORE_PERCENT;
+}
+
 export function buildKpiSummary(args: {
   courses: RawCourse[];
   taskInstances: RawTaskInstance[];
-  recentSubmissions: RawSubmission[];
+  /** 近几周的全部提交（服务端 periodSubmissions），不能用只有 10 条的 recentSubmissions */
+  periodSubmissions: RawSubmission[];
   statsPendingCount: number;
   now?: Date;
 }): KpiSummary {
@@ -61,7 +78,7 @@ export function buildKpiSummary(args: {
   let studentCount = 0;
   for (const n of classSizeById.values()) studentCount += n;
 
-  const thisWeekSubs = args.recentSubmissions.filter((s) => {
+  const thisWeekSubs = args.periodSubmissions.filter((s) => {
     const ts = s.submittedAt ? new Date(s.submittedAt).getTime() : 0;
     return ts >= weekStart.getTime();
   });
@@ -82,18 +99,13 @@ export function buildKpiSummary(args: {
 
   // delta = avg score from this-week-graded submissions - last-week's.
   const avgScoreDelta = computeWeeklyScoreDelta(
-    args.recentSubmissions,
+    args.periodSubmissions,
     weekStart,
     lastWeekStart,
   );
 
-  // Weak instances = instances with analytics but avgScore < 60 (indicative, frontend-only)
-  const weakInstanceCount = args.taskInstances.filter((ti) => {
-    const v = ti.analytics?.avgScore;
-    if (v == null) return false;
-    const n = Number(v);
-    return Number.isFinite(n) && n > 0 && n < 60;
-  }).length;
+  // 与下方「薄弱任务」列表同一口径
+  const weakInstanceCount = args.taskInstances.filter(isWeakInstance).length;
 
   return {
     classCount: classIds.size,
@@ -115,10 +127,9 @@ function computeCompletionRate(
   for (const ti of taskInstances) {
     if (ti.status !== "published") continue;
     const classSize = Number(ti.class?._count?.students ?? 0);
-    const subs = Number(ti._count?.submissions ?? 0);
     if (classSize > 0) {
       total += classSize;
-      submitted += Math.min(subs, classSize);
+      submitted += Math.min(submittedStudents(ti), classSize);
     }
   }
   if (total === 0) return null;
@@ -200,7 +211,7 @@ export function buildAttentionItems(
       courseTitle: ti.course?.courseTitle ?? "",
       className: ti.class?.name ?? null,
       dueAt: ti.dueAt ?? null,
-      submissionCount: Number(ti._count?.submissions ?? 0),
+      submissionCount: submittedStudents(ti),
       classSize: Number(ti.class?._count?.students ?? 0),
       isOverdue,
       urgent,
@@ -224,7 +235,7 @@ function urgencyScore(ti: RawTaskInstance, now: Date): number {
     else if (hoursLeft <= 24 * 7) score += (7 - hoursLeft / 24) * 8;
   }
   const classSize = Number(ti.class?._count?.students ?? 0);
-  const subs = Number(ti._count?.submissions ?? 0);
+  const subs = submittedStudents(ti);
   if (classSize > 0) {
     const rate = Math.min(subs / classSize, 1);
     score += (1 - rate) * 20;
@@ -347,7 +358,7 @@ export function buildTaskTimelineItems(
       ? (dueAt.getTime() - now.getTime()) / 3_600_000
       : Infinity;
     const urgent = isOverdue || (hoursLeft >= 0 && hoursLeft <= 24);
-    const submissionCount = Number(ti._count?.submissions ?? 0);
+    const submissionCount = submittedStudents(ti);
     const classSize = Number(ti.class?._count?.students ?? 0);
     const completionRate =
       classSize > 0
@@ -450,42 +461,31 @@ export interface WeakInstance {
   title: string;
   courseId: string | null;
   courseTitle: string;
-  errorRate: number; // 0-100
-  wrongStudentCount: number;
+  /** 均分（得分率，0-100） */
+  avgPercent: number;
+  /** 最近一次得分率低于 60% 的学生人数（真实人数，不是估算） */
+  lowScoreStudentCount: number;
   href: string;
 }
 
+/** 均分低于 60% 的任务，均分从低到高；与 KPI「薄弱任务」同一口径（体检 4-4）。 */
 export function buildWeakInstances(
   taskInstances: RawTaskInstance[],
   limit: number = 3,
 ): WeakInstance[] {
-  const candidates = taskInstances
-    .filter((ti) => {
-      const v = ti.analytics?.avgScore;
-      const count = Number(ti.analytics?.submissionCount ?? 0);
-      if (v == null || count === 0) return false;
-      const n = Number(v);
-      return Number.isFinite(n) && n > 0;
-    })
-    .map((ti) => {
-      const avg = Number(ti.analytics?.avgScore);
-      const count = Number(ti.analytics?.submissionCount ?? 0);
-      const errorRate = Math.max(0, Math.min(100, Math.round(100 - avg)));
-      // wrong student estimate = count * errorRate / 100
-      const wrongStudentCount = Math.max(0, Math.round((count * errorRate) / 100));
-      return {
-        id: String(ti.id),
-        title: ti.title ?? ti.task?.taskName ?? "未命名任务",
-        courseId: ti.course?.id ?? null,
-        courseTitle: ti.course?.courseTitle ?? "",
-        errorRate,
-        wrongStudentCount,
-        href: `/teacher/instances/${ti.id}/insights`,
-      };
-    });
-
-  candidates.sort((a, b) => b.errorRate - a.errorRate);
-  return candidates.slice(0, limit);
+  return taskInstances
+    .filter(isWeakInstance)
+    .map((ti) => ({
+      id: String(ti.id),
+      title: ti.title ?? ti.task?.taskName ?? "未命名任务",
+      courseId: ti.course?.id ?? null,
+      courseTitle: ti.course?.courseTitle ?? "",
+      avgPercent: Math.round(Number(ti.analytics?.avgScore)),
+      lowScoreStudentCount: Number(ti.analytics?.lowScoreStudentCount ?? 0),
+      href: `/teacher/instances/${ti.id}/insights`,
+    }))
+    .sort((a, b) => a.avgPercent - b.avgPercent)
+    .slice(0, limit);
 }
 
 // ============================================

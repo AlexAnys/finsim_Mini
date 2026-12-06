@@ -47,7 +47,7 @@ export function StudyBuddyBlock({ data, loading, onOpenEvidence, onViewAll }: Pr
         <CardTitle className="flex items-center gap-1.5 text-sm font-medium min-w-0">
           <MessageCircleQuestionMark className="size-3.5 text-brand shrink-0" />
           <span className="truncate">
-            Study Buddy 共性问题
+            学习伙伴共性问题
             {totalQuestions > 0 && (
               <span className="ml-1 text-[10px] font-normal text-muted-foreground">
                 {generatedLabel ? `${generatedLabel} · ` : ""}{sections.length} 节 / {totalQuestions} 题
@@ -69,7 +69,7 @@ export function StudyBuddyBlock({ data, loading, onOpenEvidence, onViewAll }: Pr
         {loading ? (
           <LoadingState />
         ) : isEmpty || rows.length === 0 ? (
-          <EmptyPanel icon={MessageCircleQuestionMark} title="Study Buddy · 暂无数据" description="当前范围内学生未在 Study Buddy 提出可聚合的问题；请等数据累积或扩大筛选范围。" />
+          <EmptyPanel icon={MessageCircleQuestionMark} title="学习伙伴 · 暂无数据" description="当前范围内学生还没有在学习伙伴里提出可汇总的问题；请等数据累积或扩大筛选范围。" />
         ) : (
           <Table>
             <TableHeader>

@@ -69,6 +69,11 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   await teacher.goto(`/teacher/instances/${quiz.id}`);
   await expect(teacher.getByText(/满分 \d+/).first()).toBeVisible({ timeout: 30_000 });
   reconcile("4-1 任务页头「满分」", Number(/满分 (\d+)/.exec(await teacher.getByText(/满分 \d+/).first().innerText())?.[1]), 9);
+  await teacher.goto(`/teacher/instances/${partial.id}`);
+  await expect(teacher.getByText("指派 4 人")).toBeVisible({ timeout: 30_000 });
+  await teacher.getByRole("button", { name: "催交" }).first().click();
+  const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
+  reconcile("1-2 催交提示里还没交的人数", Number(/还有 (\d+) 名学生没交/.exec(toast)?.[1] ?? NaN), 2);
   await teacher.goto(`/teacher/instances/${quiz.id}/insights`);
   const avgCard = teacher.locator('[data-slot="card"]').filter({ hasText: "均分" }).first();
   await expect(avgCard).toContainText("/", { timeout: 30_000 });

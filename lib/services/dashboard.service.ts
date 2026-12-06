@@ -1,12 +1,16 @@
 import { prisma } from "@/lib/db/prisma";
 import { courseClassFilter, teacherCourseFilter } from "@/lib/services/course.service";
 import { normalizeScore } from "@/lib/services/analytics-v2.service";
+import { LOW_SCORE_PERCENT } from "@/lib/utils/teacher-dashboard-transforms";
 
 // ============================================
 // 教师仪表盘
 // ============================================
 export async function getTeacherDashboard(teacherId: string) {
-  const [courses, taskInstances, recentSubmissions, announcements, scheduleSlots] = await Promise.all([
+  // 本周提交、较上周和 8 周趋势要数全部提交，不能只看最近 10 条（体检 4-3/4-9）。
+  // 多取一周，浏览器按本地时区切周时不会漏掉周一凌晨的提交。
+  const periodStart = new Date(Date.now() - 9 * 7 * 24 * 3_600_000);
+  const [courses, taskInstances, recentSubmissions, periodSubmissions, announcements, scheduleSlots] = await Promise.all([
     // 课程列表
     prisma.course.findMany({
       where: teacherCourseFilter(teacherId),
@@ -35,25 +39,21 @@ export async function getTeacherDashboard(teacherId: string) {
     }),
     // 最近提交
     prisma.submission.findMany({
-      where: { deletedAt: null,
-        OR: [
-          // 本人任务的提交，但排除其实例属于已归档课程（保留无实例/standalone 提交）
-          {
-            task: { creatorId: teacherId },
-            OR: [
-              { taskInstanceId: null },
-              { taskInstance: { OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
-            ],
-          },
-          { taskInstance: { course: teacherCourseFilter(teacherId) } },
-        ],
-      },
+      where: { deletedAt: null, ...teacherSubmissionScope(teacherId) },
       include: {
         student: { select: { id: true, name: true } },
         task: { select: { id: true, taskName: true } },
       },
       orderBy: { submittedAt: "desc" },
       take: 10,
+    }),
+    // 近 9 周的全部提交，只取计数和算分需要的字段
+    prisma.submission.findMany({
+      where: {
+        deletedAt: null,
+        AND: [teacherSubmissionScope(teacherId), { OR: [{ submittedAt: { gte: periodStart } }, { gradedAt: { gte: periodStart } }] }],
+      },
+      select: { taskInstanceId: true, status: true, score: true, maxScore: true, submittedAt: true, gradedAt: true },
     }),
     // 最近公告
     prisma.announcement.findMany({
@@ -80,18 +80,7 @@ export async function getTeacherDashboard(teacherId: string) {
   ]);
 
   // 聚合统计（并行执行）
-  const submissionFilter = {
-    OR: [
-      {
-        task: { creatorId: teacherId },
-        OR: [
-          { taskInstanceId: null },
-          { taskInstance: { OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
-        ],
-      },
-      { taskInstance: { course: teacherCourseFilter(teacherId) } },
-    ],
-  };
+  const submissionFilter = teacherSubmissionScope(teacherId);
   const [submittedCount, gradedCount, pendingCount] = await Promise.all([
     prisma.submission.count({
       where: { deletedAt: null, ...submissionFilter, status: "submitted" },
@@ -111,18 +100,22 @@ export async function getTeacherDashboard(teacherId: string) {
 
   // 实时聚合 analytics（avgScore + submissionCount）。扫这批 instance 的 graded
   // submissions，按 instanceId 分组算归一化均分（0-100）。
-  const liveAnalytics = await computeLiveAnalytics(
-    taskInstances.map((ti) => ti.id),
-  );
+  const instanceIds = taskInstances.map((ti) => ti.id);
+  const [liveAnalytics, submittedStudents] = await Promise.all([
+    computeLiveAnalytics(instanceIds),
+    countSubmittedStudents(instanceIds),
+  ]);
   const taskInstancesWithAnalytics = taskInstances.map((ti) => ({
     ...ti,
     analytics: liveAnalytics.get(ti.id) ?? null,
+    submittedStudentCount: submittedStudents.get(ti.id) ?? 0,
   }));
 
   return {
     courses,
     taskInstances: taskInstancesWithAnalytics,
     recentSubmissions,
+    periodSubmissions,
     announcements,
     scheduleSlots,
     stats: {
@@ -135,16 +128,35 @@ export async function getTeacherDashboard(teacherId: string) {
   };
 }
 
+// 老师能看到的提交：本人任务的（排除已归档课程里的实例），或本人任教课程里的。
+function teacherSubmissionScope(teacherId: string) {
+  return {
+    OR: [
+      {
+        task: { creatorId: teacherId },
+        OR: [
+          { taskInstanceId: null },
+          { taskInstance: { OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
+        ],
+      },
+      { taskInstance: { course: teacherCourseFilter(teacherId) } },
+    ],
+  };
+}
+
 // ============================================
 // Live analytics 聚合
 // ============================================
 export interface LiveInstanceAnalytics {
   avgScore: number | null;
   submissionCount: number;
+  /** 最近一次批改得分率低于 60% 的学生人数（体检 4-4：不再用均分估算） */
+  lowScoreStudentCount: number;
 }
 
 /**
- * 按 taskInstanceId 分组，计算 graded submission 的归一化均分（0-100）+ 已批改数。
+ * 按 taskInstanceId 分组，计算 graded submission 的归一化均分（0-100）+ 已批改数，
+ * 以及每个学生最近一次批改的得分率低于 60% 的人数。
  * 与 insights.service.ts / analytics-v2.service.ts 的 normalizeScore 同口径：
  *   (score / maxScore) * 100，逐条算后取平均。
  */
@@ -161,26 +173,44 @@ async function computeLiveAnalytics(
       score: { not: null },
       maxScore: { not: null },
     },
-    select: { taskInstanceId: true, score: true, maxScore: true },
+    select: { taskInstanceId: true, studentId: true, score: true, maxScore: true },
+    orderBy: { submittedAt: "asc" },
   });
 
-  const bucket = new Map<string, number[]>();
+  const bucket = new Map<string, { scores: number[]; latestByStudent: Map<string, number> }>();
   for (const s of graded) {
     if (!s.taskInstanceId) continue;
     const pct = normalizeScore(s.score, s.maxScore);
     if (pct === null) continue;
-    const arr = bucket.get(s.taskInstanceId) ?? [];
-    arr.push(pct);
-    bucket.set(s.taskInstanceId, arr);
+    const entry = bucket.get(s.taskInstanceId) ?? { scores: [] as number[], latestByStudent: new Map<string, number>() };
+    entry.scores.push(pct);
+    entry.latestByStudent.set(s.studentId, pct); // ascending order: the last one wins
+    bucket.set(s.taskInstanceId, entry);
   }
-  for (const [id, scores] of bucket) {
+  for (const [id, { scores, latestByStudent }] of bucket) {
     const sum = scores.reduce((a, b) => a + b, 0);
     result.set(id, {
       avgScore: Math.round((sum / scores.length) * 100) / 100,
       submissionCount: scores.length,
+      lowScoreStudentCount: [...latestByStudent.values()].filter((pct) => pct < LOW_SCORE_PERCENT).length,
     });
   }
   return result;
+}
+
+/** 每个任务有多少名学生交过（同一人交多次算一人；体检 4-8 完成率按人数）。 */
+async function countSubmittedStudents(instanceIds: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (instanceIds.length === 0) return counts;
+  const rows = await prisma.submission.findMany({
+    where: { deletedAt: null, taskInstanceId: { in: instanceIds } },
+    select: { taskInstanceId: true, studentId: true },
+    distinct: ["taskInstanceId", "studentId"],
+  });
+  for (const row of rows) {
+    if (row.taskInstanceId) counts.set(row.taskInstanceId, (counts.get(row.taskInstanceId) ?? 0) + 1);
+  }
+  return counts;
 }
 
 // ============================================

@@ -41,7 +41,7 @@ interface InsightsStats {
   totalSubmissions: number;
   gradedCount: number;
   avgScore: number;
-  maxScore: number;
+  maxScore: number | null;
   highestScore: number;
   lowestScore: number;
 }
@@ -339,10 +339,12 @@ export default function InsightsPage() {
             </div>
             <p className="mt-1 text-2xl font-bold">
               {stats.avgScore}
-              <span className="text-sm font-normal text-muted-foreground">
-                {" "}
-                / {stats.maxScore}
-              </span>
+              {stats.maxScore != null && (
+                <span className="text-sm font-normal text-muted-foreground">
+                  {" "}
+                  / {stats.maxScore}
+                </span>
+              )}
             </p>
           </CardContent>
         </Card>
@@ -350,14 +352,13 @@ export default function InsightsPage() {
           <CardContent className="pt-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <TrendingDown className="size-4" />
-              最高/最低分
+              最高分 · 最低分
             </div>
             <p className="mt-1 text-2xl font-bold">
               {stats.highestScore}
-              <span className="text-sm font-normal text-muted-foreground">
-                {" "}
-                / {stats.lowestScore}
-              </span>
+              <span className="text-sm font-normal text-muted-foreground"> 最高 · </span>
+              {stats.lowestScore}
+              <span className="text-sm font-normal text-muted-foreground"> 最低</span>
             </p>
           </CardContent>
         </Card>

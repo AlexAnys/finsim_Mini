@@ -98,7 +98,7 @@ export function TaskConfigSummary({ taskId, returnTo }: Props) {
             <Settings2 className="size-4 text-ink-4" aria-hidden />
             任务配置
             <Badge variant="outline" className="ml-1 text-[10.5px]">
-              read-only 概览
+              只读概览
             </Badge>
           </span>
           {open ? (

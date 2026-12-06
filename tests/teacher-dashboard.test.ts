@@ -66,9 +66,9 @@ describe("getTeacherDashboard", () => {
       (args: { where?: { status?: string } }) => {
         if (args?.where?.status === "graded") {
           return Promise.resolve([
-            { taskInstanceId: "ti-A", score: 80, maxScore: 100 },
-            { taskInstanceId: "ti-A", score: 60, maxScore: 100 },
-            { taskInstanceId: "ti-B", score: 5, maxScore: 10 },
+            { taskInstanceId: "ti-A", studentId: "s1", score: 80, maxScore: 100 },
+            { taskInstanceId: "ti-A", studentId: "s2", score: 60, maxScore: 100 },
+            { taskInstanceId: "ti-B", studentId: "s1", score: 5, maxScore: 10 },
           ]);
         }
         return Promise.resolve([]);
@@ -79,9 +79,48 @@ describe("getTeacherDashboard", () => {
     const byId = Object.fromEntries(
       dashboard.taskInstances.map((ti) => [ti.id, ti.analytics]),
     );
-    expect(byId["ti-A"]).toEqual({ avgScore: 70, submissionCount: 2 });
-    expect(byId["ti-B"]).toEqual({ avgScore: 50, submissionCount: 1 });
+    expect(byId["ti-A"]).toEqual({ avgScore: 70, submissionCount: 2, lowScoreStudentCount: 0 });
+    expect(byId["ti-B"]).toEqual({ avgScore: 50, submissionCount: 1, lowScoreStudentCount: 1 });
     expect(byId["ti-C"]).toBeNull();
+  });
+
+  it("counts low scorers by each student's latest grade, and submitters once per student (audit 4-4, 4-8)", async () => {
+    (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "ti-A", status: "published", courseId: "c1" },
+    ]);
+    (prisma.submission.findMany as ReturnType<typeof vi.fn>).mockImplementation(
+      (args: { where?: { status?: string }; distinct?: string[] }) => {
+        if (args?.where?.status === "graded") {
+          return Promise.resolve([
+            // ordered by submittedAt asc: s1 retried 40 → 90, s2 stays at 30
+            { taskInstanceId: "ti-A", studentId: "s1", score: 40, maxScore: 100 },
+            { taskInstanceId: "ti-A", studentId: "s2", score: 30, maxScore: 100 },
+            { taskInstanceId: "ti-A", studentId: "s1", score: 90, maxScore: 100 },
+          ]);
+        }
+        if (args?.distinct) {
+          return Promise.resolve([
+            { taskInstanceId: "ti-A", studentId: "s1" },
+            { taskInstanceId: "ti-A", studentId: "s2" },
+          ]);
+        }
+        return Promise.resolve([]);
+      },
+    );
+
+    const dashboard = await getTeacherDashboard("teacher-1");
+    expect(dashboard.taskInstances[0].analytics?.lowScoreStudentCount).toBe(1);
+    expect(dashboard.taskInstances[0].submittedStudentCount).toBe(2);
+    const calls = (prisma.submission.findMany as ReturnType<typeof vi.fn>).mock.calls.map(([a]) => a);
+    expect(calls.find((a) => a?.distinct)?.distinct).toEqual(["taskInstanceId", "studentId"]);
+  });
+
+  it("returns every submission of the last 9 weeks for the weekly numbers, not only the latest 10 (audit 4-3)", async () => {
+    await getTeacherDashboard("teacher-1");
+    const calls = (prisma.submission.findMany as ReturnType<typeof vi.fn>).mock.calls.map(([a]) => a);
+    const period = calls.find((a) => a?.select?.gradedAt && !a?.where?.taskInstanceId);
+    expect(period).toBeDefined();
+    expect(period.take).toBeUndefined();
   });
 
   it("scopes live analytics query to the returned instance ids only", async () => {

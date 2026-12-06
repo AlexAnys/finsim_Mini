@@ -37,7 +37,7 @@ describe("buildKpiSummary", () => {
         },
       ],
       taskInstances: [],
-      recentSubmissions: [],
+      periodSubmissions: [],
       statsPendingCount: 0,
       now: NOW,
     });
@@ -54,7 +54,7 @@ describe("buildKpiSummary", () => {
         // Different class (B)
         { class: { id: "classB", _count: { students: 2 } } },
       ],
-      recentSubmissions: [],
+      periodSubmissions: [],
       statsPendingCount: 0,
       now: NOW,
     });
@@ -68,7 +68,7 @@ describe("buildKpiSummary", () => {
         { class: { _count: { students: 40 } } }, // missing id → skipped
         { class: { id: "classA", _count: { students: 5 } } },
       ],
-      recentSubmissions: [],
+      periodSubmissions: [],
       statsPendingCount: 0,
       now: NOW,
     });
@@ -84,7 +84,7 @@ describe("buildKpiSummary", () => {
     const kpi = buildKpiSummary({
       courses: [],
       taskInstances: [],
-      recentSubmissions: [
+      periodSubmissions: [
         { submittedAt: inWeek, status: "submitted" },
         { submittedAt: inWeek, status: "graded" },
         { submittedAt: beforeWeek, status: "submitted" },
@@ -103,7 +103,7 @@ describe("buildKpiSummary", () => {
         { analytics: { avgScore: 90 } },
         { analytics: { avgScore: null } },
       ],
-      recentSubmissions: [],
+      periodSubmissions: [],
       statsPendingCount: 0,
       now: NOW,
     });
@@ -118,11 +118,47 @@ describe("buildKpiSummary", () => {
         { analytics: { avgScore: 55 } },
         { analytics: { avgScore: 75 } },
       ],
-      recentSubmissions: [],
+      periodSubmissions: [],
       statsPendingCount: 0,
       now: NOW,
     });
     expect(kpi.weakInstanceCount).toBe(2);
+  });
+
+  it("completionRate counts students, not submissions (audit 4-8)", () => {
+    const kpi = buildKpiSummary({
+      courses: [],
+      taskInstances: [
+        // 2 of 4 students handed in, one of them twice: 3 submissions but 2 students
+        { status: "published", submittedStudentCount: 2, _count: { submissions: 3 }, class: { _count: { students: 4 } } },
+      ],
+      periodSubmissions: [],
+      statsPendingCount: 0,
+      now: NOW,
+    });
+    expect(kpi.completionRate).toBe(50);
+  });
+
+  it("submittedThisWeek counts past 10 submissions (audit 4-3)", () => {
+    const inWeek = new Date(startOfWeek(NOW).getTime() + 3600 * 1000).toISOString();
+    const kpi = buildKpiSummary({
+      courses: [],
+      taskInstances: [],
+      periodSubmissions: Array.from({ length: 41 }, () => ({ submittedAt: inWeek, status: "submitted" })),
+      statsPendingCount: 0,
+      now: NOW,
+    });
+    expect(kpi.submittedThisWeek).toBe(41);
+  });
+
+  it("weak count on the KPI and the weak list agree, including an average of 0", () => {
+    const taskInstances = [
+      { id: "A", analytics: { avgScore: 0, submissionCount: 3 } },
+      { id: "B", analytics: { avgScore: 80, submissionCount: 4 } },
+    ];
+    const kpi = buildKpiSummary({ courses: [], taskInstances, periodSubmissions: [], statsPendingCount: 0, now: NOW });
+    expect(kpi.weakInstanceCount).toBe(1);
+    expect(buildWeakInstances(taskInstances).map((w) => w.id)).toEqual(["A"]);
   });
 
   it("completionRate = sum submissions / sum class sizes across published", () => {
@@ -140,7 +176,7 @@ describe("buildKpiSummary", () => {
           class: { _count: { students: 40 } },
         },
       ],
-      recentSubmissions: [],
+      periodSubmissions: [],
       statsPendingCount: 0,
       now: NOW,
     });
@@ -478,19 +514,25 @@ describe("Task timeline label maps", () => {
 });
 
 describe("buildWeakInstances", () => {
-  it("returns top-N by errorRate=100-avg, excludes zero-submission", () => {
+  it("lists only tasks averaging under 60%, lowest first, with the real low-score head count (audit 4-4)", () => {
     const items = buildWeakInstances([
       {
         id: "A",
-        analytics: { avgScore: 60, submissionCount: 20 },
+        analytics: { avgScore: 80, submissionCount: 20, lowScoreStudentCount: 1 }, // everyone ~80: not weak
         course: { id: "c1", courseTitle: "课1" },
         title: "A",
       },
       {
         id: "B",
-        analytics: { avgScore: 40, submissionCount: 15 },
+        analytics: { avgScore: 40, submissionCount: 15, lowScoreStudentCount: 11 },
         course: { id: "c2", courseTitle: "课2" },
         title: "B",
+      },
+      {
+        id: "D",
+        analytics: { avgScore: 59.6, submissionCount: 4, lowScoreStudentCount: 2 },
+        course: { id: "c2", courseTitle: "课2" },
+        title: "D",
       },
       {
         id: "C",
@@ -499,10 +541,9 @@ describe("buildWeakInstances", () => {
         title: "C",
       },
     ]);
-    expect(items).toHaveLength(2);
-    expect(items[0].id).toBe("B"); // higher errorRate
-    expect(items[0].errorRate).toBe(60);
-    expect(items[0].wrongStudentCount).toBe(9);
+    expect(items.map((w) => w.id)).toEqual(["B", "D"]);
+    expect(items[0].avgPercent).toBe(40);
+    expect(items[0].lowScoreStudentCount).toBe(11); // not (100 - 40)% × 15 = 9
     expect(items[0].href).toBe("/teacher/instances/B/insights");
   });
 

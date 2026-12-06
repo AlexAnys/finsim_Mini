@@ -3,6 +3,8 @@ import { requireRole } from "@/lib/auth/guards";
 import { assertTaskInstanceReadableTeacherOnly } from "@/lib/auth/resource-access";
 import { prisma } from "@/lib/db/prisma";
 import { success, notFound, handleServiceError } from "@/lib/api-utils";
+import { taskTotalPoints } from "@/lib/utils/task-points";
+import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const result = await requireRole(["teacher", "admin"]);
@@ -24,6 +26,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         task: {
           include: {
             scoringCriteria: { orderBy: { order: "asc" } },
+            quizQuestions: { select: { points: true } },
           },
         },
         class: { select: { id: true, name: true } },
@@ -33,7 +36,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
     // Get all submissions with their type-specific data
     const submissions = await prisma.submission.findMany({
-      where: { taskInstanceId: id },
+      where: { taskInstanceId: id, deletedAt: null },
       include: {
         student: { select: { id: true, name: true, email: true } },
         simulationSubmission: true,
@@ -50,7 +53,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const avgScore = gradedCount > 0
       ? Math.round(gradedSubs.reduce((sum, s) => sum + Number(s.score || 0), 0) / gradedCount * 10) / 10
       : 0;
-    const maxScore = instance.task.scoringCriteria.reduce((sum, c) => sum + c.maxPoints, 0) || 100;
+    // 满分与批改同一口径（测验 = 各题分值之和），不再缺省成 100（体检 4-1）
+    const maxScore = taskTotalPoints(resolveTaskForRunner({ taskSnapshot: instance.taskSnapshot, task: instance.task }).task)
+      ?? (gradedSubs[0]?.maxScore != null ? Number(gradedSubs[0].maxScore) : null);
 
     // Score distribution (buckets: 0-10, 10-20, ..., 90-100)
     const distribution = Array.from({ length: 10 }, (_, i) => ({
@@ -62,8 +67,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     }));
 
     for (const sub of gradedSubs) {
-      // Normalize to 0-100 scale
-      const normalized = maxScore > 0 ? Math.round((Number(sub.score!) / maxScore) * 100) : 0;
+      // Normalize to 0-100 scale with the max each submission was graded against
+      const max = Number(sub.maxScore) > 0 ? Number(sub.maxScore) : maxScore ?? 0;
+      const normalized = max > 0 ? Math.round((Number(sub.score!) / max) * 100) : 0;
       const bucketIdx = Math.min(Math.floor(normalized / 10), 9);
       distribution[bucketIdx].count++;
       distribution[bucketIdx].students.push({

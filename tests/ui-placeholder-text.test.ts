@@ -8,7 +8,6 @@ import { PLACEHOLDER_TEXT } from "./e2e/infra/ui-checks";
 // Each line still in the product is listed with its audit id; fixing one means deleting it here too.
 const KNOWN: Record<string, string> = {
   "app/(student)/courses/[id]/page.tsx": "1-3 学生课程页空标签（第 2 批，随 D4）",
-  "app/teacher/instances/[id]/page.tsx": "1-2 催交假装已记录（第 1 批）",
   "components/schedule/schedule-hero.tsx": "1-6 课表导出 iCal、月视图（第 2 批）",
 };
 
