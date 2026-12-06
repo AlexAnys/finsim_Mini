@@ -7,6 +7,7 @@ Guide: agent_docs/preview-slots.md
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import secrets
@@ -111,10 +112,24 @@ def started_at(pid):
     return run(['ps', '-o', 'lstart=', '-p', str(pid)]).stdout.strip()
 
 
+def ours(pid, started):
+    """True if pid is still the process we started (pids get reused). Compares start times, not command
+    lines: `next start` renames itself to `next-server`."""
+    return bool(alive(pid) and started and started_at(pid) == started)
+
+
+def foreign_ports(n, lease):
+    """Ports of slot n held by something this slot's lease does not own."""
+    pids, starts = (lease or {}).get('pids', {}), (lease or {}).get('pidStarts', {})
+    owned = {'app': lambda: ours(pids.get('app'), starts.get('app')),
+             'ai': lambda: ours(pids.get('ai'), starts.get('ai')),
+             'db': lambda: bool(lease and run(['docker', 'ps', '-q', '--filter', f'label=finsim.slot={n}']).stdout.strip())}
+    return [f'{k}={v}' for k, v in ports(n).items() if port_open(v) and not owned[k]()]
+
+
 def stop_pid(pid, started):
-    """Stop a process group we started, but only if the pid is still that process (pids get reused).
-    Compares start times, not command lines: `next start` renames itself to `next-server`."""
-    if not alive(pid) or not started or started_at(pid) != started:
+    """Stop a process group we started, only if it is still ours."""
+    if not ours(pid, started):
         return False
     for sig, wait in ((signal.SIGTERM, 50), (signal.SIGKILL, 10)):
         with contextlib.suppress(OSError):
@@ -206,12 +221,14 @@ def start(a):
     git = lambda *args: run(['git', '-C', wt, *args]).stdout.strip()  # noqa: E731
     sha, branch = git('rev-parse', 'HEAD'), git('branch', '--show-current')
     wip = bool(git('status', '--porcelain', '--untracked-files=no'))
+    # uncommitted edits change the build without changing sha/wip, so they get their own fingerprint
+    source = hashlib.sha256(run(['git', '-C', wt, 'diff', 'HEAD', '--binary']).stdout.encode()).hexdigest()[:16] if wip else sha
     with lock(n):
         lease = read_json(d / 'lease.json')
         if lease and os.path.realpath(lease['worktree']) != wt:
             raise Refused(f'slot {n} is leased to {lease["worktree"]} ({lease.get("branch")}); '
                           f'release it from there with `slot.py clean {n}`')
-        if lease and not a.fresh and lease.get('state') == 'ready' and (lease['sha'], lease['wip'], lease['ai'], lease.get('dev', False)) == (sha, wip, a.ai, a.dev) \
+        if lease and not a.fresh and lease.get('state') == 'ready' and (lease.get('source'), lease['ai'], lease.get('dev', False)) == (source, a.ai, a.dev) \
                 and (ready(p['app']) or {}).get('ready'):
             return dict(lease, reused=True), 0
         if run(['docker', 'info'], timeout=20).returncode:
@@ -220,18 +237,24 @@ def start(a):
             raise Refused('this worktree has no tests/e2e/pilot/mock-ai-server.mjs; rebase on origin/main or use --ai deepseek')
         if a.ai == 'deepseek':
             deepseek_secret()  # refuse before touching a running slot
-        release(n, lease)
-        busy = [f'{k}={v}' for k, v in p.items() if port_open(v)]
-        if busy:
+        busy = foreign_ports(n, lease)
+        if busy:  # checked before release, so a refused rebuild leaves the current slot running
             raise Refused('ports already in use by another process: ' + ', '.join(busy) +
-                          f' (find it with `lsof -nP -iTCP:{p["app"]} -sTCP:LISTEN`); nothing was started')
+                          f' (find it with `lsof -nP -iTCP:{busy[0].split("=")[1]} -sTCP:LISTEN`); nothing was changed')
+        release(n, lease)
+        for _ in range(10):
+            if not any(port_open(v) for v in p.values()):
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError('the old slot was released but its ports are still busy; run `slot.py status`')
         rt = dict(token=secrets.token_hex(8), dbPassword=secrets.token_hex(16), authSecret=secrets.token_hex(32),
                   cronToken=secrets.token_hex(16), adminKey=secrets.token_hex(12), gitSha='development' if wip else sha)
         rt['databaseUrl'] = f'postgresql://finsim:{rt["dbPassword"]}@127.0.0.1:{p["db"]}/finsim_slot{n}'
         env = slot_env(wt, n, rt, a.ai, a.ai_limit)
         (d / 'uploads').mkdir(parents=True, exist_ok=True)
         write_private(d / 'runtime.json', rt)
-        lease = dict(slot=n, state='starting', worktree=wt, branch=branch, sha=sha, wip=wip, ai=a.ai, dev=a.dev, ports=p,
+        lease = dict(slot=n, state='starting', worktree=wt, branch=branch, sha=sha, wip=wip, source=source, ai=a.ai, dev=a.dev, ports=p,
                      url=f'http://slot{n}.localhost:{p["app"]}', container=container(n), pids={},
                      logs={k: str(d / f'{k}.log') for k in ('setup', 'app', 'ai')},
                      startedAt=time.strftime('%Y-%m-%dT%H:%M:%S%z'))
