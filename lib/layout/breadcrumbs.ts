@@ -19,6 +19,12 @@ const LABELS: Record<string, string> = {
   announcements: "公告管理",
   "ai-assistant": "AI 助手",
   "ai-settings": "AI 设置",
+  "ai-workbench": "AI 工作台",
+  "ai-usage": "AI 用量",
+  audit: "审计中心",
+  feedback: "反馈收件箱",
+  features: "试做功能",
+  drafts: "草稿",
   settings: "账户设置",
   new: "新建",
   insights: "洞察分析",
@@ -52,7 +58,7 @@ export function deriveCrumbs(
   const root: Crumb = { label: roleRoot(role), isLast: false };
 
   let pageSegments = segments;
-  if (segments[0] === "teacher") {
+  if (segments[0] === "teacher" || segments[0] === "admin") {
     pageSegments = segments.slice(1);
   }
 

@@ -44,7 +44,7 @@ interface InstanceItem {
   title: string;
   taskType?: string;
   task?: { taskType: string };
-  class?: { name: string };
+  class?: { id?: string; name: string };
   chapter?: { id: string; title: string; order: number } | null;
   section?: { id: string; title: string; order: number } | null;
   slot?: string | null;
@@ -65,7 +65,10 @@ interface InstanceStats {
   gradedCount: number;
   avgScore: number;
   maxScore: number;
-  totalStudents: number;
+  /** 交过的学生人数（同一人多次只算一次） */
+  submittedStudents: number;
+  /** 班级人数；拿不到时为 null */
+  classSize: number | null;
   validScoreCount: number;
   abnormalCount: number;
   qualityFlags: string[];
@@ -134,7 +137,7 @@ interface InsightsData {
     totalSubmissions: number;
     gradedCount: number;
     avgScore: number;
-    maxScore: number;
+    maxScore: number | null;
     highestScore: number;
     lowestScore: number;
   };
@@ -242,6 +245,33 @@ export function buildStudentRanking(
 
 // Exported for testing: partition Promise.allSettled results into successful / failed.
 // Used by fetchSummary to keep per-task failures from killing the whole tab.
+// 服务端每页最多 100 份提交、200 名成员；只取第一页时，多次提交或大班的人数和均分会少算，所以翻到最后一页。
+const MAX_PAGES = 50;
+async function fetchAllSubmissions(instanceId: string): Promise<SubmissionForStats[]> {
+  const items: SubmissionForStats[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await fetch(`/api/submissions?taskInstanceId=${instanceId}&page=${page}&pageSize=100`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.success === false) throw new Error(json.error?.message || "FETCH_FAILED");
+    items.push(...(json.data?.items || json.data || []));
+    if (!json.data?.totalPages || page >= json.data.totalPages) return items;
+  }
+  throw new Error("TOO_MANY_SUBMISSIONS");
+}
+
+async function countClassMembers(classId: string): Promise<number | null> {
+  let count = 0;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await fetch(`/api/lms/classes/${classId}/members?take=200&page=${page}`).catch(() => null);
+    const json = res?.ok ? await res.json().catch(() => null) : null;
+    if (!json?.success || !Array.isArray(json.data)) return null;
+    count += json.data.length;
+    if (json.data.length < 200) return count;
+  }
+  return null;
+}
+
 export function partitionSettledSubs<T>(
   instances: Array<{ id: string }>,
   settled: Array<PromiseSettledResult<T>>
@@ -358,15 +388,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
       // 并行拉取每个 instance 的提交列表（allSettled 隔离失败，避免一个失败整 tab 挂）
       const settled = await Promise.allSettled(
         instances.map(async (inst) => {
-          const subsRes = await fetch(
-            `/api/submissions?taskInstanceId=${inst.id}&pageSize=200`
-          );
-          if (!subsRes.ok) throw new Error(`HTTP ${subsRes.status}`);
-          const subsJson = await subsRes.json();
-          if (subsJson.success === false) {
-            throw new Error(subsJson.error?.message || "FETCH_FAILED");
-          }
-          const subs = subsJson.data?.items || subsJson.data || [];
+          const subs = await fetchAllSubmissions(inst.id);
           return { inst, subs };
         })
       );
@@ -376,6 +398,14 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
         settled
       );
       const subsResults = fulfilled.map((f) => f.value);
+
+      // 班级人数（「已提交」的分母，体检 4-6）；一门课通常只有一两个班
+      const classIds = [...new Set(instances.map((i) => i.class?.id).filter((id): id is string => !!id))];
+      const classSizes = new Map<string, number>();
+      await Promise.all(classIds.map(async (classId) => {
+        const size = await countClassMembers(classId);
+        if (size !== null) classSizes.set(classId, size);
+      }));
 
       if (failedIds.length > 0) {
         toast.error(`${failedIds.length} 个任务数据加载失败，其余已显示`);
@@ -402,7 +432,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
           .filter((value): value is number => value !== null);
         const abnormalCount = normalized.filter((item) => item.abnormal).length;
         const qualityFlags = abnormalCount > 0
-          ? [`${abnormalCount} 条 score/maxScore 异常，未计入均分`]
+          ? [`${abnormalCount} 份成绩的分数或满分有误，未计入均分`]
           : [];
         return {
           instanceId: inst.id,
@@ -424,7 +454,8 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                 )
               : 0,
           maxScore: graded.length > 0 ? Number(graded[0].maxScore || 100) : 100,
-          totalStudents: subs.length,
+          submittedStudents: new Set((subs as SubmissionForStats[]).map((s) => s.student?.id).filter(Boolean)).size,
+          classSize: inst.class?.id ? classSizes.get(inst.class.id) ?? null : null,
           validScoreCount: validScores.length,
           abnormalCount,
           qualityFlags,
@@ -659,8 +690,8 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
               <div>
                 <p className="text-sm text-muted-foreground">均分</p>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <p className="text-2xl font-bold">{overallAvg}</p>
-                  <span className="text-xs text-muted-foreground">/100</span>
+                  <p className="text-2xl font-bold">{gradedStats.length > 0 ? overallAvg : "—"}</p>
+                  {gradedStats.length > 0 && <span className="text-xs text-muted-foreground">/100</span>}
                 </div>
                 {abnormalScoreCount > 0 && (
                   <Badge variant="secondary" className="mt-2">
@@ -683,7 +714,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
             <div>
               <h3 className="text-base font-semibold">章节 / 小节诊断</h3>
               <p className="text-xs text-muted-foreground">
-                按课程结构聚合，均分使用 score / maxScore * 100，异常分数单独标记。
+                按章节和小节汇总；均分按得分率（得分 ÷ 满分）折算成百分制，分数有误的单独标出。
               </p>
             </div>
             {abnormalScoreCount > 0 && (
@@ -779,7 +810,12 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                     {taskTypeLabels[stat.taskType] || stat.taskType}
                   </Badge>
                   <span className="text-xs text-muted-foreground shrink-0">
-                    均分 <span className="font-mono font-medium text-foreground">{stat.avgScore}</span>/100
+                    均分{" "}
+                    {stat.validScoreCount > 0 ? (
+                      <><span className="font-mono font-medium text-foreground">{stat.avgScore}</span>/100</>
+                    ) : (
+                      <span className="font-mono font-medium text-foreground">—</span>
+                    )}
                   </span>
                   {stat.abnormalCount > 0 && (
                     <Badge variant="secondary" className="text-xs shrink-0">
@@ -787,7 +823,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                     </Badge>
                   )}
                   <span className="text-xs text-muted-foreground shrink-0">
-                    {stat.gradedCount}/{stat.submissionCount} 已提交
+                    {stat.submittedStudents}/{stat.classSize ?? "?"} 人已提交
                   </span>
                 </button>
 

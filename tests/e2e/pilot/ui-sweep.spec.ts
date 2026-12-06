@@ -15,7 +15,7 @@ for (const device of ["computer", "phone"] as const) {
       test.setTimeout(10 * 60_000);
       const page = await open(browser, email, device === "phone");
       try {
-        const { visited, findings } = await sweepPages(page, ROLE_PAGES[role], {
+        const { visited, problems, findings } = await sweepPages(page, ROLE_PAGES[role], {
           expectedRefusal: /^\/api\/classes$/, inspect: (p) => inspectPage(p, { phone: device === "phone" }),
         });
         // Known entries are "<role> <device> <page or *> <finding>"; * stands for every page the role opens.
@@ -29,6 +29,8 @@ for (const device of ["computer", "phone"] as const) {
         const fixed = known.filter((entry) => (entry[2] === "*" || shapes.has(entry[2])) && !findings.some((f) => matches(entry, f)))
           .map((entry) => entry.join(" "));
         test.info().annotations.push({ type: "visited", description: visited.join(" ") });
+        // A page that errors on this device (phone-only failures included) must not pass just because it shows no UI finding.
+        expect(problems, `页面出错：\n${problems.join("\n")}`).toEqual([]);
         expect(unexpected, `新出现的问题：\n${unexpected.join("\n")}`).toEqual([]);
         expect(fixed, `这些已知问题现在没有了，请从 tests/e2e/infra/known-issues.ts 删掉：\n${fixed.join("\n")}`).toEqual([]);
       } finally {

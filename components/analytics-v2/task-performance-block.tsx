@@ -80,7 +80,7 @@ export function TaskPerformanceBlock({
     filteredHighlights.length === 0 &&
     filteredIssues.length === 0;
   const generatedLabel = data?.generatedAt ? formatDateTime(data.generatedAt) : null;
-  const sourceLabel = data?.source === "cache" ? "缓存" : data?.source === "fallback" ? "降级" : "已生成";
+  const sourceLabel = data?.source === "cache" ? "缓存" : data?.source === "fallback" ? "固定模板（非 AI）" : "已生成";
   const detailHref = selectedTaskId && selectedTaskId !== ALL_TASKS
     ? `/teacher/instances/${selectedTaskId}/insights`
     : null;
@@ -91,7 +91,7 @@ export function TaskPerformanceBlock({
         <div className="min-w-0 flex items-center gap-1.5">
           <Sparkles className="size-3.5 text-brand shrink-0" />
           <CardTitle className="text-sm font-medium truncate">
-            任务表现 (Simulation)
+            任务表现（模拟对话）
             {generatedLabel && (
               <span className="ml-2 text-[10px] font-normal text-muted-foreground">
                 {sourceLabel} · {generatedLabel}
@@ -109,7 +109,7 @@ export function TaskPerformanceBlock({
                 <SelectValue placeholder="全部任务" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL_TASKS}>全部 simulation 任务</SelectItem>
+                <SelectItem value={ALL_TASKS}>全部模拟对话任务</SelectItem>
                 {taskOptions.map((task) => (
                   <SelectItem key={task.id} value={task.id}>
                     {task.title} · {task.className}
@@ -148,7 +148,7 @@ export function TaskPerformanceBlock({
         {loading ? (
           <LoadingState />
         ) : isEmpty ? (
-          <EmptyPanel icon={Sparkles} title="任务表现 · 暂无数据" description="当前范围无 simulation graded 数据；请扩大筛选范围或先批改若干 simulation 提交。" />
+          <EmptyPanel icon={Sparkles} title="任务表现 · 暂无数据" description="当前范围还没有已批改的模拟对话；请扩大筛选范围，或先批改几份模拟对话。" />
         ) : (
           <div className="grid h-full grid-cols-2 gap-2.5">
             <SectionColumn

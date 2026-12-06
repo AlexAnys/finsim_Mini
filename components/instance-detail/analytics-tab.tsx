@@ -16,10 +16,12 @@ import type { NormalizedSubmission } from "./submissions-utils";
 
 export interface AnalyticsTabProps {
   rows: NormalizedSubmission[];
+  /** 任务满分；均分是原始分，旁边要写清满分（体检 4-1） */
+  totalPoints?: number | null;
   taskType: "simulation" | "quiz" | "subjective" | string;
 }
 
-export function AnalyticsTab({ rows, taskType }: AnalyticsTabProps) {
+export function AnalyticsTab({ rows, taskType, totalPoints }: AnalyticsTabProps) {
   const kpi = useMemo(() => computeKPIs(rows), [rows]);
   const histogram = useMemo(() => buildHistogram(rows), [rows]);
   const scatter = useMemo(() => buildScatter(rows), [rows]);
@@ -38,7 +40,7 @@ export function AnalyticsTab({ rows, taskType }: AnalyticsTabProps) {
         <KpiCard
           label="均分"
           value={formatScore(kpi.avgScore)}
-          hint={kpi.gradedCount > 0 ? `已批 ${kpi.gradedCount}` : "暂无批改"}
+          hint={kpi.gradedCount > 0 ? `已批 ${kpi.gradedCount}${totalPoints ? ` · 满分 ${totalPoints}` : ""}` : "暂无批改"}
           tone="brand"
         />
         <KpiCard

@@ -59,7 +59,7 @@ export function ActivityFeed({ items }: ActivityFeedProps) {
                   <span className="text-ink">{a.taskName}</span>
                   {normScore != null && (
                     <span className="fs-num ml-1.5 font-semibold text-success">
-                      {normScore} 分
+                      {normScore}%
                     </span>
                   )}
                   <div className="mt-0.5 text-[11px] text-ink-5">

@@ -181,7 +181,7 @@ function StudyBuddyEvidence({
       <SheetHeader className="space-y-2 px-0">
         <div className="flex items-center gap-2">
           <Badge className="rounded-md" variant="secondary">
-            Study Buddy ×{data.count}
+            学习伙伴 ×{data.count}
           </Badge>
           <Badge variant="outline" className="rounded-md">
             {sectionLabel}

@@ -69,6 +69,11 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   await teacher.goto(`/teacher/instances/${quiz.id}`);
   await expect(teacher.getByText(/满分 \d+/).first()).toBeVisible({ timeout: 30_000 });
   reconcile("4-1 任务页头「满分」", Number(/满分 (\d+)/.exec(await teacher.getByText(/满分 \d+/).first().innerText())?.[1]), 9);
+  await teacher.goto(`/teacher/instances/${partial.id}`);
+  await expect(teacher.getByText("指派 4 人")).toBeVisible({ timeout: 30_000 });
+  await teacher.getByRole("button", { name: "催交" }).first().click();
+  const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
+  reconcile("1-2 催交提示里还没交的人数", Number(/还有 (\d+) 名学生没交/.exec(toast)?.[1] ?? NaN), 2);
   await teacher.goto(`/teacher/instances/${quiz.id}/insights`);
   const avgCard = teacher.locator('[data-slot="card"]').filter({ hasText: "均分" }).first();
   await expect(avgCard).toContainText("/", { timeout: 30_000 });
@@ -82,6 +87,34 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   reconcile("4-6 课程分析里没人交的任务均分", /均分\s*([\d.]+|—)/.exec(await taskRow("对账-无人提交").innerText())?.[1], "—");
   reconcile("4-6 课程分析「已提交」按人数", /(\d+\/\d+)\s*人?已提交/.exec(await taskRow("对账-半数提交").innerText())?.[1], "2/4");
   expect(untouched.id).toBeTruthy();
+});
+
+// The list endpoints page (100 submissions, 100–200 members a page). One student handing in 101 times pushes the
+// only other submitter off the first page, so a count built from page one alone is wrong (Codex review on #50).
+test("counts still hold when a task has more than one page of submissions", async ({ pilot }) => {
+  test.setTimeout(3 * 60_000);
+  const { db, teacher } = pilot;
+  const students = await db.user.findMany({ where: { classId: pilot.classId, role: "student" }, orderBy: { email: "asc" }, select: { id: true } });
+  const busy = await publish(pilot, "对账-多次提交", { taskType: "subjective", subjectiveConfig: { prompt: "反复修改" },
+    scoringCriteria: [{ name: "完整性", maxPoints: 100, order: 0 }] });
+  const base = { taskId: busy.taskId, taskInstanceId: busy.id, taskType: "subjective" as const };
+  await db.submission.create({ data: { ...base, studentId: students[3].id, status: "graded", score: 80, maxScore: 100,
+    submittedAt: new Date(Date.now() - 2 * 86_400_000), gradedAt: new Date(Date.now() - 2 * 86_400_000) } });
+  await db.submission.createMany({ data: Array.from({ length: 101 }, (_, i) => ({ ...base, studentId: students[0].id,
+    status: "submitted" as const, submittedAt: new Date(Date.now() - i * 1000) })) });
+
+  await teacher.goto(`/teacher/courses/${pilot.courseId}`);
+  await teacher.getByRole("tab", { name: /数据分析/ }).click();
+  const row = teacher.getByRole("button").filter({ hasText: "对账-多次提交" }).filter({ hasText: "均分" }).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  reconcile("4-6 课程分析「已提交」翻页后按人数", /(\d+\/\d+)\s*人?已提交/.exec(await row.innerText())?.[1], "2/4");
+
+  // The task page only loads the latest 100; with an incomplete list it must not state a count it cannot know.
+  await teacher.goto(`/teacher/instances/${busy.id}`);
+  await expect(teacher.getByText("指派 4 人")).toBeVisible({ timeout: 30_000 });
+  await teacher.getByRole("button", { name: "催交" }).first().click();
+  const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
+  reconcile("1-2 提交没取全时催交不报人数", /还有 \d+ 名学生没交|全班都已提交/.test(toast), false);
 });
 
 type Published = { id: string; taskId: string };

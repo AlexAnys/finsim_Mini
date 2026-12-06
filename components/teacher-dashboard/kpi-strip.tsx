@@ -113,8 +113,7 @@ export function KpiStrip({ data }: { data: KpiStripData }) {
       ? `+${data.submittedDelta}`
       : null;
 
-  // 完成率 sub-text 含口径解释 tooltip。dashboard 与"数据洞察"口径不同，hover
-  // info icon 解释，避免老师跨页时困惑（spec Fix 11）。
+  // 完成率 sub-text 含口径解释 tooltip；与「数据洞察」同一口径：按人数（体检 4-8）。
   const completionSub: React.ReactNode =
     data.completionRate != null ? (
       <span className="inline-flex items-center gap-1">
@@ -134,8 +133,7 @@ export function KpiStrip({ data }: { data: KpiStripData }) {
             align="start"
             className="max-w-[280px] whitespace-normal text-left leading-relaxed"
           >
-            完成率 = 各任务提交总数 ÷ 各任务应交总数（按班级人数 × 任务数累计）。
-            本页与「数据洞察」口径不同：数据洞察按「至少提交一次的学生数 ÷ 应交学生数」。
+            完成率 = 交过的学生人次 ÷ 应交的学生人次（已发布任务逐个按班级人数累计，同一学生交多次只算一次），与「数据洞察」口径一致。
           </TooltipContent>
         </Tooltip>
       </span>

@@ -51,7 +51,7 @@ export function TeachingAdviceBlock({
         data.nextSteps.length === 0));
 
   const generatedLabel = data?.generatedAt ? formatDateTime(data.generatedAt) : null;
-  const sourceLabel = data?.source === "cache" ? "缓存" : data?.source === "fallback" ? "降级" : "已生成";
+  const sourceLabel = data?.source === "cache" ? "缓存" : data?.source === "fallback" ? "固定模板（非 AI）" : "已生成";
 
   return (
     <Card className="rounded-lg flex h-full min-h-0 flex-col gap-1 overflow-hidden py-3">

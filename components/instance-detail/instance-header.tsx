@@ -31,7 +31,7 @@ export interface InstanceHeaderData {
   status: string;
   dueAt: string;
   assigned: number;
-  totalPoints: number;
+  totalPoints: number | null;
   course?: { id: string; title: string } | null;
   chapter?: { title: string } | null;
   section?: { title: string } | null;
@@ -53,9 +53,9 @@ export interface InstanceHeaderProps {
 }
 
 const typeLabels: Record<string, string> = {
-  simulation: "SIMULATION",
-  quiz: "QUIZ",
-  subjective: "SUBJECTIVE",
+  simulation: "模拟对话",
+  quiz: "测验",
+  subjective: "主观题",
 };
 
 const typeTokenClass: Record<string, string> = {
@@ -314,10 +314,12 @@ export function InstanceHeader({
               <Users className="size-3" />
               指派 {instance.assigned} 人
             </span>
-            <span className="inline-flex items-center gap-1">
-              <Trophy className="size-3" />
-              满分 {instance.totalPoints}
-            </span>
+            {instance.totalPoints != null && (
+              <span className="inline-flex items-center gap-1">
+                <Trophy className="size-3" />
+                满分 {instance.totalPoints}
+              </span>
+            )}
           </div>
         </div>
 

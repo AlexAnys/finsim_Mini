@@ -20,8 +20,7 @@
  * - `components/teacher-course-edit/chapter-section-list.tsx` — 章节列表（含折叠）
  * - `components/teacher-course-edit/task-wizard-modal.tsx` — wizard modal 容器
  * - 既有 EditorHero / TocSidebar 不变（仍复用）
- * - 既有 BlockEditPanel 文件保留但不再被引用（见 build 报告 — 留作他途参考；如要
- *   彻底删请单独 PR 跑一遍 grep，避免本 PR 二次扩 scope）
+ * - 旧 BlockEditPanel / BlockPropertyPanel 已无引用，2026-12 体检后删除（1-7）
  */
 
 import { useEffect, useState, useCallback, useMemo } from "react";
@@ -1256,14 +1255,17 @@ export default function TeacherCourseDetailPage() {
 
         <div className="min-w-0">
           <Tabs defaultValue="structure" className="w-full">
-            <TabsList>
-              <TabsTrigger value="structure">课程结构</TabsTrigger>
-              <TabsTrigger value="instances">任务实例</TabsTrigger>
-              <TabsTrigger value="contexts">教学上下文</TabsTrigger>
-              <TabsTrigger value="studybuddy">Study Buddy 统计</TabsTrigger>
-              <TabsTrigger value="analytics">数据分析</TabsTrigger>
-              <TabsTrigger value="announcements">公告管理</TabsTrigger>
-            </TabsList>
+            {/* 手机上标签行可以左右滑，不把整页撑宽（体检 2-5） */}
+            <div className="max-w-full overflow-x-auto">
+              <TabsList>
+                <TabsTrigger value="structure">课程结构</TabsTrigger>
+                <TabsTrigger value="instances">任务实例</TabsTrigger>
+                <TabsTrigger value="contexts">教学上下文</TabsTrigger>
+                <TabsTrigger value="studybuddy">学习伙伴提问</TabsTrigger>
+                <TabsTrigger value="analytics">数据分析</TabsTrigger>
+                <TabsTrigger value="announcements">公告管理</TabsTrigger>
+              </TabsList>
+            </div>
 
             <TabsContent value="structure" className="mt-4 space-y-4">
               {course.chapters.length > 0 && (

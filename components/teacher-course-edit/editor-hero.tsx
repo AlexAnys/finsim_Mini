@@ -182,14 +182,14 @@ export function EditorHero({
           )}
         </div>
 
-        <div className="shrink-0 text-right">
+        <div className="shrink-0 md:text-right">
           <div
             className="mb-1.5 text-[11px] uppercase tracking-[0.1em]"
             style={{ color: "var(--fs-accent-soft)" }}
           >
             课程概览
           </div>
-          <div className="flex items-baseline justify-end gap-1.5">
+          <div className="flex items-baseline gap-1.5 md:justify-end">
             <span className="fs-num text-[32px] font-semibold tracking-[-0.03em]">
               {counts.chapterCount}
             </span>
@@ -205,7 +205,7 @@ export function EditorHero({
               <> · 已发布 {counts.publishedTasks}</>
             )}
           </div>
-          <div className="mt-3 flex justify-end gap-2">
+          <div className="mt-3 flex flex-wrap gap-2 md:justify-end">
             <Button
               size="sm"
               variant="outline"

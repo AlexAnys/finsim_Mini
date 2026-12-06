@@ -17,12 +17,12 @@ export function WeakInstances({ items }: WeakInstancesProps) {
     <section>
       <header className="mb-2.5 flex items-center justify-between">
         <h2 className="text-[15px] font-semibold text-ink-2">薄弱任务</h2>
-        <span className="text-xs text-ink-4">按低分风险排序 · 前 3</span>
+        <span className="text-xs text-ink-4">均分低于 60% · 最低的 3 个</span>
       </header>
       {items.length === 0 ? (
         <Card className="py-6">
           <p className="text-center text-sm text-ink-4">
-            暂无薄弱任务，等待更多批改数据
+            暂无均分低于 60% 的任务
           </p>
         </Card>
       ) : (
@@ -53,11 +53,11 @@ export function WeakInstances({ items }: WeakInstancesProps) {
                       {w.courseTitle || "未关联课程"}
                     </span>
                     <span className="mx-1.5 text-ink-5">·</span>
-                    {w.wrongStudentCount} 名学生错答
+                    {w.lowScoreStudentCount} 名学生得分低于 60%
                   </div>
                 </div>
-                <div className="fs-num w-[50px] text-right text-[13px] font-semibold text-danger">
-                  {w.errorRate}%
+                <div className="fs-num w-[72px] text-right text-[13px] font-semibold text-danger">
+                  均分 {w.avgPercent}%
                 </div>
                 <Button variant="ghost" size="sm" asChild>
                   <Link href={w.href}>

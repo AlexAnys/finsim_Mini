@@ -37,6 +37,7 @@ interface DashboardData {
   courses: Array<Record<string, any>>;
   taskInstances: Array<Record<string, any>>;
   recentSubmissions: Array<Record<string, any>>;
+  periodSubmissions: Array<Record<string, any>>;
   announcements: Array<Record<string, any>>;
   scheduleSlots: Array<Record<string, any>>;
   stats: {
@@ -113,7 +114,7 @@ export default function TeacherDashboardPage() {
     const summary = buildKpiSummary({
       courses: data.courses,
       taskInstances: data.taskInstances,
-      recentSubmissions: data.recentSubmissions,
+      periodSubmissions: data.periodSubmissions,
       statsPendingCount: data.stats.pendingCount,
     });
     return {
@@ -151,7 +152,7 @@ export default function TeacherDashboardPage() {
   );
 
   const weeklyTrend = useMemo(
-    () => (data ? buildWeeklyTrend(data.recentSubmissions) : []),
+    () => (data ? buildWeeklyTrend(data.periodSubmissions) : []),
     [data],
   );
 
@@ -178,7 +179,7 @@ export default function TeacherDashboardPage() {
       data && performanceCourseId
         ? buildCourseClassWeeklyTrend(
             data.taskInstances,
-            data.recentSubmissions,
+            data.periodSubmissions,
             performanceCourseId,
           )
         : [],

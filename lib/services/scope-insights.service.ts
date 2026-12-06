@@ -505,7 +505,7 @@ function pickHighlights(scored: Array<{
   return out;
 }
 
-const ISSUE_FALLBACK_NOTICE = "AI 暂不可用或样本不足，已显示模板化提示。请稍后重试或扩大筛选范围。";
+const ISSUE_FALLBACK_NOTICE = "AI 暂时没有生成成功，下面是按评分自动归纳的固定提示，不是 AI 写的。请稍后点「重新生成」或扩大筛选范围。";
 
 async function pickCommonIssues(
   scored: Array<{
@@ -551,21 +551,8 @@ async function pickCommonIssues(
     }
   }
 
-  if (lowItems.length === 0) {
-    return {
-      issues: [
-        {
-          title: "暂无低分维度",
-          description: "当前范围内 simulation 评分均高于 60%，未发现共性低分问题。",
-          frequency: 0,
-          relatedCriterion: "—",
-          evidence: [],
-        },
-      ],
-      fellBack: true,
-      notice: "样本中未出现得分率低于 60% 的评分维度。",
-    };
-  }
+  // 没有低分维度就是没有共性问题：返回空列表，不要塞一条“暂无”占位，否则角标会写 1（体检 4-11）
+  if (lowItems.length === 0) return { issues: [], fellBack: false };
 
   const groupedByCriterion = new Map<string, LowItem[]>();
   for (const item of lowItems) {
@@ -836,7 +823,7 @@ async function normalizeIssueCriterionNames(
   }));
 }
 
-const TEACHING_ADVICE_FALLBACK_NOTICE = "AI 教学建议暂不可用，已显示规则模板。请稍后点击「重新生成」重试。";
+const TEACHING_ADVICE_FALLBACK_NOTICE = "AI 教学建议暂时没有生成成功，下面是按规则给出的固定建议，不是 AI 写的。请稍后点「重新生成」重试。";
 
 export async function getScopeTeachingAdvice(
   scope: ScopeKey,

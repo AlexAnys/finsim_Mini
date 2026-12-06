@@ -92,7 +92,7 @@ export function CourseStudyBuddyAnalyticsTab({ courseId }: StudyBuddyAnalyticsTa
       const res = await fetch(`/api/lms/study-buddy/analytics?courseId=${courseId}${summarize ? "&summarize=true" : ""}`);
       const json = await res.json();
       if (!json.success) {
-        toast.error(json.error?.message || "加载 Study Buddy 统计失败");
+        toast.error(json.error?.message || "加载学习伙伴提问统计失败");
         return;
       }
       setData(json.data);
@@ -115,7 +115,7 @@ export function CourseStudyBuddyAnalyticsTab({ courseId }: StudyBuddyAnalyticsTa
     return (
       <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
         <Loader2 className="mr-2 size-4 animate-spin" />
-        加载 Study Buddy 统计...
+        加载学习伙伴提问统计...
       </div>
     );
   }

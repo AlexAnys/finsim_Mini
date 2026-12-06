@@ -55,6 +55,17 @@ const FEATURE_LABEL: Record<string, string> = {
   ideologyMining: "思政挖掘",
 };
 
+// 老师只需要知道失败的大致原因；原始报错和发给 AI 的原文不在这里展示（体检 3-6）。
+export function briefAiError(raw: string): string {
+  const text = raw.toLowerCase();
+  if (/timeout|timed out|超时|abort/.test(text)) return "AI 响应超时";
+  if (/401|403|api key|apikey|unauthori|forbidden|密钥|not_configured|未配置/.test(text)) return "AI 服务密钥无效或未配置";
+  if (/429|rate|quota|余额|insufficient|cooldown/.test(text)) return "AI 服务繁忙或额度不足";
+  if (/json|parse|zod|schema|unexpected token|格式/.test(text)) return "AI 返回的内容格式不对";
+  if (/5\d\d|unavailable|econn|network|fetch failed|socket/.test(text)) return "AI 服务暂时连不上";
+  return "调用没有成功";
+}
+
 const STATUS_LABEL: Record<string, string> = {
   running: "进行中",
   succeeded: "成功",
@@ -142,7 +153,7 @@ export function UsageTab() {
       </header>
 
       <section>
-        <h3 className="mb-2 text-[14px] font-semibold text-ink">按功能聚合（仅 succeeded）</h3>
+        <h3 className="mb-2 text-[14px] font-semibold text-ink">按功能汇总（只算成功的调用）</h3>
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-ink-4">
             <Loader2 className="size-4 animate-spin" /> 加载中...
@@ -176,7 +187,7 @@ export function UsageTab() {
                 <CardContent>
                   <div className="fs-num text-[18px] font-semibold text-ink">{fmtCost(agg.totalCostUSD)}</div>
                   <div className="mt-1 text-[11px] text-ink-4">
-                    {agg.count} 次 · in {fmtTokens(agg.totalInputTokens)} · out {fmtTokens(agg.totalOutputTokens)}
+                    {agg.count} 次 · 输入 {fmtTokens(agg.totalInputTokens)} · 输出 {fmtTokens(agg.totalOutputTokens)}
                   </div>
                   {agg.runsWithoutCost > 0 && (
                     <div className="mt-0.5 text-[10.5px] text-ink-5">
@@ -244,14 +255,9 @@ export function UsageTab() {
                     <span className="text-ink-5">·</span>
                     <span>成本 {fmtCost(r.costEstUSD)}</span>
                   </div>
-                  {r.summary && (
-                    <div className="line-clamp-2 break-words rounded-md bg-paper-alt p-2 text-[11.5px] leading-relaxed text-ink-3">
-                      {r.summary}
-                    </div>
-                  )}
                   {r.error && (
                     <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-[11.5px] leading-relaxed text-destructive">
-                      错误：{r.error}
+                      失败原因：{briefAiError(r.error)}
                     </div>
                   )}
                 </CardContent>

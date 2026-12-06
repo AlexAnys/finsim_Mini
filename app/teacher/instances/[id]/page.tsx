@@ -51,6 +51,8 @@ import {
 import { ContextSourcesPanel } from "@/components/course/context-sources-panel";
 import { TaskConfigSummary } from "@/components/teacher/task-config-summary";
 import { StudyBuddyMini } from "@/components/instance-detail/study-buddy-mini";
+import { taskTotalPoints } from "@/lib/utils/task-points";
+import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 
 interface InstanceDetail {
   id: string;
@@ -72,6 +74,7 @@ interface InstanceDetail {
     taskName: string;
     taskType: string;
     scoringCriteria?: Array<{ id: string; name: string; maxPoints: number }>;
+    quizQuestions?: Array<{ points: number }>;
   };
   taskSnapshot?: Record<string, unknown> | null;
   class: { id: string; name: string };
@@ -109,7 +112,7 @@ interface DiscussionPost {
 }
 
 interface ClassMember {
-  studentId: string;
+  id: string;
 }
 
 const subStatusLabels: Record<string, string> = {
@@ -126,6 +129,7 @@ const roleLabels: Record<string, string> = {
 };
 
 const SUBMISSIONS_PAGE_SIZE = 100;
+const MEMBERS_PAGE_SIZE = 100;
 
 export default function InstanceDetailPage() {
   const params = useParams();
@@ -189,7 +193,7 @@ export default function InstanceDetailPage() {
       const classId = instJson.data?.class?.id;
       if (classId) {
         try {
-          const cmRes = await fetch(`/api/lms/classes/${classId}/members`);
+          const cmRes = await fetch(`/api/lms/classes/${classId}/members?take=${MEMBERS_PAGE_SIZE}`);
           const cmJson = await cmRes.json();
           if (cmJson.success) {
             setClassMembers(cmJson.data || []);
@@ -502,11 +506,21 @@ export default function InstanceDetailPage() {
     toast.success("导出成功");
   }, [submissions, instance?.title, instanceId]);
 
+  // 系统还不能给学生发通知：如实告诉老师，并给出还没交的人数（体检 1-2）。
+  // 本页只取最近 100 份提交、前 100 名成员；拿不全时不报人数，免得报错。
   const handleRemind = useCallback(() => {
-    toast.message("催交通知已记录", {
-      description: "后续版本将支持批量发送站内信 / 邮件",
+    const submitted = new Set(normalizedRows.map((r) => r.studentId));
+    const complete = !!submissions && submissions.total <= submissions.items.length
+      && !!classMembers && classMembers.length < MEMBERS_PAGE_SIZE;
+    const missing = complete ? classMembers.filter((m) => !submitted.has(m.id)).length : null;
+    toast.info("系统暂时不能直接通知学生", {
+      description: missing === null
+        ? "请通过班级群等方式提醒还没交的同学。"
+        : missing === 0
+          ? "全班都已提交，不需要催交。"
+          : `还有 ${missing} 名学生没交，请通过班级群等方式提醒。`,
     });
-  }, []);
+  }, [normalizedRows, classMembers, submissions]);
 
   const handleStartGrading = useCallback(() => {
     setTab("submissions");
@@ -685,14 +699,11 @@ export default function InstanceDetailPage() {
     };
   }, [normalizedRows, classMembers]);
 
-  const totalPoints = useMemo(() => {
-    if (!instance?.task.scoringCriteria) return 100;
-    const sum = instance.task.scoringCriteria.reduce(
-      (acc, c) => acc + (c.maxPoints || 0),
-      0
-    );
-    return sum > 0 ? sum : 100;
-  }, [instance?.task.scoringCriteria]);
+  // 发布时冻结的题目和评分标准优先，与批改用的满分一致
+  const totalPoints = useMemo(
+    () => (instance ? taskTotalPoints(resolveTaskForRunner({ taskSnapshot: instance.taskSnapshot, task: instance.task }).task) : null),
+    [instance],
+  );
 
   if (loading) {
     return (
@@ -1022,7 +1033,7 @@ export default function InstanceDetailPage() {
         )}
 
         {tab === "analytics" && (
-          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} />
+          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} totalPoints={totalPoints} />
         )}
       </div>
 

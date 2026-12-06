@@ -106,6 +106,20 @@ describe("getScopeSimulationInsights — heuristic highlights", () => {
     expect(result.highlights[0].normalizedScore).toBe(95);
   });
 
+  it("reports no common issue (not a placeholder issue) when every rubric score is at least 60% (audit 4-11)", async () => {
+    mk(prisma.taskInstance.findMany).mockResolvedValue([{ id: "inst-1", title: "客户对话 A" }]);
+    mk(prisma.submission.findMany).mockResolvedValue([
+      buildGradedSubmission({ id: "s1", instId: "inst-1", studentId: "u1", studentName: "Alice", score: 80,
+        rubricBreakdown: [{ criterionId: "c1", criterionName: "需求分析", score: 8, maxScore: 10, comment: "" }] }),
+    ]);
+
+    const result = await getScopeSimulationInsights({ courseId: "course-1" }, { teacherId: "t-1" });
+
+    expect(result.commonIssues).toEqual([]);
+    expect(result.source).not.toBe("fallback");
+    expect(aiGenerateJSON).not.toHaveBeenCalled();
+  });
+
   it("returns empty arrays when no graded submissions exist", async () => {
     mk(prisma.taskInstance.findMany).mockResolvedValue([{ id: "inst-1", title: "x" }]);
     mk(prisma.submission.findMany).mockResolvedValue([]);
