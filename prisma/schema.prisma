@@ -170,6 +170,13 @@ enum FeedbackType {
   feature // 想要功能
 }
 
+// 试做功能的开放范围：off 谁都没有；users 只给名单里的人；all 所有人
+enum FeatureRollout {
+  off
+  users
+  all
+}
+
 enum FeedbackStatus {
   new     // 待处理
   handled // 已处理
@@ -215,6 +222,8 @@ model User {
   feedbacks            Feedback[]          @relation("FeedbackAuthor")
   quizAttempts         QuizAttempt[]
   fileUploads          FileUpload[]
+  featureGrants        FeatureGrant[]       @relation("FeatureGrantUser")
+  usageEvents          UsageEvent[]         @relation("UsageEventUser")
 
   @@index([role])
   @@index([classId])
@@ -391,6 +400,8 @@ model SimulationConfig {
   evaluatorPersona      String?         @db.Text
   strictnessLevel       StrictnessLevel @default(MODERATE)
   systemPrompt          String?         @db.Text
+  /// 学生作答卡设置（lib/student-card/），为空即不启用；随 taskSnapshot 冻结
+  studentCard           Json?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
 
@@ -606,6 +617,8 @@ model SimulationSubmission {
   assets       Json?
   evaluation   Json?
   conceptTags  String[] @default([])
+  /// 学生交的作答卡：设置、填写内容、服务端核对结果
+  studentCard  Json?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -1140,4 +1153,57 @@ model FileUpload {
   owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([ownerId])
+}
+
+// ============================================
+// 试做功能开关（按人开放，改动不需重新部署）
+// key 与 lib/features/registry.ts 里的定义一一对应；表里没有的 key 视为 off。
+// paused 是紧急停用：为 true 时无论 rollout 如何都视为关闭，学生端也收起。
+// ============================================
+model FeatureFlag {
+  key       String         @id @db.VarChar(80)
+  rollout   FeatureRollout @default(off)
+  paused    Boolean        @default(false)
+  updatedBy String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  grants FeatureGrant[]
+}
+
+model FeatureGrant {
+  id        String   @id @default(uuid())
+  flagKey   String   @db.VarChar(80)
+  userId    String
+  note      String?  @db.VarChar(200)
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  flag FeatureFlag @relation(fields: [flagKey], references: [key], onDelete: Cascade)
+  user User        @relation("FeatureGrantUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([flagKey, userId])
+  @@index([userId])
+}
+
+// ============================================
+// 功能使用记录：谁在什么时候用了哪个功能的哪一步。
+// 与 AuditLog 分开：AuditLog 是合规追责，这里是产品使用情况，量更大、可定期清理。
+// ============================================
+model UsageEvent {
+  id         String   @id @default(uuid())
+  feature    String   @db.VarChar(80)
+  action     String   @db.VarChar(80)
+  userId     String?
+  role       String?  @db.VarChar(20)
+  targetType String?  @db.VarChar(50)
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  user User? @relation("UsageEventUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([feature, createdAt])
+  @@index([userId, feature])
+  @@index([createdAt])
 }

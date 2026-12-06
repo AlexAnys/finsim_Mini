@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import { SimulationRunner } from "@/components/simulation/simulation-runner";
 import { NotFoundState, ForbiddenState } from "@/components/states";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
+import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 
 interface ScoringCriterion {
   id: string;
@@ -181,6 +182,7 @@ export default function SimulationPage() {
         requirements: task.requirements
           ? task.requirements.split("\n").filter(Boolean)
           : undefined,
+        studentCard: parseSpendingCardConfig(simConfig.studentCard),
       }}
     />
   );

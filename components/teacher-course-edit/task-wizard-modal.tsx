@@ -39,6 +39,14 @@ import { WizardStepper } from "@/components/task-wizard/wizard-stepper";
 import { WizardStepType } from "@/components/task-wizard/wizard-step-type";
 import { WizardStepBasic } from "@/components/task-wizard/wizard-step-basic";
 import { WizardStepSim } from "@/components/task-wizard/wizard-step-sim";
+import {
+  StudentCardWizardSection,
+  emptyStudentCardForm,
+  restoreStudentCardForm,
+  toSpendingCardConfig,
+  type StudentCardForm,
+} from "@/components/student-card/student-card-wizard-section";
+import { useFeature } from "@/lib/hooks/use-feature";
 import { WizardStepQuiz } from "@/components/task-wizard/wizard-step-quiz";
 import { WizardStepSubjective } from "@/components/task-wizard/wizard-step-subjective";
 import { WizardStepReview } from "@/components/task-wizard/wizard-step-review";
@@ -326,6 +334,9 @@ export function TaskWizardModal({
 }: WizardModalProps) {
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<FormData>(() => makeInitialForm());
+  // 学生作答卡（试做功能）：只有开关对这位老师打开时显示
+  const studentCardFeature = useFeature("student_card");
+  const [studentCardForm, setStudentCardForm] = useState<StudentCardForm>(emptyStudentCardForm);
   const [submitting, setSubmitting] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [contextGenerating, setContextGenerating] = useState(false);
@@ -354,6 +365,8 @@ export function TaskWizardModal({
     if (payload?.questionBankReview?.issues) {
       setQuestionBankIssues(payload.questionBankReview.issues);
     }
+    const restoredCard = restoreStudentCardForm(payload?.studentCard);
+    if (restoredCard) setStudentCardForm(restoredCard);
     if (payload?.form) {
       setForm((prev) => ({ ...prev, ...payload.form }));
       setSelectedSourceIds(initialDraft.sourceIds ?? payload.selectedSourceIds ?? []);
@@ -421,6 +434,7 @@ export function TaskWizardModal({
   function resetState() {
     setStep(0);
     setForm(makeInitialForm());
+    setStudentCardForm(emptyStudentCardForm());
     setErrors({});
     setSubmitting(false);
     setSavingDraft(false);
@@ -458,6 +472,7 @@ export function TaskWizardModal({
       teacherBrief,
       draftSourceLabel,
       selectedSourceIds,
+      studentCard: studentCardForm.enabled ? studentCardForm : undefined,
       questionBankReview: questionBankIssues.length > 0
         ? {
             action: questionBankWorking === "checkOptimize" ? "checkOptimize" : "import",
@@ -535,6 +550,8 @@ export function TaskWizardModal({
     if (payload?.teacherBrief !== undefined) setTeacherBrief(payload.teacherBrief);
     if (payload?.draftSourceLabel !== undefined) setDraftSourceLabel(payload.draftSourceLabel);
     if (payload?.questionBankReview?.issues) setQuestionBankIssues(payload.questionBankReview.issues);
+    const restoredCard = restoreStudentCardForm(payload?.studentCard);
+    if (restoredCard) setStudentCardForm(restoredCard);
     if (payload?.form) {
       setForm((prev) => ({ ...prev, ...payload.form }));
     }
@@ -912,6 +929,8 @@ export function TaskWizardModal({
     if (form.taskType === "simulation") {
       if (!form.scenario.trim()) errs.scenario = "请输入场景描述";
       if (!form.openingLine.trim()) errs.openingLine = "请输入开场白";
+      const cardError = studentCardFeature ? toSpendingCardConfig(studentCardForm).error : undefined;
+      if (cardError) errs.studentCard = cardError;
     } else if (form.taskType === "quiz") {
       if (form.questions.length === 0) errs.questions = "请至少添加一道题目";
       form.questions.forEach((q, i) => {
@@ -1000,6 +1019,9 @@ export function TaskWizardModal({
             form.requirements.filter((r) => r.trim()).join("\n") || undefined,
           strictnessLevel: "MODERATE",
           systemPrompt,
+          ...(studentCardFeature && toSpendingCardConfig(studentCardForm).config
+            ? { studentCard: toSpendingCardConfig(studentCardForm).config }
+            : {}),
         };
         const validCriteria = form.scoringCriteria.filter((c) => c.name.trim());
         if (validCriteria.length > 0) {
@@ -1299,6 +1321,13 @@ export function TaskWizardModal({
                 contextGenerating={contextGenerating}
               />
             )}
+            {step === 2 && form.taskType === "simulation" && studentCardFeature && (
+              <StudentCardWizardSection
+                value={studentCardForm}
+                onChange={setStudentCardForm}
+                error={errors.studentCard}
+              />
+            )}
             {step === 2 && form.taskType === "quiz" && (
               <WizardStepQuiz
                 timeLimitMinutes={form.timeLimitMinutes}
@@ -1455,6 +1484,7 @@ function normalizeInitialDraftPayload(payload: unknown): {
   teacherBrief?: string;
   draftSourceLabel?: string;
   selectedSourceIds?: string[];
+  studentCard?: unknown;
   questionBankReview?: {
     action?: "import" | "checkOptimize";
     summary?: string;
@@ -1475,6 +1505,7 @@ function normalizeInitialDraftPayload(payload: unknown): {
         ? (data.form as Partial<FormData>)
         : undefined,
     teacherBrief: typeof data.teacherBrief === "string" ? data.teacherBrief : undefined,
+    studentCard: data.studentCard,
     draftSourceLabel:
       typeof data.draftSourceLabel === "string" ? data.draftSourceLabel : undefined,
     selectedSourceIds: Array.isArray(data.selectedSourceIds)

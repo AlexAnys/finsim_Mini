@@ -1,0 +1,294 @@
+import { z } from "zod";
+
+/**
+ * 学生作答卡 · 消费优化卡（模板 spending_optimization v1）。
+ *
+ * 纯函数、前后端共用：
+ * - 老师出题时填的卡片设置（config）和学生填的内容（answer）的校验；
+ * - 计算核对：学生自己算每笔省多少、每月节省、月结余、结余率、目标缺口，这里只核对不替学生算；
+ * - 原话核对：学生写的「客户原话」能不能在对话里客户说过的话中找到。
+ *
+ * 提交时服务端会用同一套函数重算一次并存下结果，不信前端传来的核对结果。
+ */
+
+export const SPENDING_TEMPLATE = "spending_optimization" as const;
+export const MAX_CARD_ITEMS = 5;
+
+const amount = z.number().min(0).max(100_000_000);
+
+export const spendingCardConfigSchema = z.object({
+  template: z.literal(SPENDING_TEMPLATE),
+  version: z.literal(1),
+  /** 卡片上显示的客户称呼，例如「小林」 */
+  clientName: z.string().trim().max(20).optional(),
+  monthlyIncome: z.number().positive().max(100_000_000),
+  monthlyExpense: amount,
+  targetSurplus: amount,
+  /** 每一笔可以预填类别和原金额；不填就由学生从对话里找 */
+  items: z
+    .array(
+      z.object({
+        category: z.string().trim().max(40).optional(),
+        original: amount.optional(),
+      }),
+    )
+    .min(1)
+    .max(MAX_CARD_ITEMS),
+});
+export type SpendingCardConfig = z.infer<typeof spendingCardConfigSchema>;
+
+const text = (max: number) => z.string().max(max).default("");
+
+/** 客户原话格的字数上限；点选引用时按这个截断 */
+export const SPENDING_QUOTE_MAX = 500;
+
+export const spendingCardItemAnswerSchema = z.object({
+  category: text(40),
+  original: text(20),
+  adjusted: text(20),
+  saved: text(20),
+  quote: text(SPENDING_QUOTE_MAX),
+  /** 点「引用到卡片」时记下的消息 id；手打的引用没有 */
+  quoteMessageId: z.string().max(120).optional(),
+  motive: text(1000),
+  method: text(1000),
+});
+export type SpendingCardItemAnswer = z.infer<typeof spendingCardItemAnswerSchema>;
+
+export const CARD_STATUSES = ["draft", "pending", "confirmed", "objection"] as const;
+export type CardStatus = (typeof CARD_STATUSES)[number];
+export const CARD_VERDICTS = ["confirmed", "objection"] as const;
+export type CardVerdict = (typeof CARD_VERDICTS)[number];
+
+export const spendingCardAnswerSchema = z.object({
+  items: z.array(spendingCardItemAnswerSchema).max(MAX_CARD_ITEMS),
+  summary: z.object({
+    saved: text(20),
+    surplus: text(20),
+    rate: text(20),
+    gap: text(20),
+  }),
+  status: z.enum(CARD_STATUSES).default("draft"),
+  clientOpinion: text(2000),
+  /** 每次发给客户的记录：客户回应那条消息的 id 和表态 */
+  sends: z
+    .array(
+      z.object({
+        ts: z.string().max(40),
+        messageId: z.string().max(120).optional(),
+        verdict: z.enum(CARD_VERDICTS).optional(),
+      }),
+    )
+    .max(20)
+    .default([]),
+});
+export type SpendingCardAnswer = z.infer<typeof spendingCardAnswerSchema>;
+
+export const CARD_STATUS_LABELS: Record<CardStatus, string> = {
+  draft: "初稿",
+  pending: "待客户确认",
+  confirmed: "客户已确认",
+  objection: "客户有意见",
+};
+
+export function parseSpendingCardConfig(raw: unknown): SpendingCardConfig | null {
+  const parsed = spendingCardConfigSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+export function emptySpendingAnswer(config: SpendingCardConfig): SpendingCardAnswer {
+  return {
+    items: config.items.map((it) => ({
+      category: it.category ?? "",
+      original: it.original !== undefined ? String(it.original) : "",
+      adjusted: "",
+      saved: "",
+      quote: "",
+      motive: "",
+      method: "",
+    })),
+    summary: { saved: "", surplus: "", rate: "", gap: "" },
+    status: "draft",
+    clientOpinion: "",
+    sends: [],
+  };
+}
+
+/** 学生手填的数字：允许千分位逗号、空格、「元」「%」「¥」。空或看不懂返回 NaN。 */
+export function parseAmount(raw: string | undefined | null): number {
+  const s = String(raw ?? "").replace(/[,，\s元%％¥￥]/g, "");
+  if (s === "" || !/^-?\d+(\.\d+)?$/.test(s)) return NaN;
+  return Number(s);
+}
+
+function decimalsOf(raw: string): number {
+  const s = String(raw).replace(/[,，\s元%％¥￥]/g, "");
+  const dot = s.indexOf(".");
+  return dot === -1 ? 0 : Math.min(s.length - dot - 1, 4);
+}
+
+export type NumberMarkStatus = "ok" | "wrong" | "empty" | "na";
+export interface NumberMark {
+  status: NumberMarkStatus;
+  /** 系统按学生自己填的金额算出的应得值（na 时没有） */
+  expected?: number;
+}
+
+/**
+ * 核对一个学生算的数：按学生写的小数位四舍五入后一致就算对
+ * （写 32 或 32.2 或 32.22 都对，写 33 不对）。
+ */
+export function markNumber(raw: string, expected: number): NumberMark {
+  if (String(raw ?? "").trim() === "") return { status: "empty", expected: Number.isFinite(expected) ? expected : undefined };
+  if (!Number.isFinite(expected)) return { status: "na" };
+  const value = parseAmount(raw);
+  if (!Number.isFinite(value)) return { status: "wrong", expected };
+  const factor = 10 ** decimalsOf(raw);
+  const rounded = Math.round(expected * factor) / factor;
+  return { status: Math.abs(value - rounded) < 1e-9 || Math.abs(value - expected) < 1e-9 ? "ok" : "wrong", expected };
+}
+
+export interface SpendingExpected {
+  baseSurplus: number;
+  savedEach: number[];
+  saved: number;
+  surplus: number;
+  rate: number;
+  gap: number;
+}
+
+/** 按学生填的「原金额 → 调整后」推出各项应得值；有一笔没填全，汇总就无法核对（NaN）。 */
+export function expectedSpending(config: SpendingCardConfig, answer: SpendingCardAnswer): SpendingExpected {
+  const baseSurplus = config.monthlyIncome - config.monthlyExpense;
+  const savedEach = answer.items.map((it, i) => {
+    const typed = parseAmount(it.original);
+    const original = Number.isFinite(typed) ? typed : (config.items[i]?.original ?? NaN);
+    return original - parseAmount(it.adjusted);
+  });
+  const saved = savedEach.length > 0 && savedEach.every(Number.isFinite) ? savedEach.reduce((s, x) => s + x, 0) : NaN;
+  const surplus = baseSurplus + saved;
+  return {
+    baseSurplus,
+    savedEach,
+    saved,
+    surplus,
+    rate: (surplus / config.monthlyIncome) * 100,
+    gap: Math.max(0, config.targetSurplus - surplus),
+  };
+}
+
+export interface TranscriptLike {
+  id?: string;
+  role: string;
+  text: string;
+}
+
+export type QuoteMarkStatus = "linked" | "found" | "not_found" | "empty";
+export interface QuoteMark {
+  status: QuoteMarkStatus;
+  /** 在对话里是第几句（从 1 数，含双方） */
+  messageIndex?: number;
+}
+
+/** 比对原话时忽略空白、引号和常见标点，学生少抄一个逗号不算编造。 */
+export function normalizeQuote(s: string): string {
+  return String(s ?? "").replace(/[\s"'“”‘’「」『』《》,，。.!！?？、;；:：…—\-~～()（）]/g, "");
+}
+
+export function checkQuote(item: Pick<SpendingCardItemAnswer, "quote" | "quoteMessageId">, transcript: TranscriptLike[]): QuoteMark {
+  const q = normalizeQuote(item.quote);
+  if (!q) return { status: "empty" };
+  if (item.quoteMessageId) {
+    const idx = transcript.findIndex((m) => m.id === item.quoteMessageId);
+    const m = transcript[idx];
+    if (m && m.role === "ai" && normalizeQuote(m.text).includes(q)) return { status: "linked", messageIndex: idx + 1 };
+  }
+  const idx = transcript.findIndex((m) => m.role === "ai" && normalizeQuote(m.text).includes(q));
+  return idx === -1 ? { status: "not_found" } : { status: "found", messageIndex: idx + 1 };
+}
+
+export interface SpendingCardCheck {
+  items: Array<{ saved: NumberMark; quote: QuoteMark }>;
+  summary: { saved: NumberMark; surplus: NumberMark; rate: NumberMark; gap: NumberMark };
+  /** 算错的格子数 */
+  wrongCount: number;
+  /** 对话里找不到的引用数 */
+  quoteMissingCount: number;
+}
+
+export function checkSpendingCard(
+  config: SpendingCardConfig,
+  answer: SpendingCardAnswer,
+  transcript: TranscriptLike[],
+): SpendingCardCheck {
+  const exp = expectedSpending(config, answer);
+  const items = answer.items.map((it, i) => ({
+    saved: markNumber(it.saved, exp.savedEach[i]),
+    quote: checkQuote(it, transcript),
+  }));
+  const summary = {
+    saved: markNumber(answer.summary.saved, exp.saved),
+    surplus: markNumber(answer.summary.surplus, exp.surplus),
+    rate: markNumber(answer.summary.rate, exp.rate),
+    gap: markNumber(answer.summary.gap, exp.gap),
+  };
+  const marks = [...items.map((x) => x.saved), ...Object.values(summary)];
+  return {
+    items,
+    summary,
+    wrongCount: marks.filter((m) => m.status === "wrong").length,
+    quoteMissingCount: items.filter((x) => x.quote.status === "not_found").length,
+  };
+}
+
+export function formatMoney(n: number): string {
+  if (!Number.isFinite(n)) return "—";
+  return Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+export function formatRate(n: number): string {
+  return Number.isFinite(n) ? `${(Math.round(n * 100) / 100).toString()}%` : "—";
+}
+
+function clip(s: string, max: number): string {
+  const t = String(s ?? "").trim();
+  return t.length > max ? `${t.slice(0, max)}…` : t;
+}
+
+/** 把学生的卡片写成一段给 AI 客户看的文字（发给客户确认时用）。只用学生填的内容。 */
+export function renderCardForClient(config: SpendingCardConfig, answer: SpendingCardAnswer): string {
+  const v = (s: string) => clip(s, 20) || "（没填）";
+  const lines = [
+    "消费优化卡（理财经理请你确认）:",
+    `月收入 ${formatMoney(config.monthlyIncome)} 元；原月支出 ${formatMoney(config.monthlyExpense)} 元；原月结余 ${formatMoney(
+      config.monthlyIncome - config.monthlyExpense,
+    )} 元；目标月结余 ${formatMoney(config.targetSurplus)} 元`,
+  ];
+  answer.items.forEach((it, i) => {
+    lines.push(`${String(i + 1).padStart(2, "0")} ${clip(it.category, 40) || "（没填类别）"}：每月 ${v(it.original)} 元 → ${v(it.adjusted)} 元（省 ${v(it.saved)} 元）`);
+    if (it.quote.trim()) lines.push(`  引用你说过的话：${clip(it.quote, 200)}`);
+    if (it.motive.trim()) lines.push(`  理财经理理解的动机与需要：${clip(it.motive, 300)}`);
+    if (it.method.trim()) lines.push(`  调整做法：${clip(it.method, 300)}`);
+  });
+  const s = answer.summary;
+  lines.push(`每月节省 ${v(s.saved)} 元；月结余 ${v(s.surplus)} 元；结余率 ${v(s.rate)}；目标缺口 ${v(s.gap)} 元`);
+  return lines.join("\n");
+}
+
+export interface StoredSpendingCard {
+  config: SpendingCardConfig;
+  answer: SpendingCardAnswer;
+  /** 服务端提交时算的核对结果；学生在公布前拿到的是 null */
+  check: SpendingCardCheck | null;
+}
+
+/** 读 SimulationSubmission.studentCard（提交时存的设置 + 填写内容 + 核对结果）。 */
+export function parseStoredSpendingCard(raw: unknown): StoredSpendingCard | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const config = parseSpendingCardConfig(r.config);
+  const answer = spendingCardAnswerSchema.safeParse(r.answer);
+  if (!config || !answer.success) return null;
+  const check = r.check && typeof r.check === "object" ? (r.check as SpendingCardCheck) : null;
+  return { config, answer: answer.data, check };
+}

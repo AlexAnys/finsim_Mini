@@ -10,6 +10,8 @@ import type { CreateSubmissionInput } from "@/lib/validators/submission.schema";
 import { assertSubmissionReadable } from "@/lib/auth/resource-access";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { clampPage, clampTake } from "@/lib/pagination";
+import { checkSpendingCard, parseSpendingCardConfig } from "@/lib/student-card/spending";
+import { recordUsage } from "@/lib/services/usage.service";
 
 type UserLike = { id: string; role: string; classId?: string | null };
 
@@ -81,10 +83,13 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
           preservedEvaluation = { feedback };
         }
       }
+      const card = detail.studentCard as Record<string, unknown> | null | undefined;
       stripped[sub] = {
         ...detail,
         evaluation: preservedEvaluation,
         conceptTags: [],
+        // 作答卡的计算 / 原话核对结果和分数一样，公布前不给学生看
+        ...(card && typeof card === "object" ? { studentCard: { ...card, check: null } } : {}),
       };
     }
   }
@@ -94,6 +99,7 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
 
 export async function createSubmission(studentId: string, input: CreateSubmissionInput) {
   if (!input.taskInstanceId) throw new Error("TASK_INSTANCE_REQUIRED");
+  let cardSaved = false;
   const result = await prisma.$transaction(async (tx) => {
     // Serialize attempts, version changes and retries for this assignment.
     await tx.$queryRaw`SELECT id FROM "TaskInstance" WHERE id = ${input.taskInstanceId} FOR UPDATE`;
@@ -165,7 +171,9 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
       requestId: input.requestId, quizAttemptId, taskSnapshot: freezeTask(task), status: "submitted",
     } });
     if (input.taskType === "simulation") {
-      await tx.simulationSubmission.create({ data: { submissionId: submission.id, transcript: input.transcript, assets: input.assets ?? undefined } });
+      const studentCard = buildStudentCardRecord(task.simulationConfig?.studentCard, input.studentCard, input.transcript);
+      cardSaved = studentCard !== undefined;
+      await tx.simulationSubmission.create({ data: { submissionId: submission.id, transcript: input.transcript, assets: input.assets ?? undefined, studentCard } });
     } else if (input.taskType === "quiz") {
       await tx.quizSubmission.create({ data: { submissionId: submission.id, answers: quizAnswers,
         startedAt: input.startedAt ? new Date(input.startedAt) : undefined,
@@ -179,7 +187,21 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
     return { ...submission, gradingJob };
   }, { timeout: 15000, maxWait: 10000 });
   if (result.gradingJob?.status === "queued") scheduleAsyncJob(result.gradingJob.id);
+  if (cardSaved) {
+    void recordUsage({ feature: "student_card", action: "submit", userId: studentId, role: "student", targetType: "TaskInstance", targetId: input.taskInstanceId });
+  }
   return result;
+}
+
+/**
+ * 学生交的作答卡：只在任务（按发布时快照）启用了卡片时保存；
+ * 计算和原话核对在这里按服务端拿到的对话重算，不信前端。
+ */
+function buildStudentCardRecord(rawConfig: unknown, answer: Extract<CreateSubmissionInput, { taskType: "simulation" }>["studentCard"], transcript: Array<{ id: string; role: string; text: string }>) {
+  const config = parseSpendingCardConfig(rawConfig);
+  if (!config || !answer) return undefined;
+  const check = checkSpendingCard(config, answer, transcript);
+  return { template: config.template, version: config.version, config, answer, check, checkedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue;
 }
 
 export async function getSubmissions(filters: {
