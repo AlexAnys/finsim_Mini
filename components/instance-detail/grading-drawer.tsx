@@ -35,6 +35,9 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { buildLatePenaltyDisplay, type LatePenalty } from "@/lib/utils/late-penalty";
 import { countStudentTurns } from "@/lib/utils/transcript-stats";
+import { SpendingCardReview } from "@/components/student-card/spending-card-review";
+import { checkSpendingCard, parseStoredSpendingCard } from "@/lib/student-card/spending";
+import { reportUsage } from "@/lib/hooks/use-feature";
 import { ObjectiveBehaviorCard } from "@/components/instance-detail/objective-behavior-card";
 
 interface ScoringCriterion {
@@ -61,8 +64,10 @@ interface SubmissionDetail {
     subjectiveConfig?: { prompt?: string | null } | null;
   };
   simulationSubmission?: {
-    transcript?: Array<{ role: string; text: string; timestamp?: string }> | null;
+    transcript?: Array<{ id?: string; role: string; text: string; timestamp?: string }> | null;
     evaluation?: GradeEvaluation | null;
+    /** 学生作答卡（试做功能）：提交时存的设置、填写内容和核对结果 */
+    studentCard?: unknown;
     // S4b: 客观行为卡数据源（getSubmissionById 已 include；assets 嵌套 sections.items）
     assets?: unknown;
     conceptTags?: string[] | null;
@@ -630,14 +635,38 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
     }
     // S2 (P3): 对话轮次 = 学生发言条数（本场景轮次比 timestamp 更具代表性）
     const studentTurns = countStudentTurns(transcript);
+    // 学生作答卡：卡片放在对话上方；被引用进卡片的客户原话、看了卡片后的回应在对话里标出来
+    const card = parseStoredSpendingCard(detail.simulationSubmission?.studentCard);
+    const cardCheck = card ? (card.check ?? checkSpendingCard(card.config, card.answer, transcript)) : null;
+    const marks = new Map<number, string[]>();
+    if (card && cardCheck) {
+      cardCheck.items.forEach((it, i) => {
+        if (it.quote.messageIndex) {
+          const idx = it.quote.messageIndex - 1;
+          marks.set(idx, [...(marks.get(idx) ?? []), `引用到卡片 ${String(i + 1).padStart(2, "0")}`]);
+        }
+      });
+      card.answer.sends.forEach((send, i) => {
+        const idx = send.messageId ? transcript.findIndex((m) => m.id === send.messageId) : -1;
+        if (idx >= 0) marks.set(idx, [...(marks.get(idx) ?? []), `看了卡片后的回应（第 ${i + 1} 次发送）`]);
+      });
+    }
     return (
       <div className="space-y-2.5">
+        {card && cardCheck && (
+          <>
+            <CardViewReporter submissionId={detail.id} />
+            <SpendingCardReview config={card.config} answer={card.answer} check={cardCheck} studentName={detail.student.name} />
+            <h4 className="m-0 pt-1 text-[12px] font-semibold text-ink-4">完整对话</h4>
+          </>
+        )}
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-5">
           <MessagesSquare className="size-3.5" aria-hidden="true" />
           对话轮次：<b className="tabular-nums text-ink-3">{studentTurns}</b>
         </div>
         {transcript.map((m, i) => {
           const isStudent = m.role === "student";
+          const mark = marks.get(i);
           return (
             <div
               key={i}
@@ -647,7 +676,9 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
                 className={`max-w-[85%] rounded-lg px-3 py-2 text-[12.5px] leading-relaxed ${
                   isStudent
                     ? "bg-brand text-brand-fg"
-                    : "bg-surface text-ink-2 border border-line"
+                    : mark
+                      ? "bg-warn-soft text-ink-2 border border-warn/40"
+                      : "bg-surface text-ink-2 border border-line"
                 }`}
               >
                 <div
@@ -655,7 +686,9 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
                     isStudent ? "text-brand-fg/70" : "text-ink-5"
                   }`}
                 >
+                  {card ? `第 ${i + 1} 句 · ` : ""}
                   {isStudent ? "学生" : "AI 客户"}
+                  {mark && <span className="ml-1.5 font-semibold text-warn">{mark.join(" · ")}</span>}
                 </div>
                 <div className="whitespace-pre-wrap">{m.text}</div>
               </div>
@@ -766,6 +799,14 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
   }
 
   return <EmptyAnswer label="未知任务类型" />;
+}
+
+/** 老师打开了一份带作答卡的提交：记一次「老师查看」（算「完整用一次」用）。 */
+function CardViewReporter({ submissionId }: { submissionId: string }) {
+  useEffect(() => {
+    reportUsage("student_card", "teacher_view", { targetType: "Submission", targetId: submissionId });
+  }, [submissionId]);
+  return null;
 }
 
 function EmptyAnswer({ label }: { label: string }) {

@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
 import { clampTake } from "@/lib/pagination";
 import { logAuditEvent } from "@/lib/services/audit.service";
+import { isFeatureEnabled } from "@/lib/services/feature-flag.service";
+import { recordUsage } from "@/lib/services/usage.service";
 import type { CreateTaskInput, UpdateTaskInput } from "@/lib/validators/task.schema";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 // ============================================
 // PR-FIX-4 D1: 兼容旧 5 档 [MOOD:] 模板
@@ -60,6 +62,27 @@ function sanitizeSimulationConfig<
   return { ...config, systemPrompt: cleaned };
 }
 
+type SimConfigInput = NonNullable<CreateTaskInput["simulationConfig"]>;
+
+/**
+ * 学生作答卡是试做功能：只有开关对这位老师打开时才接受 studentCard 的新增 / 修改 / 去掉，
+ * 否则丢掉这个字段（数据库里已有的卡片保持不变）。null 转成数据库空值。
+ */
+async function prepareStudentCard(config: SimConfigInput, userId: string) {
+  const { studentCard, ...rest } = config;
+  if (studentCard === undefined || !(await isFeatureEnabled("student_card", userId))) {
+    return { data: rest, cardAdded: false };
+  }
+  return {
+    data: { ...rest, studentCard: studentCard === null ? Prisma.DbNull : studentCard },
+    cardAdded: studentCard !== null,
+  };
+}
+
+function recordCardEnabled(taskId: string, userId: string) {
+  void recordUsage({ feature: "student_card", action: "task_enabled", userId, role: "teacher", targetType: "Task", targetId: taskId });
+}
+
 // ============================================
 // 任务定义 CRUD
 // ============================================
@@ -83,9 +106,11 @@ export async function createTaskInTransaction(
     // 2. 创建类型专属配置
     if (input.taskType === "simulation" && input.simulationConfig) {
       const safeConfig = sanitizeSimulationConfig(input.simulationConfig);
+      const card = await prepareStudentCard(safeConfig, creatorId);
       await tx.simulationConfig.create({
-        data: { taskId: task.id, ...safeConfig },
+        data: { taskId: task.id, ...card.data },
       });
+      if (card.cardAdded) recordCardEnabled(task.id, creatorId);
     }
     if (input.taskType === "quiz" && input.quizConfig) {
       await tx.quizConfig.create({
@@ -258,12 +283,14 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
 
     // 更新类型专属配置
     if (patchData.simulationConfig && existing.taskType === "simulation") {
-      const safeConfig = sanitizeSimulationConfig(patchData.simulationConfig);
+      const safeConfig = sanitizeSimulationConfig(patchData.simulationConfig as SimConfigInput);
+      const card = await prepareStudentCard(safeConfig, creatorId);
       await tx.simulationConfig.upsert({
         where: { taskId },
-        create: { taskId, ...safeConfig },
-        update: safeConfig,
+        create: { taskId, ...card.data },
+        update: card.data,
       });
+      if (card.cardAdded) recordCardEnabled(taskId, creatorId);
     }
     if (patchData.quizConfig && existing.taskType === "quiz") {
       await tx.quizConfig.upsert({

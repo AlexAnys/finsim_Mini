@@ -67,6 +67,7 @@ export function createMockAiServer() {
 
 function automaticFixture(prompt) {
   if (prompt.includes('test-1-2-3')) return '123';
+  if (prompt.includes('"card_verdict"')) return { reply: '我看了你的消费优化卡，奶茶夜宵每周留两次我能做到，衣服先配基本款也行，就按这个来。', mood_score: 0.2, mood_label: '放松', student_perf: 0.8, deviated_dimensions: [], card_verdict: 'confirmed' };
   if (prompt.includes('"mood_score"')) return { reply: '我希望先保留应急资金，再考虑分散投资。请解释风险与期限。', mood_score: 0.3, mood_label: '犹豫', student_perf: 0.8, deviated_dimensions: [] };
   if (prompt.includes('Socratic')) return { hint: '客户需要保留哪些应急资金，你准备如何确认？' };
   if (prompt.includes('rubricBreakdown')) {
