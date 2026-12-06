@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
-import { test as base, expect, type Page, type APIRequestContext, type Browser } from "@playwright/test";
+import { test as base, expect, type Page, type APIRequestContext, type Browser, type BrowserContextOptions } from "@playwright/test";
 import JSZip from "jszip";
 import { pilotDatabase, pilotTarget } from "./target";
 
@@ -15,8 +15,8 @@ export async function api(request: APIRequestContext, method: "get" | "post" | "
   expect(response.ok(), `${method} ${path}: ${JSON.stringify(body)}`).toBeTruthy();
   expect(body.success).toBe(true); return body.data;
 }
-export async function login(browser: Browser, email: string) {
-  const context = await browser.newContext({ baseURL: pilotTarget().baseURL }); const page = await context.newPage();
+export async function login(browser: Browser, email: string, options: BrowserContextOptions = {}) {
+  const context = await browser.newContext({ baseURL: pilotTarget().baseURL, ...options }); const page = await context.newPage();
   await page.goto("/login");
   await page.locator('input[type="email"]').fill(email);
   await page.locator('input[type="password"]').fill("password123");

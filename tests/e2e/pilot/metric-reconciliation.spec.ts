@@ -1,0 +1,114 @@
+import type { Page } from "@playwright/test";
+import { test, expect, api, objectiveQuestion, type Pilot } from "./fixtures";
+import { KNOWN_WRONG_NUMBERS } from "../infra/known-issues";
+
+// Audit 5-6: the numbers a teacher reads must match what the database says. One class of 4 students:
+// a 9-point quiz (3, 4, 3, 5), an essay everyone got 80 on, a task only 2 of 4 handed in (one of them twice),
+// a task nobody handed in yet, and one essay graded last week. Each page is compared with the database.
+// Numbers still wrong are listed in known-issues.ts; for those this asserts they still differ, so a fix must delist them.
+function reconcile(id: string, shown: unknown, truth: unknown) {
+  if (id in KNOWN_WRONG_NUMBERS) expect.soft(shown, `${id}：已列为已知问题，但现在对上了，请从 known-issues.ts 删掉`).not.toEqual(truth);
+  else expect.soft(shown, `${id}：页面显示 ${JSON.stringify(shown)}，数据库是 ${JSON.stringify(truth)}`).toEqual(truth);
+}
+
+test("teacher pages show the same numbers as the database", async ({ pilot }) => {
+  test.setTimeout(5 * 60_000);
+  const { db, teacher } = pilot;
+  const students = await db.user.findMany({ where: { classId: pilot.classId, role: "student" }, orderBy: { email: "asc" }, select: { id: true } });
+  expect(students).toHaveLength(4);
+  const rubric = { scoringCriteria: [{ name: "完整性", maxPoints: 100, order: 0 }] };
+  const essayTask = (prompt: string) => ({ taskType: "subjective", subjectiveConfig: { prompt }, ...rubric });
+  const quiz = await publish(pilot, "对账-测验", { taskType: "quiz", quizConfig: { mode: "fixed" },
+    quizQuestions: [0, 1, 2].map((i) => ({ ...objectiveQuestion(`第${i + 1}题`, i), points: 3 })) });
+  const essay = await publish(pilot, "对账-全班80", essayTask("写一份理财建议"));
+  const partial = await publish(pilot, "对账-半数提交", essayTask("写一份预算"));
+  const untouched = await publish(pilot, "对账-无人提交", essayTask("写一份总结"));
+
+  const now = new Date();
+  const lastWeek = new Date(startOfWeek(now).getTime() - 3 * 86_400_000);
+  const hand = (instance: Published, taskType: string, student: number, score: number | null, maxScore: number, at = now) =>
+    db.submission.create({ data: {
+      studentId: students[student].id, taskId: instance.taskId, taskInstanceId: instance.id, taskType: taskType as "quiz",
+      status: score === null ? "submitted" : "graded", score, maxScore: score === null ? null : maxScore,
+      submittedAt: at, gradedAt: score === null ? null : at,
+    } });
+  for (const [i, score] of [3, 4, 3, 5].entries()) await hand(quiz, "quiz", i, score, 9);
+  for (const i of [0, 1, 2, 3]) await hand(essay, "subjective", i, 80, 100);
+  await hand(essay, "subjective", 2, 50, 100, lastWeek);
+  await hand(partial, "subjective", 0, 80, 100);
+  await hand(partial, "subjective", 1, 80, 100);
+  await hand(partial, "subjective", 0, null, 100, new Date(now.getTime() + 1000));
+
+  // Truth straight from the database, with the teacher's visibility rule (own tasks or courses they teach).
+  const teacherId = (await db.user.findUniqueOrThrow({ where: { email: "teacher1@finsim.edu.cn" } })).id;
+  const visible = { deletedAt: null, OR: [{ task: { creatorId: teacherId } },
+    { taskInstance: { course: { deletedAt: null, OR: [{ createdBy: teacherId }, { teachers: { some: { teacherId } } }] } } }] };
+  const thisWeekStart = startOfWeek(now);
+  const truthThisWeek = await db.submission.count({ where: { ...visible, submittedAt: { gte: thisWeekStart } } });
+  const graded = await db.submission.findMany({ where: { ...visible, status: "graded" }, select: { score: true, maxScore: true, gradedAt: true } });
+  const pct = (rows: typeof graded) => rows.reduce((sum, r) => sum + (Number(r.score) / Number(r.maxScore)) * 100, 0) / rows.length;
+  const inWeek = (from: Date, to: Date) => graded.filter((r) => r.gradedAt! >= from && r.gradedAt! < to);
+  const truthDelta = Math.round((pct(inWeek(thisWeekStart, new Date(8.64e15))) - pct(inWeek(new Date(thisWeekStart.getTime() - 7 * 86_400_000), thisWeekStart))) * 10) / 10;
+  expect(truthThisWeek).toBeGreaterThan(10); // the dashboard used to stop counting at 10
+
+  // Teacher dashboard
+  await teacher.goto("/teacher/dashboard");
+  await expect(teacher.getByText("对账-半数提交").first()).toBeVisible({ timeout: 30_000 });
+  reconcile("4-3 仪表盘「本周提交」", await kpi(teacher, "本周提交"), truthThisWeek);
+  reconcile("4-9 仪表盘「较上周」", await deltaShown(teacher), truthDelta);
+  const weak = teacher.locator("section").filter({ has: teacher.getByRole("heading", { name: "薄弱任务", exact: true }) });
+  const weakRow = (id: string) => weak.locator("div").filter({ has: teacher.locator(`a[href*="${id}"]`) }).last();
+  const quizRow = await weakRow(quiz.id).innerText();
+  reconcile("4-4 薄弱任务里低于 60% 的人数", Number(/(\d+) 名学生/.exec(quizRow)?.[1]), 4);
+  reconcile("4-4 均分 80 的任务不算薄弱", await weak.locator(`a[href*="${essay.id}"]`).count(), 0);
+  reconcile("4-4 顶部薄弱任务数与下方列表", await weak.locator('a[href*="/teacher/instances/"]').count(), Math.min(3, await kpi(teacher, "薄弱任务")));
+  const partialRow = await teacher.locator("div").filter({ hasText: "对账-半数提交" }).filter({ hasText: /完成度/ }).last().innerText();
+  reconcile("4-8 任务列表完成度按人数", [/完成度 (\d+)%/.exec(partialRow)?.[1], /\((\d+\/\d+)\)/.exec(partialRow)?.[1]], ["50", "2/4"]);
+
+  // Task detail and its insights page: the quiz is out of 9
+  await teacher.goto(`/teacher/instances/${quiz.id}`);
+  await expect(teacher.getByText(/满分 \d+/).first()).toBeVisible({ timeout: 30_000 });
+  reconcile("4-1 任务页头「满分」", Number(/满分 (\d+)/.exec(await teacher.getByText(/满分 \d+/).first().innerText())?.[1]), 9);
+  await teacher.goto(`/teacher/instances/${quiz.id}/insights`);
+  const avgCard = teacher.locator('[data-slot="card"]').filter({ hasText: "均分" }).first();
+  await expect(avgCard).toContainText("/", { timeout: 30_000 });
+  reconcile("4-1 洞察页均分的满分", (await avgCard.innerText()).replace(/\s+/g, " ").match(/([\d.]+) \/ (\d+)/)?.slice(1), ["3.8", "9"]);
+
+  // Course analytics tab
+  await teacher.goto(`/teacher/courses/${pilot.courseId}`);
+  await teacher.getByRole("tab", { name: /数据分析/ }).click();
+  const taskRow = (title: string) => teacher.getByRole("button").filter({ hasText: title }).filter({ hasText: "均分" }).first();
+  await expect(taskRow("对账-无人提交")).toBeVisible({ timeout: 30_000 });
+  reconcile("4-6 课程分析里没人交的任务均分", /均分\s*([\d.]+|—)/.exec(await taskRow("对账-无人提交").innerText())?.[1], "—");
+  reconcile("4-6 课程分析「已提交」按人数", /(\d+\/\d+)\s*人?已提交/.exec(await taskRow("对账-半数提交").innerText())?.[1], "2/4");
+  expect(untouched.id).toBeTruthy();
+});
+
+type Published = { id: string; taskId: string };
+async function publish(pilot: Pilot, title: string, task: Record<string, unknown>): Promise<Published> {
+  const created = await api(pilot.teacher.request, "post", "/api/lms/task-instances/with-task", {
+    task: { taskName: `${pilot.prefix}-${title}`, ...task },
+    instance: { title, courseId: pilot.courseId, classId: pilot.classId, chapterId: pilot.chapterId, sectionId: pilot.sectionId,
+      dueAt: new Date(Date.now() + 86400_000).toISOString() },
+  });
+  return created.instance ?? created.taskInstance ?? created;
+}
+
+async function kpi(page: Page, label: string) {
+  const card = page.locator('[data-slot="card"]').filter({ has: page.getByText(label, { exact: true }) }).first();
+  return Number(await card.locator(".fs-num").first().innerText());
+}
+
+async function deltaShown(page: Page) {
+  const text = await page.getByText(/较上周/).first().innerText({ timeout: 5_000 }).catch(() => "");
+  const match = /([+-]?[\d.]+)\s*较上周/.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+// Same week boundary as the dashboard (Monday 00:00 in the browser's time zone, which is this machine's).
+function startOfWeek(now: Date) {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
