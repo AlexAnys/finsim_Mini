@@ -2,6 +2,8 @@
 
 为老师需求做的新功能，先只对提出的老师打开，用熟、反馈好再开给所有人；不好用就收回。开放范围和紧急停用由管理员在「试做功能」页（`/admin/features`）修改，1 分钟内生效，不需要重新部署。
 
+目前在用的试做功能：学生作答卡，见 [student-card.md](student-card.md)。
+
 ## 新增一个试做功能
 
 1. 在 `lib/features/registry.ts` 的 `DEFINITIONS` 加一项：`key`（上线后不改名）、中文名、说明、「完整用一次」的定义、`actions` 及其中文名；浏览器可以直接上报的动作放进 `clientActions`。
