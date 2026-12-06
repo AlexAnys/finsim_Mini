@@ -13,7 +13,7 @@ export const ROLE_PAGES = {
     "/teacher/analytics-v2", "/teacher/announcements", "/teacher/groups", "/teacher/schedule",
     "/teacher/study-buddy", "/teacher/ai-assistant", "/teacher/ai-settings", "/teacher/ai-usage", "/teacher/ai-workbench",
   ],
-  admin: ["/admin/audit", "/admin/feedback"],
+  admin: ["/admin/audit", "/admin/feedback", "/admin/features"],
 } as const;
 
 // Tags of the app's own error states (components/states); titles can be customised, tags are not.
@@ -26,10 +26,15 @@ export const pageShape = (path: string) => path.split("/").map((part) => (ID.tes
 export async function sweepPages(
   page: Page,
   starts: readonly string[],
-  { perShape = 2, limit = 60, settleMs = 8_000, expectedRefusal = /^$/ } = {},
-): Promise<{ visited: string[]; problems: string[] }> {
+  { perShape = 2, limit = 60, settleMs = 8_000, expectedRefusal = /^$/, inspect }: {
+    perShape?: number; limit?: number; settleMs?: number; expectedRefusal?: RegExp;
+    /** Extra per-page checks (ui-checks.ts); their findings are keyed by page shape, not failures by themselves. */
+    inspect?: (page: Page) => Promise<string[]>;
+  } = {},
+): Promise<{ visited: string[]; problems: string[]; findings: string[] }> {
   const origin = new URL(page.url()).origin; // the page is already on the site (after login, or on /login)
   const problems: string[] = [];
+  const findings: string[] = [];
   let current = "";
   page.on("pageerror", (error) => problems.push(`${current}: 页面脚本报错 ${error.message.slice(0, 200)}`));
   page.on("console", (message) => {
@@ -68,6 +73,7 @@ export async function sweepPages(
     if (landed.startsWith("/login") && !path.startsWith("/login")) problems.push(`${target}: 被退回登录页`);
     const brokenTag = page.getByText(BROKEN_TAG);
     if (await brokenTag.count()) problems.push(`${target}: 显示「${await brokenTag.first().innerText()}」`);
+    if (inspect) for (const finding of await inspect(page)) findings.push(`${shape} ${finding}`);
     const links = await page.locator("a[href^='/']").evaluateAll((anchors) => anchors.map((a) => a.getAttribute("href") ?? ""));
     for (const href of links) {
       const next = href.split("#")[0];
@@ -75,5 +81,5 @@ export async function sweepPages(
     }
   }
   await page.unrouteAll({ behavior: "ignoreErrors" });
-  return { visited, problems: [...new Set(problems)] };
+  return { visited, problems: [...new Set(problems)], findings: [...new Set(findings)] };
 }
