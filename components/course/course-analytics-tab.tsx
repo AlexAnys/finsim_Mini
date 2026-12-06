@@ -245,6 +245,33 @@ export function buildStudentRanking(
 
 // Exported for testing: partition Promise.allSettled results into successful / failed.
 // Used by fetchSummary to keep per-task failures from killing the whole tab.
+// 服务端每页最多 100 份提交、200 名成员；只取第一页时，多次提交或大班的人数和均分会少算，所以翻到最后一页。
+const MAX_PAGES = 50;
+async function fetchAllSubmissions(instanceId: string): Promise<SubmissionForStats[]> {
+  const items: SubmissionForStats[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await fetch(`/api/submissions?taskInstanceId=${instanceId}&page=${page}&pageSize=100`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.success === false) throw new Error(json.error?.message || "FETCH_FAILED");
+    items.push(...(json.data?.items || json.data || []));
+    if (!json.data?.totalPages || page >= json.data.totalPages) return items;
+  }
+  throw new Error("TOO_MANY_SUBMISSIONS");
+}
+
+async function countClassMembers(classId: string): Promise<number | null> {
+  let count = 0;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await fetch(`/api/lms/classes/${classId}/members?take=200&page=${page}`).catch(() => null);
+    const json = res?.ok ? await res.json().catch(() => null) : null;
+    if (!json?.success || !Array.isArray(json.data)) return null;
+    count += json.data.length;
+    if (json.data.length < 200) return count;
+  }
+  return null;
+}
+
 export function partitionSettledSubs<T>(
   instances: Array<{ id: string }>,
   settled: Array<PromiseSettledResult<T>>
@@ -361,15 +388,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
       // 并行拉取每个 instance 的提交列表（allSettled 隔离失败，避免一个失败整 tab 挂）
       const settled = await Promise.allSettled(
         instances.map(async (inst) => {
-          const subsRes = await fetch(
-            `/api/submissions?taskInstanceId=${inst.id}&pageSize=200`
-          );
-          if (!subsRes.ok) throw new Error(`HTTP ${subsRes.status}`);
-          const subsJson = await subsRes.json();
-          if (subsJson.success === false) {
-            throw new Error(subsJson.error?.message || "FETCH_FAILED");
-          }
-          const subs = subsJson.data?.items || subsJson.data || [];
+          const subs = await fetchAllSubmissions(inst.id);
           return { inst, subs };
         })
       );
@@ -384,9 +403,8 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
       const classIds = [...new Set(instances.map((i) => i.class?.id).filter((id): id is string => !!id))];
       const classSizes = new Map<string, number>();
       await Promise.all(classIds.map(async (classId) => {
-        const membersRes = await fetch(`/api/lms/classes/${classId}/members?take=200`).catch(() => null);
-        const membersJson = membersRes?.ok ? await membersRes.json().catch(() => null) : null;
-        if (membersJson?.success && Array.isArray(membersJson.data)) classSizes.set(classId, membersJson.data.length);
+        const size = await countClassMembers(classId);
+        if (size !== null) classSizes.set(classId, size);
       }));
 
       if (failedIds.length > 0) {

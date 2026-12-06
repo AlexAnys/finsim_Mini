@@ -129,6 +129,7 @@ const roleLabels: Record<string, string> = {
 };
 
 const SUBMISSIONS_PAGE_SIZE = 100;
+const MEMBERS_PAGE_SIZE = 100;
 
 export default function InstanceDetailPage() {
   const params = useParams();
@@ -192,7 +193,7 @@ export default function InstanceDetailPage() {
       const classId = instJson.data?.class?.id;
       if (classId) {
         try {
-          const cmRes = await fetch(`/api/lms/classes/${classId}/members`);
+          const cmRes = await fetch(`/api/lms/classes/${classId}/members?take=${MEMBERS_PAGE_SIZE}`);
           const cmJson = await cmRes.json();
           if (cmJson.success) {
             setClassMembers(cmJson.data || []);
@@ -505,10 +506,13 @@ export default function InstanceDetailPage() {
     toast.success("导出成功");
   }, [submissions, instance?.title, instanceId]);
 
-  // 系统还不能给学生发通知：如实告诉老师，并给出还没交的人数（体检 1-2）
+  // 系统还不能给学生发通知：如实告诉老师，并给出还没交的人数（体检 1-2）。
+  // 本页只取最近 100 份提交、前 100 名成员；拿不全时不报人数，免得报错。
   const handleRemind = useCallback(() => {
     const submitted = new Set(normalizedRows.map((r) => r.studentId));
-    const missing = classMembers ? classMembers.filter((m) => !submitted.has(m.id)).length : null;
+    const complete = !!submissions && submissions.total <= submissions.items.length
+      && !!classMembers && classMembers.length < MEMBERS_PAGE_SIZE;
+    const missing = complete ? classMembers.filter((m) => !submitted.has(m.id)).length : null;
     toast.info("系统暂时不能直接通知学生", {
       description: missing === null
         ? "请通过班级群等方式提醒还没交的同学。"
@@ -516,7 +520,7 @@ export default function InstanceDetailPage() {
           ? "全班都已提交，不需要催交。"
           : `还有 ${missing} 名学生没交，请通过班级群等方式提醒。`,
     });
-  }, [normalizedRows, classMembers]);
+  }, [normalizedRows, classMembers, submissions]);
 
   const handleStartGrading = useCallback(() => {
     setTab("submissions");
