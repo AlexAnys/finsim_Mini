@@ -16,6 +16,7 @@ class RiskTests(unittest.TestCase):
         for sql in [
             'CREATE TABLE "Feature" ("id" TEXT NOT NULL, CONSTRAINT "Feature_pkey" PRIMARY KEY ("id"));',
             'ALTER TABLE "Task" ADD COLUMN "note" TEXT,\nADD COLUMN "flags" JSONB NOT NULL DEFAULT \'{}\';',
+            'ALTER TABLE "Task" ADD COLUMN "score" DECIMAL(10,2) NOT NULL DEFAULT 0, ADD COLUMN "a" TEXT;',
             'CREATE INDEX "Task_note_idx" ON "Task"("note");\nALTER TYPE "Role" ADD VALUE \'guest\';',
             'ALTER TABLE "A" ADD CONSTRAINT "A_b_fkey" FOREIGN KEY ("b") REFERENCES "B"("id") ON DELETE SET NULL ON UPDATE CASCADE;',
             '-- DROP TABLE "Old" is only mentioned in a comment\nALTER TABLE "Task" ADD COLUMN "type" TEXT, ADD COLUMN "renamed" TEXT;',
@@ -36,6 +37,8 @@ class RiskTests(unittest.TestCase):
             'ALTER TABLE "Task" ADD COLUMN "owner" TEXT NOT NULL;': "新增必填列但没有默认值（退回后旧版本写不进去）",
             'UPDATE "Task" SET "status" = \'draft\';': "批量改写或删除已有数据",
             'DELETE FROM "AiRun";': "批量改写或删除已有数据",
+            # One column with a default must not hide another without one on the same line.
+            'ALTER TABLE "Task" ADD COLUMN "flags" JSONB NOT NULL DEFAULT \'{}\', ADD COLUMN "owner" TEXT NOT NULL;': "新增必填列但没有默认值（退回后旧版本写不进去）",
         }
         for sql, label in cases.items():
             with self.subTest(sql=sql): self.assertIn(label, risks(sql))
@@ -65,12 +68,21 @@ class ReviewTests(unittest.TestCase):
 
     def test_command_fails_with_an_explanation(self):
         scope = self.root / "scope.json"
-        scope.write_text(json.dumps({"changes": self.changes(("A", "prisma/migrations/20990102000000_drop_note/migration.sql"))}))
+        scope.write_text(json.dumps({"head": "abc", "changes": self.changes(("A", "prisma/migrations/20990102000000_drop_note/migration.sql"))}))
         result = subprocess.run([sys.executable, str(SCRIPT), "--scope", str(scope), "--root", str(self.root)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
         self.assertIn("20990102000000_drop_note：删除表、列或类型", result.stdout)
         scope.write_text(json.dumps({"changes": self.changes(("A", "prisma/migrations/20990101000000_add_note/migration.sql"))}))
+        self.assertEqual(subprocess.run([sys.executable, str(SCRIPT), "--scope", str(scope), "--root", str(self.root)]).returncode, 1)
+        scope.write_text(json.dumps({"head": "abc", "changes": self.changes(("A", "prisma/migrations/20990101000000_add_note/migration.sql"))}))
         self.assertEqual(subprocess.run([sys.executable, str(SCRIPT), "--scope", str(scope), "--root", str(self.root)]).returncode, 0)
+
+    def test_unknown_change_range_fails_closed(self):
+        scope = self.root / "scope.json"
+        scope.write_text(json.dumps({"base": None, "head": None, "changes": [], "reason": "event unavailable; full checks required"}))
+        result = subprocess.run([sys.executable, str(SCRIPT), "--scope", str(scope), "--root", str(self.root)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("无法确定这次改动的范围", result.stdout)
 
 
 if __name__ == "__main__":

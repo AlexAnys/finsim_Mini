@@ -25,11 +25,11 @@ RISKY = [
 
 
 def clauses(sql: str):
-    """Statements split into the comma-separated clauses Prisma writes one per line."""
+    """Statements split into their comma-separated ADD/DROP/ALTER/RENAME clauses, however they are laid out."""
     sql = re.sub(r"--[^\n]*", "", sql)
     sql = re.sub(r'"[^"]*"', "X", re.sub(r"'(?:[^']|'')*'", "''", sql))  # names and text values are not keywords
     for statement in sql.split(";"):
-        for clause in re.split(r",\s*\n", statement):
+        for clause in re.split(r",\s*(?=(?:ADD|DROP|ALTER|RENAME)\b)", statement, flags=re.IGNORECASE):
             clause = " ".join(clause.split())
             if clause:
                 yield clause
@@ -82,6 +82,10 @@ def main() -> None:
     parser.add_argument("--root", default=".")
     args = parser.parse_args()
     scope = json.loads(Path(args.scope).read_text(encoding="utf-8"))
+    if not scope.get("head"):
+        # An unknown change range is not an empty one: fail closed rather than wave migrations through.
+        print("::error::无法确定这次改动的范围，不能确认有没有需要批准的数据库改动；请修复变更分类后重跑。")
+        sys.exit(1)
     pending = review(Path(args.root), scope.get("changes", []))
     if not pending:
         print("No database change needs approval.")
