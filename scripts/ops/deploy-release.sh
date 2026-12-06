@@ -76,6 +76,19 @@ for attempt in {1..30}; do
   sleep 2
 done
 [[ "$DB_READY" == true ]] || { echo 'database did not become ready before backup' >&2; exit 1; }
+# Switching restarts production for about 10 seconds and cuts off AI replies in progress, so it waits
+# (up to 90 minutes) for a moment when nobody has used AI, answered or submitted for 10 minutes.
+if [[ "$ENVIRONMENT" == production ]]; then
+  RECENT="now() - interval '10 minutes'"
+  ACTIVITY_SQL="SELECT (SELECT count(*) FROM \"AiRun\" WHERE \"createdAt\" > $RECENT) + (SELECT count(*) FROM \"Submission\" WHERE \"updatedAt\" > $RECENT) + (SELECT count(*) FROM \"QuizAttempt\" WHERE \"updatedAt\" > $RECENT)"
+  for attempt in {1..90}; do
+    ACTIVE="$(compose exec -T "$DB" psql -U finsim -d finsim -tAc "$ACTIVITY_SQL" 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ "$ACTIVE" =~ ^[0-9]+$ ]] || { echo 'activity check unavailable; switching without waiting' >&2; break; }
+    [[ "$ACTIVE" == 0 ]] && break
+    echo "people are using the site ($ACTIVE actions in the last 10 minutes); waiting before switching"
+    sleep 60
+  done
+fi
 # A verified full backup is required before the new code can apply migrations.
 FINSIM_BACKUP_SOURCE="$RELEASE" bash "$SCRIPT_DIR/backup.sh" "$ROOT" "$ENVIRONMENT" "$CANDIDATE" > "$HISTORY/backup-path"
 compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
@@ -94,8 +107,7 @@ compose up -d "$APP"
 compose exec -T -u root "$APP" sh -lc 'mkdir -p /data/uploads && chown -R 1001:1001 /data/uploads && chmod -R u+rwX /data/uploads'
 python3 "$SCRIPT_DIR/verify-ready.py" "$URL" "$SHA"
 # Repeated failures in the first minutes exit non-zero, and the trap restores the previous release.
-# DRILL (temporary, reverted next): watch expects a wrong version so the switched release is rolled back.
-python3 "$SCRIPT_DIR/live-check.py" watch "$URL" 0000000000000000000000000000000000000000 --seconds "$WATCH_SECONDS"
+python3 "$SCRIPT_DIR/live-check.py" watch "$URL" "$SHA" --seconds "$WATCH_SECONDS"
 if [[ "$ENVIRONMENT" == production ]]; then
   python3 "$SCRIPT_DIR/update-health-guard.py"
 fi
