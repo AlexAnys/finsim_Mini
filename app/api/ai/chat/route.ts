@@ -6,6 +6,9 @@ import { success, validationError, handleServiceError } from "@/lib/api-utils";
 import { prisma } from "@/lib/db/prisma";
 import { assertTaskInstanceReadable, assertTaskReadable } from "@/lib/auth/resource-access";
 import { z } from "zod";
+import { parseSpendingCardConfig, renderCardForClient, spendingCardAnswerSchema } from "@/lib/student-card/spending";
+import { isFeaturePaused } from "@/lib/services/feature-flag.service";
+import { recordUsage } from "@/lib/services/usage.service";
 
 // PR-FIX-1 A9: 长度上限，防 prompt-injection / token 浪费 / context overflow
 const MAX_TRANSCRIPT_ENTRIES = 50;
@@ -50,7 +53,9 @@ const chatSchema = z.object({
   objectives: z.array(z.string()).max(20).optional(),
   /** PR-SIM-3 D3: 学生交互类型。默认 user_message（学生发文字）；
    *  config_submission 表示学生把当前资产配置交给客户征求反馈。 */
-  messageType: z.enum(["user_message", "config_submission"]).optional(),
+  messageType: z.enum(["user_message", "config_submission", "card_submission"]).optional(),
+  /** 学生作答卡：messageType=card_submission 时学生发给客户确认的卡片 */
+  card: spendingCardAnswerSchema.optional(),
   /** PR-SIM-3 D3: 当 messageType=config_submission 时学生提交的资产配置快照。 */
   allocations: z
     .array(
@@ -87,6 +92,9 @@ export async function POST(request: NextRequest) {
       (!parsed.data.allocations || parsed.data.allocations.length === 0)
     ) {
       return validationError("提交配置时必须附带 allocations");
+    }
+    if (parsed.data.messageType === "card_submission" && (!parsed.data.card || !parsed.data.taskInstanceId)) {
+      return validationError("发给客户时必须附带作答卡");
     }
 
     // 不在此处做 transcript 角色顺序校验：
@@ -129,8 +137,23 @@ export async function POST(request: NextRequest) {
 
     const frozenTask = parsed.data.taskInstanceId ? await loadInstanceGradingTask(parsed.data.taskInstanceId) : null;
     const frozenConfig = frozenTask?.simulationConfig;
+    // 学生作答卡：卡片设置以任务（发布时快照）为准，前端只传学生填的内容
+    let cardText: string | undefined;
+    if (parsed.data.messageType === "card_submission") {
+      const cardConfig = parseSpendingCardConfig(frozenConfig?.studentCard);
+      if (!cardConfig) return validationError("这个任务没有作答卡");
+      if (await isFeaturePaused("student_card")) return validationError("作答卡暂停使用，请继续对话或直接结束对话");
+      cardText = renderCardForClient(cardConfig, parsed.data.card!);
+      void recordUsage({
+        feature: "student_card", action: "send_to_client", userId: result.session.user.id, role: result.session.user.role,
+        targetType: "TaskInstance", targetId: parsed.data.taskInstanceId,
+      });
+    }
+    const { card: _card, ...chatData } = parsed.data;
+    void _card;
     const chatInput = {
-      ...parsed.data,
+      ...chatData,
+      cardText,
       transcript: trimmedTranscript,
       systemPrompt: frozenConfig?.systemPrompt ?? trustedSystemPrompt,
       ...(frozenConfig && { scenario: frozenConfig.scenario, openingLine: frozenConfig.openingLine, objectives: frozenTask!.scoringCriteria.map(c => c.name) }),
@@ -159,6 +182,7 @@ export async function POST(request: NextRequest) {
       hintTriggered: out.hintTriggered,
       studentPerf: out.studentPerf,
       deviatedDimensions: out.deviatedDimensions,
+      cardVerdict: out.cardVerdict,
     });
   } catch (err) {
     return handleServiceError(err);
@@ -199,6 +223,7 @@ function streamChatResponse(
           hintTriggered: metadata.hintTriggered,
           studentPerf: metadata.studentPerf,
           deviatedDimensions: metadata.deviatedDimensions,
+          cardVerdict: metadata.cardVerdict,
           degraded: metadata.degraded,
         });
         send("done", {});

@@ -4,9 +4,11 @@ export interface SimulationChatOpts {
   systemPrompt?: string;
   scenario: string;
   objectives: string[];
-  messageType: "user_message" | "config_submission";
+  messageType: "user_message" | "config_submission" | "card_submission";
   transcript: Array<{ role: string; text: string }>;
   allocations?: Array<{ label: string; items: Array<{ label: string; value: number }> }>;
+  /** card_submission 时学生发来的作答卡（已由服务端按 lib/student-card 渲染成文字） */
+  cardText?: string;
 }
 
 export interface SimulationChatBuiltPrompt extends BuiltPrompt {
@@ -65,8 +67,21 @@ export const buildSimulationChatPrompt: PromptBuilder<SimulationChatOpts> = (opt
 `
       : "";
 
+  // 学生作答卡：学生把卡片发给客户确认，客户表态并给出 card_verdict
+  const isCard = opts.messageType === "card_submission";
+  const cardSubmissionBlock = isCard
+    ? `\n【本轮交互类型 · 作答卡确认】
+理财经理刚把一张消费优化卡发给你确认（参见用户消息中的"消费优化卡"段落）。
+请以客户身份，结合你在对话里说过的真实情况、习惯和顾虑，对卡片做出具体回应：
+- reply 里必须点名卡片上至少一笔调整（例如"奶茶每周留两次我能做到"），说清你同意或不同意的理由。
+- 卡片引用了你说过的话：如果引用和你说过的意思不符，要指出来。
+- 调整做法你能接受、而且能帮你接近目标，就表示同意；有你做不到的、或和你说过的话对不上，就礼貌提出意见。
+- card_verdict：同意填 "confirmed"，有意见填 "objection"。
+`
+    : "";
+
   const systemPrompt = `${personaPrompt}
-${objectivesBlock}${configSubmissionBlock}
+${objectivesBlock}${configSubmissionBlock}${cardSubmissionBlock}
 【输出格式 · 严格 JSON · PR-7B】
 请输出严格 JSON（不要包含其他任何文字、不要 Markdown 代码块）：
 {
@@ -74,7 +89,7 @@ ${objectivesBlock}${configSubmissionBlock}
   "mood_score": 0.0,
   "mood_label": "平静",
   "student_perf": 0.0,
-  "deviated_dimensions": []
+  "deviated_dimensions": []${isCard ? `,\n  "card_verdict": "confirmed"` : ""}
 }
 
 字段定义：
@@ -90,7 +105,7 @@ ${objectivesBlock}${configSubmissionBlock}
   · 失望（0.85-1.00）: 对方让你觉得这次咨询没价值
 - student_perf: 评估理财经理（学生）本轮表现，0=极差/答非所问，1=非常专业且贴合目标。
 - deviated_dimensions: 学生本轮明显偏离的对话目标维度（从【对话目标维度】中选取名称；没有则空数组）。
-
+${isCard ? `- card_verdict: 你对这张卡片的表态，只能是 "confirmed"（同意）或 "objection"（有意见）。\n` : ""}
 不要在 reply 里附加 [MOOD: XXX] 标签 — mood 通过 JSON 字段传递。`;
 
   const conversationHistory = opts.transcript
@@ -113,7 +128,9 @@ ${objectivesBlock}${configSubmissionBlock}
   const userPrompt =
     opts.messageType === "config_submission"
       ? `对话历史:\n${conversationHistory}${allocationSubmissionText}\n\n请作为客户对这版资产配置做出具体回应（按上面 JSON 格式输出，reply 必须点名提到配置中至少一项具体内容）。`
-      : `对话历史:\n${conversationHistory}\n\n请作为客户继续回复并按上面 JSON 格式输出。`;
+      : isCard
+        ? `对话历史:\n${conversationHistory}\n\n${opts.cardText ?? ""}\n\n请作为客户对这张消费优化卡做出具体回应（按上面 JSON 格式输出，reply 必须点名卡片上至少一笔调整，并给出 card_verdict）。`
+        : `对话历史:\n${conversationHistory}\n\n请作为客户继续回复并按上面 JSON 格式输出。`;
 
   return {
     systemPrompt,

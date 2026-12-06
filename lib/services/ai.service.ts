@@ -1029,6 +1029,8 @@ const chatReplySchema = z.object({
   mood_label: z.enum(VALID_MOOD_LABELS),
   student_perf: z.number().min(0).max(1),
   deviated_dimensions: z.array(z.string()).default([]),
+  /** 学生作答卡：客户对卡片的表态（仅 card_submission 时要求输出） */
+  card_verdict: z.enum(["confirmed", "objection"]).optional().catch(undefined),
 });
 
 // PR-FIX-2 B2: NEUTRAL 兜底时同步重写 label 字段（保持 key/label 一致）
@@ -1054,13 +1056,15 @@ export interface ChatReplyResult {
   studentPerf: number;
   deviatedDimensions: string[];
   hintTriggered: boolean;
+  /** 学生作答卡：客户对卡片的表态，只在 card_submission 且 AI 给出时有 */
+  cardVerdict?: "confirmed" | "objection";
 }
 
 /** PR-SIM-3 D3: 学生交互类型。
  *  - user_message: 学生发文字消息（默认行为，与 PR-7B 一致）
  *  - config_submission: 学生把当前资产配置"提交给客户"征求反馈
  */
-export type ChatMessageType = "user_message" | "config_submission";
+export type ChatMessageType = "user_message" | "config_submission" | "card_submission";
 
 export interface ChatAllocationSection {
   label: string;
@@ -1087,6 +1091,8 @@ interface ChatRequestData {
   messageType?: ChatMessageType;
   /** PR-SIM-3 D3: 当 messageType=config_submission 时必填，学生提交的资产配置快照。 */
   allocations?: ChatAllocationSection[];
+  /** 学生作答卡：card_submission 时服务端渲染好的卡片文字 */
+  cardText?: string;
 }
 
 function buildChatPrompts(data: ChatRequestData): {
@@ -1103,6 +1109,7 @@ function buildChatPrompts(data: ChatRequestData): {
     messageType,
     transcript: data.transcript,
     allocations: data.allocations,
+    cardText: data.cardText,
   };
   const { systemPrompt, userPrompt } = buildSimulationChatPrompt(opts);
   const personaPrompt = buildSimulationChatPersona(opts);
@@ -1177,6 +1184,7 @@ async function finalizeChatReply(
     studentPerf: parsed.student_perf,
     deviatedDimensions: parsed.deviated_dimensions,
     hintTriggered: hintTriggered && !!hint,
+    ...(data.messageType === "card_submission" && parsed.card_verdict ? { cardVerdict: parsed.card_verdict } : {}),
   };
 }
 
@@ -1246,6 +1254,7 @@ export interface ChatReplyStreamResult {
     studentPerf: number;
     deviatedDimensions: string[];
     hintTriggered: boolean;
+    cardVerdict?: "confirmed" | "objection";
     /** true = JSON 解析失败兜底（与 chatReply 行为一致）。前端 logger 可降权。 */
     degraded: boolean;
   }>;

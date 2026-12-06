@@ -26,6 +26,8 @@ import {
 import { buildLatePenaltyDisplay } from "@/lib/utils/late-penalty";
 import { countStudentTurns } from "@/lib/utils/transcript-stats";
 import Link from "next/link";
+import { SpendingCardReview } from "@/components/student-card/spending-card-review";
+import { checkSpendingCard, type SpendingCardAnswer, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 interface ScoringCriterion {
   id: string;
@@ -45,6 +47,8 @@ interface EvaluationViewProps {
   isSubmitting: boolean;
   submitted: boolean;
   isPreview?: boolean;
+  /** 老师预览时：学生作答卡在批改时的样子 */
+  studentCard?: { config: SpendingCardConfig; answer: SpendingCardAnswer };
 }
 
 function getScoreColor(score: number, max: number) {
@@ -66,6 +70,7 @@ export function EvaluationView({
   isSubmitting,
   submitted,
   isPreview,
+  studentCard,
 }: EvaluationViewProps) {
   const scoreColor = getScoreColor(evaluation.totalScore, evaluation.maxScore);
   // S1 (P1): 迟交扣分明细 — 已批改提交携带时显示；preview 评估无 latePenalty → null（无副作用）
@@ -225,6 +230,25 @@ export function EvaluationView({
                     </div>
                   );
                 })}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* 学生作答卡：老师预览时展示批改时会看到的卡片和核对结果 */}
+          {isPreview && studentCard && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">批改时你会看到的消费优化卡</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  计算和原话的核对结果只给老师看，学生作答时看不到。学生交上来后，你在批改里会看到这张卡和下面的完整对话。
+                </p>
+              </CardHeader>
+              <CardContent>
+                <SpendingCardReview
+                  config={studentCard.config}
+                  answer={studentCard.answer}
+                  check={checkSpendingCard(studentCard.config, studentCard.answer, messages)}
+                />
               </CardContent>
             </Card>
           )}
