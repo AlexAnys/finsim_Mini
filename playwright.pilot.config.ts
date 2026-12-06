@@ -1,8 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
-import { pilotTarget } from "./tests/e2e/pilot/target";
 
-// Restricted to the CI pilot app (3107) or a local preview slot; see tests/e2e/pilot/target.ts.
-const { baseURL } = pilotTarget();
+// Only the CI pilot app (3107) or a local preview slot (3110, 3120). Every spec also checks the paired
+// database and mock AI through tests/e2e/pilot/target.ts. Keep this file free of imports from tests/:
+// the Docker build type-checks it without the tests directory.
+const baseURL = process.env.PILOT_BASE_URL || "http://127.0.0.1:3107";
+const url = new URL(baseURL);
+if (!["127.0.0.1", "localhost"].includes(url.hostname) || !["3107", "3110", "3120"].includes(url.port)) {
+  throw new Error("Pilot tests only target the CI pilot app (3107) or a local preview slot (3110, 3120)");
+}
 export default defineConfig({
   testDir: "./tests/e2e/pilot",
   testMatch: "**/*.spec.ts",
