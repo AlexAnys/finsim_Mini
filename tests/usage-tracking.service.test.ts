@@ -41,6 +41,16 @@ describe("trackUsage", () => {
     expect(recordUsage).not.toHaveBeenCalled();
   });
 
+  // Codex 审查 #54：交卷、发布、催交只能由服务端在成功后记录，浏览器上报的不收，否则能凭空造出「交过卷」
+  it("只由服务端记录的动作（交卷、发布、催交），浏览器上报一律不收", async () => {
+    expect(await trackUsage({ userId: "s1", role: "student", feature: "quiz", action: "submit" })).toEqual({ recorded: false, reason: "ACTION_NOT_ALLOWED" });
+    expect(await trackUsage({ userId: "s1", role: "student", feature: "simulation", action: "submit" })).toEqual({ recorded: false, reason: "ACTION_NOT_ALLOWED" });
+    expect(await trackUsage({ userId: "t1", role: "teacher", feature: "publish_task", action: "publish" })).toEqual({ recorded: false, reason: "ACTION_NOT_ALLOWED" });
+    expect(await trackUsage({ userId: "t1", role: "teacher", feature: "remind", action: "send" })).toEqual({ recorded: false, reason: "ACTION_NOT_ALLOWED" });
+    expect(recordUsage).not.toHaveBeenCalled();
+    expect(await trackUsage({ userId: "s1", role: "student", feature: "quiz" })).toEqual({ recorded: true, feature: "quiz", action: "open" });
+  });
+
   it("登记过的按钮动作照记", async () => {
     const out = await trackUsage({ userId: "t1", role: "teacher", feature: "review_release", action: "release" });
     expect(out).toEqual({ recorded: true, feature: "review_release", action: "release" });

@@ -1,4 +1,4 @@
-import { getCatalogFeature, isCatalogAction, resolveFeatureByPath } from "@/lib/features/catalog";
+import { getCatalogFeature, isClientAction, resolveFeatureByPath } from "@/lib/features/catalog";
 import { isFeatureEnabled, isFeaturePaused } from "@/lib/services/feature-flag.service";
 import { recordUsage } from "@/lib/services/usage.service";
 
@@ -60,7 +60,8 @@ export async function trackUsage(input: {
   if (!def) return { recorded: false, reason: input.path ? "UNKNOWN_PAGE" : "UNKNOWN_FEATURE" };
   if (!(def.roles as readonly string[]).includes(input.role)) return { recorded: false, reason: "ROLE_NOT_ALLOWED" };
   const action = input.path ? "open" : (input.action ?? "open");
-  if (!isCatalogAction(def.key, action)) return { recorded: false, reason: "ACTION_NOT_ALLOWED" };
+  // 交卷、发布、催交只由服务端在成功后记录，浏览器上报的不收
+  if (!isClientAction(def.key, action)) return { recorded: false, reason: "ACTION_NOT_ALLOWED" };
   if (def.flag) {
     if (await isFeaturePaused(def.flag)) return { recorded: false, reason: "FEATURE_OFF" };
     if (input.role !== "student" && !(await isFeatureEnabled(def.flag, input.userId))) {

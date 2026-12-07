@@ -11,7 +11,7 @@
 | 打开页面 | `components/usage/usage-tracker.tsx` 挂在全站 Providers 里，登录后每换一个地址发一次 `{ path }`；服务端按目录的 `routes` 和角色认出功能，地址本身不存 | `open` |
 | 页面里的标签、弹窗、面板 | 内容里放 `<FeatureOpen feature="key" />`，或在组件里 `useFeatureOpen(key)`（`lib/usage/track-client.ts`） | `open` |
 | 浏览器里的按钮 | 按钮加 `data-usage="key:动作"`，动作要写进目录的 `actions` | 登记的动作 |
-| 服务端成功后 | `recordUsage({ feature, action, userId, role })`：交卷（三类任务各自的 key，`submit`）、发布任务（`publish_task/publish`）、催交（`remind/send`） | 登记的动作 |
+| 服务端成功后 | `recordUsage({ feature, action, userId, role })`：交卷（三类任务各自的 key，`submit`）、发布任务（`publish_task/publish`）、催交（`remind/send`）。这些动作同时写进目录的 `serverActions`，浏览器上报它们一律不收（否则能凭空造出「交过卷」） | 登记的动作 |
 
 规则（`lib/services/usage-tracking.service.ts`）：用户和角色只取登录态；角色不在功能的 `roles` 里不记；同一人同一功能 30 分钟内只记一次打开、按钮动作 1 分钟一次；每人每分钟最多 60 次上报；试做功能对老师没打开或紧急停用时不记；写失败不影响页面。记录存 `UsageEvent` 表（feature、action、userId、role、时间），自动记录不写 targetId 和 metadata。
 

@@ -7,6 +7,7 @@ import {
   PUBLIC_PAGES,
   getCatalogFeature,
   isCatalogAction,
+  isClientAction,
   matchRoute,
   resolveFeatureByPath,
 } from "@/lib/features/catalog";
@@ -112,6 +113,15 @@ describe("地址认出功能", () => {
     expect(isCatalogAction("remind", "delete")).toBe(false);
     expect(isCatalogAction("nope", "open")).toBe(false);
   });
+
+  it("只由服务端记录的动作先要登记成动作，浏览器不能报", () => {
+    for (const f of FEATURE_CATALOG) {
+      for (const action of f.serverActions ?? []) expect(isCatalogAction(f.key, action), `${f.key}/${action}`).toBe(true);
+    }
+    expect(isClientAction("remind", "send")).toBe(false);
+    expect(isClientAction("remind", "open")).toBe(true);
+    expect(isClientAction("review_release", "release")).toBe(true);
+  });
 });
 
 describe("目录和代码对得上", () => {
@@ -137,7 +147,7 @@ describe("目录和代码对得上", () => {
       for (const m of read(file).matchAll(/data-usage="([^"]*)"/g)) {
         count += 1;
         const [feature, action] = m[1].split(":");
-        if (!action || !isCatalogAction(feature, action)) bad.push(`${relative(ROOT, file)}: ${m[1]}`);
+        if (!action || !isClientAction(feature, action)) bad.push(`${relative(ROOT, file)}: ${m[1]}`);
       }
     }
     expect(bad).toEqual([]);
@@ -148,7 +158,9 @@ describe("目录和代码对得上", () => {
     const bad: string[] = [];
     for (const file of SOURCE.filter((f) => f.endsWith(".ts"))) {
       for (const m of read(file).matchAll(/recordUsage\(\{\s*feature:\s*"([a-z_]+)",\s*action:\s*"([a-z_]+)"/g)) {
-        if (!isServerAction(m[1], m[2]) && !isCatalogAction(m[1], m[2])) bad.push(`${relative(ROOT, file)}: ${m[1]}/${m[2]}`);
+        // 目录里的功能：服务端写的动作要标成 serverActions，浏览器才报不了
+        const inCatalog = (getCatalogFeature(m[1])?.serverActions ?? []).includes(m[2]);
+        if (!isServerAction(m[1], m[2]) && !inCatalog) bad.push(`${relative(ROOT, file)}: ${m[1]}/${m[2]}`);
       }
     }
     expect(bad).toEqual([]);

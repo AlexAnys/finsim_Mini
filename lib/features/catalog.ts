@@ -35,6 +35,8 @@ export interface CatalogFeature {
   hostPages?: readonly string[];
   /** 「打开」以外要记的动作及中文名（按钮上 data-usage="key:动作"） */
   actions?: Readonly<Record<string, string>>;
+  /** 只由服务端在操作成功后记录的动作（交卷、发布、催交）：浏览器上报这些一律不收，免得记下没发生的事 */
+  serverActions?: readonly string[];
   /** 这个功能会调用的 AI 用途（AiRun.feature），评审时对照 AI 费用 */
   ai?: readonly AIFeature[];
   /** 试做功能开关（lib/features/registry.ts），使用记录由功能自己按登记的动作写 */
@@ -70,7 +72,7 @@ export const CATALOG = [
   { key: "publish_task", name: "发布任务", area: "teacher", tier: "core", roles: T,
     summary: "把任务发布给班级，学生收到站内通知。",
     usedWhen: "发布过任务（服务端在发布成功后记录）。", hostPages: ["/teacher/courses/[id]", "/teacher/tasks/[id]"],
-    actions: { publish: "发布" } },
+    actions: { publish: "发布" }, serverActions: ["publish"] },
   { key: "ai_task_draft", name: "AI 出题", area: "teacher", tier: "standard", roles: T,
     summary: "根据课程资料让 AI 起草题目或任务，老师修改后再用。",
     usedWhen: "打开 AI 出题或 AI 草稿。", routes: ["/teacher/tasks/drafts/[id]"],
@@ -105,7 +107,7 @@ export const CATALOG = [
     ai: ["evaluation", "quizGrade", "subjectiveGrade"] },
   { key: "remind", name: "催交", area: "teacher", tier: "standard", roles: T,
     summary: "给还没交的学生发站内提醒。",
-    usedWhen: "催交过（服务端在发出提醒后记录）。", hostPages: ["/teacher/instances/[id]"], actions: { send: "催交" } },
+    usedWhen: "催交过（服务端在发出提醒后记录）。", hostPages: ["/teacher/instances/[id]"], actions: { send: "催交" }, serverActions: ["send"] },
   { key: "task_contexts", name: "任务上下文", area: "teacher", tier: "standard", roles: T,
     summary: "已发布任务详情里的「上下文」标签。",
     usedWhen: "打开这个标签。", hostPages: ["/teacher/instances/[id]"] },
@@ -147,13 +149,13 @@ export const CATALOG = [
     usedWhen: "打开任务中心。", routes: ["/tasks"] },
   { key: "simulation", name: "模拟对话", area: "student", tier: "core", roles: S,
     summary: "和 AI 客户对话完成任务，交卷后 AI 评分。",
-    usedWhen: "打开并交卷（交卷由服务端在保存成功后记录）。", routes: ["/sim/[id]"], actions: { submit: "交卷" }, ai: ["simulation"] },
+    usedWhen: "打开并交卷（交卷由服务端在保存成功后记录）。", routes: ["/sim/[id]"], actions: { submit: "交卷" }, serverActions: ["submit"], ai: ["simulation"] },
   { key: "quiz", name: "测验", area: "student", tier: "core", roles: S,
     summary: "选择、判断、简答题作答，客观题自动判分。",
-    usedWhen: "打开并交卷（交卷由服务端在保存成功后记录）。", hostPages: ["/tasks/[id]"], actions: { submit: "交卷" } },
+    usedWhen: "打开并交卷（交卷由服务端在保存成功后记录）。", hostPages: ["/tasks/[id]"], actions: { submit: "交卷" }, serverActions: ["submit"] },
   { key: "subjective", name: "主观题", area: "student", tier: "core", roles: S,
     summary: "按评分标准写答案或上传附件，AI 按标准评分。",
-    usedWhen: "打开并提交（提交由服务端在保存成功后记录）。", hostPages: ["/tasks/[id]"], actions: { submit: "提交" } },
+    usedWhen: "打开并提交（提交由服务端在保存成功后记录）。", hostPages: ["/tasks/[id]"], actions: { submit: "提交" }, serverActions: ["submit"] },
   { key: "student_courses", name: "我的课程", area: "student", tier: "core", roles: S,
     summary: "学生的课程列表。",
     usedWhen: "打开我的课程。", routes: ["/courses"] },
@@ -252,6 +254,12 @@ export function isCatalogAction(key: string, action: string): boolean {
   const def = getCatalogFeature(key);
   if (!def) return false;
   return action === "open" || Object.prototype.hasOwnProperty.call(def.actions ?? {}, action);
+}
+
+/** 浏览器能上报的动作：「打开」和登记过、又不是只由服务端记录的动作 */
+export function isClientAction(key: string, action: string): boolean {
+  if (!isCatalogAction(key, action)) return false;
+  return !(getCatalogFeature(key)?.serverActions ?? []).includes(action);
 }
 
 function splitPath(path: string): string[] {

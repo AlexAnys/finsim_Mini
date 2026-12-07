@@ -44,4 +44,30 @@ describe("sendUsage", () => {
     expect(() => sendUsage({ feature: "quiz" })).not.toThrow();
     await vi.runAllTimersAsync();
   });
+
+  // Codex 审查 #54：没记上的不能被当成已发，否则 30 分钟内再打开也不会补记
+  it("网络失败、HTTP 错误或服务端写入失败后，下次打开会重发", async () => {
+    const flush = () => vi.runAllTimersAsync();
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    sendUsage({ path: "/grades" });
+    await flush();
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+    sendUsage({ path: "/grades" });
+    await flush();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: { recorded: false, reason: "WRITE_FAILED" } })));
+    sendUsage({ path: "/grades" });
+    await flush();
+    sendUsage({ path: "/grades" });
+    await flush();
+    expect(bodies()).toHaveLength(4);
+  });
+
+  it("服务端已记或判为重复的，30 分钟内不再发", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: { recorded: false, reason: "DUPLICATE" } })));
+    sendUsage({ path: "/grades" });
+    await vi.runAllTimersAsync();
+    sendUsage({ path: "/grades" });
+    await vi.runAllTimersAsync();
+    expect(bodies()).toHaveLength(1);
+  });
 });
