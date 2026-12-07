@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db/prisma";
 import { success, notFound, handleServiceError } from "@/lib/api-utils";
 import { taskTotalPoints } from "@/lib/utils/task-points";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
+import { SCORE_BANDS, latestGradedPerStudent, roundTo, scoreBandIndex, scorePercent } from "@/lib/metrics/scores";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const result = await requireRole(["teacher", "admin"]);
@@ -46,31 +47,29 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       orderBy: { submittedAt: "desc" },
     });
 
-    // Compute stats
-    const gradedSubs = submissions.filter(s => s.status === "graded" && s.score !== null);
+    // 与任务「数据分析」同一口径（lib/metrics/scores.ts）：每个学生取最近一次已批改的有效成绩
+    const gradedSubs = latestGradedPerStudent(submissions);
     const totalSubmissions = submissions.length;
     const gradedCount = gradedSubs.length;
     const avgScore = gradedCount > 0
-      ? Math.round(gradedSubs.reduce((sum, s) => sum + Number(s.score || 0), 0) / gradedCount * 10) / 10
+      ? roundTo(gradedSubs.reduce((sum, s) => sum + Number(s.score), 0) / gradedCount, 1)
       : 0;
     // 满分与批改同一口径（测验 = 各题分值之和），不再缺省成 100（体检 4-1）
     const maxScore = taskTotalPoints(resolveTaskForRunner({ taskSnapshot: instance.taskSnapshot, task: instance.task }).task)
       ?? (gradedSubs[0]?.maxScore != null ? Number(gradedSubs[0].maxScore) : null);
 
-    // Score distribution (buckets: 0-10, 10-20, ..., 90-100)
-    const distribution = Array.from({ length: 10 }, (_, i) => ({
-      range: `${i * 10}-${(i + 1) * 10}`,
-      min: i * 10,
-      max: (i + 1) * 10,
+    // 分数分布：按得分率分 6 档，与任务「数据分析」相同（SCORE_BANDS）
+    const distribution = SCORE_BANDS.map((band) => ({
+      range: band.label,
+      min: band.min,
+      max: band.max,
       count: 0,
       students: [] as Array<{ id: string; name: string; score: number }>,
     }));
 
     for (const sub of gradedSubs) {
-      // Normalize to 0-100 scale with the max each submission was graded against
-      const max = Number(sub.maxScore) > 0 ? Number(sub.maxScore) : maxScore ?? 0;
-      const normalized = max > 0 ? Math.round((Number(sub.score!) / max) * 100) : 0;
-      const bucketIdx = Math.min(Math.floor(normalized / 10), 9);
+      const bucketIdx = scoreBandIndex(scorePercent(sub.score, sub.maxScore)!);
+      if (bucketIdx < 0) continue;
       distribution[bucketIdx].count++;
       distribution[bucketIdx].students.push({
         id: sub.student.id,

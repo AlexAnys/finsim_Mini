@@ -1067,7 +1067,7 @@ export default function InstanceDetailPage() {
         )}
 
         {tab === "analytics" && (
-          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} totalPoints={totalPoints} instanceId={instanceId} />
+          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} instanceId={instanceId} />
         )}
       </div>
 

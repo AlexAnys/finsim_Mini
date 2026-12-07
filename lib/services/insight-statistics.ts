@@ -1,4 +1,6 @@
 /** Numeric summaries are computed from records, never inferred by the language model. */
+import { isLowPercent, scorePercent } from "@/lib/metrics/scores";
+
 export interface InsightSubmission {
   submissionId: string;
   studentId: string;
@@ -12,7 +14,7 @@ export interface InsightSubmission {
   conceptTags: string[];
 }
 const mean = (values: number[]) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length * 10) / 10 : null;
-const scoreOf = (s: InsightSubmission) => s.score != null && s.maxScore != null && s.maxScore > 0 && s.score >= 0 && s.score <= s.maxScore ? s.score / s.maxScore * 100 : null;
+const scoreOf = (s: InsightSubmission) => scorePercent(s.score, s.maxScore);
 
 export function weeklyStatistics(submissions: InsightSubmission[]) {
   const classes = new Map<string, { className: string; students: Map<string, number[]> }>();
@@ -47,7 +49,7 @@ export function weeklyStatistics(submissions: InsightSubmission[]) {
     // Legacy API field names retained; UI explicitly describes related-submission low-score rate.
     weakConceptsByCourse: [...courses].map(([courseId, course]) => ({ courseId, courseTitle: course.courseTitle,
       concepts: [...course.tags].map(([tag, tagged]) => {
-        const low = [...tagged.values()].filter((student) => mean(student.scores)! < 60);
+        const low = [...tagged.values()].filter((student) => isLowPercent(mean(student.scores)!));
         return { tag, errorRate: low.length / tagged.size, exampleStudents: low.slice(0, 3).map((student) => student.name) };
       }).filter((tag) => tag.errorRate > 0).sort((a, b) => b.errorRate - a.errorRate).slice(0, 5),
     })).filter((course) => course.concepts.length > 0),

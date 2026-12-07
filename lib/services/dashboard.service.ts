@@ -1,8 +1,7 @@
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma } from "@prisma/client";
 import { courseClassFilter, teacherCourseFilter } from "@/lib/services/course.service";
-import { normalizeScore } from "@/lib/services/analytics-v2.service";
-import { LOW_SCORE_PERCENT } from "@/lib/utils/teacher-dashboard-transforms";
+import { roundTo, taskScoreStats } from "@/lib/metrics/scores";
 import { averagePercent } from "@/lib/utils/grades-transforms";
 
 // ============================================
@@ -213,60 +212,46 @@ function teacherSubmissionScope(teacherId: string) {
 // Live analytics 聚合
 // ============================================
 export interface LiveInstanceAnalytics {
-  /** 百分制均分（逐份 得分÷满分×100 再平均） */
+  /** 百分制均分（每人最近一次有效成绩的得分率平均，保留两位小数） */
   avgScore: number | null;
-  /** 原始分均分和满分：所有已批改份数满分相同时才有（体检 D6：单个任务写「原始分/满分」） */
+  /** 原始分均分和满分：这些成绩满分相同时才有（体检 D6：单个任务写「原始分/满分」） */
   avgRaw: number | null;
   maxScore: number | null;
+  /** 有有效成绩的学生人数（同一人多次只算一次） */
   submissionCount: number;
-  /** 最近一次批改得分率低于 60% 的学生人数（体检 4-4：不再用均分估算） */
+  /** 得分率低于 60% 的学生人数（体检 4-4：不再用均分估算） */
   lowScoreStudentCount: number;
 }
 
 /**
- * 按 taskInstanceId 分组，计算 graded submission 的归一化均分（0-100）+ 已批改数，
- * 以及每个学生最近一次批改的得分率低于 60% 的人数。
- * 与 insights.service.ts / analytics-v2.service.ts 的 normalizeScore 同口径：
- *   (score / maxScore) * 100，逐条算后取平均。
+ * 每个任务的成绩统计，口径见 lib/metrics/scores.ts（taskScoreStats）：
+ * 按人，每个学生取最近一次已批改、分数有效的提交；均分、原始分均分、低分人数都由它算。
  */
-async function computeLiveAnalytics(
+export async function computeLiveAnalytics(
   instanceIds: string[],
 ): Promise<Map<string, LiveInstanceAnalytics>> {
   const result = new Map<string, LiveInstanceAnalytics>();
   if (instanceIds.length === 0) return result;
 
   const graded = await prisma.submission.findMany({
-    where: { deletedAt: null,
-      taskInstanceId: { in: instanceIds },
-      status: "graded",
-      score: { not: null },
-      maxScore: { not: null },
-    },
-    select: { taskInstanceId: true, studentId: true, score: true, maxScore: true },
-    orderBy: { submittedAt: "asc" },
+    where: { deletedAt: null, taskInstanceId: { in: instanceIds }, status: "graded" },
+    select: { taskInstanceId: true, studentId: true, status: true, score: true, maxScore: true, submittedAt: true },
   });
 
-  const bucket = new Map<string, { scores: number[]; raws: number[]; maxes: Set<number>; latestByStudent: Map<string, number> }>();
+  const byInstance = new Map<string, typeof graded>();
   for (const s of graded) {
     if (!s.taskInstanceId) continue;
-    const pct = normalizeScore(s.score, s.maxScore);
-    if (pct === null) continue;
-    const entry = bucket.get(s.taskInstanceId) ?? { scores: [] as number[], raws: [] as number[], maxes: new Set<number>(), latestByStudent: new Map<string, number>() };
-    entry.scores.push(pct);
-    entry.raws.push(Number(s.score));
-    entry.maxes.add(Number(s.maxScore));
-    entry.latestByStudent.set(s.studentId, pct); // ascending order: the last one wins
-    bucket.set(s.taskInstanceId, entry);
+    byInstance.set(s.taskInstanceId, [...(byInstance.get(s.taskInstanceId) ?? []), s]);
   }
-  for (const [id, { scores, raws, maxes, latestByStudent }] of bucket) {
-    const sum = scores.reduce((a, b) => a + b, 0);
-    const sameMax = maxes.size === 1 ? [...maxes][0] : null;
+  for (const [id, rows] of byInstance) {
+    const stats = taskScoreStats(rows);
+    if (stats.gradedStudents === 0) continue;
     result.set(id, {
-      avgScore: Math.round((sum / scores.length) * 100) / 100,
-      avgRaw: sameMax === null ? null : Math.round((raws.reduce((a, b) => a + b, 0) / raws.length) * 10) / 10,
-      maxScore: sameMax,
-      submissionCount: scores.length,
-      lowScoreStudentCount: [...latestByStudent.values()].filter((pct) => pct < LOW_SCORE_PERCENT).length,
+      avgScore: roundTo(stats.avgPercent!, 2),
+      avgRaw: stats.avgRaw === null ? null : roundTo(stats.avgRaw, 1),
+      maxScore: stats.maxScore,
+      submissionCount: stats.gradedStudents,
+      lowScoreStudentCount: stats.lowScoreStudents,
     });
   }
   return result;

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma, TaskType } from "@prisma/client";
+import { LOW_SCORE_PERCENT, scorePercent } from "@/lib/metrics/scores";
 
 export type AnalyticsV2ScorePolicy = "latest" | "best" | "first";
 export type AnalyticsV2Range = "7d" | "30d" | "term";
@@ -415,11 +416,12 @@ const TASK_TYPE_LABELS: Record<TaskType, string> = {
   subjective: "主观题",
 };
 
-const PASS_THRESHOLD = 60;
-const LOW_SCORE_THRESHOLD = 60;
+// 及格、低分线只有一条（lib/metrics/scores.ts）：得分率不低于 60% 及格，低于 60% 算低分。
+const PASS_THRESHOLD = LOW_SCORE_PERCENT;
+const LOW_SCORE_THRESHOLD = LOW_SCORE_PERCENT;
 
 export const RISK_CHAPTER_COMPLETION_THRESHOLD = 0.6;
-export const RISK_CHAPTER_SCORE_THRESHOLD = 60;
+export const RISK_CHAPTER_SCORE_THRESHOLD = LOW_SCORE_PERCENT;
 
 export function isRiskChapter(c: {
   completionRate: number | null;
@@ -431,19 +433,13 @@ export function isRiskChapter(c: {
   );
 }
 
+/** 得分率（口径见 lib/metrics/scores.ts，分数无效为 null），这里保留一位小数 */
 export function normalizeScore(
   score: number | string | Prisma.Decimal | null | undefined,
   maxScore: number | string | Prisma.Decimal | null | undefined,
 ): number | null {
-  if (score === null || score === undefined || maxScore === null || maxScore === undefined) {
-    return null;
-  }
-  const numericScore = Number(score);
-  const numericMax = Number(maxScore);
-  if (!Number.isFinite(numericScore) || !Number.isFinite(numericMax) || numericMax <= 0) {
-    return null;
-  }
-  return round1((numericScore / numericMax) * 100);
+  const percent = scorePercent(score, maxScore);
+  return percent === null ? null : round1(percent);
 }
 
 export function selectSubmissionForScore<T extends AttemptSubmission>(
@@ -1177,26 +1173,12 @@ function buildInstanceDataQualityFlags(input: {
       severity: "critical",
       category: "score",
       title: "分数或满分异常",
-      detail: "存在 score/maxScore 缺失、非数字、满分小于等于 0、负分或得分超过满分的提交；均分会保留原始计算结果并标记需核对。",
+      detail: "存在分数或满分缺失、不是数字、满分小于等于 0、负分或得分超过满分的提交；这些提交没有计入均分，请核对。",
       entityType: "instance",
       entityId: instance.id,
       entityLabel: instanceLabel,
       metric: abnormalScores.length,
       rawValue: sample ? `sample ${sample.id}: ${String(sample.score)}/${String(sample.maxScore)}` : null,
-    }));
-  }
-
-  if (input.scores.some((score) => score > 100)) {
-    flags.push(flag({
-      id: `${instance.id}:normalized-score-over-100`,
-      severity: "critical",
-      category: "score",
-      title: "归一化分数超过 100%",
-      detail: "至少一条已选成绩超过满分，能力诊断会保留原始值，但进度条/热力图按 100% 封顶展示。",
-      entityType: "instance",
-      entityId: instance.id,
-      entityLabel: instanceLabel,
-      metric: Math.max(...input.scores),
     }));
   }
 
@@ -1248,20 +1230,6 @@ function buildDataQualityFlags(
       entityLabel: "当前范围",
       metric: kpis.completionRate,
       rawValue: `${kpis.submittedStudents}/${kpis.assignedStudents}`,
-    }));
-  }
-
-  if (kpis.avgNormalizedScore !== null && kpis.avgNormalizedScore > 100) {
-    flags.push(flag({
-      id: "aggregate:avg-score-over-100",
-      severity: "critical",
-      category: "score",
-      title: "当前范围均分超过 100%",
-      detail: "聚合后的归一化均分超过满分，请核对已批改提交的 score/maxScore。",
-      entityType: "course",
-      entityId: null,
-      entityLabel: "当前范围",
-      metric: kpis.avgNormalizedScore,
     }));
   }
 
@@ -2182,8 +2150,8 @@ function hasLowRubricScore(evaluation: unknown): boolean {
 function isLowComponentScore(record: Record<string, unknown>): boolean {
   const score = typeof record.score === "number" ? record.score : Number(record.score);
   const maxScore = typeof record.maxScore === "number" ? record.maxScore : Number(record.maxScore);
-  if (!Number.isFinite(score) || !Number.isFinite(maxScore) || maxScore <= 0) return false;
-  return (score / maxScore) * 100 < LOW_SCORE_THRESHOLD;
+  const percent = scorePercent(score, maxScore);
+  return percent !== null && percent < LOW_SCORE_THRESHOLD;
 }
 
 function hasExplicitWeaknessFeedback(evaluation: unknown): boolean {

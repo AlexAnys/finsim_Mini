@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { LOW_SCORE_PERCENT, roundTo, scorePercent } from "@/lib/metrics/scores";
 import {
   getAnalyticsV2Diagnosis,
   isRiskChapter,
@@ -174,7 +175,7 @@ export async function getMissingStudents(scope: ScopeKey): Promise<MissingStuden
   return result;
 }
 
-export async function getLowScorers(scope: ScopeKey, threshold = 60): Promise<LowScorer[]> {
+export async function getLowScorers(scope: ScopeKey, threshold = LOW_SCORE_PERCENT): Promise<LowScorer[]> {
   const diagnosis = await loadDiagnosis(scope);
   const instanceMetaById = new Map(
     diagnosis.instanceDiagnostics.map((i) => [i.instanceId, { title: i.title, className: i.className }]),
@@ -199,11 +200,8 @@ export async function getLowScorers(scope: ScopeKey, threshold = 60): Promise<Lo
   const out: LowScorer[] = [];
   for (const s of submissions) {
     if (s.taskInstanceId === null) continue;
-    const score = s.score === null ? null : Number(s.score);
-    const maxScore = s.maxScore === null ? null : Number(s.maxScore);
-    if (score === null || maxScore === null || maxScore <= 0) continue;
-    const normalized = (score / maxScore) * 100;
-    if (normalized >= threshold) continue;
+    const normalized = scorePercent(s.score, s.maxScore);
+    if (normalized === null || normalized >= threshold) continue;
     const meta = instanceMetaById.get(s.taskInstanceId);
     out.push({
       studentId: s.studentId,
@@ -211,7 +209,7 @@ export async function getLowScorers(scope: ScopeKey, threshold = 60): Promise<Lo
       className: meta?.className ?? "未知班级",
       taskInstanceId: s.taskInstanceId,
       taskTitle: meta?.title ?? "未命名任务",
-      normalizedScore: Math.round(normalized * 10) / 10,
+      normalizedScore: roundTo(normalized, 1),
     });
     if (out.length >= RESULT_LIMIT) break;
   }

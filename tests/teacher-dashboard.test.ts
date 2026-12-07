@@ -67,11 +67,11 @@ describe("getTeacherDashboard", () => {
       (args: { where?: { status?: string } }) => {
         if (args?.where?.status === "graded") {
           return Promise.resolve([
-            { taskInstanceId: "ti-A", studentId: "s1", score: 80, maxScore: 100 },
-            { taskInstanceId: "ti-A", studentId: "s2", score: 60, maxScore: 100 },
-            { taskInstanceId: "ti-B", studentId: "s1", score: 5, maxScore: 10 },
-            { taskInstanceId: "ti-D", studentId: "s1", score: 5, maxScore: 10 },
-            { taskInstanceId: "ti-D", studentId: "s2", score: 10, maxScore: 20 },
+            { taskInstanceId: "ti-A", studentId: "s1", status: "graded", score: 80, maxScore: 100 },
+            { taskInstanceId: "ti-A", studentId: "s2", status: "graded", score: 60, maxScore: 100 },
+            { taskInstanceId: "ti-B", studentId: "s1", status: "graded", score: 5, maxScore: 10 },
+            { taskInstanceId: "ti-D", studentId: "s1", status: "graded", score: 5, maxScore: 10 },
+            { taskInstanceId: "ti-D", studentId: "s2", status: "graded", score: 10, maxScore: 20 },
           ]);
         }
         return Promise.resolve([]);
@@ -98,9 +98,9 @@ describe("getTeacherDashboard", () => {
         if (args?.where?.status === "graded") {
           return Promise.resolve([
             // ordered by submittedAt asc: s1 retried 40 → 90, s2 stays at 30
-            { taskInstanceId: "ti-A", studentId: "s1", score: 40, maxScore: 100 },
-            { taskInstanceId: "ti-A", studentId: "s2", score: 30, maxScore: 100 },
-            { taskInstanceId: "ti-A", studentId: "s1", score: 90, maxScore: 100 },
+            { taskInstanceId: "ti-A", studentId: "s1", status: "graded", score: 40, maxScore: 100 },
+            { taskInstanceId: "ti-A", studentId: "s2", status: "graded", score: 30, maxScore: 100 },
+            { taskInstanceId: "ti-A", studentId: "s1", status: "graded", score: 90, maxScore: 100 },
           ]);
         }
         if (args?.distinct) {

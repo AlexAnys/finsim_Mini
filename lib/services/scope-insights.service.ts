@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { z } from "zod";
 import type { Prisma, TaskType } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { LOW_SCORE_PERCENT, roundTo, scorePercent } from "@/lib/metrics/scores";
 import { assertAiFeatureCooldown } from "./ai-throttle.service";
 import { aiGenerateJSON } from "./ai.service";
 import {
@@ -128,7 +129,7 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const HIGHLIGHTS_TARGET = 4;
 const HIGHLIGHTS_PER_TASK_CAP = 2;
 const TRANSCRIPT_MAX_PER_HIGHLIGHT = 3;
-const ISSUE_LOW_SCORE_THRESHOLD = 0.6;
+const ISSUE_LOW_SCORE_THRESHOLD = LOW_SCORE_PERCENT / 100;
 const ISSUE_TOP_K = 3;
 const ISSUE_EVIDENCE_PER_ISSUE = 5;
 
@@ -431,10 +432,8 @@ async function buildScopeSimulationInsightFresh(
   for (const s of submissions) {
     if (s.taskInstanceId === null) continue;
     const taskInstanceId = s.taskInstanceId;
-    const score = s.score === null ? null : Number(s.score);
-    const maxScore = s.maxScore === null ? null : Number(s.maxScore);
-    if (score === null || maxScore === null || maxScore <= 0) continue;
-    const normalized = (score / maxScore) * 100;
+    const normalized = scorePercent(s.score, s.maxScore);
+    if (normalized === null) continue;
     const transcript = extractStudentTranscript(s.simulationSubmission?.transcript);
     const rawRubric = extractRubricBreakdown(s.simulationSubmission?.evaluation);
     const submissionNames = snapshotCriterionNames(s.taskSnapshot);
@@ -449,9 +448,9 @@ async function buildScopeSimulationInsightFresh(
       studentName: s.student.name,
       taskInstanceId,
       taskTitle: instanceTitleById.get(taskInstanceId) ?? "未命名任务",
-      score,
-      maxScore,
-      normalizedScore: Math.round(normalized * 10) / 10,
+      score: Number(s.score),
+      maxScore: Number(s.maxScore),
+      normalizedScore: roundTo(normalized, 1),
       transcript,
       rubric,
     });
@@ -1002,7 +1001,7 @@ function buildFallbackAdvice(
   const avgScore = diagnosis.kpis.avgNormalizedScore;
 
   const knowledgeGoals: AdviceKnowledgeGoal[] = [];
-  if (avgScore !== null && avgScore < 60) {
+  if (avgScore !== null && avgScore < LOW_SCORE_PERCENT) {
     knowledgeGoals.push({
       point: "强化基础知识点掌握",
       evidence: `当前归一化均分 ${avgScore.toFixed(1)}% 低于及格线，需巩固核心概念。`,

@@ -3,6 +3,7 @@
 import { MessageSquare, HelpCircle, FileText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { computePercent } from "@/lib/utils/grades-transforms";
 import { relativeTimeFromNow } from "@/lib/utils/dashboard-formatters";
 import type {
   ActivityItem,
@@ -34,10 +35,7 @@ export function ActivityFeed({ items }: ActivityFeedProps) {
         <Card className="py-0 gap-0 overflow-hidden">
           {items.map((a, i) => {
             const Icon = TYPE_ICON[a.taskType];
-            const normScore =
-              a.score != null && a.maxScore != null && a.maxScore > 0
-                ? Math.round((a.score / a.maxScore) * 100)
-                : null;
+            const normScore = computePercent(a.score, a.maxScore);
             const verb = a.action === "graded" ? "完成了" : "提交了";
             return (
               <div

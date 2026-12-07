@@ -1,6 +1,8 @@
 // Pure data transforms for the teacher dashboard.
 // Kept framework-free so they can be unit-tested without React / Next.
 
+import { LOW_SCORE_PERCENT, scorePercent } from "@/lib/metrics/scores";
+
 export type TeacherTaskType = "simulation" | "quiz" | "subjective";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -25,14 +27,12 @@ export interface KpiSummary {
   weakInstanceCount: number;
 }
 
-/** 得分率低于这个百分比算“低分”；薄弱任务 = 均分低于它的任务。 */
-export const LOW_SCORE_PERCENT = 60;
-
 /** 交过的人数：同一学生交多次只算一人（服务端 submittedStudentCount，旧数据退回提交份数）。 */
 function submittedStudents(ti: RawTaskInstance): number {
   return Number(ti.submittedStudentCount ?? ti._count?.submissions ?? 0);
 }
 
+// 薄弱任务 = 均分低于 LOW_SCORE_PERCENT（lib/metrics/scores.ts）的任务。
 // analytics 只在有已批改提交时才有；submissionCount 明确为 0 的不算。
 function isWeakInstance(ti: RawTaskInstance): boolean {
   const v = ti.analytics?.avgScore;
@@ -144,11 +144,8 @@ function computeWeeklyScoreDelta(
   const thisWeek: number[] = [];
   const lastWeek: number[] = [];
   for (const s of subs) {
-    if (s.score == null || s.maxScore == null) continue;
-    const max = Number(s.maxScore);
-    if (!(max > 0)) continue;
-    const norm = (Number(s.score) / max) * 100;
-    if (!Number.isFinite(norm)) continue;
+    const norm = scorePercent(s.score, s.maxScore);
+    if (norm === null) continue;
     const ts = s.gradedAt
       ? new Date(s.gradedAt).getTime()
       : s.submittedAt
@@ -1027,13 +1024,8 @@ export function buildCourseClassWeeklyTrend(
       const end = start + 7 * 24 * 3_600_000;
       if (ts >= start && ts < end) {
         series.buckets[i].count += 1;
-        if (s.status === "graded" && s.score != null && s.maxScore != null) {
-          const max = Number(s.maxScore);
-          if (max > 0) {
-            const norm = (Number(s.score) / max) * 100;
-            if (Number.isFinite(norm)) series.buckets[i].scores.push(norm);
-          }
-        }
+        const norm = s.status === "graded" ? scorePercent(s.score, s.maxScore) : null;
+        if (norm !== null) series.buckets[i].scores.push(norm);
         break;
       }
     }
@@ -1082,13 +1074,8 @@ export function buildWeeklyTrend(
       const end = start + 7 * 24 * 3_600_000;
       if (ts >= start && ts < end) {
         buckets[i].count += 1;
-        if (s.status === "graded" && s.score != null && s.maxScore != null) {
-          const max = Number(s.maxScore);
-          if (max > 0) {
-            const norm = (Number(s.score) / max) * 100;
-            if (Number.isFinite(norm)) buckets[i].scores.push(norm);
-          }
-        }
+        const norm = s.status === "graded" ? scorePercent(s.score, s.maxScore) : null;
+        if (norm !== null) buckets[i].scores.push(norm);
         break;
       }
     }

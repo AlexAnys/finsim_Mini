@@ -81,6 +81,14 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   const avgText = (await avgCard.innerText()).replace(/\s+/g, " ");
   reconcile("4-1 任务数据分析的均分和满分", [/均分 ([\d.]+)/.exec(avgText)?.[1], /满分 (\d+)/.exec(avgText)?.[1]], ["3.8", "9"]);
 
+  // F3 one rule everywhere (lib/metrics/scores.ts): a task counts each student's latest grade, so the student who
+  // got 50 last week and 80 now counts as 80 — the essay averages 80 on the task page and in the course tab alike.
+  await teacher.goto(`/teacher/instances/${essay.id}?tab=analytics`);
+  const essayAvg = teacher.locator("#tabpanel-analytics").getByText("均分", { exact: true }).locator("..");
+  await expect(essayAvg).toContainText("满分", { timeout: 30_000 });
+  const essayText = (await essayAvg.innerText()).replace(/\s+/g, " ");
+  reconcile("F3 任务数据分析按每人最近一次", [/均分 ([\d.]+)/.exec(essayText)?.[1], /已批 (\d+) 人/.exec(essayText)?.[1]], ["80", "4"]);
+
   // Course analytics tab
   await teacher.goto(`/teacher/courses/${pilot.courseId}`);
   await teacher.getByRole("tab", { name: /数据分析/ }).click();
@@ -88,6 +96,7 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   await expect(taskRow("对账-无人提交")).toBeVisible({ timeout: 30_000 });
   reconcile("4-6 课程分析里没人交的任务均分", /均分\s*([\d.]+|—)/.exec(await taskRow("对账-无人提交").innerText())?.[1], "—");
   reconcile("4-6 课程分析「已提交」按人数", /(\d+\/\d+)\s*人?已提交/.exec(await taskRow("对账-半数提交").innerText())?.[1], "2/4");
+  reconcile("F3 课程分析均分与任务页一致", /均分\s*([\d.]+\/\d+)/.exec(await taskRow("对账-全班80").innerText())?.[1], "80/100");
   expect(untouched.id).toBeTruthy();
 });
 
@@ -140,9 +149,9 @@ test("student pages show their own average from every released grade, and unrele
   await db.submission.create({ data: { ...graded, taskId: hidden.taskId, taskInstanceId: hidden.id, score: 7,
     submittedAt: minutesAgo(0), gradedAt: minutesAgo(0), releasedAt: null } });
 
-  // Truth from the database: every released grade, each as a whole percent, then averaged (the grades page's rule).
+  // Truth from the database: every released grade as a percent, averaged, rounded once at the end (lib/metrics/scores.ts).
   const average = (rows: { score: unknown; maxScore: unknown }[]) =>
-    Math.round(rows.reduce((sum, r) => sum + Math.round((Number(r.score) / Number(r.maxScore)) * 100), 0) / rows.length);
+    Math.round(rows.reduce((sum, r) => sum + (Number(r.score) / Number(r.maxScore)) * 100, 0) / rows.length);
   const released = { studentId: pilot.studentId, deletedAt: null, status: "graded" as const, releasedAt: { not: null } };
   const inCourse = await db.submission.findMany({ where: { ...released, taskInstance: { courseId: pilot.courseId } }, select: { score: true, maxScore: true } });
   expect(inCourse).toHaveLength(12);

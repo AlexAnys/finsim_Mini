@@ -25,6 +25,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { DimensionInsights, type InsightsData } from "@/components/instance-detail/dimension-insights";
+import { latestGradedPerStudent, roundTo, scorePercent, submittedStudentCount, taskScoreStats } from "@/lib/metrics/scores";
 
 // --- Types ---
 
@@ -93,65 +94,59 @@ interface ChapterDiagnosticSummary {
   byType: Record<string, number>;
 }
 
-function normalizedScore(
-  score: number | string | null | undefined,
-  maxScore: number | string | null | undefined,
-) {
-  const rawScore = typeof score === "string" ? Number(score) : score;
-  const rawMax = typeof maxScore === "string" ? Number(maxScore) : maxScore;
-  if (
-    typeof rawScore !== "number" ||
-    typeof rawMax !== "number" ||
-    !Number.isFinite(rawScore) ||
-    !Number.isFinite(rawMax) ||
-    rawMax <= 0 ||
-    rawScore < 0
-  ) {
-    return { value: null, abnormal: true, reason: "score/maxScore 缺失或非法" };
-  }
-  const value = (rawScore / rawMax) * 100;
-  if (!Number.isFinite(value) || value > 120) {
-    return { value: null, abnormal: true, reason: "score/maxScore 超出合理范围" };
-  }
-  return { value: Math.round(value), abnormal: false, reason: null };
+type RankingSubmission = {
+  student?: { id: string; name?: string };
+  status: string;
+  score?: number | string | null;
+  maxScore?: number | string | null;
+  submittedAt?: string | null;
+};
+
+const scored = (subs: RankingSubmission[]) =>
+  subs.map((s) => ({ ...s, studentId: s.student?.id, score: s.score ?? null, maxScore: s.maxScore ?? null }));
+
+/**
+ * 一个任务的成绩汇总，口径见 lib/metrics/scores.ts（taskScoreStats）：按人，每个学生取最近一次已批改的有效成绩。
+ * avgScore 是不取整的得分率，显示时再取整。
+ */
+export function summarizeInstanceScores(subs: RankingSubmission[]) {
+  const stats = taskScoreStats(scored(subs));
+  return {
+    submissionCount: subs.length,
+    gradedCount: subs.filter((s) => s.status === "graded").length,
+    avgScore: stats.avgPercent ?? 0,
+    maxScore: stats.maxScore,
+    avgRaw: stats.avgRaw === null ? null : roundTo(stats.avgRaw, 1),
+    submittedStudents: submittedStudentCount(scored(subs)),
+    validScoreCount: stats.gradedStudents,
+    abnormalCount: stats.invalidCount,
+    qualityFlags: stats.invalidCount > 0 ? [`${stats.invalidCount} 份成绩的分数或满分有误，未计入均分`] : [],
+  };
 }
 
 // Exported for testing: build the ranking list from raw submission data.
-// B8 fix: students with gradedCount === 0 are excluded so unrated students don't tie with real zeros.
+// 每个任务取学生最近一次已批改的有效成绩（与任务均分同一口径），再在任务之间平均。
+// B8 fix: students with no valid graded task are excluded so unrated students don't tie with real zeros.
 export function buildStudentRanking(
-  submissionsByInstance: Array<{ subs: Array<{ student?: { id: string; name?: string }; status: string; score?: number | string | null; maxScore?: number | string | null }> }>
+  submissionsByInstance: Array<{ subs: RankingSubmission[] }>
 ): StudentPerformance[] {
-  const studentMap = new Map<string, StudentPerformance>();
+  const studentMap = new Map<string, StudentPerformance & { percents: number[] }>();
+  const entry = (student: { id: string; name?: string }) => {
+    const existing = studentMap.get(student.id);
+    if (existing) return existing;
+    const created = { studentId: student.id, studentName: student.name || "未知", submissionCount: 0, avgScore: 0, gradedCount: 0, percents: [] as number[] };
+    studentMap.set(student.id, created);
+    return created;
+  };
   for (const { subs } of submissionsByInstance) {
-    for (const sub of subs) {
-      const student = sub.student;
-      if (!student) continue;
-      const existing = studentMap.get(student.id);
-      if (existing) {
-        existing.submissionCount++;
-        if (sub.status === "graded") {
-          const normalized = normalizedScore(sub.score, sub.maxScore ?? 100);
-          if (normalized.value !== null) {
-            existing.gradedCount++;
-            existing.avgScore =
-              (existing.avgScore * (existing.gradedCount - 1) + normalized.value) /
-              existing.gradedCount;
-          }
-        }
-      } else {
-        const normalized = sub.status === "graded" ? normalizedScore(sub.score, sub.maxScore ?? 100) : null;
-        studentMap.set(student.id, {
-          studentId: student.id,
-          studentName: student.name || "未知",
-          submissionCount: 1,
-          avgScore: normalized?.value ?? 0,
-          gradedCount: normalized?.value !== null && normalized !== null ? 1 : 0,
-        });
-      }
+    for (const sub of subs) if (sub.student) entry(sub.student).submissionCount++;
+    for (const latest of latestGradedPerStudent(scored(subs))) {
+      entry(latest.student!).percents.push(scorePercent(latest.score, latest.maxScore)!);
     }
   }
   return Array.from(studentMap.values())
-    .filter((sp) => sp.gradedCount > 0)
+    .filter((sp) => sp.percents.length > 0)
+    .map(({ percents, ...sp }) => ({ ...sp, gradedCount: percents.length, avgScore: percents.reduce((a, b) => a + b, 0) / percents.length }))
     .sort((a, b) => b.avgScore - a.avgScore);
 }
 
@@ -208,12 +203,7 @@ const taskTypeLabels: Record<string, string> = {
   subjective: "主观题",
 };
 
-interface SubmissionForStats {
-  status: string;
-  score?: number | string | null;
-  maxScore?: number | string | null;
-  student?: { id: string; name?: string };
-}
+type SubmissionForStats = RankingSubmission;
 
 function buildChapterDiagnostics(stats: InstanceStats[]): ChapterDiagnosticSummary[] {
   const map = new Map<string, ChapterDiagnosticSummary & { weightedScoreTotal: number }>();
@@ -329,22 +319,10 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
       );
 
       const stats: InstanceStats[] = subsResults.map(({ inst, subs }) => {
-        const graded = (subs as SubmissionForStats[]).filter(
-          (s) => s.status === "graded"
-        );
-        const normalized = graded.map((submission) =>
-          normalizedScore(submission.score, submission.maxScore),
-        );
-        const validScores = normalized
-          .map((item) => item.value)
-          .filter((value): value is number => value !== null);
-        const abnormalCount = normalized.filter((item) => item.abnormal).length;
-        const validGraded = graded.filter((_, i) => normalized[i].value !== null);
-        const maxes = new Set(validGraded.map((s) => Number(s.maxScore)));
-        const qualityFlags = abnormalCount > 0
-          ? [`${abnormalCount} 份成绩的分数或满分有误，未计入均分`]
-          : [];
+        const summary = summarizeInstanceScores(subs);
         return {
+          ...summary,
+          maxScore: summary.maxScore ?? 100,
           instanceId: inst.id,
           title: inst.title,
           taskType: inst.task?.taskType || inst.taskType || "",
@@ -355,24 +333,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
           sectionTitle: inst.section?.title || "未绑定小节",
           sectionOrder: inst.section?.order ?? 9999,
           slot: inst.slot || null,
-          submissionCount: subs.length,
-          gradedCount: graded.length,
-          avgScore:
-            validScores.length > 0
-              ? Math.round(
-                  validScores.reduce((a: number, b: number) => a + b, 0) / validScores.length
-                )
-              : 0,
-          maxScore: maxes.size === 1 ? [...maxes][0] : graded.length > 0 ? Number(graded[0].maxScore || 100) : 100,
-          avgRaw:
-            maxes.size === 1
-              ? Math.round((validGraded.reduce((a, s) => a + Number(s.score), 0) / validGraded.length) * 10) / 10
-              : null,
-          submittedStudents: new Set((subs as SubmissionForStats[]).map((s) => s.student?.id).filter(Boolean)).size,
           classSize: inst.class?.id ? classSizes.get(inst.class.id) ?? null : null,
-          validScoreCount: validScores.length,
-          abnormalCount,
-          qualityFlags,
         };
       });
 
@@ -645,7 +606,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                       stat.avgRaw != null ? (
                         <><span className="font-mono font-medium text-foreground">{stat.avgRaw}</span>/{stat.maxScore}</>
                       ) : (
-                        <><span className="font-mono font-medium text-foreground">{stat.avgScore}</span>%</>
+                        <><span className="font-mono font-medium text-foreground">{Math.round(stat.avgScore)}</span>%</>
                       )
                     ) : (
                       <span className="font-mono font-medium text-foreground">—</span>
@@ -695,7 +656,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                                     className="flex items-center gap-2"
                                   >
                                     <span className="w-16 text-xs text-right text-muted-foreground shrink-0">
-                                      {bucket.range}分
+                                      {bucket.range}%
                                     </span>
                                     <div className="flex-1 h-5 bg-muted rounded overflow-hidden">
                                       <div
@@ -762,7 +723,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                     <TableHead className="w-16">排名</TableHead>
                     <TableHead>学生</TableHead>
                     <TableHead>提交次数</TableHead>
-                    <TableHead>已批改</TableHead>
+                    <TableHead>已批改任务</TableHead>
                     <TableHead>平均分（百分制）</TableHead>
                   </TableRow>
                 </TableHeader>
