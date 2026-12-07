@@ -166,7 +166,14 @@ describe("unreleased grades on the teacher dashboard", () => {
     expect(dashboard.stats.unreleasedCount).toBe(4);
     const where = m(prisma.submission.count).mock.calls.map((c) => c[0].where).find((w) => w.releasedAt === null);
     expect(where).toMatchObject({ deletedAt: null, status: "graded", releasedAt: null, releaseSuppressedAt: null });
-    expect(where.OR).toBeDefined(); // the same teacher scope as every other dashboard count
+    // Same scope as who may release them (assertTaskInstanceWritable), so 「全部公布」 never hits a forbidden one:
+    // a task the teacher published (even from someone else's template), or one in a course they teach; standalone
+    // work falls back to the template's creator.
+    expect(where.OR).toEqual([
+      { taskInstanceId: null, task: { creatorId: "teacher-1" } },
+      { taskInstance: { createdBy: "teacher-1", OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
+      { taskInstance: { course: expect.objectContaining({ AND: expect.any(Array) }) } },
+    ]);
   });
 
   it("lists them grouped by task, newest first, capped at the batch-release limit", async () => {

@@ -18,8 +18,12 @@ test("需审核 includes graded-but-unreleased work and releases one task's grad
   const teacherId = (await db.user.findUniqueOrThrow({ where: { email: "teacher1@finsim.edu.cn" } })).id;
   const visible = { deletedAt: null, OR: [{ task: { creatorId: teacherId } },
     { taskInstance: { course: { deletedAt: null, OR: [{ createdBy: teacherId }, { teachers: { some: { teacherId } } }] } } }] };
+  // 待公布 uses the same scope as who may release them (Codex review on #53)
+  const releasable = { deletedAt: null, OR: [{ taskInstanceId: null, task: { creatorId: teacherId } },
+    { taskInstance: { createdBy: teacherId, OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
+    { taskInstance: { course: { deletedAt: null, OR: [{ createdBy: teacherId }, { teachers: { some: { teacherId } } }] } } }] };
   const pending = await db.submission.count({ where: { ...visible, status: { in: ["submitted", "grading"] } } });
-  const unreleased = await db.submission.count({ where: { ...visible, status: "graded", releasedAt: null, releaseSuppressedAt: null } });
+  const unreleased = await db.submission.count({ where: { ...releasable, status: "graded", releasedAt: null, releaseSuppressedAt: null } });
   expect(unreleased).toBeGreaterThanOrEqual(2);
 
   await teacher.goto("/teacher/dashboard");

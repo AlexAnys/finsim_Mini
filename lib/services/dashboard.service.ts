@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import type { Prisma } from "@prisma/client";
 import { courseClassFilter, teacherCourseFilter } from "@/lib/services/course.service";
 import { normalizeScore } from "@/lib/services/analytics-v2.service";
 import { LOW_SCORE_PERCENT } from "@/lib/utils/teacher-dashboard-transforms";
@@ -132,13 +133,19 @@ export async function getTeacherDashboard(teacherId: string) {
   };
 }
 
-function unreleasedWhere(teacherId: string) {
+// 范围与「能公布」的权限一致（assertTaskInstanceWritable：自己发布的任务或任教课程里的任务；
+// 没有任务实例的看模板创建者），列出来的都能一键公布；已归档课程的不列。
+function unreleasedWhere(teacherId: string): Prisma.SubmissionWhereInput {
   return {
     deletedAt: null,
-    status: "graded" as const,
+    status: "graded",
     releasedAt: null,
     releaseSuppressedAt: null,
-    ...teacherSubmissionScope(teacherId),
+    OR: [
+      { taskInstanceId: null, task: { creatorId: teacherId } },
+      { taskInstance: { createdBy: teacherId, OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
+      { taskInstance: { course: teacherCourseFilter(teacherId) } },
+    ],
   };
 }
 

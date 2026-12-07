@@ -12,6 +12,7 @@ import { logAuditEvent } from "@/lib/services/audit.service";
 import { clampPage, clampTake } from "@/lib/pagination";
 import { checkSpendingCard, parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { recordUsage } from "@/lib/services/usage.service";
+import { notifyGradesReleased } from "@/lib/services/notification.service";
 
 type UserLike = { id: string; role: string; classId?: string | null };
 
@@ -322,7 +323,8 @@ export async function updateSubmissionGrade(
     releasedAt?: Date | null;
   }
 ) {
-  return prisma.$transaction(async (tx) => {
+  let newlyReleased = false;
+  const updated = await prisma.$transaction(async (tx) => {
     const lease = getCurrentJobLease();
     if (lease) {
       const jobs = await tx.$queryRaw<Array<{ status: string; attempts: number }>>`SELECT status, attempts FROM "AsyncJob" WHERE id = ${lease.jobId} FOR UPDATE`;
@@ -342,6 +344,7 @@ export async function updateSubmissionGrade(
         ...(data.releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : data.releasedAt }),
       },
     });
+    newlyReleased = !current.releasedAt && !!submission.releasedAt;
 
     // 更新类型专属记录的 evaluation + conceptTags
     const hasEval = data.evaluation !== undefined;
@@ -378,6 +381,9 @@ export async function updateSubmissionGrade(
     if (data.status !== "grading") await invalidateSubmissionInsights(tx, { taskId: submission.taskId, taskInstanceId: submission.taskInstanceId });
     return submission;
   });
+  // 批改时就公布的（自动公布、时间已到），提交成功后通知学生；通知失败不影响成绩（体检 1-1）
+  if (newlyReleased) await notifyGradesReleased([submissionId]);
+  return updated;
 }
 
 export async function resetSubmissionForRetry(submissionId: string) {
