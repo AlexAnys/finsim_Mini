@@ -101,6 +101,7 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
 export async function createSubmission(studentId: string, input: CreateSubmissionInput) {
   if (!input.taskInstanceId) throw new Error("TASK_INSTANCE_REQUIRED");
   let cardSaved = false;
+  let created = false;
   const result = await prisma.$transaction(async (tx) => {
     // Serialize attempts, version changes and retries for this assignment.
     await tx.$queryRaw`SELECT id FROM "TaskInstance" WHERE id = ${input.taskInstanceId} FOR UPDATE`;
@@ -171,6 +172,7 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
       studentId, taskId: input.taskId, taskType: input.taskType, taskInstanceId: instance.id,
       requestId: input.requestId, quizAttemptId, taskSnapshot: freezeTask(task), status: "submitted",
     } });
+    created = true;
     if (input.taskType === "simulation") {
       const studentCard = buildStudentCardRecord(task.simulationConfig?.studentCard, input.studentCard, input.transcript);
       cardSaved = studentCard !== undefined;
@@ -191,6 +193,8 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
   if (cardSaved) {
     void recordUsage({ feature: "student_card", action: "submit", userId: studentId, role: "student", targetType: "TaskInstance", targetId: input.taskInstanceId });
   }
+  // 功能目录：模拟对话 / 测验 / 主观题各记一次交卷（重复提交同一请求不算）
+  if (created) void recordUsage({ feature: input.taskType, action: "submit", userId: studentId, role: "student" });
   return result;
 }
 

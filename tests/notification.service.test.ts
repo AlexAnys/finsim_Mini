@@ -10,9 +10,11 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 vi.mock("@/lib/auth/resource-access", () => ({ assertTaskInstanceWritable: vi.fn() }));
+vi.mock("@/lib/services/usage.service", () => ({ recordUsage: vi.fn() }));
 
 import { prisma } from "@/lib/db/prisma";
 import { assertTaskInstanceWritable } from "@/lib/auth/resource-access";
+import { recordUsage } from "@/lib/services/usage.service";
 import {
   assignedStudentIds,
   markNotificationsRead,
@@ -81,6 +83,8 @@ describe("notification.service", () => {
     expect(assertTaskInstanceWritable).toHaveBeenCalledWith("ti-1", { id: "t1", role: "teacher" });
     expect(out).toEqual({ reminded: 2, skippedRecent: 0, missing: 2 });
     expect(created().map((n: { userId: string }) => n.userId)).toEqual(["s2", "s3"]);
+    // 功能目录：记一次「催交」，只记谁催的，不记催了谁
+    expect(recordUsage).toHaveBeenCalledWith({ feature: "remind", action: "send", userId: "t1", role: "teacher" });
   });
 
   it("remind: skips students reminded about the same task in the last 10 minutes", async () => {
@@ -98,6 +102,7 @@ describe("notification.service", () => {
     m(prisma.taskInstance.findUnique).mockResolvedValueOnce({ ...instance, status: "closed" });
     await expect(remindMissingStudents("ti-1", { id: "t1", role: "teacher" })).rejects.toThrow("TASK_INSTANCE_NOT_REMINDABLE");
     expect(prisma.notification.createMany).not.toHaveBeenCalled();
+    expect(recordUsage).not.toHaveBeenCalled();
   });
 
   it("mark read only touches the caller's own unread notifications", async () => {

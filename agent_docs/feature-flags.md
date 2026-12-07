@@ -4,6 +4,8 @@
 
 目前在用的试做功能：学生作答卡，见 [student-card.md](student-card.md)。
 
+所有功能（含试做功能）都登记在功能目录里，使用记录和管理员「功能使用」页见 [feature-catalog.md](feature-catalog.md)。试做功能在目录里标为「试做」，key 与这里相同。
+
 ## 新增一个试做功能
 
 1. 在 `lib/features/registry.ts` 的 `DEFINITIONS` 加一项：`key`（上线后不改名）、中文名、说明、「完整用一次」的定义、`actions` 及其中文名；浏览器可以直接上报的动作放进 `clientActions`。

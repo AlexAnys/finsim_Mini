@@ -7,6 +7,7 @@ import { SessionProvider } from "next-auth/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { FeedbackErrorBuffer } from "@/components/feedback/feedback-error-buffer";
 import { FeedbackButton } from "@/components/feedback/feedback-button";
+import { UsageTracker } from "@/components/usage/usage-tracker";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [initial, setInitial] = useState<{ session: Session | null } | null>(null);
@@ -25,6 +26,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <SessionProvider session={initial.session}>
       <TooltipProvider>
         <FeedbackErrorBuffer />
+        <UsageTracker />
         {children}
         {/* 全局悬浮反馈钮：仅登录用户可见，所有登录页（含全屏 sim）通用 */}
         <FeedbackButton />

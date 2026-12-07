@@ -25,6 +25,7 @@ import {
   type CapturedElement,
   type FeedbackContext,
 } from "@/lib/feedback/context";
+import { FeatureOpen } from "@/lib/usage/track-client";
 
 type FeedbackType = "issue" | "feature";
 
@@ -298,6 +299,7 @@ export function FeedbackButton() {
 
       <Dialog open={open} onOpenChange={(v) => (v ? setOpen(true) : (reset(), setOpen(false)))}>
         <DialogContent className="sm:max-w-[440px]">
+          <FeatureOpen feature="feedback" />
           <DialogHeader>
             <DialogTitle>反馈一下</DialogTitle>
             <DialogDescription>

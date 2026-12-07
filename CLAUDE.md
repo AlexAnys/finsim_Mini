@@ -89,6 +89,10 @@ Configured via env vars. Default provider + per-feature overrides:
 - Providers: `qwen`, `deepseek`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK)
 - See `.env.example` for full list
 
+### Feature Catalog
+
+每个页面/功能登记在 `lib/features/catalog.ts`（新页面不登记 `tests/feature-catalog.test.ts` 会失败）；打开页面自动记使用，只记谁、何时、哪个功能，不记内容，只有管理员在 `/admin/usage` 看。详见 `agent_docs/feature-catalog.md`。
+
 ### DB Field ↔ Frontend Mapping
 
 Runner components use different naming than DB. Mapping happens in `(student)/tasks/[id]/page.tsx`:

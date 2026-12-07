@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { assertTaskInstanceWritable } from "@/lib/auth/resource-access";
+import { recordUsage } from "@/lib/services/usage.service";
 
 /**
  * 站内通知（顶栏铃铛，体检 1-1 / D 决定「接上的」）：只管三件事——老师催交、成绩公布、新任务发布。
@@ -188,5 +189,6 @@ export async function remindMissingStudents(instanceId: string, user: { id: stri
       href,
     })),
   );
+  void recordUsage({ feature: "remind", action: "send", userId: user.id, role: user.role });
   return { reminded, skippedRecent: missing.length - targets.length, missing: missing.length };
 }

@@ -60,6 +60,7 @@ import {
   WIZARD_STEPS,
   type TaskType,
 } from "@/components/task-wizard/wizard-types";
+import { FeatureOpen } from "@/lib/usage/track-client";
 
 // ---------- Types ----------
 
@@ -1162,6 +1163,7 @@ export function TaskWizardModal({
         showCloseButton={false}
         className="flex h-[96vh] max-h-[96vh] w-[98vw] max-w-[1480px] flex-col gap-0 overflow-hidden bg-paper p-0 sm:max-w-[1480px]"
       >
+        <FeatureOpen feature="task_wizard" />
         {/* Top header */}
         <div className="flex items-end justify-between gap-4 border-b border-line px-6 pt-5 pb-4">
           <div className="min-w-0">

@@ -21,6 +21,7 @@ import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { QuizAdaptiveRunner } from "@/components/quiz/quiz-adaptive-runner";
 import { SubjectiveRunner } from "@/components/subjective/subjective-runner";
 import { NotFoundState, ForbiddenState } from "@/components/states";
+import { useFeatureOpen } from "@/lib/usage/track-client";
 
 interface ScoringCriterion {
   id: string;
@@ -253,6 +254,9 @@ export default function StudentTaskPage() {
   const [instance, setInstance] = useState<TaskInstanceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ code: string | null; message: string } | null>(null);
+  // 功能目录：测验、主观题在这个页面作答，加载出题目后各记一次「打开」（预览不记学生功能）
+  const taskType = instance?.task.taskType;
+  useFeatureOpen(taskType === "quiz" ? "quiz" : taskType === "subjective" ? "subjective" : false);
 
   useEffect(() => {
     async function fetchTask() {

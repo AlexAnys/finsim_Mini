@@ -24,6 +24,7 @@ const LABELS: Record<string, string> = {
   audit: "审计中心",
   feedback: "反馈收件箱",
   features: "试做功能",
+  usage: "功能使用",
   drafts: "草稿",
   settings: "账户设置",
   new: "新建",

@@ -70,6 +70,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FeatureOpen } from "@/lib/usage/track-client";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CourseAnalyticsTab } from "@/components/course/course-analytics-tab";
 import { CourseAnnouncementsPanel } from "@/components/course/course-announcements-panel";
@@ -1326,10 +1327,12 @@ export default function TeacherCourseDetailPage() {
             </TabsContent>
 
             <TabsContent value="instances" className="mt-4">
+              <FeatureOpen feature="course_published_tasks" />
               <CourseInstancesTab courseId={courseId} />
             </TabsContent>
 
             <TabsContent value="contexts" className="mt-4">
+              <FeatureOpen feature="course_context" />
               <CourseContextSourcesTab
                 courseId={courseId}
                 courseTitle={course.courseTitle}
@@ -1338,14 +1341,17 @@ export default function TeacherCourseDetailPage() {
             </TabsContent>
 
             <TabsContent value="studybuddy" className="mt-4">
+              <FeatureOpen feature="course_buddy_questions" />
               <CourseStudyBuddyAnalyticsTab courseId={courseId} />
             </TabsContent>
 
             <TabsContent value="analytics" className="mt-4">
+              <FeatureOpen feature="course_analytics" />
               <CourseAnalyticsTab courseId={courseId} />
             </TabsContent>
 
             <TabsContent value="announcements" className="mt-4">
+              <FeatureOpen feature="announcements" />
               <CourseAnnouncementsPanel courseId={courseId} />
             </TabsContent>
           </Tabs>

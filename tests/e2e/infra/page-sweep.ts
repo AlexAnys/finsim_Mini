@@ -13,7 +13,7 @@ export const ROLE_PAGES = {
     "/teacher/analytics-v2", "/teacher/announcements", "/teacher/groups", "/teacher/schedule",
     "/teacher/study-buddy", "/teacher/ai-assistant", "/teacher/ai-settings", "/teacher/ai-usage", "/teacher/ai-workbench",
   ],
-  admin: ["/admin/audit", "/admin/feedback", "/admin/features"],
+  admin: ["/admin/audit", "/admin/feedback", "/admin/features", "/admin/usage"],
 } as const;
 
 // Tags of the app's own error states (components/states); titles can be customised, tags are not.

@@ -19,6 +19,7 @@ import {
   Inbox,
   FlaskConical,
   MessageSquarePlus,
+  ChartPie,
 } from "lucide-react";
 import { openFeedback } from "@/lib/feedback/open";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
@@ -67,6 +68,7 @@ const adminExtraNav: NavItem[] = [
   { label: "审计中心", href: "/admin/audit", icon: ShieldAlert },
   { label: "反馈收件箱", href: "/admin/feedback", icon: Inbox },
   { label: "试做功能", href: "/admin/features", icon: FlaskConical },
+  { label: "功能使用", href: "/admin/usage", icon: ChartPie },
 ];
 
 function getNavItems(role: UserRole | undefined): NavItem[] {

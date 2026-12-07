@@ -16,6 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { FeatureOpen } from "@/lib/usage/track-client";
 
 interface UnreleasedGroup {
   instanceId: string | null;
@@ -101,6 +102,7 @@ export function UnreleasedGradesSheet({
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="w-full sm:max-w-lg">
+          <FeatureOpen feature="review_release" />
           <SheetHeader>
             <SheetTitle>待公布的成绩</SheetTitle>
             <SheetDescription>
@@ -185,6 +187,7 @@ export function UnreleasedGradesSheet({
             <AlertDialogCancel disabled={releasing}>再看看</AlertDialogCancel>
             <AlertDialogAction
               disabled={releasing}
+              data-usage="review_release:release"
               onClick={(e) => {
                 e.preventDefault();
                 if (confirm) release(confirm.ids);

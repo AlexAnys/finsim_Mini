@@ -92,7 +92,9 @@ describe("交作业时的作答卡", () => {
     fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith(null));
     await createSubmission("student", input(filledAnswer()));
     expect(fn(prisma.simulationSubmission.create).mock.calls[0][0].data.studentCard).toBeUndefined();
-    expect(recordUsage).not.toHaveBeenCalled();
+    // 作答卡不记使用；功能目录照常记一次模拟对话交卷
+    expect(recordUsage).not.toHaveBeenCalledWith(expect.objectContaining({ feature: "student_card" }));
+    expect(recordUsage).toHaveBeenCalledWith({ feature: "simulation", action: "submit", userId: "student", role: "student" });
   });
 
   it("没交卡片的老任务：写库内容和以前一样", async () => {
