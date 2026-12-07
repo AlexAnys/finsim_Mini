@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, AlertCircle } from "lucide-react";
 import { TeacherGreetingHeader } from "@/components/teacher-dashboard/greeting-header";
 import { KpiStrip } from "@/components/teacher-dashboard/kpi-strip";
+import { UnreleasedGradesSheet } from "@/components/teacher-dashboard/unreleased-grades-sheet";
 import { AttentionList } from "@/components/teacher-dashboard/attention-list";
 import { PerformanceChart } from "@/components/teacher-dashboard/performance-chart";
 import { WeakInstances } from "@/components/teacher-dashboard/weak-instances";
@@ -44,6 +45,7 @@ interface DashboardData {
     submittedCount: number;
     gradedCount: number;
     pendingCount: number;
+    unreleasedCount?: number;
     draftCount: number;
     publishedCount: number;
   };
@@ -72,6 +74,9 @@ export default function TeacherDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 一键公布后重新取一次仪表盘（需审核数字跟着变）
+  const [reloadKey, setReloadKey] = useState(0);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   useEffect(() => {
     let aborted = false;
@@ -95,7 +100,7 @@ export default function TeacherDashboardPage() {
     return () => {
       aborted = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   const kpi = useMemo(() => {
     if (!data)
@@ -106,6 +111,7 @@ export default function TeacherDashboardPage() {
         submittedDelta: null as number | null,
         completionRate: null as number | null,
         pendingCount: 0,
+        unreleasedCount: 0,
         pendingHint: null as string | null,
         avgScore: null as number | null,
         avgScoreDelta: null as number | null,
@@ -119,6 +125,7 @@ export default function TeacherDashboardPage() {
     });
     return {
       ...summary,
+      unreleasedCount: data.stats.unreleasedCount ?? 0,
       submittedDelta: null,
       pendingHint:
         summary.pendingCount > 0 ? "前往任务列表批改" : null,
@@ -294,7 +301,12 @@ export default function TeacherDashboardPage() {
         weeklyInsightLoading={weeklyLoading && !weeklyOpen}
       />
 
-      <KpiStrip data={kpi} />
+      <KpiStrip data={kpi} onReviewClick={() => setReviewOpen(true)} />
+      <UnreleasedGradesSheet
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        onReleased={() => setReloadKey((k) => k + 1)}
+      />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">

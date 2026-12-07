@@ -82,7 +82,7 @@ export async function getTeacherDashboard(teacherId: string) {
 
   // 聚合统计（并行执行）
   const submissionFilter = teacherSubmissionScope(teacherId);
-  const [submittedCount, gradedCount, pendingCount] = await Promise.all([
+  const [submittedCount, gradedCount, pendingCount, unreleasedCount] = await Promise.all([
     prisma.submission.count({
       where: { deletedAt: null, ...submissionFilter, status: "submitted" },
     }),
@@ -92,6 +92,8 @@ export async function getTeacherDashboard(teacherId: string) {
     prisma.submission.count({
       where: { deletedAt: null, ...submissionFilter, status: { in: ["submitted", "grading"] } },
     }),
+    // 体检 D7：已批改、还没公布给学生的（老师主动撤回过的不算，那是有意不公布）
+    prisma.submission.count({ where: { ...unreleasedWhere(teacherId) } }),
   ]);
 
   // 统计过期未提交
@@ -123,10 +125,65 @@ export async function getTeacherDashboard(teacherId: string) {
       submittedCount,
       gradedCount,
       pendingCount,
+      unreleasedCount,
       draftCount,
       publishedCount,
     },
   };
+}
+
+function unreleasedWhere(teacherId: string) {
+  return {
+    deletedAt: null,
+    status: "graded" as const,
+    releasedAt: null,
+    releaseSuppressedAt: null,
+    ...teacherSubmissionScope(teacherId),
+  };
+}
+
+/** 体检 D7：已批改未公布的成绩，按任务分组给仪表盘「需审核」里一键公布（最多 500 份，与批量公布上限一致） */
+export async function getUnreleasedGrades(teacherId: string) {
+  const [total, rows] = await Promise.all([
+    prisma.submission.count({ where: unreleasedWhere(teacherId) }),
+    prisma.submission.findMany({
+      where: unreleasedWhere(teacherId),
+      orderBy: { gradedAt: "desc" },
+      take: 500,
+      select: {
+        id: true,
+        score: true,
+        maxScore: true,
+        gradedAt: true,
+        student: { select: { name: true } },
+        task: { select: { taskName: true } },
+        taskInstance: { select: { id: true, title: true, class: { select: { name: true } } } },
+      },
+    }),
+  ]);
+  const groups = new Map<string, {
+    instanceId: string | null;
+    title: string;
+    className: string | null;
+    submissions: Array<{ id: string; studentName: string; score: number | null; maxScore: number | null }>;
+  }>();
+  for (const r of rows) {
+    const key = r.taskInstance?.id ?? `task:${r.task?.taskName ?? ""}`;
+    const group = groups.get(key) ?? {
+      instanceId: r.taskInstance?.id ?? null,
+      title: r.taskInstance?.title ?? r.task?.taskName ?? "任务",
+      className: r.taskInstance?.class?.name ?? null,
+      submissions: [],
+    };
+    group.submissions.push({
+      id: r.id,
+      studentName: r.student?.name ?? "学生",
+      score: r.score == null ? null : Number(r.score),
+      maxScore: r.maxScore == null ? null : Number(r.maxScore),
+    });
+    groups.set(key, group);
+  }
+  return { total, listed: rows.length, groups: Array.from(groups.values()) };
 }
 
 // 老师能看到的提交：本人任务的（排除已归档课程里的实例），或本人任教课程里的。
@@ -149,7 +206,11 @@ function teacherSubmissionScope(teacherId: string) {
 // Live analytics 聚合
 // ============================================
 export interface LiveInstanceAnalytics {
+  /** 百分制均分（逐份 得分÷满分×100 再平均） */
   avgScore: number | null;
+  /** 原始分均分和满分：所有已批改份数满分相同时才有（体检 D6：单个任务写「原始分/满分」） */
+  avgRaw: number | null;
+  maxScore: number | null;
   submissionCount: number;
   /** 最近一次批改得分率低于 60% 的学生人数（体检 4-4：不再用均分估算） */
   lowScoreStudentCount: number;
@@ -178,20 +239,25 @@ async function computeLiveAnalytics(
     orderBy: { submittedAt: "asc" },
   });
 
-  const bucket = new Map<string, { scores: number[]; latestByStudent: Map<string, number> }>();
+  const bucket = new Map<string, { scores: number[]; raws: number[]; maxes: Set<number>; latestByStudent: Map<string, number> }>();
   for (const s of graded) {
     if (!s.taskInstanceId) continue;
     const pct = normalizeScore(s.score, s.maxScore);
     if (pct === null) continue;
-    const entry = bucket.get(s.taskInstanceId) ?? { scores: [] as number[], latestByStudent: new Map<string, number>() };
+    const entry = bucket.get(s.taskInstanceId) ?? { scores: [] as number[], raws: [] as number[], maxes: new Set<number>(), latestByStudent: new Map<string, number>() };
     entry.scores.push(pct);
+    entry.raws.push(Number(s.score));
+    entry.maxes.add(Number(s.maxScore));
     entry.latestByStudent.set(s.studentId, pct); // ascending order: the last one wins
     bucket.set(s.taskInstanceId, entry);
   }
-  for (const [id, { scores, latestByStudent }] of bucket) {
+  for (const [id, { scores, raws, maxes, latestByStudent }] of bucket) {
     const sum = scores.reduce((a, b) => a + b, 0);
+    const sameMax = maxes.size === 1 ? [...maxes][0] : null;
     result.set(id, {
       avgScore: Math.round((sum / scores.length) * 100) / 100,
+      avgRaw: sameMax === null ? null : Math.round((raws.reduce((a, b) => a + b, 0) / raws.length) * 10) / 10,
+      maxScore: sameMax,
       submissionCount: scores.length,
       lowScoreStudentCount: [...latestByStudent.values()].filter((pct) => pct < LOW_SCORE_PERCENT).length,
     });

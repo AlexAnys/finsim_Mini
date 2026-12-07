@@ -441,7 +441,7 @@ describe("buildTaskTimelineItems", () => {
     expect(item.hrefInstance).toBe("/teacher/instances/X1");
   });
 
-  it("avgScore = null when analytics missing or avgScore is 0", () => {
+  it("avgScore = null only when analytics is missing; an all-zero class average stays 0 (D6)", () => {
     const items = buildTaskTimelineItems(
       [
         {
@@ -456,12 +456,26 @@ describe("buildTaskTimelineItems", () => {
           dueAt: new Date(NOW.getTime() + 3_600_000 * 24),
           analytics: { avgScore: 0 },
         },
+        {
+          ...baseSlot,
+          id: "RAW",
+          dueAt: new Date(NOW.getTime() + 3_600_000 * 24),
+          analytics: { avgScore: 75, avgRaw: 7.5, maxScore: 10 },
+        },
+        {
+          ...baseSlot,
+          id: "MIXED",
+          dueAt: new Date(NOW.getTime() + 3_600_000 * 24),
+          analytics: { avgScore: 75, avgRaw: null, maxScore: null },
+        },
       ],
       {},
       NOW,
     );
     expect(items.find((i) => i.id === "NO-AN")?.avgScore).toBeNull();
-    expect(items.find((i) => i.id === "ZERO")?.avgScore).toBeNull();
+    expect(items.find((i) => i.id === "ZERO")?.avgScore).toBe(0);
+    expect(items.find((i) => i.id === "RAW")).toMatchObject({ avgScore: 75, avgRaw: 7.5, maxScore: 10 });
+    expect(items.find((i) => i.id === "MIXED")).toMatchObject({ avgScore: 75, avgRaw: null, maxScore: null });
   });
 
   it("slot defaults to null for invalid values", () => {

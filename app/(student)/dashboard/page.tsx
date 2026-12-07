@@ -495,7 +495,7 @@ export default function StudentDashboardPage() {
         <KpiStatCard
           label="平均得分"
           value={kpi.avgScore != null ? kpi.avgScore : "—"}
-          sub={kpi.graded > 0 ? `基于 ${kpi.graded} 次公布成绩` : "暂无公布成绩"}
+          sub={kpi.graded > 0 ? `百分制 · 基于 ${kpi.graded} 次公布成绩` : "暂无公布成绩"}
           icon={TrendingUp}
           accent="success"
           trendUp={kpi.avgScore != null && kpi.avgScore >= 80}

@@ -58,6 +58,8 @@ interface InstanceStats {
   gradedCount: number;
   avgScore: number;
   maxScore: number;
+  /** 原始分均分：有效成绩满分都相同才有，单个任务显示「原始分/满分」（体检 D6） */
+  avgRaw: number | null;
   /** 交过的学生人数（同一人多次只算一次） */
   submittedStudents: number;
   /** 班级人数；拿不到时为 null */
@@ -337,6 +339,8 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
           .map((item) => item.value)
           .filter((value): value is number => value !== null);
         const abnormalCount = normalized.filter((item) => item.abnormal).length;
+        const validGraded = graded.filter((_, i) => normalized[i].value !== null);
+        const maxes = new Set(validGraded.map((s) => Number(s.maxScore)));
         const qualityFlags = abnormalCount > 0
           ? [`${abnormalCount} 份成绩的分数或满分有误，未计入均分`]
           : [];
@@ -359,7 +363,11 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                   validScores.reduce((a: number, b: number) => a + b, 0) / validScores.length
                 )
               : 0,
-          maxScore: graded.length > 0 ? Number(graded[0].maxScore || 100) : 100,
+          maxScore: maxes.size === 1 ? [...maxes][0] : graded.length > 0 ? Number(graded[0].maxScore || 100) : 100,
+          avgRaw:
+            maxes.size === 1
+              ? Math.round((validGraded.reduce((a, s) => a + Number(s.score), 0) / validGraded.length) * 10) / 10
+              : null,
           submittedStudents: new Set((subs as SubmissionForStats[]).map((s) => s.student?.id).filter(Boolean)).size,
           classSize: inst.class?.id ? classSizes.get(inst.class.id) ?? null : null,
           validScoreCount: validScores.length,
@@ -513,7 +521,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                 <p className="text-sm text-muted-foreground">均分</p>
                 <div className="mt-1 flex items-baseline gap-2">
                   <p className="text-2xl font-bold">{gradedStats.length > 0 ? overallAvg : "—"}</p>
-                  {gradedStats.length > 0 && <span className="text-xs text-muted-foreground">/100</span>}
+                  {gradedStats.length > 0 && <span className="text-xs text-muted-foreground">百分制</span>}
                 </div>
                 {abnormalScoreCount > 0 && (
                   <Badge variant="secondary" className="mt-2">
@@ -554,7 +562,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                   <TableHead className="text-right">任务</TableHead>
                   <TableHead className="text-right">提交</TableHead>
                   <TableHead className="text-right">已批改</TableHead>
-                  <TableHead className="text-right">均分</TableHead>
+                  <TableHead className="text-right">均分（百分制）</TableHead>
                   <TableHead className="text-right">质量</TableHead>
                 </TableRow>
               </TableHeader>
@@ -580,7 +588,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                     <TableCell className="text-right tabular-nums">{summary.submissionCount}</TableCell>
                     <TableCell className="text-right tabular-nums">{summary.gradedCount}</TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {summary.validScoreCount > 0 ? `${summary.avgScore}/100` : "—"}
+                      {summary.validScoreCount > 0 ? summary.avgScore : "—"}
                     </TableCell>
                     <TableCell className="text-right">
                       {summary.abnormalCount > 0 ? (
@@ -634,7 +642,11 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                   <span className="text-xs text-muted-foreground shrink-0">
                     均分{" "}
                     {stat.validScoreCount > 0 ? (
-                      <><span className="font-mono font-medium text-foreground">{stat.avgScore}</span>/100</>
+                      stat.avgRaw != null ? (
+                        <><span className="font-mono font-medium text-foreground">{stat.avgRaw}</span>/{stat.maxScore}</>
+                      ) : (
+                        <><span className="font-mono font-medium text-foreground">{stat.avgScore}</span>%</>
+                      )
                     ) : (
                       <span className="font-mono font-medium text-foreground">—</span>
                     )}
@@ -751,7 +763,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                     <TableHead>学生</TableHead>
                     <TableHead>提交次数</TableHead>
                     <TableHead>已批改</TableHead>
-                    <TableHead>平均分</TableHead>
+                    <TableHead>平均分（百分制）</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

@@ -171,7 +171,7 @@ export function PerformanceChart({
           {/* Left: per-class summary */}
           <div>
             <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-4">
-              平均得分趋势
+              平均得分趋势（百分制）
             </div>
             {!isMulti ? (
               <>
@@ -355,7 +355,7 @@ export function PerformanceChart({
                 </div>
                 <div className="mt-2.5 flex gap-4 text-[11.5px] text-ink-4">
                   <div className="flex items-center gap-1.5">
-                    <div className="h-[2px] w-[10px] bg-brand" /> 班级均分
+                    <div className="h-[2px] w-[10px] bg-brand" /> 班级均分（百分制）
                   </div>
                   <div className="flex items-center gap-1.5">
                     <div className="h-[8px] w-[10px] bg-ochre-soft" /> 提交量

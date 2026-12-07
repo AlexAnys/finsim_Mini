@@ -71,7 +71,7 @@ export function GradesHero({ header, byType }: GradesHeroProps) {
           <span className="font-mono text-[40px] font-bold leading-none tracking-[-0.04em] sm:text-[52px]">
             {hasReleased ? header.avgPercent : "—"}
           </span>
-          <span className="text-lg opacity-60">/100</span>
+          <span className="text-sm opacity-70">百分制</span>
         </div>
         <div className="mt-2.5 flex items-center gap-2 text-xs opacity-90">
           <span>
@@ -112,7 +112,7 @@ export function GradesHero({ header, byType }: GradesHeroProps) {
                   {b.avgPercent ?? "—"}
                 </span>
                 <span className="text-[13px] text-ink-4">
-                  {b.avgPercent != null ? "/100" : ""}
+                  {b.avgPercent != null ? "百分制" : ""}
                 </span>
               </div>
               <div className="mt-1.5 text-[11.5px] text-ink-4">

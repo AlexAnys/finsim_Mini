@@ -195,10 +195,10 @@ export default function StudentCoursesPage() {
       {
         label: "平均分",
         value: overallAvg ?? "—",
-        suffix: overallAvg != null ? "分" : "",
+        suffix: "",
         sub:
           releasedCount > 0
-            ? `基于 ${releasedCount} 次已公布成绩`
+            ? `百分制 · 基于 ${releasedCount} 次已公布成绩`
             : "暂无已公布成绩",
       },
       {
