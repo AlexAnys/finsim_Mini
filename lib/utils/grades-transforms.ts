@@ -229,7 +229,12 @@ export interface RawSubmissionLite {
     /** PR-15 bug 6a: getSubmissions include 透传 — Joiner 用 c.id → c.name */
     scoringCriteria?: Array<{ id: string; name: string; maxPoints: number; order?: number }>;
   };
-  taskInstance?: { id?: string; title?: string };
+  taskInstance?: {
+    id?: string;
+    title?: string;
+    courseId?: string | null;
+    course?: { id?: string; courseTitle?: string } | null;
+  } | null;
 }
 
 export interface TaskInstanceLite {
@@ -248,8 +253,10 @@ export function joinSubmissions(
   }
   return rawSubmissions.map((s) => {
     const ti = tiMap.get(s.taskInstanceId);
-    const courseName = ti?.course?.courseTitle ?? null;
-    const courseId = ti?.course?.id ?? null;
+    // 任务列表里找不到（如已归档）时，用提交自带的课程
+    const course = ti?.course ?? s.taskInstance?.course ?? null;
+    const courseName = course?.courseTitle ?? null;
+    const courseId = course?.id ?? s.taskInstance?.courseId ?? null;
     const taskName = s.task?.taskName ?? "";
     const instanceTitle = ti?.title ?? s.taskInstance?.title ?? taskName;
     const score = s.score == null ? null : Number(s.score);

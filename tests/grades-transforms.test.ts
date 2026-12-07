@@ -263,6 +263,24 @@ describe("PR-STU-1 · joinSubmissions 客户端 join", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].courseName).toBeNull();
   });
+
+  it("任务已归档、不在任务列表里时，用提交自带的课程归类", () => {
+    const archived: RawSubmissionLite = {
+      ...rawItems[0],
+      id: "sub-3",
+      taskInstanceId: "ti-archived",
+      taskInstance: {
+        id: "ti-archived",
+        title: "已归档任务",
+        courseId: "c-1",
+        course: { id: "c-1", courseTitle: "个人理财规划" },
+      },
+    };
+    const [row] = joinSubmissions([archived], dashboardTasks);
+    expect(row.courseId).toBe("c-1");
+    expect(row.courseName).toBe("个人理财规划");
+    expect(row.instanceTitle).toBe("已归档任务");
+  });
 });
 
 // ─────────────────────────────────────────────────────────────
