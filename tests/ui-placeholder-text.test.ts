@@ -7,11 +7,7 @@ import { PLACEHOLDER_TEXT } from "./e2e/infra/ui-checks";
 // worked. The browser sweep only sees what a page shows on load; this also catches toasts and hidden tabs.
 // Each line still in the product is listed (file + the trimmed line) with its audit id; fixing one means deleting it
 // here too. Listing lines rather than files keeps a new placeholder in an already-listed file from slipping through.
-const KNOWN: Record<string, string> = {
-  'app/(student)/courses/[id]/page.tsx: <p className="text-sm text-ink-4">该视图将在后续版本中上线。</p>': "1-3 学生课程页空标签（第 2 批，随 D4）",
-  'components/schedule/schedule-hero.tsx: toast.info("导出 iCal 功能即将上线");': "1-6 课表导出 iCal（第 2 批）",
-  'components/schedule/schedule-hero.tsx: toast.info("月视图即将上线，目前请使用日历 Tab 查看月视图");': "1-6 课表月视图（第 2 批）",
-};
+const KNOWN: Record<string, string> = {};
 
 const ROOT = join(__dirname, "..");
 function sources(dir: string): string[] {

@@ -1,16 +1,11 @@
 "use client";
 
 import { useMemo } from "react";
-import { Button } from "@/components/ui/button";
-import { CalendarDays } from "lucide-react";
-import { toast } from "sonner";
 import { getCurrentWeekNumber } from "@/lib/utils/schedule-dates";
 import { filterThisWeekSlots, type ThisWeekSlot } from "@/lib/utils/this-week-schedule";
 import type { SemesterHeaderCourse } from "@/components/schedule/semester-header";
 
 interface ScheduleHeroProps {
-  /** 学期 chip 文案，形如"本学期 · 2026 春"。 */
-  semesterLabel: string;
   /** 用于派生当前周的课程列表（取最早 semesterStartDate）。 */
   courses: SemesterHeaderCourse[];
   /** 用于派生"今天 N 节课"的本周 slots（已含 course.semesterStartDate）。 */
@@ -62,37 +57,28 @@ export function buildHeroSubtitle(meta: HeroMeta): string {
   return `第 ${meta.weekNumber} 周 · ${meta.weekType} · 今天 ${meta.todayCount} 节课`;
 }
 
-export function ScheduleHero({ semesterLabel, courses, slots }: ScheduleHeroProps) {
+/** 学期 chip 文案：8 月到次年 1 月是秋季学期，2 到 7 月是春季学期（以前写死「2026 春」）。 */
+export function semesterLabel(now: Date = new Date()): string {
+  const month = now.getMonth() + 1;
+  if (month >= 8) return `本学期 · ${now.getFullYear()} 秋`;
+  if (month === 1) return `本学期 · ${now.getFullYear() - 1} 秋`;
+  return `本学期 · ${now.getFullYear()} 春`;
+}
+
+export function ScheduleHero({ courses, slots }: ScheduleHeroProps) {
   const meta = useMemo(() => deriveHeroMeta(courses, slots), [courses, slots]);
   const subtitle = buildHeroSubtitle(meta);
-
-  function handleExportICal() {
-    toast.info("导出 iCal 功能即将上线");
-  }
-
-  function handleToggleMonth() {
-    toast.info("月视图即将上线，目前请使用日历 Tab 查看月视图");
-  }
 
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
       <div className="min-w-0">
         <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
-          {semesterLabel}
+          {semesterLabel()}
         </div>
         <h1 className="text-[26px] font-semibold tracking-[-0.02em] text-ink-2 md:text-[28px]">
           课表
         </h1>
         <p className="mt-1 text-[13px] text-ink-4">{subtitle}</p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <Button variant="outline" size="sm" onClick={handleExportICal}>
-          导出 iCal
-        </Button>
-        <Button variant="outline" size="sm" onClick={handleToggleMonth}>
-          <CalendarDays className="size-3.5" />
-          切换月视图
-        </Button>
       </div>
     </div>
   );

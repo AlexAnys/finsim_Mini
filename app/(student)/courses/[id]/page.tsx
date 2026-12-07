@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "next/navigation";
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
 import { Loader2, AlertCircle, BookOpen, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,9 +20,14 @@ import {
 import {
   TeacherCard,
   MasterySection,
-  AiHint,
   type MasteryItem,
 } from "@/components/course-detail/right-sidebar";
+import { CourseTasksTab } from "@/components/course-detail/course-tasks-tab";
+import { CourseGradesTab } from "@/components/course-detail/course-grades-tab";
+import { CourseAnnouncementsTab } from "@/components/course-detail/course-announcements-tab";
+import { taskHref, type TaskItem } from "@/components/student/task-row";
+import { joinSubmissions, type GradeRow } from "@/lib/utils/grades-transforms";
+import { fetchAllMySubmissions } from "@/lib/utils/my-submissions";
 import {
   computeChapterStatus,
   computeSectionState,
@@ -38,6 +44,7 @@ interface CourseDetailApi {
   courseCode: string | null;
   description: string | null;
   semesterStartDate: string | null;
+  creator?: { name: string | null } | null;
   class: { id: string; name: string };
   classes?: Array<{ id: string; class: { id: string; name: string } }>;
   chapters: RawChapter[];
@@ -46,32 +53,47 @@ interface CourseDetailApi {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface DashboardSummary {
   tasks: Array<Record<string, any>>;
-  recentSubmissions: Array<Record<string, any>>;
+  gradeStats?: {
+    byCourse: Record<string, { releasedCount: number; avgPercent: number | null }>;
+  };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
+
+const TAB_KEYS: CourseDetailTabKey[] = ["content", "tasks", "grades", "announcements"];
 
 export default function StudentCourseDetailPage() {
   const params = useParams();
   const courseId = params.id as string;
+  // 仪表盘公告等入口可以带 ?tab=announcements 直接打开对应标签
+  const requestedTab = useSearchParams().get("tab") as CourseDetailTabKey | null;
 
   const [course, setCourse] = useState<CourseDetailApi | null>(null);
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<CourseDetailTabKey>("content");
+  const [activeTab, setActiveTab] = useState<CourseDetailTabKey>(
+    requestedTab && TAB_KEYS.includes(requestedTab) ? requestedTab : "content",
+  );
+  const [gradeRows, setGradeRows] = useState<GradeRow[]>([]);
+  const [gradesError, setGradesError] = useState<string | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
 
   useEffect(() => {
     let aborted = false;
     async function fetchAll() {
       try {
+        const submissionsPromise = fetchAllMySubmissions().then(
+          (items) => ({ items, error: null as string | null }),
+          (err: unknown) => ({ items: [], error: err instanceof Error ? err.message : "成绩加载失败" }),
+        );
         const [courseRes, dashRes] = await Promise.all([
           fetch(`/api/lms/courses/${courseId}`),
           fetch("/api/lms/dashboard/summary"),
         ]);
-        const [courseJson, dashJson] = await Promise.all([
+        const [courseJson, dashJson, submissions] = await Promise.all([
           courseRes.json(),
           dashRes.json(),
+          submissionsPromise,
         ]);
         if (aborted) return;
         if (!courseJson.success) {
@@ -81,7 +103,11 @@ export default function StudentCourseDetailPage() {
         setCourse(courseJson.data);
         if (dashJson.success) {
           setDashboard(dashJson.data);
+          // 这门课的提交：按任务所属课程筛（课程「成绩」标签）
+          const rows = joinSubmissions(submissions.items, dashJson.data.tasks ?? []);
+          setGradeRows(rows.filter((r) => r.courseId === courseId));
         }
+        setGradesError(submissions.error);
       } catch {
         if (!aborted) setError("网络错误，请稍后重试");
       } finally {
@@ -179,10 +205,6 @@ export default function StudentCourseDetailPage() {
 
   const courseMetrics = useMemo(() => {
     const chapters = chapterAggregates;
-    const totalChapters = chapters.length;
-    const completedChapters = chapters.filter(
-      (c) => c.status === "done",
-    ).length;
     const totalTasks = chapters.reduce(
       (acc, c) => acc + c.sections.reduce((s, x) => s + x.taskCount, 0),
       0,
@@ -192,57 +214,47 @@ export default function StudentCourseDetailPage() {
         acc + c.sections.reduce((s, x) => s + x.completedTaskCount, 0),
       0,
     );
+    // 进度和「已完成 X / Y 项任务」同一口径：按任务数（审计 4-5）
     const progressPct =
       totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-
-    const instanceIds = new Set<string>();
-    if (course) {
-      for (const ch of course.chapters) {
-        for (const sec of ch.sections) {
-          for (const t of sec.taskInstances) instanceIds.add(t.id);
-        }
-      }
-    }
-    const gradedHere = (dashboard?.recentSubmissions ?? []).filter(
-      (s) =>
-        s.status === "graded" &&
-        s.score != null &&
-        s.maxScore != null &&
-        instanceIds.has(s.taskInstanceId),
-    );
-    const avgScore =
-      gradedHere.length > 0
-        ? Math.round(
-            gradedHere.reduce((acc, s) => {
-              const norm =
-                Number(s.maxScore) > 0
-                  ? (Number(s.score) / Number(s.maxScore)) * 100
-                  : Number(s.score);
-              return acc + norm;
-            }, 0) / gradedHere.length,
-          )
-        : null;
-
-    const pendingTasks = chapters.reduce(
-      (acc, c) =>
-        acc +
-        c.sections.reduce(
-          (s, x) => s + (x.taskCount - x.completedTaskCount),
-          0,
-        ),
-      0,
-    );
+    // 均分算这门课全部已公布提交，与「我的成绩」同一算法（审计 4-9）
+    const stats = dashboard?.gradeStats?.byCourse?.[courseId];
 
     return {
-      totalChapters,
-      completedChapters,
       totalTasks,
       completedTasks,
-      pendingTasks,
+      pendingTasks: totalTasks - completedTasks,
       progressPct,
-      avgScore,
+      releasedCount: stats?.releasedCount ?? 0,
+      avgScore: stats && stats.releasedCount > 0 ? stats.avgPercent : null,
     };
-  }, [chapterAggregates, dashboard, course]);
+  }, [chapterAggregates, dashboard, courseId]);
+
+  // 这门课里我能看到的任务（任务标签、「继续上次」）
+  const courseTasks = useMemo<TaskItem[]>(
+    () =>
+      ((dashboard?.tasks ?? []) as TaskItem[]).filter(
+        (t) => t.course?.id === courseId,
+      ),
+    [dashboard, courseId],
+  );
+
+  // 「继续上次」：这门课还能做、最早截止的任务；没过期的优先（审计 1-4）
+  const nextTask = useMemo(() => {
+    const open = courseTasks.filter(
+      (t) =>
+        t.status === "published" &&
+        t.canSubmit &&
+        (t.studentStatus === "todo" || t.studentStatus === "overdue"),
+    );
+    const due = (t: TaskItem) => (t.dueAt ? new Date(t.dueAt).getTime() : Infinity);
+    open.sort(
+      (a, b) =>
+        Number(a.studentStatus === "overdue") - Number(b.studentStatus === "overdue") ||
+        due(a) - due(b),
+    );
+    return open[0] ?? null;
+  }, [courseTasks]);
 
   const masteryItems = useMemo<MasteryItem[]>(() => {
     if (!activeChapterAggregate) return [];
@@ -256,6 +268,7 @@ export default function StudentCourseDetailPage() {
         name: s.title,
         pct,
         locked: s.state === "locked",
+        noTasks: s.taskCount === 0,
       };
     });
   }, [activeChapterAggregate]);
@@ -280,6 +293,7 @@ export default function StudentCourseDetailPage() {
 
   if (!course) return null;
 
+  const teacherName = course.creator?.name?.trim() || null;
   const className =
     course.classes && course.classes.length > 0
       ? course.classes
@@ -294,21 +308,28 @@ export default function StudentCourseDetailPage() {
         courseTitle={course.courseTitle}
         courseCode={course.courseCode}
         description={course.description}
-        teacherName={null}
+        teacherName={teacherName}
         className={className}
         progressPct={courseMetrics.progressPct}
-        completedChapters={courseMetrics.completedChapters}
-        totalChapters={courseMetrics.totalChapters}
+        completedTasks={courseMetrics.completedTasks}
+        totalTasks={courseMetrics.totalTasks}
         avgScore={courseMetrics.avgScore}
         activeTab={activeTab}
         onTabChange={setActiveTab}
         taskBadgeCount={courseMetrics.pendingTasks}
       />
 
-      {activeTab !== "content" ? (
-        <div className="grid place-items-center py-16 text-center">
-          <p className="text-sm text-ink-4">该视图将在后续版本中上线。</p>
-        </div>
+      {activeTab === "tasks" ? (
+        <CourseTasksTab tasks={courseTasks} />
+      ) : activeTab === "grades" ? (
+        <CourseGradesTab
+          rows={gradeRows}
+          releasedCount={courseMetrics.releasedCount}
+          avgPercent={courseMetrics.avgScore}
+          error={gradesError}
+        />
+      ) : activeTab === "announcements" ? (
+        <CourseAnnouncementsTab courseId={courseId} />
       ) : course.chapters.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 py-16">
           <BookOpen className="size-12 text-ink-5" />
@@ -341,10 +362,12 @@ export default function StudentCourseDetailPage() {
                     项任务
                   </p>
                 </div>
-                {courseMetrics.pendingTasks > 0 && (
-                  <Button variant="secondary" size="sm">
-                    <Play className="size-[11px]" />
-                    继续上次
+                {nextTask && (
+                  <Button variant="secondary" size="sm" asChild>
+                    <Link href={taskHref(nextTask)}>
+                      <Play className="size-[11px]" />
+                      继续上次
+                    </Link>
                   </Button>
                 )}
               </header>
@@ -360,9 +383,8 @@ export default function StudentCourseDetailPage() {
           </div>
 
           <aside className="space-y-4">
-            <TeacherCard name={null} titleLine="任课教师" initial="师" />
+            <TeacherCard name={teacherName} titleLine="任课教师" />
             <MasterySection items={masteryItems} />
-            <AiHint text="完成预读材料后再进入模拟对话，效率会显著提升。" />
           </aside>
         </div>
       )}

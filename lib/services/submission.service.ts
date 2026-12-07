@@ -260,6 +260,10 @@ export async function getSubmissions(filters: {
             },
           },
         },
+        // 提交自带所属课程：任务归档后不在学生任务列表里，课程「成绩」标签仍要能归到这门课
+        taskInstance: {
+          select: { id: true, title: true, courseId: true, course: { select: { id: true, courseTitle: true } } },
+        },
         simulationSubmission: true,
         quizSubmission: true,
         subjectiveSubmission: { include: { attachments: true } },

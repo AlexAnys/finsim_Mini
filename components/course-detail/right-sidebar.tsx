@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { MessageSquare, Sparkles } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -47,6 +47,8 @@ export interface MasteryItem {
   name: string;
   pct: number;
   locked?: boolean;
+  /** 只有讲义、没有任务的小节 */
+  noTasks?: boolean;
 }
 
 interface MasterySectionProps {
@@ -68,11 +70,11 @@ export function MasterySection({ items }: MasterySectionProps) {
     return (
       <>
         <h3 className="mb-2.5 text-[13px] font-semibold text-ink-2">
-          本章掌握度
+          本章完成度
         </h3>
         <Card className="py-0 gap-0">
           <div className="p-4 text-center text-[12px] text-ink-4">
-            暂无评估数据
+            本章暂无小节
           </div>
         </Card>
       </>
@@ -82,27 +84,28 @@ export function MasterySection({ items }: MasterySectionProps) {
   return (
     <>
       <h3 className="mb-2.5 text-[13px] font-semibold text-ink-2">
-        本章掌握度
+        本章完成度
       </h3>
       <Card className="py-0 gap-0">
         <div className="space-y-2.5 p-4">
           {items.map((m) => {
-            const { bg, text } = masteryColor(m.pct, m.locked ?? false);
+            const muted = (m.locked ?? false) || (m.noTasks ?? false);
+            const { bg, text } = masteryColor(m.pct, muted);
             return (
               <div key={m.id}>
                 <div className="mb-1 flex justify-between text-[12px]">
-                  <span className={cn(m.locked ? "text-ink-5" : "text-ink-2")}>
+                  <span className={cn(muted ? "text-ink-5" : "text-ink-2")}>
                     {m.name}
                   </span>
                   <span className={cn("fs-num font-semibold", text)}>
-                    {m.locked ? "未开始" : `${m.pct}%`}
+                    {m.noTasks ? "无任务" : m.locked ? "未开始" : `${m.pct}%`}
                   </span>
                 </div>
                 <div className="h-1 overflow-hidden rounded-sm bg-line-2">
                   <div
                     className={cn("h-full rounded-sm", bg)}
                     style={{
-                      width: `${m.locked ? 0 : Math.max(0, Math.min(100, m.pct))}%`,
+                      width: `${muted ? 0 : Math.max(0, Math.min(100, m.pct))}%`,
                     }}
                   />
                 </div>
@@ -112,23 +115,5 @@ export function MasterySection({ items }: MasterySectionProps) {
         </div>
       </Card>
     </>
-  );
-}
-
-interface AiHintProps {
-  text: string;
-}
-
-export function AiHint({ text }: AiHintProps) {
-  return (
-    <div className="rounded-xl border border-dashed border-hairline bg-surface-tint p-3.5">
-      <div className="mb-1.5 flex items-center gap-1.5">
-        <Sparkles className="size-[13px] text-ochre" />
-        <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ochre">
-          学习伙伴建议
-        </span>
-      </div>
-      <p className="text-[12.5px] leading-[1.5] text-ink-3">{text}</p>
-    </div>
   );
 }

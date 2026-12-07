@@ -259,8 +259,10 @@ export function computeSectionStatusLine(agg: SectionAggregate): string {
 export function computeChapterStatus(
   sections: SectionAggregate[],
 ): ChapterStatus {
-  if (sections.length === 0) return "upcoming";
-  if (sections.every((s) => s.state === "done")) return "done";
+  // 只放讲义、没有任务的小节不参与“完成”判断，否则整章永远完成不了（审计 4-5）
+  const withTasks = sections.filter((s) => s.taskCount > 0);
+  if (withTasks.length === 0) return "upcoming";
+  if (withTasks.every((s) => s.state === "done")) return "done";
   if (sections.some((s) => s.state === "active" || s.state === "done")) {
     return "active";
   }

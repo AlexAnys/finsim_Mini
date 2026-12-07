@@ -40,6 +40,10 @@ interface DashboardData {
   courses: Array<Record<string, any>>;
   tasks: Array<Record<string, any>>;
   recentSubmissions: Array<Record<string, any>>;
+  /** 全部已公布提交的均分（服务端，与「我的成绩」同一算法） */
+  gradeStats: { releasedCount: number; avgPercent: number | null };
+  /** 最近 8 天的提交时间，本周按学生自己的时区数 */
+  weekSubmissions: Array<{ id: string; submittedAt: string }>;
   announcements: Array<Record<string, any>>;
   scheduleSlots: Array<Record<string, any>>;
 }
@@ -133,6 +137,8 @@ export default function StudentDashboardPage() {
           recentSubmissions: Array.isArray(raw.recentSubmissions)
             ? raw.recentSubmissions
             : [],
+          gradeStats: raw.gradeStats?.overall ?? { releasedCount: 0, avgPercent: null },
+          weekSubmissions: Array.isArray(raw.weekSubmissions) ? raw.weekSubmissions : [],
           announcements: Array.isArray(raw.announcements) ? raw.announcements : [],
           scheduleSlots: Array.isArray(raw.scheduleSlots) ? raw.scheduleSlots : [],
         });
@@ -364,7 +370,8 @@ export default function StudentDashboardPage() {
         courseTitle: a.course?.courseTitle || "",
         createdAt: a.createdAt,
         unread: createdAtMs >= threeDaysAgoMs,
-        href: undefined,
+        // 点公告到课程页「公告」标签看全文
+        href: a.courseId ? `/courses/${a.courseId}?tab=announcements` : undefined,
       };
     });
   }, [data]);
@@ -391,41 +398,17 @@ export default function StudentDashboardPage() {
     weekStart.setDate(weekStart.getDate() - dayOfWeek);
     const weekStartMs = weekStart.getTime();
 
-    // PR-SIM-1c · D1 防作弊：avgScore 仅基于"已公布"提交，未公布的不算入 KPI
-    const releasedSubs = data.recentSubmissions.filter((s) => {
-      const status =
-        (s.analysisStatus as SubmissionAnalysisStatus | undefined) ??
-        deriveAnalysisStatus({
-          status: String(s.status),
-          releasedAt: (s.releasedAt ?? null) as string | null,
-        });
-      return status === "released" && s.score != null;
-    });
-    const completedThisWeek = data.recentSubmissions.filter((s) => {
-      const ts = s.submittedAt ? new Date(s.submittedAt).getTime() : 0;
-      return ts >= weekStartMs;
-    }).length;
-
-    const avgScore =
-      releasedSubs.length > 0
-        ? Math.round(
-            (releasedSubs.reduce((acc, s) => {
-              const norm =
-                Number(s.maxScore) > 0
-                  ? (Number(s.score) / Number(s.maxScore)) * 100
-                  : Number(s.score);
-              return acc + norm;
-            }, 0) /
-              releasedSubs.length) *
-              10,
-          ) / 10
-        : null;
+    // 均分只算已公布成绩，且算全部，不只最近 10 条（审计 4-9）
+    const avgScore = data.gradeStats.releasedCount > 0 ? data.gradeStats.avgPercent : null;
+    const completedThisWeek = data.weekSubmissions.filter(
+      (s) => new Date(s.submittedAt).getTime() >= weekStartMs,
+    ).length;
 
     return {
       pending,
       completedThisWeek,
       avgScore,
-      graded: releasedSubs.length,
+      graded: data.gradeStats.releasedCount,
     };
   }, [data]);
 
@@ -511,7 +494,7 @@ export default function StudentDashboardPage() {
         />
         <KpiStatCard
           label="平均得分"
-          value={kpi.avgScore != null ? kpi.avgScore.toFixed(1) : "—"}
+          value={kpi.avgScore != null ? kpi.avgScore : "—"}
           sub={kpi.graded > 0 ? `基于 ${kpi.graded} 次公布成绩` : "暂无公布成绩"}
           icon={TrendingUp}
           accent="success"

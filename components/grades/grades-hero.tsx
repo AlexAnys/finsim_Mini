@@ -4,7 +4,7 @@
 // 数据来自 buildHeaderStats + buildByTypeStats（lib/utils/grades-transforms）
 //
 // 视觉对照 mockup `.harness/mockups/design/student-grades.jsx` 的 Top panel：
-// - 左：本学期平均（深靛底，56pt 白色大数 + 学期目标提示）
+// - 左：本学期平均（深靛底，56pt 白色大数；没有写死的学期目标）
 // - 右：3 列分类（模拟/测验/主观，左右用 hairline 分隔，含近 5 次 mini bar）
 
 import type { ByTypeStat, GradesHeaderStats } from "@/lib/utils/grades-transforms";
@@ -50,8 +50,6 @@ function MiniBars({
 }
 
 export function GradesHero({ header, byType }: GradesHeroProps) {
-  const goalScore = 90;
-  const remaining = Math.max(0, goalScore - header.avgPercent);
   const hasReleased = header.releasedCount > 0;
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
@@ -84,20 +82,11 @@ export function GradesHero({ header, byType }: GradesHeroProps) {
             / {header.totalCount} 次
           </span>
         </div>
-        <div className="mt-4 border-t border-white/15 pt-3.5 text-xs leading-relaxed opacity-80">
-          <span className="font-semibold text-ochre opacity-100">
-            学期目标 {goalScore}
-          </span>
-          {hasReleased ? (
-            <>
-              <span> · 还差 </span>
-              <span className="font-semibold">{remaining}</span>
-              <span> 分。继续保持已交付任务的稳定性，重点打磨待提升类别。</span>
-            </>
-          ) : (
-            <span> · 还没有已公布成绩。提交后由教师公布即可在此查看进展。</span>
-          )}
-        </div>
+        {!hasReleased && (
+          <div className="mt-4 border-t border-white/15 pt-3.5 text-xs leading-relaxed opacity-80">
+            还没有已公布成绩。提交后由教师公布即可在此查看进展。
+          </div>
+        )}
       </div>
 
       {/* 右 · 三类分布 */}

@@ -94,22 +94,25 @@ export function filterReleased(rows: GradeRow[]): GradeRow[] {
   );
 }
 
+/**
+ * 学生端跨任务均分的唯一算法（成绩页、课程页、课程列表、仪表盘共用，服务端 dashboard 也用它）：
+ * 每次已公布提交先折成百分制取整，再求平均取整。没有提交返回 null。
+ */
+export function averagePercent(
+  released: Array<{ score: number | null; maxScore: number | null }>,
+): number | null {
+  if (released.length === 0) return null;
+  const sum = released.reduce((acc, r) => acc + (computePercent(r.score, r.maxScore) ?? 0), 0);
+  return Math.round(sum / released.length);
+}
+
 /** 计算 hero 卡的 3 数（总提交 / 已公布 / 已公布平均分%）。 */
 export function buildHeaderStats(rows: GradeRow[]): GradesHeaderStats {
   const released = filterReleased(rows);
-  const totalCount = rows.length;
-  const releasedCount = released.length;
-  if (releasedCount === 0) {
-    return { totalCount, releasedCount, avgPercent: 0 };
-  }
-  const sum = released.reduce((acc, r) => {
-    const p = computePercent(r.score, r.maxScore);
-    return acc + (p ?? 0);
-  }, 0);
   return {
-    totalCount,
-    releasedCount,
-    avgPercent: Math.round(sum / releasedCount),
+    totalCount: rows.length,
+    releasedCount: released.length,
+    avgPercent: averagePercent(released) ?? 0,
   };
 }
 
@@ -226,7 +229,12 @@ export interface RawSubmissionLite {
     /** PR-15 bug 6a: getSubmissions include 透传 — Joiner 用 c.id → c.name */
     scoringCriteria?: Array<{ id: string; name: string; maxPoints: number; order?: number }>;
   };
-  taskInstance?: { id?: string; title?: string };
+  taskInstance?: {
+    id?: string;
+    title?: string;
+    courseId?: string | null;
+    course?: { id?: string; courseTitle?: string } | null;
+  } | null;
 }
 
 export interface TaskInstanceLite {
@@ -245,8 +253,10 @@ export function joinSubmissions(
   }
   return rawSubmissions.map((s) => {
     const ti = tiMap.get(s.taskInstanceId);
-    const courseName = ti?.course?.courseTitle ?? null;
-    const courseId = ti?.course?.id ?? null;
+    // 任务列表里找不到（如已归档）时，用提交自带的课程
+    const course = ti?.course ?? s.taskInstance?.course ?? null;
+    const courseName = course?.courseTitle ?? null;
+    const courseId = course?.id ?? s.taskInstance?.courseId ?? null;
     const taskName = s.task?.taskName ?? "";
     const instanceTitle = ti?.title ?? s.taskInstance?.title ?? taskName;
     const score = s.score == null ? null : Number(s.score);

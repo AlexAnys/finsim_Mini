@@ -221,6 +221,8 @@ export async function getCourseWithStructure(courseId: string) {
   return prisma.course.findUnique({
     where: { id: courseId },
     include: {
+      // 学生课程页显示任课教师名字（审计 1-4）；只带名字
+      creator: { select: { name: true } },
       class: true,
       classes: { include: { class: true } },
       chapters: {

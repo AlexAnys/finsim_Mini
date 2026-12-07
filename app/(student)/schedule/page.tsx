@@ -3,17 +3,12 @@
 import { useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, AlertCircle } from "lucide-react";
-import {
-  SemesterHeader,
-  type SemesterHeaderCourse,
-} from "@/components/schedule/semester-header";
+import { type SemesterHeaderCourse } from "@/components/schedule/semester-header";
 import { ScheduleHero } from "@/components/schedule/schedule-hero";
 import { ThisWeekTab } from "@/components/schedule/this-week-tab";
 import { ScheduleGridTab } from "@/components/schedule/schedule-grid-tab";
 import { CourseCalendarTab } from "@/components/schedule/course-calendar-tab";
 import type { ThisWeekSlot } from "@/lib/utils/this-week-schedule";
-
-const SEMESTER_LABEL = "本学期 · 2026 春";
 
 export default function StudentSchedulePage() {
   const [courses, setCourses] = useState<SemesterHeaderCourse[]>([]);
@@ -75,13 +70,8 @@ export default function StudentSchedulePage() {
 
   return (
     <div className="space-y-5">
-      <ScheduleHero
-        semesterLabel={SEMESTER_LABEL}
-        courses={courses}
-        slots={slots}
-      />
-
-      <SemesterHeader courses={courses} canEdit={false} />
+      {/* 第几周已在标题下；学期开始日期是老师的设置，学生端不再显示设置提示（审计 2-8） */}
+      <ScheduleHero courses={courses} slots={slots} />
 
       <Tabs defaultValue="this-week" className="w-full">
         <TabsList>

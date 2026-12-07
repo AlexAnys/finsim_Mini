@@ -459,6 +459,16 @@ export function QuizRunner({
             )}
           </>
         }
+        // 手机上往下滑时「提交答卷」和倒计时一直在顶上（审计 2-2）
+        sticky
+        mobileMeta={
+          <>
+            <span className="fs-num text-[11px] text-white/70">
+              {answeredCount}/{questions.length}
+            </span>
+            {timeRemaining !== null && <RunnerMetaTimer seconds={timeRemaining} />}
+          </>
+        }
         actions={[
           {
             label: isPreview ? "完成预览" : "提交答卷",
@@ -496,7 +506,8 @@ export function QuizRunner({
             </CardHeader>
             <Separator />
             <CardContent className="flex-1 overflow-hidden p-0">
-              <ScrollArea className="h-[calc(100vh-440px)] md:h-[calc(100vh-380px)]">
+              {/* 手机上不再套一层固定高度的内滚动，整页自然往下滑 */}
+              <ScrollArea className="md:h-[calc(100vh-380px)]">
                 <div className="space-y-6 p-4 md:p-6">
                   {/* Stem */}
                   <p className="whitespace-pre-wrap text-sm leading-relaxed">
@@ -704,8 +715,8 @@ export function QuizRunner({
         </div>
       </div>
 
-      {/* Bottom navigation (prev/next only — submit moved to topbar) */}
-      <Card className="py-3">
+      {/* Bottom navigation (prev/next only — submit moved to topbar)；手机上贴在屏幕底部（审计 2-2） */}
+      <Card className="sticky bottom-0 z-10 py-3 md:static">
         <CardContent className="flex items-center justify-between">
           <Button
             variant="outline"

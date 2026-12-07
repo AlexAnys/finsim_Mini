@@ -11,9 +11,13 @@ import {
   Check,
   ChevronRight,
   MessageSquare,
+  MessageSquarePlus,
+  Bot,
   Sparkles,
   Mic,
 } from "lucide-react";
+import { openFeedback } from "@/lib/feedback/open";
+import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { Textarea } from "@/components/ui/textarea";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import {
@@ -213,6 +217,8 @@ export function SimulationRunner({
   const [isSending, setIsSending] = useState(false);
   // 手机端三 tab 切换（< md）：背景 / 对话 / 配置；桌面端 3 列同时显示
   const [mobileTab, setMobileTab] = useState<"info" | "chat" | "alloc">("chat");
+  // 手机上学习伙伴从底栏「提问」打开，不再悬浮挡住底栏（审计 2-3）
+  const [buddyOpen, setBuddyOpen] = useState(false);
   const [mood, setMood] = useState<MoodType>(() => {
     if (typeof window === "undefined") return "NEUTRAL";
     const saved = localStorage.getItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
@@ -1012,10 +1018,35 @@ export function SimulationRunner({
             {t.label}
           </button>
         ))}
+        {/* 手机上学习伙伴和反馈收进底栏，不再悬浮挡住内容（审计 2-3、2-4） */}
+        <button
+          type="button"
+          onClick={() => setBuddyOpen(!buddyOpen)}
+          className="flex w-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium"
+          style={{ color: buddyOpen ? "var(--fs-brand)" : "var(--fs-ink-3)", borderLeft: "1px solid var(--fs-line)" }}
+        >
+          <Bot className="size-4" />
+          提问
+        </button>
+        <button
+          type="button"
+          onClick={openFeedback}
+          className="flex w-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium"
+          style={{ color: "var(--fs-ink-3)" }}
+        >
+          <MessageSquarePlus className="size-4" />
+          反馈
+        </button>
       </div>
 
-      {/* Study Buddy floating button */}
-      <StudyBuddyPanel taskId={taskId} taskInstanceId={taskInstanceId} preview={isPreview} />
+      {/* Study Buddy floating button（md 以上悬浮；手机由底栏打开） */}
+      <StudyBuddyPanel
+        taskId={taskId}
+        taskInstanceId={taskInstanceId}
+        preview={isPreview}
+        open={buddyOpen}
+        onOpenChange={setBuddyOpen}
+      />
     </div>
   );
 }
@@ -1338,6 +1369,8 @@ function SimChat({
   quoteSlots?: number;
   onQuote?: (m: TranscriptMessage, slot: number) => void;
 }) {
+  // 手机没有实体键盘，不提示 Enter / Shift + Enter（审计 2-3）
+  const touchOnly = useMediaQuery("(hover: none) and (pointer: coarse)");
   const [listening, setListening] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -1586,7 +1619,7 @@ function SimChat({
                 onSend();
               }
             }}
-            placeholder="继续对话…（Enter 发送，Shift + Enter 换行）"
+            placeholder={touchOnly ? "继续对话…" : "继续对话…（Enter 发送，Shift + Enter 换行）"}
             rows={3}
             disabled={isSending || disabled}
             className="resize-none border-none bg-transparent p-0 text-[13.5px] leading-[1.65] shadow-none focus-visible:ring-0"

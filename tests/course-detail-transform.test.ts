@@ -274,6 +274,36 @@ describe("computeChapterStatus", () => {
     ).toBe("upcoming");
   });
 
+  // 审计 4-5：没有任务的小节（只放讲义）永远不会“完成”，以前会让整章永远完成不了，课程页写「0 / 3 章」
+  it("ignores sections without tasks: all task sections done → chapter done", () => {
+    expect(
+      computeChapterStatus([
+        {
+          id: "1", number: "1.1", title: "讲义", state: "upcoming",
+          taskCount: 0, completedTaskCount: 0, hasGraded: false,
+          firstGradedScore: null,
+        },
+        {
+          id: "2", number: "1.2", title: "b", state: "done",
+          taskCount: 1, completedTaskCount: 1, hasGraded: false,
+          firstGradedScore: null,
+        },
+      ]),
+    ).toBe("done");
+  });
+
+  it("a chapter with no tasks at all is not done", () => {
+    expect(
+      computeChapterStatus([
+        {
+          id: "1", number: "1.1", title: "讲义", state: "upcoming",
+          taskCount: 0, completedTaskCount: 0, hasGraded: false,
+          firstGradedScore: null,
+        },
+      ]),
+    ).toBe("upcoming");
+  });
+
   it("returns 'upcoming' for empty chapter", () => {
     expect(computeChapterStatus([])).toBe("upcoming");
   });

@@ -12,6 +12,7 @@ import {
   Target,
   AlertCircle,
   Check,
+  ChevronDown,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -199,6 +200,8 @@ export function SubjectiveRunner({
   // UI state
   const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // 手机上「任务信息」可收起，写答案时不用每次滑过评分标准（审计 2-1）
+  const [infoOpen, setInfoOpen] = useState(true);
   const [submitted, setSubmitted] = useState(false);
   const [gradingJob, setGradingJob] = useState<AsyncJobSnapshot | null>(null);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
@@ -415,6 +418,8 @@ export function SubjectiveRunner({
         onBack={() => router.back()}
         title={taskName}
         subtitle={taskSubtitle ?? "主观题"}
+        sticky
+        mobileMeta={<span className="fs-num text-[11px] text-white/70">{wordCount} 字</span>}
         metaSlots={
           <>
             <RunnerMetaSavedChip saving={isSavingDraft} />
@@ -440,18 +445,30 @@ export function SubjectiveRunner({
         ]}
       />
 
-      <div className="flex flex-1 flex-col gap-4 overflow-hidden md:flex-row">
-        {/* Left panel - Task info (md+ 1/3；手机端置顶折叠为 collapsible) */}
+      {/* 手机上上下排、整页滚动；只有 md 以上左右分栏才限制高度（以前手机上也限高，评分标准压在答题框上，审计 2-1） */}
+      <div className="flex flex-1 flex-col gap-4 md:flex-row md:overflow-hidden">
+        {/* Left panel - Task info (md+ 1/3；手机端置顶，可收起) */}
         <div className="w-full md:w-1/3 md:min-w-[280px]">
-          <Card className="h-full">
+          <Card className="md:h-full">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Target className="size-4" />
-                任务信息
+              <CardTitle className="text-base">
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen(!infoOpen)}
+                  aria-expanded={infoOpen}
+                  className="flex w-full items-center gap-2 text-left md:pointer-events-none"
+                >
+                  <Target className="size-4" />
+                  任务信息
+                  <span className="ml-auto flex items-center gap-1 text-xs font-normal text-muted-foreground md:hidden">
+                    {infoOpen ? "收起" : "展开题目和评分标准"}
+                    <ChevronDown className={`size-4 transition-transform ${infoOpen ? "rotate-180" : ""}`} />
+                  </span>
+                </button>
               </CardTitle>
             </CardHeader>
-            <CardContent>
-              <ScrollArea className="max-h-[40vh] md:h-[calc(100vh-280px)]">
+            <CardContent className={infoOpen ? undefined : "hidden md:block"}>
+              <ScrollArea className="md:h-[calc(100vh-280px)]">
                 <div className="space-y-4">
                   {/* Prompt */}
                   <div>

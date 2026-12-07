@@ -117,6 +117,54 @@ test("counts still hold when a task has more than one page of submissions", asyn
   reconcile("1-2 提交没取全时催交不报人数", /还有 \d+ 名学生没交|全班都已提交/.test(toast), false);
 });
 
+// Audit 4-7, 4-9 (batch 2): what a student reads about their own grades. Twelve released attempts in one course,
+// more than the 10 recent submissions the course page used to average, and a newer graded one not released yet.
+test("student pages show their own average from every released grade, and unreleased grades as waiting", async ({ pilot }) => {
+  test.setTimeout(3 * 60_000);
+  const { db, student } = pilot;
+  const essayTask = (prompt: string) => ({ taskType: "subjective", subjectiveConfig: { prompt },
+    scoringCriteria: [{ name: "完整性", maxPoints: 100, order: 0 }] });
+  const essay = await publish(pilot, "对账-学生多次", essayTask("反复练习"));
+  const hidden = await publish(pilot, "对账-未公布", essayTask("等老师公布"));
+  const now = Date.now();
+  const minutesAgo = (m: number) => new Date(now - m * 60_000);
+  const graded = { studentId: pilot.studentId, taskType: "subjective" as const, status: "graded" as const, maxScore: 70 };
+  await db.submission.createMany({ data: Array.from({ length: 12 }, (_, i) => ({ ...graded, taskId: essay.taskId,
+    taskInstanceId: essay.id, score: 20 + i * 4, submittedAt: minutesAgo(i + 2), gradedAt: minutesAgo(i + 2), releasedAt: minutesAgo(1) })) });
+  await db.submission.create({ data: { ...graded, taskId: hidden.taskId, taskInstanceId: hidden.id, score: 7,
+    submittedAt: minutesAgo(0), gradedAt: minutesAgo(0), releasedAt: null } });
+
+  // Truth from the database: every released grade, each as a whole percent, then averaged (the grades page's rule).
+  const average = (rows: { score: unknown; maxScore: unknown }[]) =>
+    Math.round(rows.reduce((sum, r) => sum + Math.round((Number(r.score) / Number(r.maxScore)) * 100), 0) / rows.length);
+  const released = { studentId: pilot.studentId, deletedAt: null, status: "graded" as const, releasedAt: { not: null } };
+  const inCourse = await db.submission.findMany({ where: { ...released, taskInstance: { courseId: pilot.courseId } }, select: { score: true, maxScore: true } });
+  expect(inCourse).toHaveLength(12);
+  const everywhere = await db.submission.findMany({ where: { ...released, OR: [{ taskInstanceId: null },
+    { taskInstance: { courseId: null } }, { taskInstance: { course: { deletedAt: null } } }] }, select: { score: true, maxScore: true } });
+
+  await student.goto(`/courses/${pilot.courseId}`);
+  const hero = student.getByText(/已完成 \d+ \/ \d+ 项任务/).first();
+  await expect(hero).toContainText("均分", { timeout: 30_000 });
+  reconcile("4-9 学生课程页均分", Number(/均分 (\d+)/.exec(await hero.innerText())?.[1]), average(inCourse));
+  await student.getByRole("tab", { name: "成绩" }).click();
+  const summary = student.getByText(/次提交 · 已公布/).first();
+  await expect(summary).toBeVisible({ timeout: 15_000 });
+  reconcile("4-9 课程「成绩」标签均分", Number(/平均 (\d+) 分/.exec(await summary.innerText())?.[1]), average(inCourse));
+  await student.getByRole("tab", { name: /任务/ }).click();
+  const hiddenRow = student.locator("div.rounded-xl").filter({ hasText: "对账-未公布" }).first();
+  await expect(hiddenRow).toBeVisible({ timeout: 15_000 });
+  reconcile("4-7 未公布的成绩不显示「已批改」", /已批改|结果/.test(await hiddenRow.innerText()), false);
+
+  await student.goto("/grades");
+  const header = student.getByText(/次提交 · 已公布/).first();
+  await expect(header).toBeVisible({ timeout: 30_000 });
+  reconcile("4-9 「我的成绩」均分", Number(/平均 (\d+)%/.exec(await header.innerText())?.[1]), average(everywhere));
+  await student.goto("/dashboard");
+  await expect(student.getByText("平均得分", { exact: true })).toBeVisible({ timeout: 30_000 });
+  reconcile("4-9 学生仪表盘「平均得分」", await kpi(student, "平均得分"), average(everywhere));
+});
+
 type Published = { id: string; taskId: string };
 async function publish(pilot: Pilot, title: string, task: Record<string, unknown>): Promise<Published> {
   const created = await api(pilot.teacher.request, "post", "/api/lms/task-instances/with-task", {
