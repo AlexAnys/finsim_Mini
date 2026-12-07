@@ -111,12 +111,16 @@ test("counts still hold when a task has more than one page of submissions", asyn
   await expect(row).toBeVisible({ timeout: 30_000 });
   reconcile("4-6 课程分析「已提交」翻页后按人数", /(\d+\/\d+)\s*人?已提交/.exec(await row.innerText())?.[1], "2/4");
 
-  // The task page only loads the latest 100; with an incomplete list it must not state a count it cannot know.
+  // The task page reads every page too (Codex review on #52), so the reminder counts the right people.
   await teacher.goto(`/teacher/instances/${busy.id}`);
   await expect(teacher.getByText("指派 4 人")).toBeVisible({ timeout: 30_000 });
   await teacher.getByRole("button", { name: "催交" }).first().click();
   const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
-  reconcile("1-2 提交没取全时催交不报人数", /还有 \d+ 名学生没交|全班都已提交/.test(toast), false);
+  reconcile("1-2 翻页后催交按人数", /还有 (\d+) 名学生没交/.exec(toast)?.[1], "2");
+  await teacher.goto(`/teacher/instances/${busy.id}?tab=analytics`);
+  const analytics = teacher.locator("#tabpanel-analytics");
+  await expect(analytics).toContainText(/已批 \d+|暂无批改/, { timeout: 30_000 });
+  reconcile("4-1 任务分析翻页后按全部提交", /已批 (\d+)/.exec(await analytics.innerText())?.[1], "1");
 });
 
 // Audit 4-7, 4-9 (batch 2): what a student reads about their own grades. Twelve released attempts in one course,

@@ -54,6 +54,7 @@ import { TaskConfigSummary } from "@/components/teacher/task-config-summary";
 import { StudyBuddyMini } from "@/components/instance-detail/study-buddy-mini";
 import { taskTotalPoints } from "@/lib/utils/task-points";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
+import { fetchAllSubmissionPages } from "@/lib/utils/my-submissions";
 
 interface InstanceDetail {
   id: string;
@@ -129,8 +130,29 @@ const roleLabels: Record<string, string> = {
   student: "学生",
 };
 
-const SUBMISSIONS_PAGE_SIZE = 100;
-const MEMBERS_PAGE_SIZE = 100;
+const MEMBERS_PAGE_SIZE = 200; // 成员接口每页最多 200 名
+const MAX_MEMBER_PAGES = 50;
+
+// 均分、分布和名单要按整个任务算：提交接口每页最多 100 份，所以翻到最后一页。
+async function loadAllSubmissions(instanceId: string): Promise<SubmissionsResponse> {
+  const items = await fetchAllSubmissionPages<SubmissionsResponse["items"][number]>(
+    `taskInstanceId=${encodeURIComponent(instanceId)}`
+  );
+  return { items, total: items.length, page: 1, pageSize: items.length, totalPages: 1 };
+}
+
+// 取不全时返回 null，调用方就不报「还有几人没交」这类人数。
+async function loadAllClassMembers(classId: string): Promise<ClassMember[] | null> {
+  const members: ClassMember[] = [];
+  for (let page = 1; page <= MAX_MEMBER_PAGES; page++) {
+    const res = await fetch(`/api/lms/classes/${classId}/members?take=${MEMBERS_PAGE_SIZE}&page=${page}`);
+    const json = await res.json();
+    if (!json.success || !Array.isArray(json.data)) return null;
+    members.push(...json.data);
+    if (json.data.length < MEMBERS_PAGE_SIZE) return members;
+  }
+  return null;
+}
 
 export default function InstanceDetailPage() {
   const params = useParams();
@@ -176,14 +198,11 @@ export default function InstanceDetailPage() {
 
   const fetchData = useCallback(async () => {
     try {
-      const [instRes, subRes] = await Promise.all([
+      const [instRes, subData] = await Promise.all([
         fetch(`/api/lms/task-instances/${instanceId}`),
-        fetch(
-          `/api/submissions?taskInstanceId=${instanceId}&page=1&pageSize=${SUBMISSIONS_PAGE_SIZE}`
-        ),
+        loadAllSubmissions(instanceId).catch(() => null),
       ]);
       const instJson = await instRes.json();
-      const subJson = await subRes.json();
 
       if (!instJson.success) {
         setError(instJson.error?.message || "加载失败");
@@ -191,18 +210,15 @@ export default function InstanceDetailPage() {
       }
       setInstance(instJson.data);
 
-      if (subJson.success) {
-        setSubmissions(subJson.data);
+      if (subData) {
+        setSubmissions(subData);
       }
 
       const classId = instJson.data?.class?.id;
       if (classId) {
         try {
-          const cmRes = await fetch(`/api/lms/classes/${classId}/members?take=${MEMBERS_PAGE_SIZE}`);
-          const cmJson = await cmRes.json();
-          if (cmJson.success) {
-            setClassMembers(cmJson.data || []);
-          }
+          const members = await loadAllClassMembers(classId);
+          if (members) setClassMembers(members);
         } catch {
           // silent; fallback handled in computed stats
         }
@@ -216,11 +232,7 @@ export default function InstanceDetailPage() {
 
   const refreshSubmissions = useCallback(async () => {
     try {
-      const res = await fetch(
-        `/api/submissions?taskInstanceId=${instanceId}&page=1&pageSize=${SUBMISSIONS_PAGE_SIZE}`
-      );
-      const json = await res.json();
-      if (json.success) setSubmissions(json.data);
+      setSubmissions(await loadAllSubmissions(instanceId));
     } catch {
       // silent
     }
@@ -512,11 +524,10 @@ export default function InstanceDetailPage() {
   }, [submissions, instance?.title, instanceId]);
 
   // 系统还不能给学生发通知：如实告诉老师，并给出还没交的人数（体检 1-2）。
-  // 本页只取最近 100 份提交、前 100 名成员；拿不全时不报人数，免得报错。
+  // 提交和成员都翻完所有页；有一项没取到时不报人数，免得报错。
   const handleRemind = useCallback(() => {
     const submitted = new Set(normalizedRows.map((r) => r.studentId));
-    const complete = !!submissions && submissions.total <= submissions.items.length
-      && !!classMembers && classMembers.length < MEMBERS_PAGE_SIZE;
+    const complete = !!submissions && !!classMembers;
     const missing = complete ? classMembers.filter((m) => !submitted.has(m.id)).length : null;
     toast.info("系统暂时不能直接通知学生", {
       description: missing === null
