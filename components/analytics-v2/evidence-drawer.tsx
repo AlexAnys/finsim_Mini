@@ -99,7 +99,7 @@ function HighlightEvidence({ data }: { data: ScopeSimulationHighlight }) {
       <Separator />
 
       <Link
-        href={`/teacher/instances/${data.taskInstanceId}/insights`}
+        href={`/teacher/instances/${data.taskInstanceId}?tab=submissions`}
         className="inline-flex items-center gap-1 text-sm text-brand hover:underline"
       >
         <ExternalLink className="size-4" />
@@ -154,7 +154,7 @@ function IssueEvidence({ data }: { data: ScopeSimulationIssue }) {
                   </p>
                 )}
                 <Link
-                  href={`/teacher/instances/${ev.taskInstanceId}/insights`}
+                  href={`/teacher/instances/${ev.taskInstanceId}?tab=submissions`}
                   className="mt-2 inline-flex items-center gap-1 text-xs text-brand hover:underline"
                 >
                   <ExternalLink className="size-3" />

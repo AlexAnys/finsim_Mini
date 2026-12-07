@@ -271,8 +271,8 @@ export function InstanceHeader({
           </>
         )}
         <span className="mx-[5px] opacity-50">/</span>
-        <Link href="/teacher/instances" className="hover:text-ink-3">
-          任务实例
+        <Link href="/teacher/tasks?tab=published" className="hover:text-ink-3">
+          已发布的任务
         </Link>
         <span className="mx-[5px] opacity-50">/</span>
         <span className="text-ink-3">{instance.title}</span>
@@ -355,7 +355,7 @@ export function InstanceHeader({
                 ) : (
                   <X className="size-3" />
                 )}
-                关闭实例
+                关闭任务
               </Button>
               <Button size="sm" onClick={onStartGrading}>
                 <Check className="size-3" />
@@ -389,7 +389,7 @@ export function InstanceHeader({
                         className="text-destructive opacity-50"
                       >
                         <Trash2 className="size-3" />
-                        删除实例
+                        删除任务
                       </Button>
                     </span>
                   </TooltipTrigger>
@@ -406,7 +406,7 @@ export function InstanceHeader({
                   className="text-destructive hover:text-destructive"
                 >
                   <Trash2 className="size-3" />
-                  删除实例
+                  删除任务
                 </Button>
               )}
             </>
@@ -420,7 +420,7 @@ export function InstanceHeader({
               className="text-destructive hover:text-destructive"
             >
               <Trash2 className="size-3" />
-              删除实例
+              删除任务
             </Button>
           )}
         </div>

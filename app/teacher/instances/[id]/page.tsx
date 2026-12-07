@@ -2,7 +2,7 @@
 import { DeletedSubmissions } from "@/components/instance-detail/deleted-submissions";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   Loader2,
   AlertCircle,
@@ -32,6 +32,7 @@ import {
 } from "@/components/instance-detail/instance-header";
 import {
   InstanceTabsNav,
+  INSTANCE_TABS,
   type InstanceTabKey,
 } from "@/components/instance-detail/tabs-nav";
 import { OverviewTab } from "@/components/instance-detail/overview-tab";
@@ -53,6 +54,7 @@ import { TaskConfigSummary } from "@/components/teacher/task-config-summary";
 import { StudyBuddyMini } from "@/components/instance-detail/study-buddy-mini";
 import { taskTotalPoints } from "@/lib/utils/task-points";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
+import { fetchAllSubmissionPages } from "@/lib/utils/my-submissions";
 
 interface InstanceDetail {
   id: string;
@@ -128,8 +130,29 @@ const roleLabels: Record<string, string> = {
   student: "学生",
 };
 
-const SUBMISSIONS_PAGE_SIZE = 100;
-const MEMBERS_PAGE_SIZE = 100;
+const MEMBERS_PAGE_SIZE = 200; // 成员接口每页最多 200 名
+const MAX_MEMBER_PAGES = 50;
+
+// 均分、分布和名单要按整个任务算：提交接口每页最多 100 份，所以翻到最后一页。
+async function loadAllSubmissions(instanceId: string): Promise<SubmissionsResponse> {
+  const items = await fetchAllSubmissionPages<SubmissionsResponse["items"][number]>(
+    `taskInstanceId=${encodeURIComponent(instanceId)}`
+  );
+  return { items, total: items.length, page: 1, pageSize: items.length, totalPages: 1 };
+}
+
+// 取不全时返回 null，调用方就不报「还有几人没交」这类人数。
+async function loadAllClassMembers(classId: string): Promise<ClassMember[] | null> {
+  const members: ClassMember[] = [];
+  for (let page = 1; page <= MAX_MEMBER_PAGES; page++) {
+    const res = await fetch(`/api/lms/classes/${classId}/members?take=${MEMBERS_PAGE_SIZE}&page=${page}`);
+    const json = await res.json();
+    if (!json.success || !Array.isArray(json.data)) return null;
+    members.push(...json.data);
+    if (json.data.length < MEMBERS_PAGE_SIZE) return members;
+  }
+  return null;
+}
 
 export default function InstanceDetailPage() {
   const params = useParams();
@@ -142,7 +165,11 @@ export default function InstanceDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const [tab, setTab] = useState<InstanceTabKey>("overview");
+  // 旧「教学洞察」链接和其他入口用 ?tab=analytics 直接打开对应标签
+  const requestedTab = useSearchParams().get("tab");
+  const [tab, setTab] = useState<InstanceTabKey>(
+    INSTANCE_TABS.includes(requestedTab as InstanceTabKey) ? (requestedTab as InstanceTabKey) : "overview",
+  );
   const [confirmDialog, setConfirmDialog] = useState<
     null | "close" | "delete"
   >(null);
@@ -171,14 +198,11 @@ export default function InstanceDetailPage() {
 
   const fetchData = useCallback(async () => {
     try {
-      const [instRes, subRes] = await Promise.all([
+      const [instRes, subData] = await Promise.all([
         fetch(`/api/lms/task-instances/${instanceId}`),
-        fetch(
-          `/api/submissions?taskInstanceId=${instanceId}&page=1&pageSize=${SUBMISSIONS_PAGE_SIZE}`
-        ),
+        loadAllSubmissions(instanceId).catch(() => null),
       ]);
       const instJson = await instRes.json();
-      const subJson = await subRes.json();
 
       if (!instJson.success) {
         setError(instJson.error?.message || "加载失败");
@@ -186,18 +210,15 @@ export default function InstanceDetailPage() {
       }
       setInstance(instJson.data);
 
-      if (subJson.success) {
-        setSubmissions(subJson.data);
+      if (subData) {
+        setSubmissions(subData);
       }
 
       const classId = instJson.data?.class?.id;
       if (classId) {
         try {
-          const cmRes = await fetch(`/api/lms/classes/${classId}/members?take=${MEMBERS_PAGE_SIZE}`);
-          const cmJson = await cmRes.json();
-          if (cmJson.success) {
-            setClassMembers(cmJson.data || []);
-          }
+          const members = await loadAllClassMembers(classId);
+          if (members) setClassMembers(members);
         } catch {
           // silent; fallback handled in computed stats
         }
@@ -211,11 +232,7 @@ export default function InstanceDetailPage() {
 
   const refreshSubmissions = useCallback(async () => {
     try {
-      const res = await fetch(
-        `/api/submissions?taskInstanceId=${instanceId}&page=1&pageSize=${SUBMISSIONS_PAGE_SIZE}`
-      );
-      const json = await res.json();
-      if (json.success) setSubmissions(json.data);
+      setSubmissions(await loadAllSubmissions(instanceId));
     } catch {
       // silent
     }
@@ -465,7 +482,7 @@ export default function InstanceDetailPage() {
         return;
       }
       toast.success("已删除");
-      router.push("/teacher/instances");
+      router.push("/teacher/tasks?tab=published");
     } catch {
       toast.error("网络错误，请稍后重试");
     } finally {
@@ -507,11 +524,10 @@ export default function InstanceDetailPage() {
   }, [submissions, instance?.title, instanceId]);
 
   // 系统还不能给学生发通知：如实告诉老师，并给出还没交的人数（体检 1-2）。
-  // 本页只取最近 100 份提交、前 100 名成员；拿不全时不报人数，免得报错。
+  // 提交和成员都翻完所有页；有一项没取到时不报人数，免得报错。
   const handleRemind = useCallback(() => {
     const submitted = new Set(normalizedRows.map((r) => r.studentId));
-    const complete = !!submissions && submissions.total <= submissions.items.length
-      && !!classMembers && classMembers.length < MEMBERS_PAGE_SIZE;
+    const complete = !!submissions && !!classMembers;
     const missing = complete ? classMembers.filter((m) => !submitted.has(m.id)).length : null;
     toast.info("系统暂时不能直接通知学生", {
       description: missing === null
@@ -1009,14 +1025,14 @@ export default function InstanceDetailPage() {
             taskId={instance.task.id}
             taskInstanceId={instance.id}
             title="本任务额外上下文"
-            description="上传只服务于本次任务实例的讲义、案例、题目解析或教师说明。学习伙伴会优先引用这些材料，再回退到任务、小节、章节和课程素材。"
+            description="上传只服务于这次发布的任务的讲义、案例、题目解析或教师说明。学习伙伴会优先引用这些材料，再回退到任务、小节、章节和课程素材。"
           />
         )}
 
         {tab === "contexts" && !instance.course && (
           <Card className="border-line bg-surface shadow-fs">
             <CardContent className="py-10 text-center text-sm text-ink-4">
-              当前任务实例未绑定课程，无法挂载教学上下文素材。
+              这个任务未绑定课程，无法挂载教学上下文素材。
             </CardContent>
           </Card>
         )}
@@ -1033,7 +1049,7 @@ export default function InstanceDetailPage() {
         )}
 
         {tab === "analytics" && (
-          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} totalPoints={totalPoints} />
+          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} totalPoints={totalPoints} instanceId={instanceId} />
         )}
       </div>
 
@@ -1043,7 +1059,7 @@ export default function InstanceDetailPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>关闭任务实例</AlertDialogTitle>
+            <AlertDialogTitle>关闭任务</AlertDialogTitle>
             <AlertDialogDescription>
               关闭后学生无法继续答题，已提交的答卷仍可在「成绩」中回看。
             </AlertDialogDescription>
@@ -1074,9 +1090,9 @@ export default function InstanceDetailPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除任务实例</AlertDialogTitle>
+            <AlertDialogTitle>删除已发布的任务</AlertDialogTitle>
             <AlertDialogDescription>
-              删除后无法恢复，且该实例下若有讨论 / 报告等数据将一并清除。确认删除？
+              删除后无法恢复，且这个任务下若有讨论 / 报告等数据将一并清除。确认删除？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

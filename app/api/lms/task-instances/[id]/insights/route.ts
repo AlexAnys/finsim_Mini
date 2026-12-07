@@ -32,7 +32,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         class: { select: { id: true, name: true } },
       },
     });
-    if (!instance) return notFound("任务实例不存在");
+    if (!instance) return notFound("任务不存在");
 
     // Get all submissions with their type-specific data
     const submissions = await prisma.submission.findMany({

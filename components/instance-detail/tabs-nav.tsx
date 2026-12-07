@@ -2,7 +2,8 @@
 
 import { BarChart3, BookOpen, Users, Sparkles } from "lucide-react";
 
-export type InstanceTabKey = "overview" | "submissions" | "contexts" | "insights" | "analytics";
+export const INSTANCE_TABS = ["overview", "submissions", "contexts", "insights", "analytics"] as const;
+export type InstanceTabKey = (typeof INSTANCE_TABS)[number];
 
 interface TabDef {
   key: InstanceTabKey;
@@ -31,7 +32,7 @@ export function InstanceTabsNav({ value, onChange, submittedCount }: InstanceTab
     <div
       className="-mb-px flex flex-wrap border-b border-line"
       role="tablist"
-      aria-label="实例详情 tabs"
+      aria-label="任务详情标签"
     >
       {tabs.map((tab) => {
         const active = value === tab.key;

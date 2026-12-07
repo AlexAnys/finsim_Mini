@@ -82,7 +82,7 @@ export function TaskPerformanceBlock({
   const generatedLabel = data?.generatedAt ? formatDateTime(data.generatedAt) : null;
   const sourceLabel = data?.source === "cache" ? "缓存" : data?.source === "fallback" ? "固定模板（非 AI）" : "已生成";
   const detailHref = selectedTaskId && selectedTaskId !== ALL_TASKS
-    ? `/teacher/instances/${selectedTaskId}/insights`
+    ? `/teacher/instances/${selectedTaskId}?tab=analytics`
     : null;
 
   return (

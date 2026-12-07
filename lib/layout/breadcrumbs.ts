@@ -15,11 +15,11 @@ const LABELS: Record<string, string> = {
   groups: "班级管理",
   analytics: "数据洞察",
   "analytics-v2": "数据洞察",
-  instances: "任务实例",
+  instances: "已发布的任务",
   announcements: "公告管理",
-  "ai-assistant": "AI 助手",
+  "ai-assistant": "AI 备课工具",
   "ai-settings": "AI 设置",
-  "ai-workbench": "AI 工作台",
+  "ai-workbench": "AI 用量与设置",
   "ai-usage": "AI 用量",
   audit: "审计中心",
   feedback: "反馈收件箱",
@@ -42,8 +42,15 @@ function roleRoot(role: UserRole | undefined): string {
   }
 }
 
-function labelFor(segment: string): string {
-  return LABELS[segment] ?? segment;
+// 老师端同一段路径叫法不同（学生的「我的课程」在老师这里是「课程管理」）
+const TEACHER_LABELS: Record<string, string> = {
+  courses: "课程管理",
+  tasks: "任务",
+  schedule: "课表管理",
+};
+
+function labelFor(segment: string, teacherSide: boolean): string {
+  return (teacherSide ? TEACHER_LABELS[segment] : undefined) ?? LABELS[segment] ?? segment;
 }
 
 function isOpaqueId(segment: string): boolean {
@@ -58,14 +65,15 @@ export function deriveCrumbs(
   const root: Crumb = { label: roleRoot(role), isLast: false };
 
   let pageSegments = segments;
-  if (segments[0] === "teacher" || segments[0] === "admin") {
+  const teacherSide = segments[0] === "teacher" || segments[0] === "admin";
+  if (teacherSide) {
     pageSegments = segments.slice(1);
   }
 
   const crumbs: Crumb[] = [root];
   for (const seg of pageSegments) {
     if (isOpaqueId(seg)) continue;
-    crumbs.push({ label: labelFor(seg), isLast: false });
+    crumbs.push({ label: labelFor(seg, teacherSide), isLast: false });
   }
   if (crumbs.length > 0) {
     crumbs[crumbs.length - 1].isLast = true;

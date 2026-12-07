@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import {
   Loader2,
   BarChart3,
@@ -9,7 +10,6 @@ import {
   Award,
   ChevronRight,
   ChevronDown,
-  TrendingDown,
   AlertCircle,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,16 +22,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
+import { DimensionInsights, type InsightsData } from "@/components/instance-detail/dimension-insights";
 
 // --- Types ---
 
@@ -80,89 +73,6 @@ interface StudentPerformance {
   submissionCount: number;
   avgScore: number;
   gradedCount: number;
-}
-
-interface BucketStudent {
-  id: string;
-  name: string;
-  score: number;
-}
-
-interface DistributionBucket {
-  range: string;
-  min: number;
-  max: number;
-  count: number;
-  students: BucketStudent[];
-}
-
-interface CriterionScore {
-  studentId: string;
-  studentName: string;
-  score: number;
-  maxScore: number;
-  comment: string;
-}
-
-interface CriterionStat {
-  criterionId: string;
-  criterionName: string;
-  maxPoints: number;
-  description: string | null;
-  avgScore: number;
-  scores: CriterionScore[];
-  weakStudents: CriterionScore[];
-}
-
-interface SubmissionSummary {
-  id: string;
-  studentId: string;
-  studentName: string;
-  status: string;
-  score: number | null;
-  maxScore: number | null;
-  submittedAt: string;
-  gradedAt: string | null;
-}
-
-interface InsightsData {
-  instance: {
-    id: string;
-    title: string;
-    taskType: string;
-    status: string;
-    className: string;
-  };
-  stats: {
-    totalSubmissions: number;
-    gradedCount: number;
-    avgScore: number;
-    maxScore: number | null;
-    highestScore: number;
-    lowestScore: number;
-  };
-  distribution: DistributionBucket[];
-  criteriaStats: CriterionStat[];
-  weaknessByDimension: CriterionStat[];
-  submissions: SubmissionSummary[];
-}
-
-interface TranscriptMessage {
-  id?: string;
-  role: string;
-  text: string;
-  timestamp?: string;
-  mood?: string;
-}
-
-interface EvidenceData {
-  studentName: string;
-  criterionName: string;
-  score: number;
-  maxScore: number;
-  comment: string;
-  transcript: TranscriptMessage[];
-  feedback: string;
 }
 
 interface ChapterDiagnosticSummary {
@@ -364,10 +274,6 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
   const [insightsCache, setInsightsCache] = useState<Record<string, InsightsData>>({});
   const [insightsLoading, setInsightsLoading] = useState<Set<string>>(new Set());
 
-  // Evidence sheet state
-  const [evidenceOpen, setEvidenceOpen] = useState(false);
-  const [evidenceLoading, setEvidenceLoading] = useState(false);
-  const [evidence, setEvidence] = useState<EvidenceData | null>(null);
 
   // Fetch course instances + build summary
   const fetchSummary = useCallback(async () => {
@@ -519,90 +425,6 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
     },
     [insightsCache, insightsLoading]
   );
-
-  // Open evidence sheet
-  const openEvidence = useCallback(
-    async (
-      submissionId: string,
-      studentName: string,
-      criterionId: string,
-      criterionName: string
-    ) => {
-      setEvidenceOpen(true);
-      setEvidenceLoading(true);
-      setEvidence(null);
-
-      try {
-        const res = await fetch(`/api/submissions/${submissionId}`);
-        if (!res.ok) {
-          toast.error("加载提交详情失败");
-          setEvidenceOpen(false);
-          return;
-        }
-        const json = await res.json();
-        if (!json.success) {
-          toast.error("加载提交详情失败");
-          setEvidenceOpen(false);
-          return;
-        }
-
-        const sub = json.data;
-        let transcript: TranscriptMessage[] = [];
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let evaluation: any = null;
-
-        if (sub.simulationSubmission) {
-          transcript = (sub.simulationSubmission.transcript as TranscriptMessage[]) || [];
-          evaluation = sub.simulationSubmission.evaluation;
-        } else if (sub.quizSubmission) {
-          evaluation = sub.quizSubmission.evaluation;
-        } else if (sub.subjectiveSubmission) {
-          evaluation = sub.subjectiveSubmission.evaluation;
-        }
-
-        let criterionComment = "";
-        let criterionScore = 0;
-        let criterionMaxScore = 0;
-        const feedback = evaluation?.feedback || "";
-
-        if (evaluation?.rubricBreakdown) {
-          const bd = evaluation.rubricBreakdown.find(
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (b: any) => b.criterionId === criterionId
-          );
-          if (bd) {
-            criterionComment = bd.comment || "";
-            criterionScore = bd.score || 0;
-            criterionMaxScore = bd.maxScore || 0;
-          }
-        }
-
-        setEvidence({
-          studentName,
-          criterionName,
-          score: criterionScore,
-          maxScore: criterionMaxScore,
-          comment: criterionComment,
-          transcript,
-          feedback,
-        });
-      } catch {
-        toast.error("网络错误");
-        setEvidenceOpen(false);
-      } finally {
-        setEvidenceLoading(false);
-      }
-    },
-    []
-  );
-
-  // Find submission ID for a student within a given insight data
-  function findSubmissionId(insights: InsightsData, studentId: string): string | null {
-    const sub = insights.submissions.find(
-      (s) => s.studentId === studentId && s.status === "graded"
-    );
-    return sub?.id || null;
-  }
 
   // --- Loading state ---
   if (loading) {
@@ -881,109 +703,15 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                           </div>
                         )}
 
-                        {/* Criteria/dimension performance */}
-                        {insights.criteriaStats.length > 0 && (
-                          <div>
-                            <p className="text-sm font-medium mb-2">各维度得分</p>
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              {insights.criteriaStats.map((cs) => {
-                                const ratio =
-                                  cs.maxPoints > 0 ? cs.avgScore / cs.maxPoints : 0;
-                                return (
-                                  <div
-                                    key={cs.criterionId}
-                                    className="rounded-lg border p-3 space-y-1.5"
-                                  >
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-xs font-medium">
-                                        {cs.criterionName}
-                                      </span>
-                                      <span className="text-xs text-muted-foreground">
-                                        {cs.avgScore}/{cs.maxPoints}
-                                      </span>
-                                    </div>
-                                    <Progress
-                                      value={Math.round(ratio * 100)}
-                                      className="h-1.5"
-                                    />
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Weak students per dimension */}
-                        {insights.weaknessByDimension.length > 0 && (
-                          <div>
-                            <p className="text-sm font-medium mb-2 flex items-center gap-1">
-                              <TrendingDown className="size-3.5" />
-                              薄弱维度 & 学生
-                            </p>
-                            <div className="space-y-3">
-                              {insights.weaknessByDimension.map((ws) => {
-                                const ratio =
-                                  ws.maxPoints > 0 ? ws.avgScore / ws.maxPoints : 0;
-                                return (
-                                  <div key={ws.criterionId} className="space-y-1">
-                                    <div className="flex items-center justify-between text-xs">
-                                      <span className="font-medium">
-                                        {ws.criterionName}
-                                      </span>
-                                      <span className="text-muted-foreground">
-                                        均分 {ws.avgScore}/{ws.maxPoints} (
-                                        {Math.round(ratio * 100)}%)
-                                      </span>
-                                    </div>
-                                    {ws.weakStudents.length > 0 && (
-                                      <div className="space-y-0.5">
-                                        {ws.weakStudents.map((student) => {
-                                          const subId = findSubmissionId(
-                                            insights,
-                                            student.studentId
-                                          );
-                                          return (
-                                            <button
-                                              key={student.studentId}
-                                              type="button"
-                                              className="flex items-center gap-2 w-full text-left px-2 py-1 rounded hover:bg-muted transition-colors text-xs"
-                                              disabled={!subId}
-                                              onClick={() => {
-                                                if (subId) {
-                                                  openEvidence(
-                                                    subId,
-                                                    student.studentName,
-                                                    ws.criterionId,
-                                                    ws.criterionName
-                                                  );
-                                                }
-                                              }}
-                                            >
-                                              <span className="text-muted-foreground w-20 truncate">
-                                                {student.studentName}
-                                              </span>
-                                              <span className="font-medium">
-                                                {student.score}/{student.maxScore}
-                                              </span>
-                                              {student.comment && (
-                                                <span className="flex-1 truncate text-muted-foreground">
-                                                  {student.comment}
-                                                </span>
-                                              )}
-                                              {subId && (
-                                                <ChevronRight className="size-3 text-muted-foreground shrink-0" />
-                                              )}
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
+                        {/* 各维度得分、薄弱维度和学生（和任务详情「数据分析」同一份） */}
+                        <DimensionInsights data={insights} />
+                        <Link
+                          href={`/teacher/instances/${stat.instanceId}?tab=analytics`}
+                          className="inline-flex items-center gap-1 text-xs text-brand hover:underline"
+                        >
+                          在任务详情里看完整分析
+                          <ChevronRight className="size-3" />
+                        </Link>
                       </div>
                     )}
                   </CardContent>
@@ -1059,89 +787,6 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
           </Card>
         </div>
       )}
-
-      {/* ========== Evidence Sheet ========== */}
-      <Sheet open={evidenceOpen} onOpenChange={setEvidenceOpen}>
-        <SheetContent className="w-full sm:max-w-lg">
-          <SheetHeader>
-            <SheetTitle>
-              {evidence
-                ? `${evidence.studentName} - ${evidence.criterionName}`
-                : "加载中..."}
-            </SheetTitle>
-          </SheetHeader>
-          {evidenceLoading ? (
-            <div className="flex items-center justify-center py-20">
-              <Loader2 className="size-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : evidence ? (
-            <ScrollArea className="h-[calc(100vh-8rem)] pr-4">
-              <div className="space-y-4 pb-6">
-                {/* Score summary */}
-                <div className="rounded-lg border p-3 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium">
-                      {evidence.criterionName}
-                    </span>
-                    <Badge variant="outline">
-                      {evidence.score}/{evidence.maxScore}
-                    </Badge>
-                  </div>
-                  {evidence.comment && (
-                    <p className="text-sm text-muted-foreground">
-                      {evidence.comment}
-                    </p>
-                  )}
-                </div>
-
-                {/* Overall feedback */}
-                {evidence.feedback && (
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      AI 总体评语
-                    </p>
-                    <p className="text-sm">{evidence.feedback}</p>
-                  </div>
-                )}
-
-                {/* Transcript */}
-                {evidence.transcript.length > 0 && (
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      对话记录
-                    </p>
-                    <div className="space-y-2">
-                      {evidence.transcript.map((msg, idx) => (
-                        <div
-                          key={msg.id || idx}
-                          className={`rounded-lg px-3 py-2 text-sm ${
-                            msg.role === "student" || msg.role === "user"
-                              ? "bg-blue-50 ml-6"
-                              : "bg-muted mr-6"
-                          }`}
-                        >
-                          <p className="text-xs font-medium text-muted-foreground mb-0.5">
-                            {msg.role === "student" || msg.role === "user"
-                              ? "学生"
-                              : "AI"}
-                          </p>
-                          <p className="whitespace-pre-wrap">{msg.text}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {evidence.transcript.length === 0 && !evidence.feedback && (
-                  <p className="text-sm text-muted-foreground text-center py-4">
-                    暂无详细记录
-                  </p>
-                )}
-              </div>
-            </ScrollArea>
-          ) : null}
-        </SheetContent>
-      </Sheet>
     </div>
   );
 }

@@ -140,9 +140,9 @@ export function handleServiceError(err: unknown) {
         return error("EMPTY_COURSE_LIST", "请至少选择一门课程", 400);
       case "TASK_INSTANCE_NOT_FOUND":
       case "INSTANCE_NOT_FOUND":
-        return notFound("任务实例不存在");
+        return notFound("任务不存在");
       case "TASK_INSTANCE_SCOPE_MISMATCH":
-        return error("TASK_INSTANCE_SCOPE_MISMATCH", "任务实例与当前课程/章节/小节不匹配", 400);
+        return error("TASK_INSTANCE_SCOPE_MISMATCH", "任务与当前课程/章节/小节不匹配", 400);
       case "TASK_TYPE_MISMATCH":
         return error("TASK_TYPE_MISMATCH", "任务类型不匹配，无法修改", 400);
       case "TASK_NOT_FOUND":
@@ -216,13 +216,13 @@ export function handleServiceError(err: unknown) {
       case "INVALID_STATUS":
         return error("INVALID_STATUS", "任务状态不正确", 400);
       case "TASK_INSTANCE_NOT_DELETABLE":
-        return error("TASK_INSTANCE_NOT_DELETABLE", "只有草稿或已关闭的实例可以删除，请先关闭实例", 400);
+        return error("TASK_INSTANCE_NOT_DELETABLE", "只有未发布或已关闭的任务可以删除，请先关闭", 400);
       case "TASK_INSTANCE_NOT_REOPENABLE":
-        return error("TASK_INSTANCE_NOT_REOPENABLE", "只有已关闭的实例可以重新开放", 400);
+        return error("TASK_INSTANCE_NOT_REOPENABLE", "只有已关闭的任务可以重新开放", 400);
       case "TASK_INSTANCE_NOT_CLOSEABLE":
-        return error("TASK_INSTANCE_NOT_CLOSEABLE", "只有已发布的实例可以关闭", 400);
+        return error("TASK_INSTANCE_NOT_CLOSEABLE", "只有已发布的任务可以关闭", 400);
       case "INSTANCE_HAS_SUBMISSIONS":
-        return error("INSTANCE_HAS_SUBMISSIONS", "该实例已有学生提交，无法删除", 400);
+        return error("INSTANCE_HAS_SUBMISSIONS", "这个任务已有学生提交，无法删除", 400);
       case "TASK_INSTANCE_DRAFT_NOT_VISIBLE":
         return error("TASK_INSTANCE_DRAFT_NOT_VISIBLE", "任务尚未开放", 403);
       case "TASK_INSTANCE_CLOSED_NO_SUBMISSION":
@@ -230,13 +230,13 @@ export function handleServiceError(err: unknown) {
       case "TASK_HAS_INSTANCES":
         return error(
           "TASK_HAS_INSTANCES",
-          "该任务已发布过实例，无法删除。请先到「任务实例」中删除所有实例后再试。",
+          "这个任务已发布到班级，无法删除。请先在「任务 › 已发布的任务」里删除后再试。",
           400,
         );
       case "COURSE_HAS_INSTANCES":
         return error(
           "COURSE_HAS_INSTANCES",
-          "该课程下仍有任务实例，无法删除。请先关闭并删除所有实例后再试。",
+          "该课程下仍有已发布的任务，无法删除。请先关闭并删除这些任务后再试。",
           400,
         );
       case "COURSE_HAS_CHAPTERS":
@@ -308,7 +308,7 @@ export function handleServiceError(err: unknown) {
       case "CHAPTER_COURSE_MISMATCH":
         return error("CHAPTER_COURSE_MISMATCH", "章节不属于该课程", 400);
       case "TASK_INSTANCE_REQUIRED":
-        return error("TASK_INSTANCE_REQUIRED", "必须提供任务实例 ID", 400);
+        return error("TASK_INSTANCE_REQUIRED", "必须指定任务", 400);
       case "AGGREGATE_TOO_FREQUENT":
         return error("AGGREGATE_TOO_FREQUENT", "聚合操作过于频繁，请稍后再试", 429);
       case "AGGREGATE_IN_PROGRESS":

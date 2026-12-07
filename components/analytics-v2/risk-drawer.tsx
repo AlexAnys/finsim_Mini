@@ -207,7 +207,7 @@ function RenderList({ kind, items }: { kind: RiskDrawerKind; items: unknown[] })
               {item.instances.slice(0, 8).map((inst) => (
                 <Link
                   key={inst.id}
-                  href={`/teacher/instances/${inst.id}/insights`}
+                  href={`/teacher/instances/${inst.id}?tab=analytics`}
                   className="flex items-center gap-1 text-xs text-brand hover:underline"
                 >
                   <ExternalLink className="size-3" />
@@ -242,7 +242,7 @@ function RenderList({ kind, items }: { kind: RiskDrawerKind; items: unknown[] })
               {item.taskInstances.slice(0, 6).map((inst) => (
                 <Link
                   key={inst.id}
-                  href={`/teacher/instances/${inst.id}/insights`}
+                  href={`/teacher/instances/${inst.id}?tab=analytics`}
                   className="flex items-center gap-1 text-xs text-brand hover:underline"
                 >
                   <ExternalLink className="size-3" />
@@ -291,11 +291,11 @@ function insightsLink(taskInstanceId: string | null) {
   if (!taskInstanceId) return null;
   return (
     <Link
-      href={`/teacher/instances/${taskInstanceId}/insights`}
+      href={`/teacher/instances/${taskInstanceId}?tab=analytics`}
       className="flex items-center gap-1 text-xs text-brand hover:underline"
     >
       <ExternalLink className="size-3" />
-      单实例洞察
+      单个任务洞察
     </Link>
   );
 }

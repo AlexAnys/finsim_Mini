@@ -109,9 +109,9 @@ describe("Unit A1 r1b · PATCH 调用 + 错误处理", () => {
     expect(src).toMatch(/method:\s*"PATCH"/);
   });
 
-  it("成功 toast「实例配置已更新」+ onSaved + 关闭 Sheet", () => {
+  it("成功 toast「这次发布的设置已更新」+ onSaved + 关闭 Sheet", () => {
     const src = readFile("components/instance-detail/snapshot-edit-sheet.tsx");
-    expect(src).toContain('toast.success("实例配置已更新")');
+    expect(src).toContain('toast.success("这次发布的设置已更新")');
     expect(src).toContain("onSaved()");
     expect(src).toContain("onOpenChange(false)");
   });

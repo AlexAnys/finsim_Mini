@@ -374,7 +374,7 @@ function HighFrequencyQuestionsGrid({ courseId }: { courseId: string }) {
               </span>
               {remaining > 0 && (
                 <Link
-                  href="/teacher/study-buddy"
+                  href="/teacher/analytics-v2?view=questions"
                   className="text-brand hover:underline"
                 >
                   查看全部 →

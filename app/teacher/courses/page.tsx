@@ -181,7 +181,7 @@ function RecycleBinDialog(props: {
                   </span>
                 </div>
                 <div className="mt-0.5 text-[11.5px] text-ink-4">
-                  {c._count ? `${c._count.chapters} 章节 · ${c._count.taskInstances} 任务实例` : ""}
+                  {c._count ? `${c._count.chapters} 章节 · ${c._count.taskInstances} 个已发布任务` : ""}
                   {c.deletedAt && (
                     <>
                       <span className="mx-1 text-ink-5">·</span>
@@ -231,7 +231,7 @@ function RecycleBinDialog(props: {
           <AlertDialogHeader>
             <AlertDialogTitle>彻底删除「{purgeTarget?.courseTitle}」</AlertDialogTitle>
             <AlertDialogDescription>
-              此操作不可恢复，将永久删除该课程及其全部章节、内容、任务实例、学生提交与成绩、分析报告、公告、课表等。
+              此操作不可恢复，将永久删除该课程及其全部章节、内容、已发布的任务、学生提交与成绩、分析报告、公告、课表等。
               请输入课程名称 <span className="font-semibold text-ink">{purgeTarget?.courseTitle}</span> 以确认。
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -51,6 +51,11 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
   const displayName = user?.name ?? initialName ?? undefined;
 
   const crumbs = deriveCrumbs(pathname ?? "/", role);
+  // 顶部 AI 入口：老师进 AI 备课工具，学生进学习伙伴
+  const ai =
+    role === "teacher" || role === "admin"
+      ? { href: "/teacher/ai-assistant", label: "AI 备课工具" }
+      : { href: "/study-buddy", label: "学习伙伴" };
 
   const handleSignOut = () => {
     signOut({ callbackUrl: "/login" });
@@ -85,13 +90,15 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
         </Button>
 
         <Button
+          asChild
           variant="secondary"
           size="sm"
           className="bg-brand-soft text-brand hover:bg-brand-soft-2"
-          title="AI 助手"
         >
-          <Sparkles className="size-[13px]" />
-          AI 助手
+          <Link href={ai.href} title={ai.label}>
+            <Sparkles className="size-[13px]" />
+            {ai.label}
+          </Link>
         </Button>
 
         <DropdownMenu>

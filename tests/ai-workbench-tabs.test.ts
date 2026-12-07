@@ -89,19 +89,18 @@ describe("Unit B1 r1a · 抽离的 tab 组件", () => {
 });
 
 describe("Unit B1 r1a · sidebar 改动 9 → 7", () => {
-  it("teacherNav 含 AI 工作台 入口 + 不再含 AI 用量/AI 设置/学生提问", () => {
+  it("teacherNav 含 AI 用量与设置 入口（体检 D2 改名）+ 不再含 AI 用量/AI 设置/学生提问", () => {
     const src = readFile("components/sidebar.tsx");
-    expect(src).toContain('label: "AI 工作台", href: "/teacher/ai-workbench"');
+    expect(src).toContain('label: "AI 用量与设置", href: "/teacher/ai-workbench"');
     // 删除项
     expect(src).not.toMatch(/label:\s*"AI 用量"/);
     expect(src).not.toMatch(/label:\s*"AI 设置"/);
     expect(src).not.toMatch(/label:\s*"学生提问"/);
   });
 
-  it("teacherNav 总数 7（含 AI 工作台），lucide 不再 import 已不用的 icon", () => {
+  it("teacherNav 8 项（体检 D2 改名、D3 加「任务」），lucide 不再 import 已不用的 icon", () => {
     const src = readFile("components/sidebar.tsx");
-    // 7 entries: 仪表盘/课程管理/数据洞察/课表管理/班级管理/AI 助手/AI 工作台
-    const labels = ["仪表盘", "课程管理", "数据洞察", "课表管理", "班级管理", "AI 助手", "AI 工作台"];
+    const labels = ["仪表盘", "课程管理", "任务", "数据洞察", "课表管理", "班级管理", "AI 备课工具", "AI 用量与设置"];
     for (const label of labels) {
       expect(src).toContain(`label: "${label}"`);
     }

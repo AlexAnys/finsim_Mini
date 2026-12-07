@@ -45,7 +45,7 @@ function AiWorkbenchContent() {
   return (
     <div className="mx-auto max-w-[1280px] space-y-5 px-4 pb-10 pt-2 lg:px-6">
       <div>
-        <h1 className="text-[26px] font-bold tracking-tight text-ink">AI 工作台</h1>
+        <h1 className="text-[26px] font-bold tracking-tight text-ink">AI 用量与设置</h1>
         <p className="mt-1 text-[13px] text-ink-4">
           一个入口管理 AI 用量与平台 AI 设置；切换 Tab 不影响后台调用。
         </p>

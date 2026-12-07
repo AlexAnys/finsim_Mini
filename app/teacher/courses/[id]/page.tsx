@@ -1259,7 +1259,7 @@ export default function TeacherCourseDetailPage() {
             <div className="max-w-full overflow-x-auto">
               <TabsList>
                 <TabsTrigger value="structure">课程结构</TabsTrigger>
-                <TabsTrigger value="instances">任务实例</TabsTrigger>
+                <TabsTrigger value="instances">已发布的任务</TabsTrigger>
                 <TabsTrigger value="contexts">教学上下文</TabsTrigger>
                 <TabsTrigger value="studybuddy">学习伙伴提问</TabsTrigger>
                 <TabsTrigger value="analytics">数据分析</TabsTrigger>

@@ -1,5 +1,6 @@
-import { CourseInstancesTab } from "@/components/course/course-instances-tab";
+import { redirect } from "next/navigation";
 
+// D3：已发布的任务并进「任务」页，旧链接跳过去
 export default function TeacherInstancesPage() {
-  return <CourseInstancesTab showTitle />;
+  redirect("/teacher/tasks?tab=published");
 }

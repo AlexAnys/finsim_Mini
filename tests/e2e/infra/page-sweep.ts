@@ -9,7 +9,7 @@ export const ROLE_PAGES = {
   anonymous: ["/login", "/register"],
   student: ["/dashboard", "/courses", "/tasks", "/grades", "/schedule", "/study-buddy", "/settings"],
   teacher: [
-    "/teacher/dashboard", "/teacher/courses", "/teacher/tasks", "/teacher/instances", "/teacher/analytics",
+    "/teacher/dashboard", "/teacher/courses", "/teacher/tasks", "/teacher/tasks?tab=published", "/teacher/analytics",
     "/teacher/analytics-v2", "/teacher/announcements", "/teacher/groups", "/teacher/schedule",
     "/teacher/study-buddy", "/teacher/ai-assistant", "/teacher/ai-settings", "/teacher/ai-usage", "/teacher/ai-workbench",
   ],

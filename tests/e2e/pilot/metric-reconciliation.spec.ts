@@ -65,7 +65,7 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   const partialRow = await teacher.locator("div").filter({ hasText: "对账-半数提交" }).filter({ hasText: /完成度/ }).last().innerText();
   reconcile("4-8 任务列表完成度按人数", [/完成度 (\d+)%/.exec(partialRow)?.[1], /\((\d+\/\d+)\)/.exec(partialRow)?.[1]], ["50", "2/4"]);
 
-  // Task detail and its insights page: the quiz is out of 9
+  // Task detail and its analytics tab (the old insights page now lands there, audit D1): the quiz is out of 9
   await teacher.goto(`/teacher/instances/${quiz.id}`);
   await expect(teacher.getByText(/满分 \d+/).first()).toBeVisible({ timeout: 30_000 });
   reconcile("4-1 任务页头「满分」", Number(/满分 (\d+)/.exec(await teacher.getByText(/满分 \d+/).first().innerText())?.[1]), 9);
@@ -75,9 +75,11 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
   reconcile("1-2 催交提示里还没交的人数", Number(/还有 (\d+) 名学生没交/.exec(toast)?.[1] ?? NaN), 2);
   await teacher.goto(`/teacher/instances/${quiz.id}/insights`);
-  const avgCard = teacher.locator('[data-slot="card"]').filter({ hasText: "均分" }).first();
-  await expect(avgCard).toContainText("/", { timeout: 30_000 });
-  reconcile("4-1 洞察页均分的满分", (await avgCard.innerText()).replace(/\s+/g, " ").match(/([\d.]+) \/ (\d+)/)?.slice(1), ["3.8", "9"]);
+  await expect(teacher).toHaveURL(new RegExp(`/teacher/instances/${quiz.id}\\?tab=analytics$`), { timeout: 30_000 });
+  const avgCard = teacher.locator("#tabpanel-analytics").getByText("均分", { exact: true }).locator("..");
+  await expect(avgCard).toContainText("满分", { timeout: 30_000 });
+  const avgText = (await avgCard.innerText()).replace(/\s+/g, " ");
+  reconcile("4-1 任务数据分析的均分和满分", [/均分 ([\d.]+)/.exec(avgText)?.[1], /满分 (\d+)/.exec(avgText)?.[1]], ["3.8", "9"]);
 
   // Course analytics tab
   await teacher.goto(`/teacher/courses/${pilot.courseId}`);
@@ -109,12 +111,16 @@ test("counts still hold when a task has more than one page of submissions", asyn
   await expect(row).toBeVisible({ timeout: 30_000 });
   reconcile("4-6 课程分析「已提交」翻页后按人数", /(\d+\/\d+)\s*人?已提交/.exec(await row.innerText())?.[1], "2/4");
 
-  // The task page only loads the latest 100; with an incomplete list it must not state a count it cannot know.
+  // The task page reads every page too (Codex review on #52), so the reminder counts the right people.
   await teacher.goto(`/teacher/instances/${busy.id}`);
   await expect(teacher.getByText("指派 4 人")).toBeVisible({ timeout: 30_000 });
   await teacher.getByRole("button", { name: "催交" }).first().click();
   const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
-  reconcile("1-2 提交没取全时催交不报人数", /还有 \d+ 名学生没交|全班都已提交/.test(toast), false);
+  reconcile("1-2 翻页后催交按人数", /还有 (\d+) 名学生没交/.exec(toast)?.[1], "2");
+  await teacher.goto(`/teacher/instances/${busy.id}?tab=analytics`);
+  const analytics = teacher.locator("#tabpanel-analytics");
+  await expect(analytics).toContainText(/已批 \d+|暂无批改/, { timeout: 30_000 });
+  reconcile("4-1 任务分析翻页后按全部提交", /已批 (\d+)/.exec(await analytics.innerText())?.[1], "1");
 });
 
 // Audit 4-7, 4-9 (batch 2): what a student reads about their own grades. Twelve released attempts in one course,

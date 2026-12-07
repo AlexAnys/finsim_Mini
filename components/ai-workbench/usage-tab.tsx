@@ -40,7 +40,7 @@ interface ApiResult {
 }
 
 const FEATURE_LABEL: Record<string, string> = {
-  weeklyInsight: "一周洞察",
+  weeklyInsight: "本周洞察",
   scopeInsights: "数据洞察",
   scopeTeachingAdvice: "教学建议",
   simulation: "模拟对话",

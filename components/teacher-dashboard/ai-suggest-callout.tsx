@@ -30,19 +30,19 @@ export function AiSuggestCallout({
           <Sparkles className="size-[12px] text-ochre" />
         </span>
         <div className="flex min-w-0 items-center gap-2 text-[12px]">
-          <span className="font-semibold text-ink-2">AI 助手</span>
+          <span className="font-semibold text-ink-2">本周洞察</span>
           <span className="text-ink-5">·</span>
-          <span className="truncate text-ink-3">本周建议</span>
+          <span className="truncate text-ink-3">AI 汇总近 7 天提交</span>
         </div>
         {onWeeklyInsightClick ? (
           <button
             type="button"
             onClick={onWeeklyInsightClick}
             disabled={weeklyInsightLoading}
-            aria-label="生成一周洞察"
+            aria-label="查看本周洞察"
             className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-[12px] font-medium text-[var(--fs-primary-fg)] transition-colors hover:bg-brand-lift disabled:cursor-not-allowed disabled:opacity-70"
           >
-            一周洞察
+            查看
             {weeklyInsightLoading ? (
               <Loader2 className="size-[11px] animate-spin" aria-hidden />
             ) : (
@@ -54,7 +54,7 @@ export function AiSuggestCallout({
             href={insightsHref}
             className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-[12px] font-medium text-[var(--fs-primary-fg)] transition-colors hover:bg-brand-lift"
           >
-            一周洞察
+            查看
             <ArrowRight className="size-[11px]" />
           </Link>
         )}
@@ -73,28 +73,28 @@ export function AiSuggestCallout({
           className="text-[11px] font-semibold uppercase tracking-[0.1em]"
           style={{ color: "var(--fs-accent)" }}
         >
-          AI 助手 · 本周建议
+          本周洞察
         </span>
       </div>
       <h3 className="mb-1.5 text-[13.5px] font-medium leading-[1.5]">
         想快速发现低分知识点、学习差距与教学空缺？
       </h3>
       <p className="mb-3 text-[11.5px] opacity-80">
-        打开 AI 助手，基于近 7 天提交生成班级洞察与课堂讲解建议
+        基于近 7 天提交生成班级洞察与课堂讲解建议
       </p>
       <div className="flex flex-wrap gap-2">
         <Link
           href={assistantHref}
           className="inline-flex items-center gap-1.5 rounded-md bg-ochre px-3 py-1.5 text-[12px] font-medium text-[var(--fs-primary-fg)] transition-transform hover:scale-[1.02]"
         >
-          打开 AI 助手
+          打开 AI 备课工具
           <ArrowRight className="size-[11px]" />
         </Link>
         <Link
           href={insightsHref}
           className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-3 py-1.5 text-[12px] font-medium transition-colors hover:bg-white/20"
         >
-          一周洞察
+          查看本周洞察
         </Link>
       </div>
     </section>
