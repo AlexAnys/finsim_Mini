@@ -29,6 +29,13 @@ export interface RunnerTopbarProps {
   metaSlots?: React.ReactNode;
   /** Right-side action buttons (rendered in order). */
   actions?: RunnerTopbarAction[];
+  /** Phone-only meta (metaSlots are hidden there), e.g. the quiz countdown. */
+  mobileMeta?: React.ReactNode;
+  /**
+   * Keep the bar (and its submit button) on screen while the page scrolls, just under the app's 56px top bar.
+   * For runners that live inside the normal page (quiz, subjective); the fullscreen simulation does not need it.
+   */
+  sticky?: boolean;
 }
 
 function ActionButton({ action }: { action: RunnerTopbarAction }) {
@@ -64,10 +71,12 @@ export function RunnerTopbar({
   subtitle,
   metaSlots,
   actions,
+  mobileMeta,
+  sticky = false,
 }: RunnerTopbarProps) {
   return (
     <div
-      className="flex h-14 shrink-0 items-center gap-2 px-3 md:gap-4 md:px-5"
+      className={`flex h-14 shrink-0 items-center gap-2 px-3 md:gap-4 md:px-5${sticky ? " sticky top-14 z-20" : ""}`}
       style={{ background: "var(--fs-ink)", color: "#fff" }}
       role="banner"
     >
@@ -96,6 +105,9 @@ export function RunnerTopbar({
       <div className="hidden flex-1 items-center gap-3 overflow-hidden md:flex">
         {metaSlots}
       </div>
+      {mobileMeta && (
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 md:hidden">{mobileMeta}</div>
+      )}
 
       {actions && actions.length > 0 && (
         <div className="ml-auto flex flex-shrink-0 items-center gap-1.5 md:ml-0">

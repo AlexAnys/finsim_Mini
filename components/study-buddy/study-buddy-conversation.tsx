@@ -2,7 +2,7 @@
 
 // PR-STU-2 · 学生 /study-buddy 右侧对话视图组合
 // - 包含：ConversationHeader + Messages 滚动区 + Composer
-// - 空状态：未选中任何 post 时占位（"选择左侧对话或发起新问题"）
+// - 空状态：未选中任何 post 时占位（"选择左侧对话或发起新问题"，手机上列表在上方，写"选一条对话"）
 // - pending 时在末尾追加 typing dots 占位气泡
 
 import { useEffect, useRef } from "react";
@@ -49,7 +49,9 @@ export function StudyBuddyConversation({
           <Bot className="size-7 text-brand" aria-hidden="true" />
         </div>
         <div className="text-[15px] font-semibold text-ink">
-          选择左侧对话或发起新问题
+          {/* 手机上对话列表在上方，不在左侧（审计 2-7） */}
+          <span className="lg:hidden">选一条对话，或发起新问题</span>
+          <span className="hidden lg:inline">选择左侧对话或发起新问题</span>
         </div>
         <p className="max-w-[340px] text-[12.5px] leading-relaxed text-ink-4">
           灵析 AI 会基于你的课程与任务上下文，帮你梳理思路、找到知识点的关键。

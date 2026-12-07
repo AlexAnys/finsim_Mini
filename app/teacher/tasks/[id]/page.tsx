@@ -642,9 +642,9 @@ export default function TaskDetailPage() {
         <span className="text-foreground">{task.taskName}</span>
       </div>
 
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div className="flex items-start gap-4">
+      {/* Header：手机上按钮换到下一行，不把整页撑宽（审计 2-6） */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-4">
           <div className="flex size-12 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
             <Icon className="size-6" />
           </div>
@@ -668,7 +668,7 @@ export default function TaskDetailPage() {
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {editing ? (
             <>
               <Button

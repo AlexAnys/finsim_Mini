@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { MessageSquarePlus, Bug, Lightbulb, Loader2, Camera, CameraOff, MousePointerClick, X } from "lucide-react";
@@ -18,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { getRecentErrors, clearErrors } from "@/lib/feedback/error-buffer";
 import { FEEDBACK_SCREENSHOT_MAX_CHARS } from "@/lib/feedback/constants";
+import { OPEN_FEEDBACK_EVENT } from "@/lib/feedback/open";
 import {
   collectFeedbackContext,
   describeElement,
@@ -143,6 +144,17 @@ export function FeedbackButton() {
     };
   }, [picking, onPickClick]);
 
+  // 手机上不显示悬浮钮（会挡住页面按钮，审计 2-4），由顶栏 / 模拟对话底栏的「反馈」发事件打开
+  const openRef = useRef<() => void>(() => {});
+  openRef.current = () => {
+    if (!open && !opening && !picking) void handleOpen();
+  };
+  useEffect(() => {
+    const onOpen = () => openRef.current();
+    window.addEventListener(OPEN_FEEDBACK_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_FEEDBACK_EVENT, onOpen);
+  }, []);
+
   // 仅登录用户可见（登录 / 注册页未登录 → 不渲染，R6 边界）
   if (status !== "authenticated") return null;
 
@@ -257,7 +269,8 @@ export function FeedbackButton() {
             // AC8: pointer-events-auto 覆盖 radix Dialog 打开时 body 上的 pointer-events:none
             // （FAB 是 body 直接子级会继承），配合 z-[60]>遮罩 z-50 → 弹窗上方仍可点。
             "pointer-events-auto fixed right-5 z-[60] h-11 gap-1.5 rounded-full px-4 shadow-lg shadow-black/15",
-            isSimPage ? "top-16" : "bottom-5",
+            // 有侧边栏的页面在 lg 以下有手机顶栏，模拟对话页在 md 以下有底栏：那时由它们提供入口
+            isSimPage ? "top-16 hidden md:inline-flex" : "bottom-5 hidden lg:inline-flex",
           )}
         >
           {opening ? <Loader2 className="size-[18px] animate-spin" /> : <MessageSquarePlus className="size-[18px]" />}

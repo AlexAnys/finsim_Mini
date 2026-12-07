@@ -1,122 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import {
-  AlertCircle,
-  ChevronRight,
-  Clock,
-  FileText,
-  HelpCircle,
-  ListChecks,
-  Loader2,
-  MessageSquare,
-  Play,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { AlertCircle, ListChecks, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { cn } from "@/lib/utils";
-import { formatRelativeDue } from "@/lib/utils/dashboard-formatters";
-
-interface TaskItem {
-  id: string;
-  title?: string;
-  taskName?: string;
-  status: string; // instance status: published / closed / draft / archived
-  studentStatus: string; // todo / submitted / grading / graded / failed / overdue
-  taskType?: string;
-  task?: { id: string; taskName: string; taskType: string };
-  course?: { id: string; courseTitle: string } | null;
-  chapter?: { id: string; title: string } | null;
-  section?: { id: string; title: string } | null;
-  slot?: "pre" | "in" | "post" | null;
-  dueAt?: string | null;
-  attemptsAllowed?: number | null;
-  attemptsUsed?: number | null;
-  canSubmit?: boolean;
-  latestSubmissionId?: string | null;
-}
+import {
+  TAB_DEFS,
+  TASK_TYPE_OPTIONS,
+  TaskRow,
+  classifyTab,
+  type TabKey,
+  type TaskItem,
+} from "@/components/student/task-row";
 
 interface DashboardSummary {
   tasks?: TaskItem[];
-}
-
-type TabKey = "todo" | "in_progress" | "graded" | "closed";
-
-const TAB_DEFS: Array<{ key: TabKey; label: string }> = [
-  { key: "todo", label: "待办" },
-  { key: "in_progress", label: "进行中" },
-  { key: "graded", label: "已批改" },
-  { key: "closed", label: "已结束" },
-];
-
-const TASK_TYPE_OPTIONS: Array<{ key: string; label: string }> = [
-  { key: "all", label: "全部类型" },
-  { key: "simulation", label: "模拟对话" },
-  { key: "quiz", label: "测验" },
-  { key: "subjective", label: "主观题" },
-];
-
-const TASK_TYPE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  simulation: MessageSquare,
-  quiz: HelpCircle,
-  subjective: FileText,
-};
-
-const TASK_TYPE_LABELS: Record<string, string> = {
-  simulation: "模拟对话",
-  quiz: "测验",
-  subjective: "主观题",
-};
-
-const STUDENT_STATUS_LABELS: Record<string, string> = {
-  todo: "待办",
-  submitted: "已提交",
-  grading: "批改中",
-  graded: "已批改",
-  failed: "批改失败",
-  overdue: "已过期",
-};
-
-function classifyTab(task: TaskItem): TabKey | null {
-  // closed instance with own submission -> 已结束 tab
-  if (task.status === "closed") return "closed";
-  // published path
-  const ss = task.studentStatus;
-  if (ss === "graded") return "graded";
-  if (ss === "submitted" || ss === "grading" || ss === "failed") return "in_progress";
-  // todo or overdue -> 待办
-  return "todo";
-}
-
-function taskHref(task: TaskItem): string {
-  if (
-    task.status === "closed" &&
-    task.studentStatus === "graded" &&
-    task.latestSubmissionId
-  ) {
-    return `/grades?focus=${task.latestSubmissionId}`;
-  }
-  const type = task.task?.taskType ?? task.taskType;
-  if (type === "simulation") return `/sim/${task.id}`;
-  return `/tasks/${task.id}`;
-}
-
-function getActionLabel(task: TaskItem): string {
-  if (task.status === "closed") {
-    return task.studentStatus === "graded" ? "查看结果" : "回看";
-  }
-  if (task.studentStatus === "graded") return "结果";
-  if (
-    task.studentStatus === "submitted" ||
-    task.studentStatus === "grading" ||
-    task.studentStatus === "failed"
-  ) {
-    return "查看";
-  }
-  return "开始";
 }
 
 export default function StudentTasksListPage() {
@@ -226,7 +124,8 @@ export default function StudentTasksListPage() {
       </header>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
+        {/* 手机上四个标签放不下时横向滑动，不把整页撑宽（审计 2-6） */}
+        <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)} className="max-w-full overflow-x-auto">
           <TabsList>
             {TAB_DEFS.map((t) => (
               <TabsTrigger key={t.key} value={t.key}>
@@ -287,95 +186,3 @@ export default function StudentTasksListPage() {
   );
 }
 
-function TaskRow({ task }: { task: TaskItem }) {
-  const type = task.task?.taskType ?? task.taskType ?? "subjective";
-  const Icon = TASK_TYPE_ICONS[type] ?? FileText;
-  const typeLabel = TASK_TYPE_LABELS[type] ?? type;
-  const due = task.dueAt ? formatRelativeDue(task.dueAt) : null;
-  const statusLabel = STUDENT_STATUS_LABELS[task.studentStatus] ?? task.studentStatus;
-  const isClosed = task.status === "closed";
-
-  const taskName = task.task?.taskName ?? task.taskName ?? task.title ?? "未命名任务";
-  const metaParts = [
-    task.course?.courseTitle,
-    task.chapter?.title,
-    task.section?.title,
-  ].filter(Boolean) as string[];
-
-  const href = taskHref(task);
-  const canNavigate =
-    Boolean(task.canSubmit) ||
-    task.studentStatus === "submitted" ||
-    task.studentStatus === "grading" ||
-    task.studentStatus === "failed" ||
-    task.studentStatus === "graded" ||
-    task.studentStatus === "overdue" ||
-    isClosed;
-
-  return (
-    <div className="rounded-xl border border-line bg-surface px-4 py-3 shadow-fs">
-      <div className="flex items-center gap-3">
-        <div className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-paper-alt">
-          <Icon className="size-4 text-ink-3" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline" className="text-[10.5px]">
-              {typeLabel}
-            </Badge>
-            <Badge variant="secondary" className="bg-paper-alt text-[10.5px] text-ink-3">
-              {statusLabel}
-            </Badge>
-            {isClosed && (
-              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-[10.5px] text-amber-800">
-                已结束
-              </Badge>
-            )}
-            {due && !isClosed && (
-              <Badge
-                variant="secondary"
-                className={cn(
-                  "gap-1 text-[10.5px]",
-                  due.isUrgent ? "bg-warn-soft text-warn" : "bg-paper-alt text-ink-3",
-                )}
-              >
-                <Clock className="size-[10px]" />
-                {due.label}
-              </Badge>
-            )}
-          </div>
-          <div className="text-[14px] font-semibold leading-snug text-ink">
-            {taskName}
-          </div>
-          {metaParts.length > 0 && (
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-ink-4">
-              {metaParts.map((p, i) => (
-                <span key={`${task.id}-${i}`} className={i === 0 ? "font-medium text-brand" : ""}>
-                  {i > 0 && <span className="mr-1.5 text-ink-5">·</span>}
-                  {p}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-        <Button
-          size="sm"
-          variant={task.studentStatus === "todo" && !isClosed ? "default" : "secondary"}
-          className="h-8 min-w-[64px] shrink-0 gap-1 rounded-lg px-3 text-[12px] font-semibold"
-          disabled={!canNavigate}
-          asChild={canNavigate}
-        >
-          {canNavigate ? (
-            <Link href={href}>
-              {!isClosed && <Play className="size-[11px]" />}
-              {getActionLabel(task)}
-              {isClosed && <ChevronRight className="size-[12px]" />}
-            </Link>
-          ) : (
-            <span>{getActionLabel(task)}</span>
-          )}
-        </Button>
-      </div>
-    </div>
-  );
-}

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   deriveHeroMeta,
   buildHeroSubtitle,
+  semesterLabel,
 } from "@/components/schedule/schedule-hero";
 import type { SemesterHeaderCourse } from "@/components/schedule/semester-header";
 import type { ThisWeekSlot } from "@/lib/utils/this-week-schedule";
@@ -198,5 +199,18 @@ describe("buildHeroSubtitle", () => {
       todayCount: 2,
     });
     expect(text).toBe("第 5 周 · 单周 · 今天 2 节课");
+  });
+});
+
+// 审计（第 2 批）：学期标签以前写死「本学期 · 2026 春」，12 月看到的还是春季
+describe("semesterLabel", () => {
+  it("names the autumn term from August to January (January belongs to the previous year's autumn term)", () => {
+    expect(semesterLabel(new Date(2026, 11, 7))).toBe("本学期 · 2026 秋");
+    expect(semesterLabel(new Date(2026, 7, 25))).toBe("本学期 · 2026 秋");
+    expect(semesterLabel(new Date(2027, 0, 10))).toBe("本学期 · 2026 秋");
+  });
+  it("names the spring term from February to July", () => {
+    expect(semesterLabel(new Date(2027, 1, 20))).toBe("本学期 · 2027 春");
+    expect(semesterLabel(new Date(2027, 6, 1))).toBe("本学期 · 2027 春");
   });
 });

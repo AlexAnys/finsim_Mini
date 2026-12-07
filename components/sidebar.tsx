@@ -19,7 +19,9 @@ import {
   ShieldAlert,
   Inbox,
   FlaskConical,
+  MessageSquarePlus,
 } from "lucide-react";
+import { openFeedback } from "@/lib/feedback/open";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -44,7 +46,7 @@ const studentNav: NavItem[] = [
   { label: "任务中心", href: "/tasks", icon: ListChecks },
   { label: "我的课程", href: "/courses", icon: BookOpen },
   { label: "我的成绩", href: "/grades", icon: Trophy },
-  { label: "课表管理", href: "/schedule", icon: CalendarDays },
+  { label: "课表", href: "/schedule", icon: CalendarDays },
 ];
 
 const teacherNav: NavItem[] = [
@@ -241,6 +243,17 @@ export function Sidebar({ initialRole, initialName }: SidebarProps = {}) {
         <div className="ml-3">
           <Wordmark size={24} />
         </div>
+        {/* 手机上「反馈」放在顶栏，不再悬浮在页面上挡住按钮（审计 2-4） */}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto gap-1.5 text-ink-3"
+          onClick={openFeedback}
+          title="反馈：报告问题或提建议"
+        >
+          <MessageSquarePlus className="size-4" />
+          反馈
+        </Button>
       </div>
     </>
   );

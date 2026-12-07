@@ -38,6 +38,7 @@ import {
   type RawSubmissionLite,
   type TaskInstanceLite,
 } from "@/lib/utils/grades-transforms";
+import { fetchAllMySubmissions } from "@/lib/utils/my-submissions";
 
 interface DashboardTask extends TaskInstanceLite {
   id: string;
@@ -61,20 +62,19 @@ export default function StudentGradesPage() {
     let cancelled = false;
     async function load() {
       try {
-        // 并行拉两个端点：submissions 主列表 + dashboard summary（用于 task→course 映射）
-        const [subRes, dashRes] = await Promise.all([
-          fetch("/api/submissions?pageSize=100"),
-          fetch("/api/lms/dashboard/summary"),
-        ]);
-        const subJson = await subRes.json();
-        if (!subJson.success) {
+        // 并行拉两个端点：全部 submissions（翻完所有页）+ dashboard summary（用于 task→course 映射）
+        const dashPromise = fetch("/api/lms/dashboard/summary");
+        let rawItems: RawSubmissionLite[];
+        try {
+          rawItems = await fetchAllMySubmissions();
+        } catch (err) {
           if (!cancelled) {
-            setError(subJson.error?.message || "加载失败");
+            setError(err instanceof Error ? err.message : "加载失败");
             setLoading(false);
           }
           return;
         }
-        const rawItems: RawSubmissionLite[] = subJson.data.items || subJson.data || [];
+        const dashRes = await dashPromise;
 
         // dashboard summary 拉失败不阻塞列表 — courseName/Id 退化为 null
         let dashboardTasks: TaskInstanceLite[] = [];

@@ -94,22 +94,25 @@ export function filterReleased(rows: GradeRow[]): GradeRow[] {
   );
 }
 
+/**
+ * 学生端跨任务均分的唯一算法（成绩页、课程页、课程列表、仪表盘共用，服务端 dashboard 也用它）：
+ * 每次已公布提交先折成百分制取整，再求平均取整。没有提交返回 null。
+ */
+export function averagePercent(
+  released: Array<{ score: number | null; maxScore: number | null }>,
+): number | null {
+  if (released.length === 0) return null;
+  const sum = released.reduce((acc, r) => acc + (computePercent(r.score, r.maxScore) ?? 0), 0);
+  return Math.round(sum / released.length);
+}
+
 /** 计算 hero 卡的 3 数（总提交 / 已公布 / 已公布平均分%）。 */
 export function buildHeaderStats(rows: GradeRow[]): GradesHeaderStats {
   const released = filterReleased(rows);
-  const totalCount = rows.length;
-  const releasedCount = released.length;
-  if (releasedCount === 0) {
-    return { totalCount, releasedCount, avgPercent: 0 };
-  }
-  const sum = released.reduce((acc, r) => {
-    const p = computePercent(r.score, r.maxScore);
-    return acc + (p ?? 0);
-  }, 0);
   return {
-    totalCount,
-    releasedCount,
-    avgPercent: Math.round(sum / releasedCount),
+    totalCount: rows.length,
+    releasedCount: released.length,
+    avgPercent: averagePercent(released) ?? 0,
   };
 }
 

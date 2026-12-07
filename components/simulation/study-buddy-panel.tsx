@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -107,10 +108,28 @@ interface StudyBuddyPanelProps {
   taskId: string;
   taskInstanceId: string;
   preview?: boolean;
+  /**
+   * 手机上由页面底栏的「提问」打开（审计 2-3：悬浮钮会挡住底栏）。传了 onOpenChange 就在 md 以下
+   * 不显示悬浮钮，打开后贴在底栏上方；不传则和原来一样自己管。
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function StudyBuddyPanel({ taskId, taskInstanceId, preview = false }: StudyBuddyPanelProps) {
-  const [open, setOpen] = useState(false);
+export function StudyBuddyPanel({
+  taskId,
+  taskInstanceId,
+  preview = false,
+  open: openProp,
+  onOpenChange,
+}: StudyBuddyPanelProps) {
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = openProp ?? innerOpen;
+  const setOpen = (next: boolean) => {
+    setInnerOpen(next);
+    onOpenChange?.(next);
+  };
+  const docked = useMediaQuery("(max-width: 767px)") && !!onOpenChange;
   const [view, setView] = useState<"form" | "history" | "chat">("form");
 
   // Form state
@@ -396,7 +415,8 @@ export function StudyBuddyPanel({ taskId, taskInstanceId, preview = false }: Stu
           }
           setOpen(true);
         }}
-        className="fixed z-50 flex size-14 cursor-move items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-blue-700"
+        aria-label="学习伙伴"
+        className={`fixed z-50 size-14 cursor-move items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-blue-700 ${onOpenChange ? "hidden md:flex" : "flex"}`}
         style={floatingStyle}
       >
         <Bot className="size-6" />
@@ -408,17 +428,17 @@ export function StudyBuddyPanel({ taskId, taskInstanceId, preview = false }: Stu
     <div
       ref={panelRef}
       className="fixed z-50"
-      style={floatingStyle}
-      onMouseDown={(event) =>
-        handleDragStart(event, panelRef.current, { ignoreInteractive: true })
-      }
+      style={docked ? { left: 8, right: 8, bottom: 56 } : floatingStyle}
+      onMouseDown={(event) => {
+        if (!docked) handleDragStart(event, panelRef.current, { ignoreInteractive: true });
+      }}
     >
-      <Card className="w-[340px] shadow-2xl">
+      <Card className={docked ? "max-h-[75vh] overflow-y-auto shadow-2xl" : "w-[340px] shadow-2xl"}>
         <CardHeader className="cursor-move pb-2">
           <div className="flex items-center justify-between">
             <CardTitle className="flex items-center gap-2 text-base">
               <Bot className="size-4" />
-              Study Buddy
+              学习伙伴
             </CardTitle>
             <Button variant="ghost" size="icon" className="size-7" onClick={() => setOpen(false)}>
               <X className="size-4" />
@@ -505,7 +525,7 @@ export function StudyBuddyPanel({ taskId, taskInstanceId, preview = false }: Stu
                 ) : (
                   <>
                     <Send className="size-3" />
-                    发送给 Study Buddy
+                    发送给学习伙伴
                   </>
                 )}
               </Button>

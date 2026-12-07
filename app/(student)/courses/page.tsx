@@ -36,19 +36,15 @@ interface DashboardTask {
   dueAt?: string | null;
 }
 
-interface DashboardSubmission {
-  id: string;
-  status: string;
-  score: number | null;
-  maxScore: number | null;
-  taskInstanceId: string | null;
-  submittedAt: string | null;
-  gradedAt: string | null;
+interface GradeStat {
+  releasedCount: number;
+  avgPercent: number | null;
 }
 
 interface DashboardData {
   tasks: DashboardTask[];
-  recentSubmissions: DashboardSubmission[];
+  // 全部已公布提交的均分（服务端算，与「我的成绩」同一算法；不能用只有 10 条的 recentSubmissions）
+  gradeStats?: { overall: GradeStat; byCourse: Record<string, GradeStat> };
   scheduleSlots: NextLessonSlot[];
 }
 
@@ -97,14 +93,7 @@ export default function StudentCoursesPage() {
   const courseCards = useMemo<CourseCardData[]>(() => {
     if (!courses) return [];
     const tasks = dashboard?.tasks ?? [];
-    const submissions = dashboard?.recentSubmissions ?? [];
     const scheduleSlots = dashboard?.scheduleSlots ?? [];
-
-    const instanceToCourse = new Map<string, string>();
-    for (const t of tasks) {
-      const cid = t.course?.id ?? t.courseId;
-      if (cid) instanceToCourse.set(t.id, cid);
-    }
 
     return courses.map((c) => {
       const courseTasks = tasks.filter(
@@ -123,26 +112,9 @@ export default function StudentCoursesPage() {
           ? Math.round((submittedCount / totalTasks) * 100)
           : 0;
 
-      const courseGradedSubs = submissions.filter(
-        (s) =>
-          s.status === "graded" &&
-          s.score != null &&
-          s.maxScore != null &&
-          s.taskInstanceId != null &&
-          instanceToCourse.get(s.taskInstanceId) === c.id,
-      );
+      const courseStat = dashboard?.gradeStats?.byCourse?.[c.id];
       const avgScore =
-        courseGradedSubs.length > 0
-          ? Math.round(
-              courseGradedSubs.reduce((acc, s) => {
-                const norm =
-                  Number(s.maxScore) > 0
-                    ? (Number(s.score) / Number(s.maxScore)) * 100
-                    : Number(s.score);
-                return acc + norm;
-              }, 0) / courseGradedSubs.length,
-            )
-          : null;
+        courseStat && courseStat.releasedCount > 0 ? courseStat.avgPercent : null;
 
       const classNames: string[] = [];
       if (c.classes && c.classes.length > 0) {
@@ -196,23 +168,9 @@ export default function StudentCoursesPage() {
       );
     }).length;
 
-    const submissions = dashboard?.recentSubmissions ?? [];
-    const gradedSubs = submissions.filter(
-      (s) =>
-        s.status === "graded" && s.score != null && s.maxScore != null,
-    );
-    const overallAvg =
-      gradedSubs.length > 0
-        ? Math.round(
-            gradedSubs.reduce((acc, s) => {
-              const norm =
-                Number(s.maxScore) > 0
-                  ? (Number(s.score) / Number(s.maxScore)) * 100
-                  : Number(s.score);
-              return acc + norm;
-            }, 0) / gradedSubs.length,
-          )
-        : null;
+    const overall = dashboard?.gradeStats?.overall;
+    const releasedCount = overall?.releasedCount ?? 0;
+    const overallAvg = releasedCount > 0 ? overall?.avgPercent ?? null : null;
 
     const totalSubmitted = courseCards.reduce(
       (acc, c) => acc + c.submittedCount,
@@ -239,9 +197,9 @@ export default function StudentCoursesPage() {
         value: overallAvg ?? "—",
         suffix: overallAvg != null ? "分" : "",
         sub:
-          gradedSubs.length > 0
-            ? `基于 ${gradedSubs.length} 次批改`
-            : "暂无批改",
+          releasedCount > 0
+            ? `基于 ${releasedCount} 次已公布成绩`
+            : "暂无已公布成绩",
       },
       {
         label: "已完成任务",

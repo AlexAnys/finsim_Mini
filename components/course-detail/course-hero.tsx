@@ -17,16 +17,16 @@ interface CourseHeroProps {
   teacherName: string | null;
   className: string | null;
   progressPct: number;
-  completedChapters: number;
-  totalChapters: number;
+  completedTasks: number;
+  totalTasks: number;
+  /** 百分制均分，与「我的成绩」同一算法 */
   avgScore: number | null;
   activeTab: CourseDetailTabKey;
   onTabChange: (tab: CourseDetailTabKey) => void;
   taskBadgeCount?: number;
 }
 
-// Unit 13: 隐藏 discussion + resources tab（学生端 "该视图将在后续版本中上线" 占位文案不上线了）。
-// 保留 CourseDetailTabKey type 含全部 keys，避免 page useState 类型 break。
+// 任务 / 成绩 / 公告按这门课筛出（审计 D4）；discussion + resources 没有内容，不显示。
 const TABS: Array<{ key: CourseDetailTabKey; label: string }> = [
   { key: "content", label: "内容" },
   { key: "tasks", label: "任务" },
@@ -41,8 +41,8 @@ export function CourseHero({
   teacherName,
   className,
   progressPct,
-  completedChapters,
-  totalChapters,
+  completedTasks,
+  totalTasks,
   avgScore,
   activeTab,
   onTabChange,
@@ -50,7 +50,7 @@ export function CourseHero({
 }: CourseHeroProps) {
   return (
     <div
-      className="relative -mx-6 -mt-6 overflow-hidden px-6 pt-7 pb-9 text-white md:-mx-6 md:px-10"
+      className="relative -mx-4 -mt-6 overflow-hidden px-4 pt-7 pb-9 text-white md:-mx-6 md:px-10"
       style={{
         background:
           "linear-gradient(135deg, var(--fs-primary) 0%, var(--fs-primary-deep) 100%)",
@@ -103,7 +103,7 @@ export function CourseHero({
             {teacherName && (
               <>
                 <span className="text-white/40">·</span>
-                <span className="text-white/80">{teacherName} 老师</span>
+                <span className="text-white/80">{teacherName}</span>
               </>
             )}
             {className && (
@@ -129,8 +129,8 @@ export function CourseHero({
             <span className="text-lg text-white/60">%</span>
           </div>
           <div className="mt-1 text-[11.5px] text-white/70">
-            {completedChapters} / {totalChapters} 章
-            {avgScore != null && <> · 均分 {avgScore}</>}
+            已完成 {completedTasks} / {totalTasks} 项任务
+            {avgScore != null && <> · 均分 {avgScore}（百分制）</>}
           </div>
           <div className="mt-2.5 h-1 w-[220px] overflow-hidden rounded-sm bg-white/15">
             <div
@@ -147,7 +147,7 @@ export function CourseHero({
       {/* Tab bar */}
       <div
         role="tablist"
-        className="mt-6 flex gap-0.5 overflow-x-auto border-b border-white/10 -mx-6 pl-6 md:-mx-10 md:pl-10"
+        className="mt-6 flex gap-0.5 overflow-x-auto border-b border-white/10 -mx-4 pl-4 md:-mx-10 md:pl-10"
       >
         {TABS.map((t) => {
           const isActive = t.key === activeTab;

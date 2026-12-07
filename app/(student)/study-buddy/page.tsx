@@ -386,7 +386,8 @@ export default function StudyBuddyPage() {
 
   // 留 0.5rem 余量，最终 calc(100vh - 7rem)；mobile 走 stack 流式（无固定高度）
   return (
-    <div className="-mx-6 -my-6 flex flex-col bg-paper lg:h-[calc(100vh-3rem)] lg:flex-row lg:overflow-hidden">
+    // 手机上布局内边距是 16px，破出也只能 -16px，否则整页比屏幕宽（审计 2-7）
+    <div className="-mx-4 -mb-4 -mt-2 flex flex-col bg-paper md:-mx-6 md:-my-6 lg:h-[calc(100vh-3rem)] lg:flex-row lg:overflow-hidden">
       <StudyBuddyList
         posts={posts}
         selectedId={selectedPost?.id ?? null}

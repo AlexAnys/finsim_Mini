@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/prisma";
 import { courseClassFilter, teacherCourseFilter } from "@/lib/services/course.service";
 import { normalizeScore } from "@/lib/services/analytics-v2.service";
 import { LOW_SCORE_PERCENT } from "@/lib/utils/teacher-dashboard-transforms";
+import { averagePercent } from "@/lib/utils/grades-transforms";
 
 // ============================================
 // 教师仪表盘
@@ -255,6 +256,8 @@ export async function getStudentDashboard(studentId: string, classId: string) {
         submittedAt: true,
         gradedAt: true,
         releasedAt: true,
+        // 成绩统计按课程分组，并和成绩页一样不算已归档课程
+        taskInstance: { select: { courseId: true, course: { select: { deletedAt: true } } } },
       },
       orderBy: { submittedAt: "desc" },
     }),
@@ -300,7 +303,9 @@ export async function getStudentDashboard(studentId: string, classId: string) {
 
     let studentStatus: "todo" | "submitted" | "grading" | "graded" | "failed" | "overdue" = "todo";
     if (latestSub) {
-      if (latestSub.status === "graded") studentStatus = "graded";
+      // 老师公布前，学生看到的一律是「已提交、等待公布」，不能一处写已批改、一处写等待公布（审计 4-7）
+      if (latestSub.status === "graded" && latestSub.releasedAt) studentStatus = "graded";
+      else if (latestSub.status === "graded") studentStatus = "submitted";
       else if (latestSub.status === "grading") studentStatus = "grading";
       else if (latestSub.status === "failed") studentStatus = "failed";
       else studentStatus = "submitted";
@@ -325,10 +330,33 @@ export async function getStudentDashboard(studentId: string, classId: string) {
     };
   });
 
+  // 均分要算全部已公布提交，不能只拿最近 10 条（审计 4-9）；口径与成绩页相同（averagePercent）
+  const visible = mySubmissions.filter((s) => !s.taskInstance?.course?.deletedAt);
+  const released = visible.filter((s) => s.status === "graded" && s.releasedAt && s.score != null);
+  const toNumbers = (list: typeof released) =>
+    list.map((s) => ({ score: Number(s.score), maxScore: s.maxScore == null ? null : Number(s.maxScore) }));
+  const byCourse: Record<string, { releasedCount: number; avgPercent: number | null }> = {};
+  for (const courseId of new Set(released.map((s) => s.taskInstance?.courseId).filter((id): id is string => !!id))) {
+    const ofCourse = released.filter((s) => s.taskInstance?.courseId === courseId);
+    byCourse[courseId] = { releasedCount: ofCourse.length, avgPercent: averagePercent(toNumbers(ofCourse)) };
+  }
+  const weekAgo = Date.now() - 8 * 24 * 60 * 60 * 1000;
+
   return {
     courses,
     tasks: taskWithStatus,
-    recentSubmissions: mySubmissions.slice(0, 10).map(s => s.status === "graded" && s.releasedAt ? s : { ...s, score: null, maxScore: null }),
+    recentSubmissions: mySubmissions.slice(0, 10).map((sub) => {
+      const s = { ...sub, taskInstance: undefined }; // 只供上面统计用，不下发
+      return s.status === "graded" && s.releasedAt ? s : { ...s, score: null, maxScore: null };
+    }),
+    gradeStats: {
+      overall: { releasedCount: released.length, avgPercent: averagePercent(toNumbers(released)) },
+      byCourse,
+    },
+    // 本周提交数按学生所在时区数，服务端只给最近 8 天的提交时间
+    weekSubmissions: visible
+      .filter((s) => new Date(s.submittedAt).getTime() >= weekAgo)
+      .map((s) => ({ id: s.id, submittedAt: s.submittedAt })),
     announcements,
     scheduleSlots,
   };
