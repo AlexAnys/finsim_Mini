@@ -65,7 +65,7 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   const partialRow = await teacher.locator("div").filter({ hasText: "对账-半数提交" }).filter({ hasText: /完成度/ }).last().innerText();
   reconcile("4-8 任务列表完成度按人数", [/完成度 (\d+)%/.exec(partialRow)?.[1], /\((\d+\/\d+)\)/.exec(partialRow)?.[1]], ["50", "2/4"]);
 
-  // Task detail and its insights page: the quiz is out of 9
+  // Task detail and its analytics tab (the old insights page now lands there, audit D1): the quiz is out of 9
   await teacher.goto(`/teacher/instances/${quiz.id}`);
   await expect(teacher.getByText(/满分 \d+/).first()).toBeVisible({ timeout: 30_000 });
   reconcile("4-1 任务页头「满分」", Number(/满分 (\d+)/.exec(await teacher.getByText(/满分 \d+/).first().innerText())?.[1]), 9);
@@ -75,9 +75,11 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
   reconcile("1-2 催交提示里还没交的人数", Number(/还有 (\d+) 名学生没交/.exec(toast)?.[1] ?? NaN), 2);
   await teacher.goto(`/teacher/instances/${quiz.id}/insights`);
-  const avgCard = teacher.locator('[data-slot="card"]').filter({ hasText: "均分" }).first();
-  await expect(avgCard).toContainText("/", { timeout: 30_000 });
-  reconcile("4-1 洞察页均分的满分", (await avgCard.innerText()).replace(/\s+/g, " ").match(/([\d.]+) \/ (\d+)/)?.slice(1), ["3.8", "9"]);
+  await expect(teacher).toHaveURL(new RegExp(`/teacher/instances/${quiz.id}\\?tab=analytics$`), { timeout: 30_000 });
+  const avgCard = teacher.locator("#tabpanel-analytics").getByText("均分", { exact: true }).locator("..");
+  await expect(avgCard).toContainText("满分", { timeout: 30_000 });
+  const avgText = (await avgCard.innerText()).replace(/\s+/g, " ");
+  reconcile("4-1 任务数据分析的均分和满分", [/均分 ([\d.]+)/.exec(avgText)?.[1], /满分 (\d+)/.exec(avgText)?.[1]], ["3.8", "9"]);
 
   // Course analytics tab
   await teacher.goto(`/teacher/courses/${pilot.courseId}`);

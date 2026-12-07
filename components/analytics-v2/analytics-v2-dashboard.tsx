@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { InsightsViewSwitch } from "@/components/analytics-v2/insights-view-switch";
 import {
   AlertCircle,
   BarChart3,
@@ -622,7 +623,9 @@ export function AnalyticsV2Dashboard() {
           <BarChart3 className="size-5 text-brand" />
           <h1 className="text-xl font-semibold tracking-normal">数据洞察</h1>
         </div>
-        <div className="flex flex-1 min-w-0 items-center justify-end">
+        <InsightsViewSwitch active="data" />
+        {/* 窄屏筛选另起一行，免得挡住上面的视图切换 */}
+        <div className="flex min-w-0 flex-1 basis-full items-center justify-start sm:justify-end xl:basis-0">
           <InsightsFilterBar
             courses={courses}
             diagnosis={diagnosis}
@@ -643,7 +646,7 @@ export function AnalyticsV2Dashboard() {
         <CenteredState
           icon={Target}
           title={courses.length === 0 ? "暂无可分析课程" : "请选择课程"}
-          description={courses.length === 0 ? "创建课程并发布任务实例后，可在这里查看数据洞察。" : "课程是数据洞察的必选范围。"}
+          description={courses.length === 0 ? "创建课程并发布任务后，可在这里查看数据洞察。" : "课程是数据洞察的必选范围。"}
         />
       ) : error ? (
         <CenteredState icon={AlertCircle} title={error} />
@@ -868,7 +871,7 @@ function buildScopeTags(diagnosis: AnalyticsV2Diagnosis | null): string[] {
     sectionTitle ? `小节：${sectionTitle}` : "小节：全部",
     classTag,
     scope.taskType ? `模式：${TASK_TYPE_LABELS[scope.taskType]}` : "模式：全部",
-    instanceTitle ? `实例：${instanceTitle}` : "实例：全部",
+    instanceTitle ? `任务：${instanceTitle}` : "任务：全部",
     `口径：${SCORE_POLICY_LABELS[scope.scorePolicy]}`,
     `时间：${RANGE_LABELS[scope.range]}`,
   ];

@@ -234,7 +234,7 @@ export default function TeacherDashboardPage() {
         if (weeklyData.submissionCount === nextData.submissionCount) {
           toast.info("本周纳入数据量没有变化，已刷新当前洞察。");
         } else {
-          toast.success("一周洞察已刷新。");
+          toast.success("本周洞察已刷新。");
         }
       }
       setWeeklyData(nextData);

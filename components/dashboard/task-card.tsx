@@ -254,7 +254,7 @@ export function TaskCard({ task, role }: TaskCardProps) {
               </Link>
             </Button>
             <Button variant="ghost" size="xs" asChild className="h-7 text-xs px-2 justify-start">
-              <Link href={`/teacher/instances/${task.id}/insights`}>
+              <Link href={`/teacher/instances/${task.id}?tab=analytics`}>
                 <BarChart3 className="size-3 mr-1" />
                 洞察
               </Link>

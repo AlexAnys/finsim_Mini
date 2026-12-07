@@ -79,7 +79,7 @@ const AI_TOOL_DEFINITIONS_STATIC: AiToolDefinitionStatic[] = [
   },
   {
     key: "insights",
-    label: "任务实例洞察",
+    label: "单个任务洞察",
     category: "教学洞察",
     description: "基于提交反馈生成班级层面的弱点、建议和复盘摘要。",
   },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Loader2,
   Plus,
@@ -96,10 +97,15 @@ export function CourseAnnouncementsPanel({ courseId }: { courseId: string }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">课程公告</h3>
-        <Button variant="outline" size="sm" onClick={() => setShowForm(!showForm)}>
-          <Plus className="size-3 mr-1" />
-          发布公告
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" asChild>
+            <Link href="/teacher/announcements">全部课程的公告</Link>
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setShowForm(!showForm)}>
+            <Plus className="size-3 mr-1" />
+            发布公告
+          </Button>
+        </div>
       </div>
 
       {showForm && (

@@ -24,7 +24,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       { allowClosedWithOwnSubmission: user.role === "student" },
     );
     const instance = await getTaskInstanceById(id);
-    if (!instance) return notFound("任务实例不存在");
+    if (!instance) return notFound("任务不存在");
     return success(user.role === "student" ? studentTaskView(instance) : instance);
   } catch (err) {
     console.error("[task-instance GET] Error:", err);

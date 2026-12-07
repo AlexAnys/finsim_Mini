@@ -32,12 +32,11 @@ describe("course entry and course-scoped task instances", () => {
     expect(src).toContain("<CourseContextSourcesTab");
   });
 
-  it("global task instances page reuses the shared tab component", () => {
-    const src = readFile("app/teacher/instances/page.tsx");
-
-    expect(src).toContain('import { CourseInstancesTab }');
-    expect(src).toContain("<CourseInstancesTab showTitle />");
-    expect(src).not.toContain("useState");
+  it("published tasks live under 任务 › 已发布的任务 and reuse the shared tab component (audit D3)", () => {
+    const tasksPage = readFile("app/teacher/tasks/page.tsx");
+    expect(tasksPage).toContain('import { CourseInstancesTab }');
+    expect(tasksPage).toContain("<CourseInstancesTab />");
+    expect(readFile("app/teacher/instances/page.tsx")).toContain('redirect("/teacher/tasks?tab=published")');
   });
 });
 

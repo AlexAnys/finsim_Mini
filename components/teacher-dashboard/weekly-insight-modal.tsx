@@ -139,7 +139,7 @@ export function WeeklyInsightModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-ink">
             <Sparkles className="size-[16px] text-ochre" aria-hidden />
-            一周洞察
+            本周洞察
           </DialogTitle>
           <DialogDescription className="text-ink-3">
             基于过去 7 天已批改并已公布的提交，结合接下来 7 天课表，生成跨课程 / 班级 / 任务的教学聚合视图。
@@ -223,13 +223,13 @@ export function WeeklyInsightModal({
                     "本周尚无已批改且已公布的提交。"}
                 </p>
                 <p className="mb-3 text-[12.5px] leading-[1.6] text-ink-4">
-                  请先去任务实例公布学生成绩，再回来重新生成一周洞察。
+                  请先在「已发布的任务」里公布学生成绩，再回来重新生成本周洞察。
                 </p>
                 <Link
-                  href="/teacher/instances"
+                  href="/teacher/tasks?tab=published"
                   className="inline-flex items-center gap-1 rounded-md bg-brand px-3 py-1.5 text-[12.5px] font-medium text-white hover:bg-brand-deep"
                 >
-                  去管理任务实例
+                  去已发布的任务
                   <ArrowRight className="size-3.5" aria-hidden />
                 </Link>
               </section>

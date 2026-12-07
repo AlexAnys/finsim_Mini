@@ -120,6 +120,13 @@ describe("buildHistogram", () => {
     expect(b.count).toBe(1);
   });
 
+  it("lists who is in each band (merged insights page, audit D1)", () => {
+    const buckets = buildHistogram([row({ id: "s1", score: 15, maxScore: 20 })]);
+    const b = buckets.find((x) => x.label === "70-80")!;
+    expect(b.students).toEqual([{ submissionId: "s1", name: expect.any(String), score: 15, maxScore: 20 }]);
+    expect(buckets.filter((x) => x.label !== "70-80").every((x) => x.students.length === 0)).toBe(true);
+  });
+
   it("places 90+ correctly at 100", () => {
     const buckets = buildHistogram([
       row({ id: "1", score: 100, maxScore: 100 }),

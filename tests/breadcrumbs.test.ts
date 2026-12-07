@@ -14,7 +14,7 @@ describe("deriveCrumbs", () => {
     const crumbs = deriveCrumbs("/teacher/courses", "teacher");
     expect(crumbs).toEqual([
       { label: "教师", isLast: false },
-      { label: "我的课程", isLast: true },
+      { label: "课程管理", isLast: true },
     ]);
   });
 
@@ -23,7 +23,7 @@ describe("deriveCrumbs", () => {
       "/teacher/courses/a1b2c3d4e5f6",
       "teacher",
     );
-    expect(crumbs.map((c) => c.label)).toEqual(["教师", "我的课程"]);
+    expect(crumbs.map((c) => c.label)).toEqual(["教师", "课程管理"]);
     expect(crumbs[crumbs.length - 1].isLast).toBe(true);
   });
 
@@ -43,17 +43,26 @@ describe("deriveCrumbs", () => {
     expect(crumbs[1]).toEqual({ label: "班级管理", isLast: true });
   });
 
-  it("handles nested paths like /tasks/:id/new → '任务中心 / 新建'", () => {
+  it("handles nested paths like /teacher/tasks/:id/new → '任务 / 新建'", () => {
     const crumbs = deriveCrumbs(
       "/teacher/tasks/abc12345/new",
       "teacher",
     );
     expect(crumbs.map((c) => c.label)).toEqual([
       "教师",
-      "任务中心",
+      "任务",
       "新建",
     ]);
     expect(crumbs[crumbs.length - 1].isLast).toBe(true);
+  });
+
+  it("student pages keep student names (任务中心 / 我的课程)", () => {
+    expect(deriveCrumbs("/tasks", "student").map((c) => c.label)).toEqual(["学生", "任务中心"]);
+    expect(deriveCrumbs("/courses", "student").map((c) => c.label)).toEqual(["学生", "我的课程"]);
+  });
+
+  it("published task pages never say 实例 (D5)", () => {
+    expect(deriveCrumbs("/teacher/instances/a1b2c3d4e5f6", "teacher").map((c) => c.label)).toEqual(["教师", "已发布的任务"]);
   });
 
   it("undefined role defaults to student root", () => {

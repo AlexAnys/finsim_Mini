@@ -38,3 +38,18 @@ describe("placeholder copy in the product", () => {
     expect(fixed, `这些占位文字已经没有了，请从清单删掉：\n${fixed.join("\n")}`).toEqual([]);
   });
 });
+
+// Audit D5: teachers only ever see 「任务」 and 「已发布的任务」; 「实例」 is a database word. Error messages from
+// lib/ reach the screen too, so lib/ is scanned as well. Log lines are for developers and are skipped.
+describe("「实例」 does not reach the screen", () => {
+  it("has no 「实例」 in UI copy or error messages", () => {
+    const found: string[] = [];
+    for (const file of ["app", "components", "lib"].flatMap((dir) => sources(join(ROOT, dir)))) {
+      const lines = withoutComments(readFileSync(file, "utf8"))
+        .split("\n")
+        .filter((line) => line.includes("实例") && !/console\.|logger\./.test(line));
+      found.push(...lines.map((line) => `${relative(ROOT, file)}: ${line.trim()}`));
+    }
+    expect(found, `界面上不再出现「实例」，请改成「任务」或「已发布的任务」：\n${found.join("\n")}`).toEqual([]);
+  });
+});

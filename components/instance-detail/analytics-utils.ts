@@ -13,6 +13,8 @@ export interface HistogramBucket {
   min: number;
   max: number;
   count: number;
+  /** 落在这一档的提交（原「教学洞察」页可点开看每档有谁） */
+  students: Array<{ submissionId: string; name: string; score: number; maxScore: number | null }>;
 }
 
 export interface ScatterPoint {
@@ -87,12 +89,12 @@ export function buildHistogram(
   rows: NormalizedSubmission[]
 ): HistogramBucket[] {
   const buckets: HistogramBucket[] = [
-    { label: "<40", min: 0, max: 40, count: 0 },
-    { label: "40-55", min: 40, max: 55, count: 0 },
-    { label: "55-70", min: 55, max: 70, count: 0 },
-    { label: "70-80", min: 70, max: 80, count: 0 },
-    { label: "80-90", min: 80, max: 90, count: 0 },
-    { label: "90+", min: 90, max: 101, count: 0 },
+    { label: "<40", min: 0, max: 40, count: 0, students: [] },
+    { label: "40-55", min: 40, max: 55, count: 0, students: [] },
+    { label: "55-70", min: 55, max: 70, count: 0, students: [] },
+    { label: "70-80", min: 70, max: 80, count: 0, students: [] },
+    { label: "80-90", min: 80, max: 90, count: 0, students: [] },
+    { label: "90+", min: 90, max: 101, count: 0, students: [] },
   ];
   for (const r of rows) {
     if (r.status !== "graded" || r.score == null) continue;
@@ -100,7 +102,10 @@ export function buildHistogram(
     if (max <= 0) continue;
     const norm = (r.score / max) * 100;
     const idx = buckets.findIndex((b) => norm >= b.min && norm < b.max);
-    if (idx >= 0) buckets[idx].count++;
+    if (idx >= 0) {
+      buckets[idx].count++;
+      buckets[idx].students.push({ submissionId: r.id, name: r.studentName, score: r.score, maxScore: r.maxScore });
+    }
   }
   return buckets;
 }

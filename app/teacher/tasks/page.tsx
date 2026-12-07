@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Loader2,
   AlertCircle,
@@ -36,6 +37,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import { CourseInstancesTab } from "@/components/course/course-instances-tab";
 
 interface Task {
   id: string;
@@ -67,7 +69,8 @@ const taskTypeBadgeColors: Record<string, string> = {
   subjective: "bg-purple-100 text-purple-700",
 };
 
-export default function TeacherTasksPage() {
+// 「我建的任务」：任务本身（题目、评分标准、设置）
+function MyTasks() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -138,16 +141,6 @@ export default function TeacherTasksPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">任务管理</h1>
-        <Button asChild variant="outline">
-          <Link href="/teacher/courses">
-            <Plus className="size-4 mr-2" />
-            前往课程添加任务
-          </Link>
-        </Button>
-      </div>
-
       <Tabs value={filter} onValueChange={setFilter}>
         <TabsList>
           <TabsTrigger value="all">全部</TabsTrigger>
@@ -235,7 +228,7 @@ export default function TeacherTasksPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>确认删除</AlertDialogTitle>
             <AlertDialogDescription>
-              此操作不可恢复。删除任务后，相关的所有任务实例和提交记录也将被删除。
+              此操作不可恢复。已发布到班级的任务不能直接删除，请先在「已发布的任务」里删除。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -257,6 +250,45 @@ export default function TeacherTasksPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+// D3：原来的「任务管理」和「任务实例列表」合成一个入口，分两栏
+export default function TeacherTasksPage() {
+  const router = useRouter();
+  const view = useSearchParams().get("tab") === "published" ? "published" : "mine";
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold">任务</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            「我建的任务」是题目和设置；发布到班级后，在「已发布的任务」里看提交、批改和成绩。
+          </p>
+        </div>
+        <Button asChild variant="outline">
+          <Link href="/teacher/courses">
+            <Plus className="size-4 mr-2" />
+            前往课程添加任务
+          </Link>
+        </Button>
+      </div>
+
+      <Tabs
+        value={view}
+        onValueChange={(next) =>
+          router.replace(next === "published" ? "/teacher/tasks?tab=published" : "/teacher/tasks", { scroll: false })
+        }
+      >
+        <TabsList variant="line">
+          <TabsTrigger value="mine">我建的任务</TabsTrigger>
+          <TabsTrigger value="published">已发布的任务</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {view === "published" ? <CourseInstancesTab /> : <MyTasks />}
     </div>
   );
 }

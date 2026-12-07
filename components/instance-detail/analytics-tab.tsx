@@ -13,15 +13,18 @@ import {
   type ScatterPoint,
 } from "./analytics-utils";
 import type { NormalizedSubmission } from "./submissions-utils";
+import { TaskDimensionInsights } from "./dimension-insights";
 
 export interface AnalyticsTabProps {
   rows: NormalizedSubmission[];
+  /** 有了就在下面接上维度分析（原「教学洞察」页内容，体检 D1） */
+  instanceId?: string;
   /** 任务满分；均分是原始分，旁边要写清满分（体检 4-1） */
   totalPoints?: number | null;
   taskType: "simulation" | "quiz" | "subjective" | string;
 }
 
-export function AnalyticsTab({ rows, taskType, totalPoints }: AnalyticsTabProps) {
+export function AnalyticsTab({ rows, taskType, totalPoints, instanceId }: AnalyticsTabProps) {
   const kpi = useMemo(() => computeKPIs(rows), [rows]);
   const histogram = useMemo(() => buildHistogram(rows), [rows]);
   const scatter = useMemo(() => buildScatter(rows), [rows]);
@@ -93,6 +96,7 @@ export function AnalyticsTab({ rows, taskType, totalPoints }: AnalyticsTabProps)
               </span>
             </header>
             <Histogram buckets={histogram} />
+            <BucketStudents buckets={histogram} />
           </section>
 
           {/* 耗时 vs 得分散点 */}
@@ -109,7 +113,7 @@ export function AnalyticsTab({ rows, taskType, totalPoints }: AnalyticsTabProps)
               </span>
             </header>
             {scatter.length === 0 ? (
-              <EmptyChart label="此任务类型无用时数据（目前仅 quiz 自动记录用时）" />
+              <EmptyChart label="这类任务没有用时数据（目前只有测验记录用时）" />
             ) : (
               <Scatter points={scatter} />
             )}
@@ -129,6 +133,33 @@ export function AnalyticsTab({ rows, taskType, totalPoints }: AnalyticsTabProps)
           )}
         </div>
       )}
+
+      {instanceId && !empty && <TaskDimensionInsights instanceId={instanceId} />}
+    </div>
+  );
+}
+
+// 每档有哪些学生（原「教学洞察」页的分数分布可以点开看）
+function BucketStudents({ buckets }: { buckets: HistogramBucket[] }) {
+  const filled = buckets.filter((b) => b.students.length > 0);
+  if (filled.length === 0) return null;
+  return (
+    <div className="mt-3 space-y-1 border-t border-line pt-3">
+      {filled.map((b) => (
+        <details key={b.label} className="group text-[12px]">
+          <summary className="cursor-pointer list-none text-ink-3 hover:text-ink">
+            <span className="tabular-nums">{b.label} 分</span> · {b.count} 人
+            <span className="ml-1 text-ink-5 group-open:hidden">（点开看名单）</span>
+          </summary>
+          <ul className="mt-1 flex flex-wrap gap-1.5 pl-2">
+            {b.students.map((st) => (
+              <li key={st.submissionId} className="rounded bg-paper-alt px-2 py-0.5 text-ink-3">
+                {st.name} <span className="tabular-nums text-ink-5">{st.score}{st.maxScore ? `/${st.maxScore}` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
     </div>
   );
 }

@@ -14,7 +14,6 @@ import {
   CalendarDays,
   ListChecks,
   Users,
-  Search,
   SlidersHorizontal,
   ShieldAlert,
   Inbox,
@@ -39,6 +38,8 @@ interface NavItem {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
+  /** 其他也算这一项的路径前缀（如已发布任务的详情页） */
+  alsoActiveFor?: string[];
 }
 
 const studentNav: NavItem[] = [
@@ -52,11 +53,12 @@ const studentNav: NavItem[] = [
 const teacherNav: NavItem[] = [
   { label: "仪表盘", href: "/teacher/dashboard", icon: LayoutDashboard },
   { label: "课程管理", href: "/teacher/courses", icon: BookOpen },
+  { label: "任务", href: "/teacher/tasks", icon: ListChecks, alsoActiveFor: ["/teacher/instances"] },
   { label: "数据洞察", href: "/teacher/analytics-v2", icon: BarChart3 },
   { label: "课表管理", href: "/teacher/schedule", icon: CalendarDays },
   { label: "班级管理", href: "/teacher/groups", icon: Users },
-  { label: "AI 助手", href: "/teacher/ai-assistant", icon: Bot },
-  { label: "AI 工作台", href: "/teacher/ai-workbench", icon: SlidersHorizontal },
+  { label: "AI 备课工具", href: "/teacher/ai-assistant", icon: Bot },
+  { label: "AI 用量与设置", href: "/teacher/ai-workbench", icon: SlidersHorizontal },
 ];
 
 const adminExtraNav: NavItem[] = [
@@ -124,25 +126,15 @@ function SidebarContent({
         <Wordmark size={28} />
       </div>
 
-      {/* Search placeholder (⌘K — actual command palette TBD) */}
-      <div className="px-3">
-        <div className="relative flex items-center rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-ink-5">
-          <Search className="mr-2 size-3.5 shrink-0" aria-hidden="true" />
-          <span className="flex-1">搜索...</span>
-          <kbd className="ml-auto rounded bg-paper px-1.5 py-px font-mono text-[10.5px] text-ink-5">
-            ⌘K
-          </kbd>
-        </div>
-      </div>
-
       {/* Navigation */}
-      <nav className="flex-1 px-3 pt-[18px]">
+      <nav className="flex-1 px-3 pt-1">
         <div className="px-2.5 pb-2 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-5">
           {getSectionLabel(role)}
         </div>
         {navItems.map((item) => {
-          const isActive =
-            pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const isActive = [item.href, ...(item.alsoActiveFor ?? [])].some(
+            (href) => pathname === href || pathname.startsWith(`${href}/`),
+          );
           return (
             <Link
               key={item.href}

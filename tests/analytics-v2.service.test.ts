@@ -589,7 +589,7 @@ describe("getAnalyticsV2Diagnosis", () => {
       mode: "local_fallback",
       label: "本地生成/待 AI 增强",
     });
-    expect(result.weeklyInsight.highlights[0]?.detail).toContain("当前范围覆盖 1 个实例");
+    expect(result.weeklyInsight.highlights[0]?.detail).toContain("当前范围覆盖 1 个已发布任务");
     expect(result.weeklyInsight.risks.map((item) => item.title)).toEqual(
       expect.arrayContaining(["存在未完成风险", "存在低掌握风险"]),
     );

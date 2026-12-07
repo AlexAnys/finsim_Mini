@@ -64,7 +64,7 @@ interface CourseInstancesTabProps {
 }
 
 const statusLabels: Record<string, string> = {
-  draft: "草稿",
+  draft: "未发布",
   published: "已发布",
   closed: "已关闭",
   archived: "已归档",
@@ -225,7 +225,7 @@ export function CourseInstancesTab({
     return (
       <div className="flex items-center justify-center py-20">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
-        <span className="ml-2 text-muted-foreground">加载任务实例...</span>
+        <span className="ml-2 text-muted-foreground">加载已发布的任务...</span>
       </div>
     );
   }
@@ -241,12 +241,12 @@ export function CourseInstancesTab({
 
   return (
     <div className="space-y-4">
-      {showTitle && <h1 className="text-2xl font-bold">任务实例</h1>}
+      {showTitle && <h1 className="text-2xl font-bold">已发布的任务</h1>}
 
       <Tabs value={filter} onValueChange={setFilter}>
         <TabsList>
           <TabsTrigger value="all">全部</TabsTrigger>
-          <TabsTrigger value="draft">草稿</TabsTrigger>
+          <TabsTrigger value="draft">未发布</TabsTrigger>
           <TabsTrigger value="published">已发布</TabsTrigger>
           <TabsTrigger value="closed">已关闭</TabsTrigger>
         </TabsList>
@@ -257,7 +257,7 @@ export function CourseInstancesTab({
           <CardContent className="flex flex-col items-center justify-center py-12">
             <FileText className="size-12 text-muted-foreground" />
             <p className="mt-4 text-muted-foreground">
-              {courseId ? "当前课程暂无任务实例" : "暂无任务实例"}
+              {courseId ? "这门课还没有发布任务" : "还没有发布任务"}
             </p>
           </CardContent>
         </Card>
@@ -434,12 +434,12 @@ export function CourseInstancesTab({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirm?.action === "close" ? "关闭任务实例" : "删除任务实例"}
+              {confirm?.action === "close" ? "关闭任务" : "删除已发布的任务"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirm?.action === "close"
                 ? `关闭「${confirm.title}」后，学生无法继续答题，已提交的答卷仍可在「成绩」中回看。`
-                : `删除「${confirm?.title ?? ""}」后无法恢复，且该实例下若有讨论 / 报告等数据将一并清除。确认删除？`}
+                : `删除「${confirm?.title ?? ""}」后无法恢复，且这个任务下若有讨论 / 报告等数据将一并清除。确认删除？`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

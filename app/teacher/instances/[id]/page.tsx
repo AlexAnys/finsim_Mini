@@ -2,7 +2,7 @@
 import { DeletedSubmissions } from "@/components/instance-detail/deleted-submissions";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   Loader2,
   AlertCircle,
@@ -32,6 +32,7 @@ import {
 } from "@/components/instance-detail/instance-header";
 import {
   InstanceTabsNav,
+  INSTANCE_TABS,
   type InstanceTabKey,
 } from "@/components/instance-detail/tabs-nav";
 import { OverviewTab } from "@/components/instance-detail/overview-tab";
@@ -142,7 +143,11 @@ export default function InstanceDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const [tab, setTab] = useState<InstanceTabKey>("overview");
+  // 旧「教学洞察」链接和其他入口用 ?tab=analytics 直接打开对应标签
+  const requestedTab = useSearchParams().get("tab");
+  const [tab, setTab] = useState<InstanceTabKey>(
+    INSTANCE_TABS.includes(requestedTab as InstanceTabKey) ? (requestedTab as InstanceTabKey) : "overview",
+  );
   const [confirmDialog, setConfirmDialog] = useState<
     null | "close" | "delete"
   >(null);
@@ -465,7 +470,7 @@ export default function InstanceDetailPage() {
         return;
       }
       toast.success("已删除");
-      router.push("/teacher/instances");
+      router.push("/teacher/tasks?tab=published");
     } catch {
       toast.error("网络错误，请稍后重试");
     } finally {
@@ -1009,14 +1014,14 @@ export default function InstanceDetailPage() {
             taskId={instance.task.id}
             taskInstanceId={instance.id}
             title="本任务额外上下文"
-            description="上传只服务于本次任务实例的讲义、案例、题目解析或教师说明。学习伙伴会优先引用这些材料，再回退到任务、小节、章节和课程素材。"
+            description="上传只服务于这次发布的任务的讲义、案例、题目解析或教师说明。学习伙伴会优先引用这些材料，再回退到任务、小节、章节和课程素材。"
           />
         )}
 
         {tab === "contexts" && !instance.course && (
           <Card className="border-line bg-surface shadow-fs">
             <CardContent className="py-10 text-center text-sm text-ink-4">
-              当前任务实例未绑定课程，无法挂载教学上下文素材。
+              这个任务未绑定课程，无法挂载教学上下文素材。
             </CardContent>
           </Card>
         )}
@@ -1033,7 +1038,7 @@ export default function InstanceDetailPage() {
         )}
 
         {tab === "analytics" && (
-          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} totalPoints={totalPoints} />
+          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} totalPoints={totalPoints} instanceId={instanceId} />
         )}
       </div>
 
@@ -1043,7 +1048,7 @@ export default function InstanceDetailPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>关闭任务实例</AlertDialogTitle>
+            <AlertDialogTitle>关闭任务</AlertDialogTitle>
             <AlertDialogDescription>
               关闭后学生无法继续答题，已提交的答卷仍可在「成绩」中回看。
             </AlertDialogDescription>
@@ -1074,9 +1079,9 @@ export default function InstanceDetailPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除任务实例</AlertDialogTitle>
+            <AlertDialogTitle>删除已发布的任务</AlertDialogTitle>
             <AlertDialogDescription>
-              删除后无法恢复，且该实例下若有讨论 / 报告等数据将一并清除。确认删除？
+              删除后无法恢复，且这个任务下若有讨论 / 报告等数据将一并清除。确认删除？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

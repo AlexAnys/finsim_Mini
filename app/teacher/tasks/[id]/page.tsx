@@ -739,7 +739,7 @@ export default function TaskDetailPage() {
                     </span>
                   </TooltipTrigger>
                   <TooltipContent side="bottom">
-                    该任务已发布 {task.taskInstances.length} 个实例，请先删除实例再删任务
+                    该任务已发布到 {task.taskInstances.length} 个班级，请先在「已发布的任务」里删除后再删任务
                   </TooltipContent>
                 </Tooltip>
               )}
@@ -1527,18 +1527,18 @@ export default function TaskDetailPage() {
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <CardTitle>已发布的任务实例</CardTitle>
+            <CardTitle>已发布到班级</CardTitle>
             <Button variant="outline" size="sm" asChild>
-              <Link href="/teacher/instances">
+              <Link href="/teacher/tasks?tab=published">
                 <Plus className="size-3 mr-1" />
-                查看全部实例
+                查看全部已发布的任务
               </Link>
             </Button>
           </div>
         </CardHeader>
         <CardContent>
           {task.taskInstances.length === 0 ? (
-            <p className="text-sm text-muted-foreground">暂无已发布的实例</p>
+            <p className="text-sm text-muted-foreground">还没有发布到班级</p>
           ) : (
             <Table>
               <TableHeader>
@@ -1598,7 +1598,7 @@ export default function TaskDetailPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>删除任务模板</AlertDialogTitle>
             <AlertDialogDescription>
-              确认删除「{task.taskName}」？此操作不可恢复。如果任务已发布过实例，将被服务端拒绝。
+              确认删除「{task.taskName}」？此操作不可恢复。已发布到班级的任务需先在「已发布的任务」里删除。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

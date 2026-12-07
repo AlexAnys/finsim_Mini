@@ -121,7 +121,7 @@ export function SnapshotEditSheet({
         toast.error(json.error?.message || "保存失败");
         return;
       }
-      toast.success("实例配置已更新");
+      toast.success("这次发布的设置已更新");
       onSaved();
       onOpenChange(false);
     } catch {
@@ -137,9 +137,9 @@ export function SnapshotEditSheet({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="flex w-full flex-col gap-4 p-0 sm:max-w-[640px]">
           <SheetHeader className="border-b border-line px-6 pb-4">
-            <SheetTitle>编辑实例配置</SheetTitle>
+            <SheetTitle>编辑这次发布的设置</SheetTitle>
             <SheetDescription>
-              修改本实例的 taskSnapshot（仅影响本班级看到的配置；任务模板不变）
+              修改这次发布的设置（只影响这个班级看到的内容，原任务不变）
             </SheetDescription>
           </SheetHeader>
 
@@ -191,7 +191,7 @@ export function SnapshotEditSheet({
       <AlertDialog open={warningOpen} onOpenChange={setWarningOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>本实例已有批改记录</AlertDialogTitle>
+            <AlertDialogTitle>这个任务已有批改记录</AlertDialogTitle>
             <AlertDialogDescription>
               已批改 {gradedCount} 份将不受影响，但学生后续看到的配置会立即更新。
               如需保留旧成绩的同时让新一轮学生从头开始，建议改用「复制为新任务」。

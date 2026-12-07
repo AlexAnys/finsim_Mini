@@ -332,7 +332,7 @@ export default function StudentTaskPage() {
     return (
       <NotFoundState
         title="任务不存在"
-        description={error.message || "你访问的任务实例不存在或已被删除。"}
+        description={error.message || "你访问的任务不存在或已被删除。"}
         primaryAction={{ label: "返回作业列表", href: "/tasks" }}
         secondaryAction={{ label: "查看课程", href: "/courses" }}
         fullPage={false}
