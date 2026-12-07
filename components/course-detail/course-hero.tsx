@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { featureEntries } from "@/lib/features/entries";
+import { FeatureGate } from "@/components/features/feature-gate";
 
 export type CourseDetailTabKey =
   | "content"
@@ -26,13 +28,12 @@ interface CourseHeroProps {
   taskBadgeCount?: number;
 }
 
-// 任务 / 成绩 / 公告按这门课筛出（审计 D4）；discussion + resources 没有内容，不显示。
-const TABS: Array<{ key: CourseDetailTabKey; label: string }> = [
-  { key: "content", label: "内容" },
-  { key: "tasks", label: "任务" },
-  { key: "grades", label: "成绩" },
-  { key: "announcements", label: "公告" },
-];
+// 标签的项、顺序和文字来自功能目录（lib/features/catalog.ts 的 entries，体检 F2）。
+// 任务 / 成绩 / 公告按这门课筛出（审计 D4）；discussion + resources 没有内容，目录里没登记，不显示。
+export const COURSE_TABS = featureEntries("student_course_tab", "student").map((t) => ({
+  ...t,
+  tab: t.tab as CourseDetailTabKey,
+}));
 
 export function CourseHero({
   courseTitle,
@@ -149,34 +150,35 @@ export function CourseHero({
         role="tablist"
         className="mt-6 flex gap-0.5 overflow-x-auto border-b border-white/10 -mx-4 pl-4 md:-mx-10 md:pl-10"
       >
-        {TABS.map((t) => {
-          const isActive = t.key === activeTab;
+        {COURSE_TABS.map((t) => {
+          const isActive = t.tab === activeTab;
           return (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => onTabChange(t.key)}
-              className="relative -mb-px whitespace-nowrap px-4 py-2.5 text-[13px] transition-colors"
-              style={{
-                color: isActive ? "#fff" : "rgba(255,255,255,0.55)",
-                fontWeight: isActive ? 600 : 400,
-                borderBottom: isActive
-                  ? "2px solid var(--fs-accent)"
-                  : "2px solid transparent",
-              }}
-            >
-              {t.label}
-              {t.key === "tasks" && taskBadgeCount != null && taskBadgeCount > 0 && (
-                <span
-                  className="ml-1.5 text-[10px] font-semibold"
-                  style={{ color: "var(--fs-accent)" }}
-                >
-                  {taskBadgeCount}
-                </span>
-              )}
-            </button>
+            <FeatureGate key={t.key} flag={t.flag}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => onTabChange(t.tab)}
+                className="relative -mb-px whitespace-nowrap px-4 py-2.5 text-[13px] transition-colors"
+                style={{
+                  color: isActive ? "#fff" : "rgba(255,255,255,0.55)",
+                  fontWeight: isActive ? 600 : 400,
+                  borderBottom: isActive
+                    ? "2px solid var(--fs-accent)"
+                    : "2px solid transparent",
+                }}
+              >
+                {t.label}
+                {t.tab === "tasks" && taskBadgeCount != null && taskBadgeCount > 0 && (
+                  <span
+                    className="ml-1.5 text-[10px] font-semibold"
+                    style={{ color: "var(--fs-accent)" }}
+                  >
+                    {taskBadgeCount}
+                  </span>
+                )}
+              </button>
+            </FeatureGate>
           );
         })}
       </div>

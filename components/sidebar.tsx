@@ -36,46 +36,32 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import type { UserRole } from "@/lib/types";
+import type { CatalogKey } from "@/lib/features/catalog";
+import { featureEntries } from "@/lib/features/entries";
+import { FeatureGate } from "@/components/features/feature-gate";
 
-interface NavItem {
-  label: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  /** 其他也算这一项的路径前缀（如已发布任务的详情页） */
-  alsoActiveFor?: string[];
-}
+type Icon = React.ComponentType<{ className?: string }>;
 
-const studentNav: NavItem[] = [
-  { label: "仪表盘", href: "/dashboard", icon: LayoutDashboard },
-  { label: "任务中心", href: "/tasks", icon: ListChecks },
-  { label: "我的课程", href: "/courses", icon: BookOpen },
-  { label: "我的成绩", href: "/grades", icon: Trophy },
-  { label: "课表", href: "/schedule", icon: CalendarDays },
-];
-
-const teacherNav: NavItem[] = [
-  { label: "仪表盘", href: "/teacher/dashboard", icon: LayoutDashboard },
-  { label: "课程管理", href: "/teacher/courses", icon: BookOpen },
-  { label: "任务", href: "/teacher/tasks", icon: ListChecks, alsoActiveFor: ["/teacher/instances"] },
-  { label: "数据洞察", href: "/teacher/analytics-v2", icon: BarChart3 },
-  { label: "课表管理", href: "/teacher/schedule", icon: CalendarDays },
-  { label: "班级管理", href: "/teacher/groups", icon: Users },
-  { label: "AI 备课工具", href: "/teacher/ai-assistant", icon: Bot },
-  { label: "AI 用量与设置", href: "/teacher/ai-workbench", icon: SlidersHorizontal },
-];
-
-const adminExtraNav: NavItem[] = [
-  { label: "审计中心", href: "/admin/audit", icon: ShieldAlert },
-  { label: "反馈收件箱", href: "/admin/feedback", icon: Inbox },
-  { label: "试做功能", href: "/admin/features", icon: FlaskConical },
-  { label: "功能使用", href: "/admin/usage", icon: ChartPie },
-];
-
-function getNavItems(role: UserRole | undefined): NavItem[] {
-  if (role === "admin") return [...teacherNav, ...adminExtraNav];
-  if (role === "teacher") return teacherNav;
-  return studentNav;
-}
+// 侧边栏的项、顺序和文字来自功能目录（lib/features/catalog.ts 的 entries）；这里只配图标
+const NAV_ICONS: Partial<Record<CatalogKey, Icon>> = {
+  teacher_dashboard: LayoutDashboard,
+  student_dashboard: LayoutDashboard,
+  teacher_courses: BookOpen,
+  student_courses: BookOpen,
+  teacher_tasks: ListChecks,
+  student_tasks: ListChecks,
+  analytics_insights: BarChart3,
+  teacher_schedule: CalendarDays,
+  student_schedule: CalendarDays,
+  groups: Users,
+  ai_prep_tools: Bot,
+  ai_workbench: SlidersHorizontal,
+  student_grades: Trophy,
+  admin_audit: ShieldAlert,
+  admin_feedback: Inbox,
+  admin_features: FlaskConical,
+  admin_usage: ChartPie,
+};
 
 function getRoleLabel(role: UserRole | undefined): string {
   switch (role) {
@@ -117,7 +103,7 @@ function SidebarContent({
     | undefined;
   const role = (user?.role as UserRole | undefined) ?? initialRole;
   const displayName = user?.name ?? initialName ?? undefined;
-  const navItems = getNavItems(role);
+  const navItems = featureEntries("sidebar", role).filter((e) => e.href);
 
   const handleSignOut = () => {
     signOut({ callbackUrl: "/login" });
@@ -136,35 +122,38 @@ function SidebarContent({
           {getSectionLabel(role)}
         </div>
         {navItems.map((item) => {
-          const isActive = [item.href, ...(item.alsoActiveFor ?? [])].some(
-            (href) => pathname === href || pathname.startsWith(`${href}/`),
+          const href = item.href!;
+          const isActive = [href, ...item.alsoActiveFor].some(
+            (h) => pathname === h || pathname.startsWith(`${h}/`),
           );
+          const ItemIcon = NAV_ICONS[item.key] ?? LayoutDashboard;
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onNavigate}
-              className={cn(
-                "relative mb-0.5 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
-                isActive
-                  ? "bg-brand-soft text-brand font-semibold"
-                  : "text-ink-3 hover:bg-paper hover:text-ink-2"
-              )}
-            >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute -left-3 top-1.5 bottom-1.5 w-[3px] rounded-sm bg-brand"
-                />
-              )}
-              <item.icon
+            <FeatureGate key={item.key} flag={item.flag}>
+              <Link
+                href={href}
+                onClick={onNavigate}
                 className={cn(
-                  "size-[15px] shrink-0",
-                  isActive ? "text-brand" : "text-ink-4"
+                  "relative mb-0.5 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
+                  isActive
+                    ? "bg-brand-soft text-brand font-semibold"
+                    : "text-ink-3 hover:bg-paper hover:text-ink-2"
                 )}
-              />
-              {item.label}
-            </Link>
+              >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-3 top-1.5 bottom-1.5 w-[3px] rounded-sm bg-brand"
+                  />
+                )}
+                <ItemIcon
+                  className={cn(
+                    "size-[15px] shrink-0",
+                    isActive ? "text-brand" : "text-ink-4"
+                  )}
+                />
+                {item.label}
+              </Link>
+            </FeatureGate>
           );
         })}
       </nav>

@@ -22,11 +22,20 @@
 3. key 上线后不改名。真要改，旧记录会出现在「目录外的旧记录」里。
 4. 试做功能（`lib/features/registry.ts`）在目录里标 `tier: "experiment"`、`flag: key`，两边 key 相同，见 [feature-flags.md](feature-flags.md)。
 
+## 入口由目录生成（F2）
+
+侧边栏、顶栏 AI 按钮、老师课程页标签、学生课程页标签的项、顺序和文字都来自目录里功能的 `entries`（`place`、`label`、`order`，课程标签另写 `tab`）。`lib/features/entries.ts` 的 `featureEntries(place, role)` 按角色排出来；页面只配图标（侧边栏 `NAV_ICONS`）和标签内容。
+
+- 加入口：在功能上加一条 `entries`；侧边栏和顶栏指向功能的第一个 `routes`。课程标签还要在页面里加对应内容（`tests/feature-entries.test.ts` 会检查）。
+- 下线入口：删掉那条 `entries`，功能和使用记录不受影响。
+- 带试做开关（`flag`）的功能：入口经过 `components/features/feature-gate.tsx`，开关对这个人没打开就不显示（还没取到开关状态时也先不显示，免得闪一下）。
+- `tests/feature-entries.test.ts` 锁住每个角色现在看到的入口，改目录时它会提醒。
+
 ## 怎么看使用数据
 
 - 管理员登录后点侧边栏「功能使用」（`/admin/usage`）：按 7/14/30/90 天看每个功能的使用人数（分学生、老师、管理员）、打开次数、主要动作、反馈条数、最近一次，「谁用过」展开到人；下面是 AI 按用途的调用、失败、人数和估算费用。
 - 接口：`GET /api/admin/usage?days=14`（管理员，不含姓名）、`GET /api/admin/usage/<key>?days=14`（管理员，到人）。
-- 服务器上（给功能评审的 Agent）：`python3 /opt/finsim/current/scripts/ops/usage-report.py /opt/finsim production 14` 打印 Markdown 汇总（只有人数和次数，没有姓名、邮箱、id）；`--json` 打印原始数据。它用本机 CRON_TOKEN 调 `/api/cron/usage-report`。仓库公开，Actions 日志所有人可见，要在 workflow 里打印前先征得产品负责人同意。
+- 服务器上（给功能评审的 Agent）：`python3 /opt/finsim/current/scripts/ops/usage-report.py /opt/finsim production 14` 打印 Markdown 汇总（只有人数和次数，没有姓名、邮箱、id）；`--json` 打印原始数据。它用本机 CRON_TOKEN 调 `/api/cron/usage-report`。仓库公开，Actions 日志所有人可见：不要明文打印，评审取数由专门的 workflow 加密后再进日志。
 
 ## 口径提醒
 

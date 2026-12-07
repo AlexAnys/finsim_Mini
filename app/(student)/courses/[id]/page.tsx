@@ -7,6 +7,7 @@ import { Loader2, AlertCircle, BookOpen, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   CourseHero,
+  COURSE_TABS,
   type CourseDetailTabKey,
 } from "@/components/course-detail/course-hero";
 import {
@@ -61,13 +62,10 @@ interface DashboardSummary {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-const TAB_KEYS: CourseDetailTabKey[] = ["content", "tasks", "grades", "announcements"];
-// 功能目录：「内容」按地址自动记，其余标签各算一个功能
-const TAB_FEATURE: Partial<Record<CourseDetailTabKey, CatalogKey>> = {
-  tasks: "student_course_tasks",
-  grades: "student_course_grades",
-  announcements: "student_course_announcements",
-};
+// 标签来自功能目录（COURSE_TABS）。「内容」有自己的地址，打开页面时自动记；其余标签打开时各记一次
+const TAB_KEYS: CourseDetailTabKey[] = COURSE_TABS.map((t) => t.tab);
+const tabFeature = (tab: CourseDetailTabKey): CatalogKey | false =>
+  COURSE_TABS.find((t) => t.tab === tab && t.inPage)?.key ?? false;
 
 export default function StudentCourseDetailPage() {
   const params = useParams();
@@ -82,7 +80,7 @@ export default function StudentCourseDetailPage() {
   const [activeTab, setActiveTab] = useState<CourseDetailTabKey>(
     requestedTab && TAB_KEYS.includes(requestedTab) ? requestedTab : "content",
   );
-  useFeatureOpen(TAB_FEATURE[activeTab] ?? false);
+  useFeatureOpen(tabFeature(activeTab));
   const [gradeRows, setGradeRows] = useState<GradeRow[]>([]);
   const [gradesError, setGradesError] = useState<string | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);

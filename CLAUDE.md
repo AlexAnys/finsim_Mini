@@ -91,7 +91,7 @@ Configured via env vars. Default provider + per-feature overrides:
 
 ### Feature Catalog
 
-每个页面/功能登记在 `lib/features/catalog.ts`（新页面不登记 `tests/feature-catalog.test.ts` 会失败）；打开页面自动记使用，只记谁、何时、哪个功能，不记内容，只有管理员在 `/admin/usage` 看。详见 `agent_docs/feature-catalog.md`。
+每个页面/功能登记在 `lib/features/catalog.ts`（新页面不登记 `tests/feature-catalog.test.ts` 会失败）；打开页面自动记使用，只记谁、何时、哪个功能，不记内容，只有管理员在 `/admin/usage` 看。侧边栏、顶栏 AI 按钮、课程页标签由目录的 `entries` 生成，不要在组件里写死入口。详见 `agent_docs/feature-catalog.md`。
 
 ### Score Metrics
 

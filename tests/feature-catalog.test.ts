@@ -12,6 +12,7 @@ import {
   resolveFeatureByPath,
 } from "@/lib/features/catalog";
 import { FEATURES as FLAGS, isServerAction } from "@/lib/features/registry";
+import { featureEntries } from "@/lib/features/entries";
 
 /**
  * 功能目录必须和代码对得上：
@@ -175,6 +176,10 @@ describe("目录和代码对得上", () => {
       }
       for (const m of src.matchAll(/data-usage="([a-z_]+):/g)) marked.add(m[1]);
       for (const m of src.matchAll(/recordUsage\(\{\s*feature:\s*"([a-z_]+)"/g)) marked.add(m[1]);
+    }
+    // 学生课程页按目录里的标签记（tabFeature，体检 F2）：没有自己地址的标签都算有记录点
+    if (read(join(ROOT, "app/(student)/courses/[id]/page.tsx")).includes("useFeatureOpen(tabFeature(activeTab))")) {
+      for (const t of featureEntries("student_course_tab", "student")) if (t.inPage) marked.add(t.key);
     }
     const unmarked = FEATURE_CATALOG.filter((f) => !f.routes?.length && !f.flag && !marked.has(f.key)).map((f) => f.key);
     expect(unmarked).toEqual([]);

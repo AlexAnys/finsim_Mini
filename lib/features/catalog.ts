@@ -6,6 +6,8 @@
  *   只记谁在什么时候用了哪个功能，不记作答、对话等内容。
  * - 新增页面或功能必须在这里登记：tests/feature-catalog.test.ts 会检查每个页面都有归属、
  *   代码里用到的 key 都登记过、登记成页面内的功能确实有记录点。
+ * - 入口也从这里生成：侧边栏、课程页标签、顶栏 AI 按钮按 entries 排出来（lib/features/entries.ts），
+ *   带试做开关（flag）的功能，开关对这个人没打开就不显示入口。
  * - key 一旦上线不再改名（UsageEvent.feature 用它）；试做功能的 key 与 registry.ts 相同。
  * 说明见 agent_docs/feature-catalog.md。
  */
@@ -16,6 +18,21 @@ export type CatalogRole = "student" | "teacher" | "admin";
 /** core 核心（下线要产品负责人审批）；standard 普通（下线前告诉他）；experiment 试做（到期没人用就关） */
 export type FeatureTier = "core" | "standard" | "experiment";
 export type FeatureArea = "teacher" | "student" | "shared" | "admin";
+
+/** 入口位置：侧边栏、顶栏 AI 按钮、老师课程页标签、学生课程页标签 */
+export type EntryPlace = "sidebar" | "topbar" | "teacher_course_tab" | "student_course_tab";
+
+export interface FeatureEntry {
+  place: EntryPlace;
+  /** 入口上的字（可以比功能名短） */
+  label: string;
+  /** 同一位置里从小到大排 */
+  order: number;
+  /** 课程页标签的值（?tab= 用它）；侧边栏和顶栏用功能的第一个地址 */
+  tab?: string;
+  /** 侧边栏：这些地址下也高亮这一项 */
+  alsoActiveFor?: readonly string[];
+}
 
 export interface CatalogFeature {
   /** 稳定 id，小写加下划线 */
@@ -39,8 +56,10 @@ export interface CatalogFeature {
   serverActions?: readonly string[];
   /** 这个功能会调用的 AI 用途（AiRun.feature），评审时对照 AI 费用 */
   ai?: readonly AIFeature[];
-  /** 试做功能开关（lib/features/registry.ts），使用记录由功能自己按登记的动作写 */
+  /** 试做功能开关（lib/features/registry.ts），使用记录由功能自己按登记的动作写；开关没打开时入口不显示 */
   flag?: string;
+  /** 这个功能在哪些地方有入口 */
+  entries?: readonly FeatureEntry[];
 }
 
 const T = ["teacher", "admin"] as const;
@@ -52,7 +71,8 @@ export const CATALOG = [
   // ---------- 老师 ----------
   { key: "teacher_dashboard", name: "老师仪表盘", area: "teacher", tier: "core", roles: T,
     summary: "今天要做的事：待批改、待公布、近期任务和本周提交。",
-    usedWhen: "打开仪表盘。", routes: ["/teacher/dashboard"] },
+    usedWhen: "打开仪表盘。", routes: ["/teacher/dashboard"],
+    entries: [{ place: "sidebar", label: "仪表盘", order: 10 }] },
   { key: "review_release", name: "需审核与一键公布", area: "teacher", tier: "core", roles: T,
     summary: "仪表盘「需审核」里按任务列出已批改未公布的成绩，确认份数后一起公布。",
     usedWhen: "打开需审核清单并公布过成绩。", hostPages: ["/teacher/dashboard"],
@@ -62,10 +82,12 @@ export const CATALOG = [
     usedWhen: "打开本周洞察。", hostPages: ["/teacher/dashboard"], ai: ["weeklyInsight"] },
   { key: "teacher_courses", name: "课程管理", area: "teacher", tier: "core", roles: T,
     summary: "老师的课程列表，新建和进入课程。",
-    usedWhen: "打开课程列表。", routes: ["/teacher/courses"] },
+    usedWhen: "打开课程列表。", routes: ["/teacher/courses"],
+    entries: [{ place: "sidebar", label: "课程管理", order: 20 }] },
   { key: "course_structure", name: "课程结构编辑", area: "teacher", tier: "core", roles: T,
     summary: "课程的章节、小节和任务安排。",
-    usedWhen: "打开一门课程。", routes: ["/teacher/courses/[id]"] },
+    usedWhen: "打开一门课程。", routes: ["/teacher/courses/[id]"],
+    entries: [{ place: "teacher_course_tab", label: "课程结构", order: 10, tab: "structure" }] },
   { key: "task_wizard", name: "新建任务", area: "teacher", tier: "core", roles: T,
     summary: "在课程里按步骤创建测验、主观题或模拟对话任务。",
     usedWhen: "打开新建任务。", hostPages: ["/teacher/courses/[id]"] },
@@ -79,22 +101,28 @@ export const CATALOG = [
     hostPages: ["/teacher/courses/[id]"], ai: ["taskDraft", "quizDraft", "subjectiveDraft"] },
   { key: "course_published_tasks", name: "课程里的已发布任务", area: "teacher", tier: "standard", roles: T,
     summary: "课程详情里的「已发布的任务」标签。",
-    usedWhen: "打开这个标签。", hostPages: ["/teacher/courses/[id]"] },
+    usedWhen: "打开这个标签。", hostPages: ["/teacher/courses/[id]"],
+    entries: [{ place: "teacher_course_tab", label: "已发布的任务", order: 20, tab: "instances" }] },
   { key: "course_context", name: "教学上下文", area: "teacher", tier: "standard", roles: T,
     summary: "上传课程资料、导入大纲，供 AI 出题和答疑参考。",
-    usedWhen: "打开教学上下文标签。", hostPages: ["/teacher/courses/[id]"], ai: ["importParse"] },
+    usedWhen: "打开教学上下文标签。", hostPages: ["/teacher/courses/[id]"], ai: ["importParse"],
+    entries: [{ place: "teacher_course_tab", label: "教学上下文", order: 30, tab: "contexts" }] },
   { key: "course_buddy_questions", name: "课程里的学习伙伴提问", area: "teacher", tier: "standard", roles: T,
     summary: "这门课学生问学习伙伴的问题和 AI 归纳。",
-    usedWhen: "打开这个标签。", hostPages: ["/teacher/courses/[id]"], ai: ["studyBuddySummary"] },
+    usedWhen: "打开这个标签。", hostPages: ["/teacher/courses/[id]"], ai: ["studyBuddySummary"],
+    entries: [{ place: "teacher_course_tab", label: "学习伙伴提问", order: 40, tab: "studybuddy" }] },
   { key: "course_analytics", name: "课程数据分析", area: "teacher", tier: "standard", roles: T,
     summary: "课程详情里的「数据分析」标签。",
-    usedWhen: "打开这个标签。", hostPages: ["/teacher/courses/[id]"] },
+    usedWhen: "打开这个标签。", hostPages: ["/teacher/courses/[id]"],
+    entries: [{ place: "teacher_course_tab", label: "数据分析", order: 50, tab: "analytics" }] },
   { key: "announcements", name: "公告管理", area: "teacher", tier: "standard", roles: T,
     summary: "发布和管理课程公告。",
-    usedWhen: "打开公告管理。", routes: ["/teacher/announcements"], hostPages: ["/teacher/courses/[id]"] },
+    usedWhen: "打开公告管理。", routes: ["/teacher/announcements"], hostPages: ["/teacher/courses/[id]"],
+    entries: [{ place: "teacher_course_tab", label: "公告管理", order: 60, tab: "announcements" }] },
   { key: "teacher_tasks", name: "任务", area: "teacher", tier: "core", roles: T,
     summary: "我建的任务和已发布的任务，能跨课程看。",
-    usedWhen: "打开任务页。", routes: ["/teacher/tasks"] },
+    usedWhen: "打开任务页。", routes: ["/teacher/tasks"],
+    entries: [{ place: "sidebar", label: "任务", order: 30, alsoActiveFor: ["/teacher/instances"] }] },
   { key: "task_editor", name: "任务编辑", area: "teacher", tier: "core", roles: T,
     summary: "查看和修改一个任务的题目、评分标准和设置。",
     usedWhen: "打开一个任务。", routes: ["/teacher/tasks/[id]"] },
@@ -122,31 +150,38 @@ export const CATALOG = [
     usedWhen: "打开预览。", routes: ["/sim/[id]", "/tasks/[id]"] },
   { key: "analytics_insights", name: "数据洞察", area: "teacher", tier: "core", roles: T,
     summary: "整门课的成绩、风险学生和 AI 教学建议。",
-    usedWhen: "打开数据洞察。", routes: ["/teacher/analytics-v2"], ai: ["insights"] },
+    usedWhen: "打开数据洞察。", routes: ["/teacher/analytics-v2"], ai: ["insights"],
+    entries: [{ place: "sidebar", label: "数据洞察", order: 40 }] },
   { key: "student_questions", name: "学生提问", area: "teacher", tier: "standard", roles: T,
     summary: "数据洞察里的「学生提问」，看所有课程学生问学习伙伴的问题。",
     usedWhen: "打开学生提问。", hostPages: ["/teacher/analytics-v2"] },
   { key: "teacher_schedule", name: "课表管理", area: "teacher", tier: "standard", roles: T,
     summary: "老师的上课时间和任务截止日历。",
-    usedWhen: "打开课表管理。", routes: ["/teacher/schedule"] },
+    usedWhen: "打开课表管理。", routes: ["/teacher/schedule"],
+    entries: [{ place: "sidebar", label: "课表管理", order: 50 }] },
   { key: "groups", name: "班级管理", area: "teacher", tier: "core", roles: T,
     summary: "班级、分组和学生名单导入。",
-    usedWhen: "打开班级管理。", routes: ["/teacher/groups"] },
+    usedWhen: "打开班级管理。", routes: ["/teacher/groups"],
+    entries: [{ place: "sidebar", label: "班级管理", order: 60 }] },
   { key: "ai_prep_tools", name: "AI 备课工具", area: "teacher", tier: "standard", roles: T,
     summary: "教案润色、思政挖掘、试题分析、试卷批阅四个 AI 工具。",
     usedWhen: "打开并生成过结果（AI 用途里能看到每个工具用了几次）。", routes: ["/teacher/ai-assistant"],
-    ai: ["lessonPolish", "ideologyMining", "questionAnalysis", "examCheck"] },
+    ai: ["lessonPolish", "ideologyMining", "questionAnalysis", "examCheck"],
+    entries: [{ place: "sidebar", label: "AI 备课工具", order: 70 }, { place: "topbar", label: "AI 备课工具", order: 10 }] },
   { key: "ai_workbench", name: "AI 用量与设置", area: "teacher", tier: "standard", roles: T,
     summary: "看 AI 用量，调整各个 AI 用途的模型设置。",
-    usedWhen: "打开这个页面。", routes: ["/teacher/ai-workbench"] },
+    usedWhen: "打开这个页面。", routes: ["/teacher/ai-workbench"],
+    entries: [{ place: "sidebar", label: "AI 用量与设置", order: 80 }] },
 
   // ---------- 学生 ----------
   { key: "student_dashboard", name: "学生仪表盘", area: "student", tier: "core", roles: S,
     summary: "待完成任务、最近成绩和公告。",
-    usedWhen: "打开仪表盘。", routes: ["/dashboard"] },
+    usedWhen: "打开仪表盘。", routes: ["/dashboard"],
+    entries: [{ place: "sidebar", label: "仪表盘", order: 10 }] },
   { key: "student_tasks", name: "任务中心", area: "student", tier: "core", roles: S,
     summary: "学生所有课程的任务列表。",
-    usedWhen: "打开任务中心。", routes: ["/tasks"] },
+    usedWhen: "打开任务中心。", routes: ["/tasks"],
+    entries: [{ place: "sidebar", label: "任务中心", order: 20 }] },
   { key: "simulation", name: "模拟对话", area: "student", tier: "core", roles: S,
     summary: "和 AI 客户对话完成任务，交卷后 AI 评分。",
     usedWhen: "打开并交卷（交卷由服务端在保存成功后记录）。", routes: ["/sim/[id]"], actions: { submit: "交卷" }, serverActions: ["submit"], ai: ["simulation"] },
@@ -158,28 +193,36 @@ export const CATALOG = [
     usedWhen: "打开并提交（提交由服务端在保存成功后记录）。", hostPages: ["/tasks/[id]"], actions: { submit: "提交" }, serverActions: ["submit"] },
   { key: "student_courses", name: "我的课程", area: "student", tier: "core", roles: S,
     summary: "学生的课程列表。",
-    usedWhen: "打开我的课程。", routes: ["/courses"] },
+    usedWhen: "打开我的课程。", routes: ["/courses"],
+    entries: [{ place: "sidebar", label: "我的课程", order: 30 }] },
   { key: "student_course_content", name: "课程内容", area: "student", tier: "core", roles: S,
     summary: "一门课的章节和任务安排，「继续上次」。",
-    usedWhen: "打开一门课程。", routes: ["/courses/[id]"] },
+    usedWhen: "打开一门课程。", routes: ["/courses/[id]"],
+    entries: [{ place: "student_course_tab", label: "内容", order: 10, tab: "content" }] },
   { key: "student_course_tasks", name: "课程里的任务", area: "student", tier: "standard", roles: S,
     summary: "课程页「任务」标签：这门课的全部任务。",
-    usedWhen: "打开这个标签。", hostPages: ["/courses/[id]"] },
+    usedWhen: "打开这个标签。", hostPages: ["/courses/[id]"],
+    entries: [{ place: "student_course_tab", label: "任务", order: 20, tab: "tasks" }] },
   { key: "student_course_grades", name: "课程里的成绩", area: "student", tier: "standard", roles: S,
     summary: "课程页「成绩」标签：这门课的成绩。",
-    usedWhen: "打开这个标签。", hostPages: ["/courses/[id]"] },
+    usedWhen: "打开这个标签。", hostPages: ["/courses/[id]"],
+    entries: [{ place: "student_course_tab", label: "成绩", order: 30, tab: "grades" }] },
   { key: "student_course_announcements", name: "课程公告", area: "student", tier: "standard", roles: S,
     summary: "课程页「公告」标签。",
-    usedWhen: "打开这个标签。", hostPages: ["/courses/[id]"] },
+    usedWhen: "打开这个标签。", hostPages: ["/courses/[id]"],
+    entries: [{ place: "student_course_tab", label: "公告", order: 40, tab: "announcements" }] },
   { key: "student_grades", name: "我的成绩", area: "student", tier: "core", roles: S,
     summary: "已公布的成绩和评语。",
-    usedWhen: "打开我的成绩。", routes: ["/grades"] },
+    usedWhen: "打开我的成绩。", routes: ["/grades"],
+    entries: [{ place: "sidebar", label: "我的成绩", order: 40 }] },
   { key: "student_schedule", name: "课表", area: "student", tier: "standard", roles: S,
     summary: "学生的上课时间和任务截止日历。",
-    usedWhen: "打开课表。", routes: ["/schedule"] },
+    usedWhen: "打开课表。", routes: ["/schedule"],
+    entries: [{ place: "sidebar", label: "课表", order: 50 }] },
   { key: "study_buddy", name: "学习伙伴", area: "student", tier: "standard", roles: S,
     summary: "学生向 AI 学习伙伴提问，也能在模拟对话旁边打开。",
-    usedWhen: "打开学习伙伴。", routes: ["/study-buddy"], hostPages: ["/sim/[id]"], ai: ["studyBuddyReply"] },
+    usedWhen: "打开学习伙伴。", routes: ["/study-buddy"], hostPages: ["/sim/[id]"], ai: ["studyBuddyReply"],
+    entries: [{ place: "topbar", label: "学习伙伴", order: 10 }] },
   { key: "student_card", name: "学生作答卡（消费优化卡）", area: "student", tier: "experiment", roles: ALL,
     summary: "模拟对话右侧可填写的卡片，老师批改时看到完整对话和卡片。",
     usedWhen: "见试做功能页「完整用一次」。", hostPages: ["/sim/[id]"], flag: "student_card" },
@@ -198,16 +241,20 @@ export const CATALOG = [
   // ---------- 管理员 ----------
   { key: "admin_audit", name: "审计中心", area: "admin", tier: "standard", roles: A,
     summary: "登录、改分、权限等操作记录。",
-    usedWhen: "打开审计中心。", routes: ["/admin/audit"] },
+    usedWhen: "打开审计中心。", routes: ["/admin/audit"],
+    entries: [{ place: "sidebar", label: "审计中心", order: 110 }] },
   { key: "admin_feedback", name: "反馈收件箱", area: "admin", tier: "standard", roles: A,
     summary: "所有人提交的反馈。",
-    usedWhen: "打开反馈收件箱。", routes: ["/admin/feedback"] },
+    usedWhen: "打开反馈收件箱。", routes: ["/admin/feedback"],
+    entries: [{ place: "sidebar", label: "反馈收件箱", order: 120 }] },
   { key: "admin_features", name: "试做功能", area: "admin", tier: "standard", roles: A,
     summary: "试做功能先开给谁、紧急停用。",
-    usedWhen: "打开试做功能页。", routes: ["/admin/features"] },
+    usedWhen: "打开试做功能页。", routes: ["/admin/features"],
+    entries: [{ place: "sidebar", label: "试做功能", order: 130 }] },
   { key: "admin_usage", name: "功能使用", area: "admin", tier: "standard", roles: A,
     summary: "每个功能有多少人用、谁用过、AI 费用和反馈。",
-    usedWhen: "打开功能使用页。", routes: ["/admin/usage"] },
+    usedWhen: "打开功能使用页。", routes: ["/admin/usage"],
+    entries: [{ place: "sidebar", label: "功能使用", order: 140 }] },
 ] as const satisfies readonly CatalogFeature[];
 
 export type CatalogKey = (typeof CATALOG)[number]["key"];

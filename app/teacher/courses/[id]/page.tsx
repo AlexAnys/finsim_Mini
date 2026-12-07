@@ -71,6 +71,8 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FeatureOpen } from "@/lib/usage/track-client";
+import { featureEntries } from "@/lib/features/entries";
+import { FeatureGate } from "@/components/features/feature-gate";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CourseAnalyticsTab } from "@/components/course/course-analytics-tab";
 import { CourseAnnouncementsPanel } from "@/components/course/course-announcements-panel";
@@ -219,6 +221,8 @@ interface CourseDetail {
   // Unit 5a: owner-only 删除判断
   createdBy: string;
 }
+
+const COURSE_TABS = featureEntries("teacher_course_tab", "teacher");
 
 export default function TeacherCourseDetailPage() {
   const params = useParams();
@@ -1258,13 +1262,13 @@ export default function TeacherCourseDetailPage() {
           <Tabs defaultValue="structure" className="w-full">
             {/* 手机上标签行可以左右滑，不把整页撑宽（体检 2-5） */}
             <div className="max-w-full overflow-x-auto">
+              {/* 标签的项、顺序和文字来自功能目录（lib/features/catalog.ts），带试做开关的没打开就不显示 */}
               <TabsList>
-                <TabsTrigger value="structure">课程结构</TabsTrigger>
-                <TabsTrigger value="instances">已发布的任务</TabsTrigger>
-                <TabsTrigger value="contexts">教学上下文</TabsTrigger>
-                <TabsTrigger value="studybuddy">学习伙伴提问</TabsTrigger>
-                <TabsTrigger value="analytics">数据分析</TabsTrigger>
-                <TabsTrigger value="announcements">公告管理</TabsTrigger>
+                {COURSE_TABS.map((t) => (
+                  <FeatureGate key={t.key} flag={t.flag}>
+                    <TabsTrigger value={t.tab!}>{t.label}</TabsTrigger>
+                  </FeatureGate>
+                ))}
               </TabsList>
             </div>
 
