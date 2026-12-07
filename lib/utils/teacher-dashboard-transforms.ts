@@ -263,8 +263,11 @@ export interface TaskTimelineItem {
   classSize: number;
   /** 完成度 0-100（基于 classSize / submissionCount） */
   completionRate: number;
-  /** 平均分（来自 analytics.avgScore），未批改时为 null */
+  /** 百分制均分（来自 analytics.avgScore），未批改时为 null */
   avgScore: number | null;
+  /** 原始分均分和满分（所有份数满分相同时才有）；有就显示「原始分/满分」（体检 D6） */
+  avgRaw: number | null;
+  maxScore: number | null;
   /** 章节标题 */
   chapterTitle: string | null;
   /** 小节标题 */
@@ -368,10 +371,12 @@ export function buildTaskTimelineItems(
     let avgScore: number | null = null;
     if (rawAvg != null) {
       const n = Number(rawAvg);
-      if (Number.isFinite(n) && n > 0) {
+      if (Number.isFinite(n)) {
         avgScore = Math.round(n * 10) / 10;
       }
     }
+    const avgRaw = avgScore != null && ti.analytics?.avgRaw != null ? Number(ti.analytics.avgRaw) : null;
+    const maxScore = avgRaw != null && ti.analytics?.maxScore != null ? Number(ti.analytics.maxScore) : null;
 
     let group: TaskTimelineGroup = "later";
     if (!dueAt) {
@@ -409,6 +414,8 @@ export function buildTaskTimelineItems(
       classSize,
       completionRate,
       avgScore,
+      avgRaw: maxScore != null ? avgRaw : null,
+      maxScore,
       chapterTitle: ti.chapter?.title ?? null,
       sectionTitle: ti.section?.title ?? null,
       slot,

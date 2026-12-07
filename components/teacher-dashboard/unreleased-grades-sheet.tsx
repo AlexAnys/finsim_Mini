@@ -1,0 +1,201 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Loader2, Send } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+interface UnreleasedGroup {
+  instanceId: string | null;
+  title: string;
+  className: string | null;
+  submissions: Array<{ id: string; studentName: string; score: number | null; maxScore: number | null }>;
+}
+
+interface UnreleasedData {
+  total: number;
+  listed: number;
+  groups: UnreleasedGroup[];
+}
+
+/**
+ * 体检 D7：「需审核」里看已批改、还没公布的成绩，确认份数后一键公布。
+ * 公布本身走现有的批量公布接口；新任务仍默认手动公布，这里只是把要做的事放到眼前。
+ */
+export function UnreleasedGradesSheet({
+  open,
+  onOpenChange,
+  onReleased,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onReleased: () => void;
+}) {
+  const [data, setData] = useState<UnreleasedData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ label: string; ids: string[] } | null>(null);
+  const [releasing, setReleasing] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    let aborted = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/lms/dashboard/unreleased");
+        const json = await res.json();
+        if (aborted) return;
+        if (json.success) {
+          setData(json.data);
+          setError(null);
+        } else setError(json.error?.message || "加载失败");
+      } catch {
+        if (!aborted) setError("网络错误，请稍后重试");
+      }
+    })();
+    return () => {
+      aborted = true;
+    };
+  }, [open, reloadKey]);
+
+  async function release(ids: string[]) {
+    setReleasing(true);
+    try {
+      let released = 0;
+      for (let i = 0; i < ids.length; i += 500) {
+        const res = await fetch("/api/submissions/batch-release", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ submissionIds: ids.slice(i, i + 500), released: true }),
+        });
+        const json = await res.json();
+        if (!json.success) throw new Error(json.error?.message || "公布失败");
+        released += json.data.released;
+      }
+      toast.success(`已公布 ${released} 份成绩`, { description: "学生现在能看到分数和评语，铃铛里也会收到通知。" });
+      setConfirm(null);
+      setReloadKey((k) => k + 1);
+      onReleased();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "公布失败");
+    } finally {
+      setReleasing(false);
+    }
+  }
+
+  const allIds = data?.groups.flatMap((g) => g.submissions.map((s) => s.id)) ?? [];
+
+  return (
+    <>
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent className="w-full sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>待公布的成绩</SheetTitle>
+            <SheetDescription>
+              已批改、学生还看不到分数。确认没问题就公布，学生会收到通知。
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 space-y-3 overflow-y-auto px-4 pb-6">
+            {error ? (
+              <p className="text-sm text-destructive">{error}</p>
+            ) : !data ? (
+              <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+                <Loader2 className="mr-2 size-4 animate-spin" />
+                加载中...
+              </div>
+            ) : data.total === 0 ? (
+              <p className="py-12 text-center text-sm text-muted-foreground">没有待公布的成绩</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-paper-alt px-3 py-2">
+                  <span className="text-[13px] text-ink-3">
+                    共 {data.total} 份{data.listed < data.total ? `，下面先列最近 ${data.listed} 份` : ""}
+                  </span>
+                  <Button size="sm" onClick={() => setConfirm({ label: "全部", ids: allIds })} disabled={releasing}>
+                    <Send className="mr-1 size-3.5" />
+                    全部公布（{allIds.length} 份）
+                  </Button>
+                </div>
+                {data.groups.map((group) => (
+                  <section key={group.instanceId ?? group.title} className="rounded-lg border border-line p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-ink-2">{group.title}</p>
+                        <p className="text-[12px] text-ink-4">
+                          {group.className ? `${group.className} · ` : ""}
+                          {group.submissions.length} 份待公布
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {group.instanceId && (
+                          <Button variant="ghost" size="sm" asChild>
+                            <Link href={`/teacher/instances/${group.instanceId}?tab=submissions`}>逐份看</Link>
+                          </Button>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={releasing}
+                          onClick={() => setConfirm({ label: `「${group.title}」的`, ids: group.submissions.map((s) => s.id) })}
+                        >
+                          公布这 {group.submissions.length} 份
+                        </Button>
+                      </div>
+                    </div>
+                    <ul className="mt-2 flex flex-wrap gap-1.5">
+                      {group.submissions.map((s) => (
+                        <li key={s.id} className="rounded bg-paper-alt px-2 py-0.5 text-[12px] text-ink-3">
+                          {s.studentName}{" "}
+                          <span className="tabular-nums text-ink-5">
+                            {s.score ?? "—"}
+                            {s.maxScore ? `/${s.maxScore}` : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog open={!!confirm} onOpenChange={(next) => !next && setConfirm(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认公布 {confirm?.ids.length ?? 0} 份成绩？</AlertDialogTitle>
+            <AlertDialogDescription>
+              将公布{confirm?.label} {confirm?.ids.length ?? 0} 份已批改的成绩。学生会立刻看到分数和评语，并在铃铛里收到通知。之后仍可以在任务里逐份撤回。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={releasing}>再看看</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={releasing}
+              onClick={(e) => {
+                e.preventDefault();
+                if (confirm) release(confirm.ids);
+              }}
+            >
+              {releasing ? <Loader2 className="mr-1 size-4 animate-spin" /> : null}
+              确认公布
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}

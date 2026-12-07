@@ -370,9 +370,9 @@ function headerDescription(kind: RiskDrawerKind): string {
   const map: Record<RiskDrawerKind, string> = {
     score_bin: "与成绩分布图当前所选范围一致",
     completion_rate: "尚未提交当前范围任务的学生 · 限 50 行",
-    avg_score: "归一化得分低于 60% 的提交 · 限 50 行",
+    avg_score: "得分率低于 60% 的提交 · 限 50 行",
     pending_release: "DDL 已到但分数尚未发布给学生 · 限 50 行",
-    risk_chapter: "完成率低于 60% 或均分低于 60 的章节",
+    risk_chapter: "完成率低于 60% 或均分低于 60（百分制）的章节",
     risk_student: "未提交 / 低掌握 / 退步学生（按学生去重，按 reason 严重度排序）",
   };
   return map[kind];

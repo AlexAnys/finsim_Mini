@@ -224,6 +224,7 @@ model User {
   fileUploads          FileUpload[]
   featureGrants        FeatureGrant[]       @relation("FeatureGrantUser")
   usageEvents          UsageEvent[]         @relation("UsageEventUser")
+  notifications        Notification[]       @relation("NotificationRecipient")
 
   @@index([role])
   @@index([classId])
@@ -1206,4 +1207,23 @@ model UsageEvent {
   @@index([feature, createdAt])
   @@index([userId, feature])
   @@index([createdAt])
+}
+
+// ============================================
+// 站内通知（顶栏铃铛）：催交、成绩公布、新任务发布。只在站内显示，不发短信或邮件。
+// ============================================
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String    @db.VarChar(40)
+  title     String    @db.VarChar(200)
+  body      String?   @db.VarChar(500)
+  href      String?   @db.VarChar(500)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
 }

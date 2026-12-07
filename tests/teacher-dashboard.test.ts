@@ -11,7 +11,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 import { prisma } from "@/lib/db/prisma";
-import { getTeacherDashboard } from "@/lib/services/dashboard.service";
+import { getTeacherDashboard, getUnreleasedGrades } from "@/lib/services/dashboard.service";
 
 describe("getTeacherDashboard", () => {
   beforeEach(() => {
@@ -60,6 +60,7 @@ describe("getTeacherDashboard", () => {
       { id: "ti-A", status: "published", courseId: "c1" },
       { id: "ti-B", status: "published", courseId: "c1" },
       { id: "ti-C", status: "published", courseId: "c1" }, // no graded subs
+      { id: "ti-D", status: "published", courseId: "c1" }, // graded against different maxima
     ]);
     // Two graded subs on ti-A (80%, 60% -> avg 70), one on ti-B (50%).
     (prisma.submission.findMany as ReturnType<typeof vi.fn>).mockImplementation(
@@ -69,6 +70,8 @@ describe("getTeacherDashboard", () => {
             { taskInstanceId: "ti-A", studentId: "s1", score: 80, maxScore: 100 },
             { taskInstanceId: "ti-A", studentId: "s2", score: 60, maxScore: 100 },
             { taskInstanceId: "ti-B", studentId: "s1", score: 5, maxScore: 10 },
+            { taskInstanceId: "ti-D", studentId: "s1", score: 5, maxScore: 10 },
+            { taskInstanceId: "ti-D", studentId: "s2", score: 10, maxScore: 20 },
           ]);
         }
         return Promise.resolve([]);
@@ -79,9 +82,11 @@ describe("getTeacherDashboard", () => {
     const byId = Object.fromEntries(
       dashboard.taskInstances.map((ti) => [ti.id, ti.analytics]),
     );
-    expect(byId["ti-A"]).toEqual({ avgScore: 70, submissionCount: 2, lowScoreStudentCount: 0 });
-    expect(byId["ti-B"]).toEqual({ avgScore: 50, submissionCount: 1, lowScoreStudentCount: 1 });
+    // D6: one task shows its raw average out of the full mark, but only when every graded copy has the same full mark.
+    expect(byId["ti-A"]).toEqual({ avgScore: 70, avgRaw: 70, maxScore: 100, submissionCount: 2, lowScoreStudentCount: 0 });
+    expect(byId["ti-B"]).toEqual({ avgScore: 50, avgRaw: 5, maxScore: 10, submissionCount: 1, lowScoreStudentCount: 1 });
     expect(byId["ti-C"]).toBeNull();
+    expect(byId["ti-D"]).toMatchObject({ avgScore: 50, avgRaw: null, maxScore: null });
   });
 
   it("counts low scorers by each student's latest grade, and submitters once per student (audit 4-4, 4-8)", async () => {
@@ -138,5 +143,53 @@ describe("getTeacherDashboard", () => {
     expect(liveCall).toBeDefined();
     expect(liveCall![0].where.taskInstanceId.in).toEqual(["ti-1", "ti-2"]);
     expect(liveCall![0].where.status).toBe("graded");
+  });
+});
+
+// 体检 D7：「需审核」把已批改、还没公布的算进去，并能按任务列出来一键公布
+describe("unreleased grades on the teacher dashboard", () => {
+  const m = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    m(prisma.course.findMany).mockResolvedValue([]);
+    m(prisma.taskInstance.findMany).mockResolvedValue([]);
+    m(prisma.submission.findMany).mockResolvedValue([]);
+    m(prisma.announcement.findMany).mockResolvedValue([]);
+    m(prisma.scheduleSlot.findMany).mockResolvedValue([]);
+  });
+
+  it("counts graded-but-unreleased in the teacher's scope, leaving out ones the teacher pulled back", async () => {
+    m(prisma.submission.count).mockImplementation(async (args: { where: Record<string, unknown> }) =>
+      args.where.releasedAt === null ? 4 : 0,
+    );
+    const dashboard = await getTeacherDashboard("teacher-1");
+    expect(dashboard.stats.unreleasedCount).toBe(4);
+    const where = m(prisma.submission.count).mock.calls.map((c) => c[0].where).find((w) => w.releasedAt === null);
+    expect(where).toMatchObject({ deletedAt: null, status: "graded", releasedAt: null, releaseSuppressedAt: null });
+    // Same scope as who may release them (assertTaskInstanceWritable), so 「全部公布」 never hits a forbidden one:
+    // a task the teacher published (even from someone else's template), or one in a course they teach; standalone
+    // work falls back to the template's creator.
+    expect(where.OR).toEqual([
+      { taskInstanceId: null, task: { creatorId: "teacher-1" } },
+      { taskInstance: { createdBy: "teacher-1", OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
+      { taskInstance: { course: expect.objectContaining({ AND: expect.any(Array) }) } },
+    ]);
+  });
+
+  it("lists them grouped by task, newest first, capped at the batch-release limit", async () => {
+    m(prisma.submission.count).mockResolvedValue(3);
+    m(prisma.submission.findMany).mockResolvedValue([
+      { id: "s1", score: 56, maxScore: 70, gradedAt: new Date(), student: { name: "张三" }, task: { taskName: "T" }, taskInstance: { id: "ti-1", title: "预算作业", class: { name: "金融1班" } } },
+      { id: "s2", score: 60, maxScore: 70, gradedAt: new Date(), student: { name: "李四" }, task: { taskName: "T" }, taskInstance: { id: "ti-1", title: "预算作业", class: { name: "金融1班" } } },
+      { id: "s3", score: 8, maxScore: 9, gradedAt: new Date(), student: { name: "王五" }, task: { taskName: "Q" }, taskInstance: { id: "ti-2", title: "测验", class: { name: "金融1班" } } },
+    ]);
+    const out = await getUnreleasedGrades("teacher-1");
+    expect(m(prisma.submission.findMany).mock.calls[0][0]).toMatchObject({ take: 500, orderBy: { gradedAt: "desc" } });
+    expect(out.total).toBe(3);
+    expect(out.groups.map((g) => [g.instanceId, g.submissions.map((s) => s.id)])).toEqual([
+      ["ti-1", ["s1", "s2"]],
+      ["ti-2", ["s3"]],
+    ]);
+    expect(out.groups[0].submissions[0]).toEqual({ id: "s1", studentName: "张三", score: 56, maxScore: 70 });
   });
 });

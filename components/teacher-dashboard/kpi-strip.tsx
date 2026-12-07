@@ -44,6 +44,9 @@ interface KpiCellProps {
   delta?: string | null;
   trendUp?: boolean;
   urgent?: boolean;
+  /** 有了整张卡可点 */
+  onClick?: () => void;
+  actionLabel?: string;
 }
 
 function KpiCell({
@@ -55,9 +58,10 @@ function KpiCell({
   delta,
   trendUp,
   urgent,
+  onClick,
+  actionLabel,
 }: KpiCellProps) {
-  return (
-    <Card className="py-0 gap-0">
+  const body = (
       <CardContent className="p-4">
         <div className="mb-2 flex items-center justify-between">
           <div className="text-[11.5px] font-medium text-ink-4">{label}</div>
@@ -90,6 +94,16 @@ function KpiCell({
         </div>
         {sub && <div className="mt-1 text-[11px] text-ink-4">{sub}</div>}
       </CardContent>
+  );
+  return (
+    <Card className={cn("py-0 gap-0", onClick && "transition-colors hover:border-line-2 hover:bg-paper-alt")}>
+      {onClick ? (
+        <button type="button" onClick={onClick} aria-label={actionLabel} className="block w-full rounded-xl text-left">
+          {body}
+        </button>
+      ) : (
+        body
+      )}
     </Card>
   );
 }
@@ -101,13 +115,16 @@ export interface KpiStripData {
   submittedDelta: number | null;
   completionRate: number | null;
   pendingCount: number;
+  /** 已批改、还没公布的成绩（体检 D7） */
+  unreleasedCount: number;
   pendingHint: string | null;
   avgScore: number | null;
   avgScoreDelta: number | null;
   weakInstanceCount: number;
 }
 
-export function KpiStrip({ data }: { data: KpiStripData }) {
+export function KpiStrip({ data, onReviewClick }: { data: KpiStripData; onReviewClick?: () => void }) {
+  const reviewTotal = data.pendingCount + data.unreleasedCount;
   const deltaLabel =
     data.submittedDelta != null && data.submittedDelta > 0
       ? `+${data.submittedDelta}`
@@ -160,11 +177,17 @@ export function KpiStrip({ data }: { data: KpiStripData }) {
       />
       <KpiCell
         label="需审核"
-        value={data.pendingCount}
-        sub={data.pendingHint ?? (data.pendingCount > 0 ? "按时间排序" : "暂无待审核")}
+        value={reviewTotal}
+        sub={
+          data.unreleasedCount > 0
+            ? `待批 ${data.pendingCount} · 待公布 ${data.unreleasedCount}`
+            : data.pendingHint ?? (data.pendingCount > 0 ? "按时间排序" : "暂无待审核")
+        }
         icon={Clock}
         tone="warn"
-        urgent={data.pendingCount > 0}
+        urgent={reviewTotal > 0}
+        onClick={onReviewClick}
+        actionLabel="需审核：查看待公布的成绩"
       />
       <KpiCell
         label="薄弱任务"

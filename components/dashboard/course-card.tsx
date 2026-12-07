@@ -163,15 +163,10 @@ export function CourseCard({ data: c }: CourseCardProps) {
           </div>
           <div className="text-right">
             <div className="text-[10px] uppercase tracking-wider text-ink-5">
-              均分
+              均分（百分制）
             </div>
             <div className="fs-num text-[14px] font-semibold text-ink">
               {c.avgScore != null ? c.avgScore : "—"}
-              {c.avgScore != null && (
-                <span className="ml-0.5 text-[11.5px] font-normal text-ink-4">
-                  分
-                </span>
-              )}
             </div>
           </div>
         </div>

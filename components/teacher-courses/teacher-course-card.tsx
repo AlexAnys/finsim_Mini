@@ -150,8 +150,8 @@ export function TeacherCourseCard({ data: c, onArchive }: TeacherCourseCardProps
           sub={
             c.metrics.avgScore != null
               ? c.metrics.avgScore >= 80
-                ? "表现良好"
-                : "需关注"
+                ? "百分制 · 表现良好"
+                : "百分制 · 需关注"
               : "暂无批改"
           }
           tone={

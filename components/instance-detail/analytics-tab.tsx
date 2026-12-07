@@ -88,7 +88,7 @@ export function AnalyticsTab({ rows, taskType, totalPoints, instanceId }: Analyt
               <div>
                 <h2 className="text-sm font-semibold text-ink">分数分布</h2>
                 <p className="mt-0.5 text-[11px] text-ink-5">
-                  按 0–100 归一化 · 6 档
+                  按得分率（百分制）分 6 档
                 </p>
               </div>
               <span className="text-[11px] tabular-nums text-ink-5">

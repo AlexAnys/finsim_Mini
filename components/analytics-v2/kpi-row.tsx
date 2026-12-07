@@ -255,7 +255,7 @@ export function KpiRow({ diagnosis, onKpiClick }: KpiRowProps) {
       />
       <KpiCard
         icon={Target}
-        label="归一化均分"
+        label="均分（百分制）"
         value={formatPercentNumber(kpis.avgNormalizedScore)}
         sub={`中位数 ${formatPercentNumber(kpis.medianNormalizedScore)}`}
         warning={hasQualityCategory(dataQualityFlags, ["score"])}

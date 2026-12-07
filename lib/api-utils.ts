@@ -221,6 +221,8 @@ export function handleServiceError(err: unknown) {
         return error("TASK_INSTANCE_NOT_REOPENABLE", "只有已关闭的任务可以重新开放", 400);
       case "TASK_INSTANCE_NOT_CLOSEABLE":
         return error("TASK_INSTANCE_NOT_CLOSEABLE", "只有已发布的任务可以关闭", 400);
+      case "TASK_INSTANCE_NOT_REMINDABLE":
+        return error("TASK_INSTANCE_NOT_REMINDABLE", "只有进行中的任务可以催交", 400);
       case "INSTANCE_HAS_SUBMISSIONS":
         return error("INSTANCE_HAS_SUBMISSIONS", "这个任务已有学生提交，无法删除", 400);
       case "TASK_INSTANCE_DRAFT_NOT_VISIBLE":

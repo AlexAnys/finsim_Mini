@@ -402,7 +402,8 @@ function TaskCard({ item: t, onNavigate }: TaskCardProps) {
                   <>
                     均分{" "}
                     <span className="fs-num font-semibold text-ink-2">
-                      {t.avgScore}
+                      {/* 体检 D6：单个任务写「原始分/满分」，满分不统一时写得分率 */}
+                      {t.avgRaw != null && t.maxScore != null ? `${t.avgRaw}/${t.maxScore}` : `${t.avgScore}%`}
                     </span>
                   </>
                 ) : (
