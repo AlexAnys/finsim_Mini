@@ -8,7 +8,8 @@ import { summarizeUsage, type UsageSummary } from "@/lib/services/usage.service"
  *
  * 判断规则（decideFeature）：
  * - paused（紧急停用）优先，任何人都视为关闭；
- * - rollout = all：所有人打开；users：只对名单里的人打开；off 或表里没有：关闭。
+ * - rollout = all：所有人打开；users：只对名单里的人打开；off：关闭。
+ * - 表里没有这一行（管理员没动过）：按 registry 里的 defaultRollout，没写就是 off。
  *
  * 读失败时「是否打开」返回 false（宁可暂时看不到新功能），「是否紧急停用」返回 false
  * （不因为一次读库失败就把学生正在用的东西收起来）。
@@ -36,6 +37,12 @@ export function invalidateFeatureCache(key?: string) {
   else cache.clear();
 }
 
+/** 管理员还没动过开关时的状态。 */
+function defaultSnapshot(key: string): FeatureFlagSnapshot {
+  const rollout = getFeatureDefinition(key)?.defaultRollout ?? "off";
+  return rollout === "off" ? OFF : { rollout, paused: false, userIds: new Set() };
+}
+
 async function loadFlag(key: string): Promise<FeatureFlagSnapshot> {
   const now = Date.now();
   const hit = cache.get(key);
@@ -51,7 +58,7 @@ async function loadFlag(key: string): Promise<FeatureFlagSnapshot> {
         paused: row.paused,
         userIds: new Set(row.grants.map((g) => g.userId)),
       }
-    : OFF;
+    : defaultSnapshot(key);
   if (startedAt === generation) cache.set(key, { value, expiresAt: now + CACHE_TTL_MS });
   return value;
 }
@@ -152,7 +159,7 @@ export async function listFeaturesForAdmin(): Promise<FeatureAdminView[]> {
         description: def.description,
         completeUse: def.completeUse,
         actionLabels: def.actionLabels,
-        rollout: (row?.rollout ?? "off") as FeatureRolloutMode,
+        rollout: (row?.rollout ?? def.defaultRollout ?? "off") as FeatureRolloutMode,
         paused: row?.paused ?? false,
         updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
         grants: (row?.grants ?? []).map((g) => ({
@@ -174,11 +181,12 @@ export async function updateFeatureFlag(
   patch: { rollout?: FeatureRolloutMode; paused?: boolean },
   actorId: string,
 ) {
-  requireDefinition(key);
+  const def = requireDefinition(key);
   const before = await prisma.featureFlag.findUnique({ where: { key } });
   const row = await prisma.featureFlag.upsert({
     where: { key },
-    create: { key, rollout: patch.rollout ?? "off", paused: patch.paused ?? false, updatedBy: actorId },
+    // 第一次改（如只点紧急停用）时，没改到的开放范围保持默认，不悄悄变成关闭
+    create: { key, rollout: patch.rollout ?? def.defaultRollout ?? "off", paused: patch.paused ?? false, updatedBy: actorId },
     update: { ...patch, updatedBy: actorId },
   });
   invalidateFeatureCache(key);
@@ -199,10 +207,11 @@ export async function updateFeatureFlag(
 /**
  * 按邮箱把功能开放给某个人。
  * 第一次给这个功能加人时（表里还没有这一行），开放范围直接设为「只给名单里的人」，
- * 省得管理员加了人还要再切一次；之后管理员主动设成「关闭」的，加人不会把它重新打开。
+ * 省得管理员加了人还要再切一次；默认就是所有人打开的功能保持所有人，不因加人而收窄。
+ * 之后管理员主动设成「关闭」的，加人不会把它重新打开。
  */
 export async function grantFeatureByEmail(key: string, email: string, actorId: string, note?: string) {
-  requireDefinition(key);
+  const def = requireDefinition(key);
   const user = await prisma.user.findFirst({
     where: { email: { equals: email.trim(), mode: "insensitive" } },
     select: { id: true, name: true, email: true, role: true },
@@ -212,7 +221,10 @@ export async function grantFeatureByEmail(key: string, email: string, actorId: s
   const { createdFlag, rollout } = await prisma.$transaction(async (tx) => {
     const existing = await tx.featureFlag.findUnique({ where: { key } });
     const flag =
-      existing ?? (await tx.featureFlag.create({ data: { key, rollout: "users", updatedBy: actorId } }));
+      existing ??
+      (await tx.featureFlag.create({
+        data: { key, rollout: def.defaultRollout === "all" ? "all" : "users", updatedBy: actorId },
+      }));
     await tx.featureGrant.upsert({
       where: { flagKey_userId: { flagKey: key, userId: user.id } },
       create: { flagKey: key, userId: user.id, note: note ?? null, createdBy: actorId },
