@@ -21,6 +21,8 @@ import {
   MessageSquarePlus,
 } from "lucide-react";
 import { openFeedback } from "@/lib/feedback/open";
+import { useMediaQuery } from "@/lib/hooks/use-media-query";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -203,6 +205,7 @@ interface SidebarProps {
 
 export function Sidebar({ initialRole, initialName }: SidebarProps = {}) {
   const [open, setOpen] = useState(false);
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
 
   return (
     <>
@@ -236,10 +239,11 @@ export function Sidebar({ initialRole, initialName }: SidebarProps = {}) {
           <Wordmark size={24} />
         </div>
         {/* 手机上「反馈」放在顶栏，不再悬浮在页面上挡住按钮（审计 2-4） */}
+        {!isDesktop && <NotificationBell className="ml-auto" />}
         <Button
           variant="ghost"
           size="sm"
-          className="ml-auto gap-1.5 text-ink-3"
+          className={cn("gap-1.5 text-ink-3", isDesktop && "ml-auto")}
           onClick={openFeedback}
           title="反馈：报告问题或提建议"
         >

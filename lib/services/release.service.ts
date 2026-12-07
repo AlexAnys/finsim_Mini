@@ -4,6 +4,7 @@ import {
   assertSubmissionReadable,
 } from "@/lib/auth/resource-access";
 import { logAuditEvent } from "./audit.service";
+import { notifyGradesReleased } from "./notification.service";
 
 // ============================================
 // PR-SIM-1a · D1 防作弊·教师可控的"分两步公布"
@@ -77,6 +78,8 @@ export async function releaseSubmission(
       previousReleasedAt: sub.releasedAt?.toISOString() ?? null,
     },
   });
+  // 第一次公布才通知学生（重复点公布不重复提醒）
+  if (!sub.releasedAt) await notifyGradesReleased([submissionId]);
 
   return updated;
 }
@@ -149,6 +152,7 @@ export async function batchReleaseSubmissions(
     select: {
       id: true,
       status: true,
+      releasedAt: true,
       taskInstanceId: true,
     },
   });
@@ -193,6 +197,9 @@ export async function batchReleaseSubmissions(
       ids: eligibleIds.slice(0, 100), // 防 metadata 爆
     },
   });
+  if (released) {
+    await notifyGradesReleased(eligible.filter((s) => !s.releasedAt).map((s) => s.id));
+  }
 
   return { released: eligibleIds.length, skipped };
 }
@@ -309,6 +316,7 @@ export async function autoReleaseSubmissions(
       ids: eligible.slice(0, 100).map((s) => s.id),
     },
   });
+  if (updated.count > 0) await notifyGradesReleased(eligible.map((s) => s.id));
 
   return { released: updated.count, instances: instanceIds.size };
 }

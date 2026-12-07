@@ -523,20 +523,26 @@ export default function InstanceDetailPage() {
     toast.success("导出成功");
   }, [submissions, instance?.title, instanceId]);
 
-  // 系统还不能给学生发通知：如实告诉老师，并给出还没交的人数（体检 1-2）。
-  // 提交和成员都翻完所有页；有一项没取到时不报人数，免得报错。
-  const handleRemind = useCallback(() => {
-    const submitted = new Set(normalizedRows.map((r) => r.studentId));
-    const complete = !!submissions && !!classMembers;
-    const missing = complete ? classMembers.filter((m) => !submitted.has(m.id)).length : null;
-    toast.info("系统暂时不能直接通知学生", {
-      description: missing === null
-        ? "请通过班级群等方式提醒还没交的同学。"
-        : missing === 0
-          ? "全班都已提交，不需要催交。"
-          : `还有 ${missing} 名学生没交，请通过班级群等方式提醒。`,
-    });
-  }, [normalizedRows, classMembers, submissions]);
+  // 催交：给还没交的学生发站内通知（铃铛里能看到），10 分钟内不重复提醒同一个人（体检 1-2）
+  const handleRemind = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/lms/task-instances/${instanceId}/remind`, { method: "POST" });
+      const json = await res.json();
+      if (!json.success) {
+        toast.error(json.error?.message || "催交失败");
+        return;
+      }
+      const { reminded, skippedRecent, missing } = json.data as { reminded: number; skippedRecent: number; missing: number };
+      if (missing === 0) toast.info("全班都已提交，不需要催交。");
+      else if (reminded === 0) toast.info(`还没交的 ${missing} 名学生 10 分钟内刚提醒过`);
+      else
+        toast.success(`已提醒 ${reminded} 名还没交的学生`, {
+          description: skippedRecent > 0 ? `另有 ${skippedRecent} 人 10 分钟内刚提醒过。` : "学生会在页面右上角的铃铛里看到。",
+        });
+    } catch {
+      toast.error("网络错误，请稍后重试");
+    }
+  }, [instanceId]);
 
   const handleStartGrading = useCallback(() => {
     setTab("submissions");

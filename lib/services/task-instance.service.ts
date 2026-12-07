@@ -13,6 +13,7 @@ import type {
   UpdateTaskInstanceSnapshotInput,
 } from "@/lib/validators/task.schema";
 import type { Prisma } from "@prisma/client";
+import { notifyTaskPublished } from "./notification.service";
 
 const taskSnapshotInclude = {
   simulationConfig: true,
@@ -211,7 +212,7 @@ export async function publishTaskInstance(
   // 冻结任务快照
   const taskSnapshot = JSON.parse(JSON.stringify(instance.task));
 
-  return prisma.taskInstance.update({
+  const published = await prisma.taskInstance.update({
     where: { id: instanceId },
     data: {
       status: "published",
@@ -219,6 +220,8 @@ export async function publishTaskInstance(
       taskSnapshot,
     },
   });
+  await notifyTaskPublished(instanceId);
+  return published;
 }
 
 export async function getTaskInstances(filters: {
@@ -324,6 +327,8 @@ export async function updateTaskInstance(
     targetType: "TaskInstance",
     metadata: { changedFields: Object.keys(input), title: existing.title },
   });
+  // 草稿第一次发布时通知学生（重新开放、改标题等不发）
+  if (publication) await notifyTaskPublished(instanceId);
 
   return updated;
 }

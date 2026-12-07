@@ -56,6 +56,9 @@ export const test = base.extend<{ pilot: Pilot }>({
       const submissions = await db.submission.findMany({ where: { taskInstanceId: { in: ids } }, select: { id: true, status: true, score: true, maxScore: true, releasedAt: true, deletedAt: true } });
       await info.attach("owned-fixture-results", { body: JSON.stringify({ courseId: course.id, submissions }, null, 2), contentType: "application/json" });
       const subIds = submissions.map(row => row.id);
+      // notifications point at these tasks and submissions by link
+      const owned = [...ids, ...subIds];
+      if (owned.length > 0) await db.notification.deleteMany({ where: { OR: owned.map(id => ({ href: { contains: id } })) } });
       await db.asyncJob.deleteMany({ where: { entityId: { in: subIds } } });
       await db.submission.deleteMany({ where: { id: { in: subIds } } });
       await db.quizAttempt.deleteMany({ where: { taskInstanceId: { in: ids } } });

@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { useSession, signOut } from "next-auth/react";
-import { Bell, Sparkles, LogOut, User as UserIcon } from "lucide-react";
+import { Sparkles, LogOut, User as UserIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -15,6 +15,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { deriveCrumbs } from "@/lib/layout/breadcrumbs";
+import { useMediaQuery } from "@/lib/hooks/use-media-query";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import type { UserRole } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +53,8 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
   const displayName = user?.name ?? initialName ?? undefined;
 
   const crumbs = deriveCrumbs(pathname ?? "/", role);
+  // 铃铛只挂一个：电脑在这里，手机在侧边栏的顶栏（免得两个一起定时取通知）
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
   // 顶部 AI 入口：老师进 AI 备课工具，学生进学习伙伴
   const ai =
     role === "teacher" || role === "admin"
@@ -79,15 +83,7 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
       </nav>
 
       <div className="ml-auto flex items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-ink-4 hover:text-ink-2"
-          title="通知"
-          aria-label="通知"
-        >
-          <Bell className="size-[15px]" />
-        </Button>
+        {isDesktop && <NotificationBell />}
 
         <Button
           asChild

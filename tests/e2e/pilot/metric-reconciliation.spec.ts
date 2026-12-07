@@ -73,7 +73,7 @@ test("teacher pages show the same numbers as the database", async ({ pilot }) =>
   await expect(teacher.getByText("指派 4 人")).toBeVisible({ timeout: 30_000 });
   await teacher.getByRole("button", { name: "催交" }).first().click();
   const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
-  reconcile("1-2 催交提示里还没交的人数", Number(/还有 (\d+) 名学生没交/.exec(toast)?.[1] ?? NaN), 2);
+  reconcile("1-2 催交提醒到的还没交的人数", Number(/已提醒 (\d+) 名还没交的学生/.exec(toast)?.[1] ?? NaN), 2);
   await teacher.goto(`/teacher/instances/${quiz.id}/insights`);
   await expect(teacher).toHaveURL(new RegExp(`/teacher/instances/${quiz.id}\\?tab=analytics$`), { timeout: 30_000 });
   const avgCard = teacher.locator("#tabpanel-analytics").getByText("均分", { exact: true }).locator("..");
@@ -111,12 +111,12 @@ test("counts still hold when a task has more than one page of submissions", asyn
   await expect(row).toBeVisible({ timeout: 30_000 });
   reconcile("4-6 课程分析「已提交」翻页后按人数", /(\d+\/\d+)\s*人?已提交/.exec(await row.innerText())?.[1], "2/4");
 
-  // The task page reads every page too (Codex review on #52), so the reminder counts the right people.
+  // Reminders are counted on the server from every submission; the task page reads every page too (Codex review on #52).
   await teacher.goto(`/teacher/instances/${busy.id}`);
   await expect(teacher.getByText("指派 4 人")).toBeVisible({ timeout: 30_000 });
   await teacher.getByRole("button", { name: "催交" }).first().click();
   const toast = await teacher.locator("[data-sonner-toast]").first().innerText({ timeout: 10_000 });
-  reconcile("1-2 翻页后催交按人数", /还有 (\d+) 名学生没交/.exec(toast)?.[1], "2");
+  reconcile("1-2 提交超过一页时催交按人数", Number(/已提醒 (\d+) 名还没交的学生/.exec(toast)?.[1] ?? NaN), 2);
   await teacher.goto(`/teacher/instances/${busy.id}?tab=analytics`);
   const analytics = teacher.locator("#tabpanel-analytics");
   await expect(analytics).toContainText(/已批 \d+|暂无批改/, { timeout: 30_000 });

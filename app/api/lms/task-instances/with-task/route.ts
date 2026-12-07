@@ -15,6 +15,7 @@ import { logAuditEvent } from "@/lib/services/audit.service";
 import { createPublishedTaskWithInstanceSchema } from "@/lib/validators/task.schema";
 import { created, validationError, handleServiceError } from "@/lib/api-utils";
 import { enqueueAsyncJob } from "@/lib/services/async-job.service";
+import { notifyTaskPublished } from "@/lib/services/notification.service";
 
 export async function POST(request: NextRequest) {
   const result = await requireRole(["teacher", "admin"]);
@@ -93,6 +94,9 @@ export async function POST(request: NextRequest) {
         ...(data.taskBuildDraftId && { taskBuildDraftId: data.taskBuildDraftId }),
       },
     });
+
+    // 发布后通知指派到的学生（站内通知，失败不影响发布）
+    await notifyTaskPublished(output.instance.id);
 
     // Phase3-A · Root cause 1: adaptive quiz 自动 enqueue tagger job
     if (needsTaggerJob) {
