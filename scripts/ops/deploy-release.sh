@@ -19,6 +19,9 @@ command -v flock >/dev/null
 [[ -d /etc/cron.d ]] || { echo 'host cron must be installed before deployment' >&2; exit 1; }
 exec 9>"$ROOT/.deploy.lock"
 flock -w 3600 9
+# Until this deployment can no longer roll back, docker-cleanup.sh must not remove the image it replaces.
+mkdir -p /run/lock && exec 7>/run/lock/finsim-images.lock
+flock -s -w 3600 7
 RELEASE="$(python3 "$SCRIPT_DIR/prepare-release.py" "$ROOT" "$ARCHIVE" "$SHA")"
 CANDIDATE="$ROOT/.candidate-$SHA.env"
 python3 "$SCRIPT_DIR/sync-env.py" "$ROOT/.env" "$CANDIDATE" "$ROOT" "$SHA" "$ENVIRONMENT" --policy "$RELEASE/lib/ai/text-model-policy.json"
@@ -118,4 +121,5 @@ date -u +%Y-%m-%dT%H:%M:%SZ > "$ROOT/last-deployed-at"
 SUCCESS=true
 printf 'Deployed %s at %s; database and uploads retained.\n' "$SHA" "$ENVIRONMENT"
 # Old images and build cache filled the disk by 2026-12-07; trim them (never fails the deploy).
+flock -u 7
 timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true

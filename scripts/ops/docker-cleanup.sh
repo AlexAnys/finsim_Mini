@@ -15,19 +15,27 @@ engine_mb() { local p; p="$(pidof dockerd | awk '{print $1}')"; [[ -n "$p" ]] &&
 available_mb() { awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; }
 too_big() { (( $(engine_mb) > ENGINE_LIMIT_MB || $(available_mb) < MIN_AVAILABLE_MB )); }
 echo "$(date -u +%FT%TZ) cleanup start: disk $(df -h / | awk 'NR==2{print $5}'), engine $(engine_mb)MB"
-# Never while an image is being built.
-mkdir -p /run/lock && exec 8>/run/lock/finsim-build.lock
-flock -w 1800 8 || { echo 'a build is running; skipped'; exit 0; }
 too_big && { echo "engine $(engine_mb)MB or memory low; skipped"; exit 0; }
-# Keep the newest images of each repo (rollback needs the previous ones) and any image a container uses.
-in_use="$(timeout 60 docker ps -a --format '{{.Image}}' | sort -u)"
-for repo in "$@"; do
-  timeout 60 docker images "$repo" --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' | sort -r | tail -n +"$((KEEP_IMAGES + 1))" | cut -d'|' -f2 |
-    while read -r ref; do
-      grep -qxF "$ref" <<<"$in_use" && continue
-      timeout 120 docker image rm "$ref" >/dev/null && echo "removed old image $ref"
-    done
-done
+mkdir -p /run/lock
+# Old images only while no deployment runs: a failing one rolls back to the image it replaced, which may
+# be neither in use nor among the newest. deploy-release.sh holds this lock (shared) from start to finish.
+exec 7>/run/lock/finsim-images.lock
+if flock -w 600 7; then
+  # Keep the newest images of each repo and any image a container uses.
+  in_use="$(timeout 60 docker ps -a --format '{{.Image}}' | sort -u)"
+  for repo in "$@"; do
+    timeout 60 docker images "$repo" --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' | sort -r | tail -n +"$((KEEP_IMAGES + 1))" | cut -d'|' -f2 |
+      while read -r ref; do
+        grep -qxF "$ref" <<<"$in_use" && continue
+        timeout 120 docker image rm "$ref" >/dev/null && echo "removed old image $ref"
+      done
+  done
+  flock -u 7
+else echo 'a deployment is running; kept old images'; fi
+# Build cache never while an image is being built.
+exec 8>/run/lock/finsim-build.lock
+flock -w 1800 8 || { echo 'a build is running; skipped cache'; exit 0; }
+too_big && { echo "engine $(engine_mb)MB or memory low; skipped cache"; exit 0; }
 # Drop build cache unused for CACHE_MAX_AGE, watching the engine; a stopped run is retried next time.
 timeout 900 docker builder prune -f --filter "until=$CACHE_MAX_AGE" >/tmp/finsim-prune.out 2>&1 &
 pid=$!
