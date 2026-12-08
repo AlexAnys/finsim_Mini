@@ -1,0 +1,80 @@
+name: Usage Report (encrypted)
+
+# 两周功能评审的使用数据：在服务器上跑 scripts/ops/usage-report.py（只有人数和次数，没有姓名、邮箱、id），
+# 并在服务器上用下面的公开证书加密后才输出。仓库和 Actions 日志是公开的，日志里只有密文；
+# 解密私钥只在评审用的私有项目文件里。只读：不改服务器上的任何东西，不部署。
+
+on:
+  schedule:
+    - cron: '17 0 * * 1' # 每周一 08:17 新加坡时间，在评审开始之前
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/usage-report.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: usage-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Encrypted usage summary
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          command_timeout: 5m
+          script: |
+            set -euo pipefail
+            umask 077
+            command -v openssl >/dev/null || { echo "openssl missing on server" >&2; exit 1; }
+            work=$(mktemp -d)
+            trap 'rm -rf "$work"' EXIT
+            cat > "$work/recipient.crt" <<'CERT'
+            -----BEGIN CERTIFICATE-----
+            MIIEHTCCAoWgAwIBAgIUV9rsnrgDf5CtN0mPnXdRMdsWSz0wDQYJKoZIhvcNAQEL
+            BQAwHjEcMBoGA1UEAwwTZmluc2ltLXVzYWdlLXJlcG9ydDAeFw0yNjEyMDgxNTEz
+            MTdaFw0zNjEyMDUxNTEzMTdaMB4xHDAaBgNVBAMME2ZpbnNpbS11c2FnZS1yZXBv
+            cnQwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDU2b0oRXTe9zTfuQEW
+            L3UumTbX6tmwwLezR34JE+dZVfRr4Ni/8nNFZxY7iozmEQjR2kbR8REgx4vzpqT+
+            Aleoq5rtzgtw9uXOfBqjz4lKHzTVhiDkE/8usE+53356K5aTzp4u2btQvSG3oncS
+            Gzms2Qq0tX3Hf90XSgh4R1gCTWryOH4a5Bx8rIH64DaTOpgaQsHlEA8c3Ct94GxC
+            Cdv7cMXvEKolBwjgEy66u9qxGKRPfFXZ2KAr26sO2TcSFpxCBg1t/xx8I5Epf5X4
+            iDvVAxWaIfyQapFQWiY7HiS/2pxSdDDHUV+8StUvjA0AedWhh6o24EMPmPevYWUp
+            CFFaYQg/QWqAgxBhKCwN/w0bOHuJblz5Q6zWcTjCqhh5N1gLc/fC4oPlyGmnjo9C
+            /H2+WsKzDC4Y7WuwPVuSzQvr0fWbeTfBfpzUlqL0+yWKnQgvxGsrznCF9MPMZn/3
+            04bI6UrN9wOiGIaKyvWLp1/X1UVm8gw7Cl1/x2cv2fr+og8CAwEAAaNTMFEwHQYD
+            VR0OBBYEFIBiSVy4yb+KdgQMLIz7ontm7SeKMB8GA1UdIwQYMBaAFIBiSVy4yb+K
+            dgQMLIz7ontm7SeKMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGB
+            AFNWZr+36DT3/3BBzjEtc3yF+Tc7LXgDb4ZYrOgZ5xV8OLAjGBZRTsmFl4Qjq+3u
+            DuCyugDT3hep+bDINDCb1ZKxpvjMhheIxzyVbCr/YKvzV57xAozaTMcUGi8Acd8Y
+            IpKoIC9Yy3YsH63G6JNLQApwqZU5T/uUUelecl8cBc4D3+L+TRGCSk/e4Tw4wl+I
+            ccWWpGY0ARabNo/AhLTiXFOe6inJ+yA4ITp9/ntkhyete5oqovuRkLDY0Irkp7O9
+            KOivD+OIujt2R6KIJRh9492EXyVL/cdP1aSj8rUg12181Y4U/0myhTmQcyRiVpve
+            MHcsVz29oYd6GtZJDxrHejh88GgqhnpW49OOHYVIWOHfgCC75IzPBMJ2k/sbsgQQ
+            o8Y9fq4/Am/fsd/zQNX3EHBGQnJsO3TeGLDNUArS5YD//BZ2+X5GtMbAI/pa3Klu
+            XUr5fph8WErQ906fNTlZUedhoy3N1NLNQPsz2bFD/9fU9bv/0v44vj3wN3xcC5jG
+            VQ==
+            -----END CERTIFICATE-----
+            CERT
+            report=/opt/finsim/current/scripts/ops/usage-report.py
+            {
+              echo "generated_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              echo "deployed_sha=$(cat /opt/finsim/last-deployed-sha 2>/dev/null || echo unknown)"
+              for days in 14 30; do
+                echo "===== markdown ${days}d ====="
+                python3 "$report" /opt/finsim production "$days"
+              done
+              echo "===== json 14d ====="
+              python3 "$report" /opt/finsim production 14 --json
+            } > "$work/report.txt"
+            echo "USAGE-REPORT-BEGIN"
+            openssl cms -encrypt -binary -aes256 -in "$work/report.txt" -outform PEM "$work/recipient.crt"
+            echo "USAGE-REPORT-END"
