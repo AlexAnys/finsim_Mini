@@ -13,6 +13,13 @@ const prismaMock = {
 vi.mock("@/lib/db/prisma", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn() }));
 vi.mock("@/lib/services/usage.service", () => ({ summarizeUsage: vi.fn() }));
+// 真实登记里的 student_card 默认所有人打开；另加一个没写默认值的 demo_off，覆盖「默认只给名单」的规则
+vi.mock("@/lib/features/registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/features/registry")>();
+  const demo = { ...actual.FEATURES[0], key: "demo_off", defaultRollout: undefined };
+  const FEATURES = [...actual.FEATURES, demo];
+  return { ...actual, FEATURES, getFeatureDefinition: (key: string) => FEATURES.find((f) => f.key === key) };
+});
 
 const T1 = "teacher-1";
 const T2 = "teacher-2";
@@ -53,9 +60,22 @@ describe("isFeatureEnabled", () => {
     expect(prismaMock.featureFlag.findUnique).not.toHaveBeenCalled();
   });
 
-  it("表里没有这一行 = 关闭", async () => {
+  it("表里没有这一行：没写默认值的功能关闭", async () => {
     const { svc } = await load();
     prismaMock.featureFlag.findUnique.mockResolvedValue(null);
+    expect(await svc.isFeatureEnabled("demo_off", T1)).toBe(false);
+  });
+
+  it("表里没有这一行：消费优化卡默认对所有老师打开，管理员设成关闭或紧急停用后关闭", async () => {
+    const { svc } = await load();
+    prismaMock.featureFlag.findUnique.mockResolvedValue(null);
+    expect(await svc.isFeatureEnabled("student_card", T1)).toBe(true);
+    expect(await svc.isFeatureEnabled("student_card", T2)).toBe(true);
+    svc.invalidateFeatureCache();
+    prismaMock.featureFlag.findUnique.mockResolvedValue(flagRow("off"));
+    expect(await svc.isFeatureEnabled("student_card", T1)).toBe(false);
+    svc.invalidateFeatureCache();
+    prismaMock.featureFlag.findUnique.mockResolvedValue(flagRow("all", true));
     expect(await svc.isFeatureEnabled("student_card", T1)).toBe(false);
   });
 
@@ -158,17 +178,17 @@ describe("管理员操作", () => {
     const { svc, logAuditEvent } = await load();
     prismaMock.user.findFirst.mockResolvedValue({ id: T1, name: "王老师", email: "t1@x.cn", role: "teacher" });
     prismaMock.featureFlag.findUnique.mockResolvedValue(null);
-    prismaMock.featureFlag.create.mockResolvedValue({ key: "student_card", rollout: "users", paused: false });
-    const res = await svc.grantFeatureByEmail("student_card", " T1@x.cn ", "admin-1", "提出者");
+    prismaMock.featureFlag.create.mockResolvedValue({ key: "demo_off", rollout: "users", paused: false });
+    const res = await svc.grantFeatureByEmail("demo_off", " T1@x.cn ", "admin-1", "提出者");
     expect(prismaMock.user.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { email: { equals: "T1@x.cn", mode: "insensitive" } } }),
     );
     expect(prismaMock.featureFlag.create).toHaveBeenCalledWith({
-      data: { key: "student_card", rollout: "users", updatedBy: "admin-1" },
+      data: { key: "demo_off", rollout: "users", updatedBy: "admin-1" },
     });
     expect(prismaMock.featureGrant.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: { flagKey: "student_card", userId: T1, note: "提出者", createdBy: "admin-1" },
+        create: { flagKey: "demo_off", userId: T1, note: "提出者", createdBy: "admin-1" },
       }),
     );
     expect(res.rollout).toBe("users");
@@ -177,6 +197,28 @@ describe("管理员操作", () => {
         action: "feature_flag.grant",
         metadata: expect.objectContaining({ createdFlag: true, rollout: "users" }),
       }),
+    );
+  });
+
+  it("按邮箱加人：默认所有人打开的功能，第一次加人不收窄成名单", async () => {
+    const { svc } = await load();
+    prismaMock.user.findFirst.mockResolvedValue({ id: T1, name: "王老师", email: "t1@x.cn", role: "teacher" });
+    prismaMock.featureFlag.findUnique.mockResolvedValue(null);
+    prismaMock.featureFlag.create.mockResolvedValue({ key: "student_card", rollout: "all", paused: false });
+    const res = await svc.grantFeatureByEmail("student_card", "t1@x.cn", "admin-1");
+    expect(prismaMock.featureFlag.create).toHaveBeenCalledWith({
+      data: { key: "student_card", rollout: "all", updatedBy: "admin-1" },
+    });
+    expect(res.rollout).toBe("all");
+  });
+
+  it("第一次只点紧急停用：开放范围保持默认，不悄悄变成关闭", async () => {
+    const { svc } = await load();
+    prismaMock.featureFlag.findUnique.mockResolvedValue(null);
+    prismaMock.featureFlag.upsert.mockResolvedValue({ key: "student_card", rollout: "all", paused: true });
+    await svc.updateFeatureFlag("student_card", { paused: true }, "admin-1");
+    expect(prismaMock.featureFlag.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: { key: "student_card", rollout: "all", paused: true, updatedBy: "admin-1" } }),
     );
   });
 
