@@ -141,6 +141,8 @@ describe("analytics-v2 score helpers", () => {
     expect(normalizeScore(8, 10)).toBe(80);
     expect(normalizeScore(15, 20)).toBe(75);
     expect(normalizeScore(5, 0)).toBeNull();
+    expect(normalizeScore(12, 10)).toBeNull();
+    expect(normalizeScore(-1, 10)).toBeNull();
   });
 
   it("selects latest/best/first scored submission and computes attempts", () => {
@@ -674,7 +676,8 @@ describe("getAnalyticsV2Diagnosis", () => {
     ]);
   });
 
-  it("reports data quality flags without hiding raw abnormal metrics", async () => {
+  // 指标层口径（lib/metrics/scores.ts）：超过满分的成绩无效，不计入均分，只标记需核对。
+  it("flags abnormal scores and leaves them out of the averages", async () => {
     mk(prisma.course.findUnique).mockResolvedValue(course);
     mk(prisma.taskInstance.findMany)
       .mockResolvedValueOnce([optionInstance])
@@ -725,12 +728,11 @@ describe("getAnalyticsV2Diagnosis", () => {
       now: new Date("2026-01-10T00:00:00Z"),
     });
 
-    expect(result.kpis.avgNormalizedScore).toBe(120);
+    expect(result.kpis.avgNormalizedScore).toBe(80);
+    expect(result.dataQualityFlags.map((f) => f.id)).not.toContain("aggregate:avg-score-over-100");
     expect(result.dataQualityFlags).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "aggregate:avg-score-over-100", category: "score" }),
         expect.objectContaining({ id: "inst-1:score-abnormal", category: "score" }),
-        expect.objectContaining({ id: "inst-1:normalized-score-over-100", category: "score" }),
         expect.objectContaining({ id: "inst-1:multiple-attempts", category: "attempt" }),
         expect.objectContaining({ id: "inst-2:unbound-chapter", category: "scope" }),
         expect.objectContaining({ id: "inst-2:assignment-missing-with-submissions", category: "assignment" }),

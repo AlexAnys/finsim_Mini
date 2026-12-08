@@ -55,6 +55,17 @@ import { StudyBuddyMini } from "@/components/instance-detail/study-buddy-mini";
 import { taskTotalPoints } from "@/lib/utils/task-points";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { fetchAllSubmissionPages } from "@/lib/utils/my-submissions";
+import { useFeatureOpen } from "@/lib/usage/track-client";
+import type { CatalogKey } from "@/lib/features/catalog";
+
+// 功能目录：总览算「已发布任务详情」（按地址自动记），其余标签各算一个功能
+const TAB_FEATURE: Record<InstanceTabKey, CatalogKey | false> = {
+  overview: false,
+  submissions: "grading",
+  contexts: "task_contexts",
+  insights: "task_ai_insights",
+  analytics: "task_analytics",
+};
 
 interface InstanceDetail {
   id: string;
@@ -170,6 +181,7 @@ export default function InstanceDetailPage() {
   const [tab, setTab] = useState<InstanceTabKey>(
     INSTANCE_TABS.includes(requestedTab as InstanceTabKey) ? (requestedTab as InstanceTabKey) : "overview",
   );
+  useFeatureOpen(TAB_FEATURE[tab]);
   const [confirmDialog, setConfirmDialog] = useState<
     null | "close" | "delete"
   >(null);
@@ -1055,7 +1067,7 @@ export default function InstanceDetailPage() {
         )}
 
         {tab === "analytics" && (
-          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} totalPoints={totalPoints} instanceId={instanceId} />
+          <AnalyticsTab rows={normalizedRows} taskType={instance.task.taskType} instanceId={instanceId} />
         )}
       </div>
 

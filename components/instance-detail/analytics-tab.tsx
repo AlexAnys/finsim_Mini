@@ -14,22 +14,23 @@ import {
 } from "./analytics-utils";
 import type { NormalizedSubmission } from "./submissions-utils";
 import { TaskDimensionInsights } from "./dimension-insights";
+import { LOW_SCORE_PERCENT } from "@/lib/metrics/scores";
 
 export interface AnalyticsTabProps {
   rows: NormalizedSubmission[];
   /** 有了就在下面接上维度分析（原「教学洞察」页内容，体检 D1） */
   instanceId?: string;
-  /** 任务满分；均分是原始分，旁边要写清满分（体检 4-1） */
-  totalPoints?: number | null;
   taskType: "simulation" | "quiz" | "subjective" | string;
 }
 
-export function AnalyticsTab({ rows, taskType, totalPoints, instanceId }: AnalyticsTabProps) {
+export function AnalyticsTab({ rows, taskType, instanceId }: AnalyticsTabProps) {
   const kpi = useMemo(() => computeKPIs(rows), [rows]);
   const histogram = useMemo(() => buildHistogram(rows), [rows]);
   const scatter = useMemo(() => buildScatter(rows), [rows]);
 
   const empty = kpi.gradedCount === 0;
+  // 满分都一样时写原始分和批改时的满分（体检 4-1、D6），满分不一时写得分率
+  const unit = kpi.unit === "percent" ? "%" : "";
 
   return (
     <div
@@ -42,13 +43,15 @@ export function AnalyticsTab({ rows, taskType, totalPoints, instanceId }: Analyt
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label="均分"
-          value={formatScore(kpi.avgScore)}
-          hint={kpi.gradedCount > 0 ? `已批 ${kpi.gradedCount}${totalPoints ? ` · 满分 ${totalPoints}` : ""}` : "暂无批改"}
+          value={kpi.avgScore == null ? formatScore(null) : `${formatScore(kpi.avgScore)}${unit}`}
+          hint={kpi.gradedCount > 0
+            ? `已批 ${kpi.gradedCount} 人 · ${kpi.unit === "raw" ? `满分 ${kpi.maxScore}` : "满分不一，按得分率"}`
+            : "暂无批改"}
           tone="brand"
         />
         <KpiCard
           label="中位数"
-          value={formatScore(kpi.medianScore)}
+          value={kpi.medianScore == null ? formatScore(null) : `${formatScore(kpi.medianScore)}${unit}`}
           hint="50% 学生分布点"
           tone="ink"
         />
@@ -56,7 +59,7 @@ export function AnalyticsTab({ rows, taskType, totalPoints, instanceId }: Analyt
           label="及格率"
           value={formatRate(kpi.passRate)}
           hint={`≥ 60% 满分计为通过`}
-          tone={kpi.passRate != null && kpi.passRate < 0.6 ? "warn" : "success"}
+          tone={kpi.passRate != null && kpi.passRate < LOW_SCORE_PERCENT / 100 ? "warn" : "success"}
         />
         <KpiCard
           label="平均用时"
@@ -64,7 +67,7 @@ export function AnalyticsTab({ rows, taskType, totalPoints, instanceId }: Analyt
           hint={
             kpi.avgDurationSeconds == null
               ? "无用时数据"
-              : `共 ${kpi.gradedCount} 份`
+              : `共 ${kpi.gradedCount} 人`
           }
           tone="ink"
         />
@@ -88,11 +91,11 @@ export function AnalyticsTab({ rows, taskType, totalPoints, instanceId }: Analyt
               <div>
                 <h2 className="text-sm font-semibold text-ink">分数分布</h2>
                 <p className="mt-0.5 text-[11px] text-ink-5">
-                  按得分率（百分制）分 6 档
+                  按得分率（百分制）分 6 档，每人算最近一次
                 </p>
               </div>
               <span className="text-[11px] tabular-nums text-ink-5">
-                共 {kpi.gradedCount} 份
+                共 {kpi.gradedCount} 人
               </span>
             </header>
             <Histogram buckets={histogram} />

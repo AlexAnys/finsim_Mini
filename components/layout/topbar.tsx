@@ -19,6 +19,8 @@ import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import type { UserRole } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { featureEntries } from "@/lib/features/entries";
+import { FeatureGate } from "@/components/features/feature-gate";
 
 interface TopbarProps {
   initialRole?: UserRole;
@@ -55,11 +57,8 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
   const crumbs = deriveCrumbs(pathname ?? "/", role);
   // 铃铛只挂一个：电脑在这里，手机在侧边栏的顶栏（免得两个一起定时取通知）
   const isDesktop = useMediaQuery("(min-width: 1024px)");
-  // 顶部 AI 入口：老师进 AI 备课工具，学生进学习伙伴
-  const ai =
-    role === "teacher" || role === "admin"
-      ? { href: "/teacher/ai-assistant", label: "AI 备课工具" }
-      : { href: "/study-buddy", label: "学习伙伴" };
+  // 顶部 AI 入口来自功能目录：老师进 AI 备课工具，学生进学习伙伴
+  const ai = featureEntries("topbar", role).find((e) => e.href);
 
   const handleSignOut = () => {
     signOut({ callbackUrl: "/login" });
@@ -85,17 +84,21 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
       <div className="ml-auto flex items-center gap-2">
         {isDesktop && <NotificationBell />}
 
-        <Button
-          asChild
-          variant="secondary"
-          size="sm"
-          className="bg-brand-soft text-brand hover:bg-brand-soft-2"
-        >
-          <Link href={ai.href} title={ai.label}>
-            <Sparkles className="size-[13px]" />
-            {ai.label}
-          </Link>
-        </Button>
+        {ai && (
+          <FeatureGate flag={ai.flag}>
+            <Button
+              asChild
+              variant="secondary"
+              size="sm"
+              className="bg-brand-soft text-brand hover:bg-brand-soft-2"
+            >
+              <Link href={ai.href!} title={ai.label}>
+                <Sparkles className="size-[13px]" />
+                {ai.label}
+              </Link>
+            </Button>
+          </FeatureGate>
+        )}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

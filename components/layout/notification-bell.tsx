@@ -6,6 +6,7 @@ import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { FeatureOpen } from "@/lib/usage/track-client";
 
 interface NotificationItem {
   id: string;
@@ -108,6 +109,7 @@ export function NotificationBell({ className }: { className?: string }) {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(22rem,calc(100vw-1rem))] p-0">
+        <FeatureOpen feature="notifications" />
         <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
           <span className="text-[13px] font-semibold text-ink-2">通知</span>
           {unread > 0 && (

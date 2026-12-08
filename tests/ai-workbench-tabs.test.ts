@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { featureEntries } from "@/lib/features/entries";
 
 /**
  * Unit B1 r1a · AI 工作台 Tabs 容器 + sidebar 整合
@@ -89,21 +90,18 @@ describe("Unit B1 r1a · 抽离的 tab 组件", () => {
 });
 
 describe("Unit B1 r1a · sidebar 改动 9 → 7", () => {
+  // 体检 F2：侧边栏由功能目录生成，项和文字在 lib/features/catalog.ts 的 entries 里
+  const teacherNav = () => featureEntries("sidebar", "teacher");
+
   it("teacherNav 含 AI 用量与设置 入口（体检 D2 改名）+ 不再含 AI 用量/AI 设置/学生提问", () => {
-    const src = readFile("components/sidebar.tsx");
-    expect(src).toContain('label: "AI 用量与设置", href: "/teacher/ai-workbench"');
-    // 删除项
-    expect(src).not.toMatch(/label:\s*"AI 用量"/);
-    expect(src).not.toMatch(/label:\s*"AI 设置"/);
-    expect(src).not.toMatch(/label:\s*"学生提问"/);
+    expect(teacherNav().find((e) => e.label === "AI 用量与设置")?.href).toBe("/teacher/ai-workbench");
+    const labels = teacherNav().map((e) => e.label);
+    for (const gone of ["AI 用量", "AI 设置", "学生提问"]) expect(labels).not.toContain(gone);
   });
 
   it("teacherNav 8 项（体检 D2 改名、D3 加「任务」），lucide 不再 import 已不用的 icon", () => {
+    expect(teacherNav().map((e) => e.label)).toEqual(["仪表盘", "课程管理", "任务", "数据洞察", "课表管理", "班级管理", "AI 备课工具", "AI 用量与设置"]);
     const src = readFile("components/sidebar.tsx");
-    const labels = ["仪表盘", "课程管理", "任务", "数据洞察", "课表管理", "班级管理", "AI 备课工具", "AI 用量与设置"];
-    for (const label of labels) {
-      expect(src).toContain(`label: "${label}"`);
-    }
     // 清理已不用的 import
     expect(src).not.toMatch(/\bMessageSquareText\b/);
     expect(src).not.toMatch(/\bActivity\b/);

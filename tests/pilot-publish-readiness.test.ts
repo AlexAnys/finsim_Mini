@@ -6,10 +6,12 @@ vi.mock("@/lib/db/prisma", () => ({ prisma: {
 } }));
 vi.mock("@/lib/services/task.service", () => ({ createTaskInTransaction: vi.fn(async () => ({ id: "task" })) }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn() }));
+vi.mock("@/lib/services/usage.service", () => ({ recordUsage: vi.fn() }));
 import { prisma } from "@/lib/db/prisma";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
 import { assertTaskReadyForPublish, createPublishedTaskWithInstanceInTransaction, publishTaskInstance, createTaskInstance, updateTaskInstanceSnapshot, updateTaskInstance, reopenTaskInstance } from "@/lib/services/task-instance.service";
 import { handleServiceError } from "@/lib/api-utils";
+import { recordUsage } from "@/lib/services/usage.service";
 const rubric = [{ id: "r1", name: "分析质量", maxPoints: 10, order: 0 }];
 const task = { id: "task", taskType: "subjective", taskName: "报告", subjectiveConfig: { prompt: "说明你的分析" }, scoringCriteria: rubric };
 const instance = { id: "instance", taskId: "task", taskType: "subjective", taskSnapshot: task, task, status: "draft", createdBy: "teacher", courseId: null };
@@ -41,9 +43,12 @@ describe("publication requires executable scoring, while drafts remain editable"
     mk(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, task: { ...task, scoringCriteria: [] } });
     await expect(publishTaskInstance("instance", "teacher")).rejects.toThrow("TASK_RUBRIC_REQUIRED");
     expect(prisma.taskInstance.update).not.toHaveBeenCalled();
+    expect(recordUsage).not.toHaveBeenCalled();
     mk(prisma.taskInstance.findUnique).mockResolvedValue(instance);
     await publishTaskInstance("instance", "teacher");
     expect(prisma.taskInstance.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "published" }) }));
+    // 功能目录：发布成功后记一次「发布任务」
+    expect(recordUsage).toHaveBeenCalledWith({ feature: "publish_task", action: "publish", userId: "teacher", role: undefined });
   });
   it("a published snapshot cannot remove its rubric or overwrite the valid original", async () => {
     mk(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, status: "published" });

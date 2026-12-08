@@ -5,6 +5,7 @@ import { MessageSquare, HelpCircle, FileText } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { computePercent } from "@/lib/utils/grades-transforms";
 import type { SubmissionAnalysisStatus } from "@/components/instance-detail/submissions-utils";
 
 export interface RecentGradeItem {
@@ -78,7 +79,7 @@ export function RecentGrades({ items }: RecentGradesProps) {
         <Card className="py-0 gap-0 overflow-hidden">
           {items.map((r, i) => {
             const cfg = TYPE_CONFIG[r.taskType];
-            const pct = r.maxScore > 0 ? Math.round((r.score / r.maxScore) * 100) : 0;
+            const pct = computePercent(r.score, r.maxScore) ?? 0;
             const Icon = cfg?.icon;
             const isReleased = !r.analysisStatus || r.analysisStatus === "released";
             const body = (

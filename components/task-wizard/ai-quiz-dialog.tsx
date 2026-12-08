@@ -15,6 +15,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { FeatureOpen } from "@/lib/usage/track-client";
 
 type QuizQuestionType =
   | "single_choice"
@@ -151,6 +152,7 @@ export function AIQuizDialog({
       }}
     >
       <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+        <FeatureOpen feature="ai_task_draft" />
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="size-4 text-quiz" />

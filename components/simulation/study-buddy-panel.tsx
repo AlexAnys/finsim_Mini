@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FeatureOpen } from "@/lib/usage/track-client";
 
 const STUDY_BUDDY_POS_KEY = "finsim_studybuddy_pos";
 const STUDY_BUDDY_DEFAULT_OFFSET = 80;
@@ -433,6 +434,7 @@ export function StudyBuddyPanel({
         if (!docked) handleDragStart(event, panelRef.current, { ignoreInteractive: true });
       }}
     >
+      <FeatureOpen feature="study_buddy" />
       <Card className={docked ? "max-h-[75vh] overflow-y-auto shadow-2xl" : "w-[340px] shadow-2xl"}>
         <CardHeader className="cursor-move pb-2">
           <div className="flex items-center justify-between">

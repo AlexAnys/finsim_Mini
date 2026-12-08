@@ -16,6 +16,7 @@ import { createPublishedTaskWithInstanceSchema } from "@/lib/validators/task.sch
 import { created, validationError, handleServiceError } from "@/lib/api-utils";
 import { enqueueAsyncJob } from "@/lib/services/async-job.service";
 import { notifyTaskPublished } from "@/lib/services/notification.service";
+import { recordUsage } from "@/lib/services/usage.service";
 
 export async function POST(request: NextRequest) {
   const result = await requireRole(["teacher", "admin"]);
@@ -97,6 +98,7 @@ export async function POST(request: NextRequest) {
 
     // 发布后通知指派到的学生（站内通知，失败不影响发布）
     await notifyTaskPublished(output.instance.id);
+    void recordUsage({ feature: "publish_task", action: "publish", userId: user.id, role: user.role });
 
     // Phase3-A · Root cause 1: adaptive quiz 自动 enqueue tagger job
     if (needsTaggerJob) {

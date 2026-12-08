@@ -5,6 +5,7 @@
 // 客户端兜底派生 deriveAnalysisStatus 已在 components/instance-detail/submissions-utils.ts。
 
 import type { SubmissionAnalysisStatus } from "@/components/instance-detail/submissions-utils";
+import { averagePercent as metricAveragePercent, roundTo, scorePercent } from "@/lib/metrics/scores";
 
 export type GradesTaskType = "simulation" | "quiz" | "subjective";
 
@@ -75,13 +76,13 @@ const TYPE_LABEL: Record<GradesTaskType, string> = {
 
 const TYPES: GradesTaskType[] = ["simulation", "quiz", "subjective"];
 
-/** percent = score / maxScore × 100，四舍五入。无效输入返回 null。 */
+/** 单份成绩的得分率（口径见 lib/metrics/scores.ts），显示时取整。无效成绩返回 null。 */
 export function computePercent(
   score: number | null,
   maxScore: number | null,
 ): number | null {
-  if (score == null || maxScore == null || maxScore <= 0) return null;
-  return Math.round((score / maxScore) * 100);
+  const p = scorePercent(score, maxScore);
+  return p === null ? null : roundTo(p);
 }
 
 /**
@@ -95,15 +96,15 @@ export function filterReleased(rows: GradeRow[]): GradeRow[] {
 }
 
 /**
- * 学生端跨任务均分的唯一算法（成绩页、课程页、课程列表、仪表盘共用，服务端 dashboard 也用它）：
- * 每次已公布提交先折成百分制取整，再求平均取整。没有提交返回 null。
+ * 学生端跨任务均分（成绩页、课程页、课程列表、仪表盘共用，服务端 dashboard 也用它）：
+ * 口径是 lib/metrics/scores.ts 的 averagePercent——每次已公布成绩的得分率平均，最后才取整；
+ * 分数无效的不计入。没有有效成绩返回 null。
  */
 export function averagePercent(
   released: Array<{ score: number | null; maxScore: number | null }>,
 ): number | null {
-  if (released.length === 0) return null;
-  const sum = released.reduce((acc, r) => acc + (computePercent(r.score, r.maxScore) ?? 0), 0);
-  return Math.round(sum / released.length);
+  const avg = metricAveragePercent(released);
+  return avg === null ? null : roundTo(avg);
 }
 
 /** 计算 hero 卡的 3 数（总提交 / 已公布 / 已公布平均分%）。 */
@@ -124,12 +125,7 @@ export function buildByTypeStats(rows: GradeRow[]): ByTypeStat[] {
   });
   return TYPES.map((type) => {
     const ofType = released.filter((r) => r.taskType === type);
-    const avgPercent = ofType.length === 0
-      ? null
-      : Math.round(
-          ofType.reduce((acc, r) => acc + (computePercent(r.score, r.maxScore) ?? 0), 0) /
-            ofType.length,
-        );
+    const avgPercent = averagePercent(ofType);
     // 近 5 次：按时间最新的 5 条（已 desc 排），转回 asc 显示成趋势
     const recentPercents = ofType
       .slice(0, 5)

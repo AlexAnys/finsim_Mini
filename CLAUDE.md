@@ -89,6 +89,14 @@ Configured via env vars. Default provider + per-feature overrides:
 - Providers: `qwen`, `deepseek`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK)
 - See `.env.example` for full list
 
+### Feature Catalog
+
+每个页面/功能登记在 `lib/features/catalog.ts`（新页面不登记 `tests/feature-catalog.test.ts` 会失败）；打开页面自动记使用，只记谁、何时、哪个功能，不记内容，只有管理员在 `/admin/usage` 看。侧边栏、顶栏 AI 按钮、课程页标签由目录的 `entries` 生成，不要在组件里写死入口。详见 `agent_docs/feature-catalog.md`。新功能用 `node scripts/dev/new-feature.mjs <key> <中文名> [--flag]` 建在 `features/<key>/` 一个文件夹里，见 `agent_docs/feature-template.md`。
+
+### Score Metrics
+
+均分、得分率、低分线（60%）、及格率、分数分布、完成率只在 `lib/metrics/scores.ts` 定义；一个任务按人算，每人取最近一次已批改的有效成绩。不要在页面或服务里另写 `score / maxScore * 100` 或 `< 60`；新增显示成绩指标的地方要加进 `tests/metrics-reconciliation.test.ts`。详见 `agent_docs/metrics.md`。
+
 ### DB Field ↔ Frontend Mapping
 
 Runner components use different naming than DB. Mapping happens in `(student)/tasks/[id]/page.tsx`:

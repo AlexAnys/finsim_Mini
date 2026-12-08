@@ -1,12 +1,13 @@
 import { prisma } from "@/lib/db/prisma";
 import { isServerAction } from "@/lib/features/registry";
+import { isCatalogAction } from "@/lib/features/catalog";
 
 /**
  * 功能使用记录。
  *
  * - 写入失败不阻塞主流程：使用记录是参考数据，不能让学生交不上作业。
- * - feature / action 必须在 lib/features/registry.ts 登记过，未登记的直接丢弃并打日志，
- *   避免各处随手写出拼写不一的 action，日后统计对不上。
+ * - feature / action 必须在 lib/features/registry.ts（试做功能）或 lib/features/catalog.ts（功能目录）
+ *   登记过，未登记的直接丢弃并打日志，避免各处随手写出拼写不一的 action，日后统计对不上。
  * - 浏览器上报走 usage-client.service.ts 的 recordClientUsage，先过角色、开关和频率检查。
  */
 export interface RecordUsageInput {
@@ -22,7 +23,7 @@ export interface RecordUsageInput {
 const MAX_METADATA_CHARS = 2000;
 
 export async function recordUsage(input: RecordUsageInput): Promise<boolean> {
-  if (!isServerAction(input.feature, input.action)) {
+  if (!isServerAction(input.feature, input.action) && !isCatalogAction(input.feature, input.action)) {
     console.warn(`[usage] 未登记的使用记录被丢弃: ${input.feature}/${input.action}`);
     return false;
   }

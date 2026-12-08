@@ -1,0 +1,46 @@
+# 功能目录与使用记录
+
+全站每个功能在 `lib/features/catalog.ts` 登记一次：名字、给谁用、核心/普通/试做、在哪个页面、怎样算「用起来了」、会调用哪些 AI 用途。使用记录、管理员的「功能使用」页和两周一次的功能评审都从这里读。
+
+产品负责人 2026-12-07 定的记录范围：**只记谁在什么时候用了哪个功能，不记作答和对话内容，只有管理员能看**。
+
+## 记录怎么来
+
+| 来源 | 做法 | 动作 |
+| --- | --- | --- |
+| 打开页面 | `components/usage/usage-tracker.tsx` 挂在全站 Providers 里，登录后每换一个地址发一次 `{ path }`；服务端按目录的 `routes` 和角色认出功能，地址本身不存 | `open` |
+| 页面里的标签、弹窗、面板 | 内容里放 `<FeatureOpen feature="key" />`，或在组件里 `useFeatureOpen(key)`（`lib/usage/track-client.ts`） | `open` |
+| 浏览器里的按钮 | 按钮加 `data-usage="key:动作"`，动作要写进目录的 `actions` | 登记的动作 |
+| 服务端成功后 | `recordUsage({ feature, action, userId, role })`：交卷（三类任务各自的 key，`submit`）、发布任务（`publish_task/publish`）、催交（`remind/send`）。这些动作同时写进目录的 `serverActions`，浏览器上报它们一律不收（否则能凭空造出「交过卷」） | 登记的动作 |
+
+规则（`lib/services/usage-tracking.service.ts`）：用户和角色只取登录态；角色不在功能的 `roles` 里不记；同一人同一功能 30 分钟内只记一次打开、按钮动作 1 分钟一次；每人每分钟最多 60 次上报；试做功能对老师没打开或紧急停用时不记；写失败不影响页面。记录存 `UsageEvent` 表（feature、action、userId、role、时间），自动记录不写 targetId 和 metadata。
+
+## 新增或改动功能
+
+1. 在 `CATALOG` 加一项。新页面写 `routes`；页面里的功能写 `hostPages`，并在代码里放 `FeatureOpen` / `data-usage` / `recordUsage` 记录点。
+2. `tests/feature-catalog.test.ts` 会检查：每个 `app/**/page.tsx` 都有归属（只做跳转的页面和登录页除外）；代码里写的 key 和动作都登记过；只登记 `hostPages` 的功能确实有记录点；每个 AI 用途至少归到一个功能；同一地址对同一角色只归一个功能。
+3. key 上线后不改名。真要改，旧记录会出现在「目录外的旧记录」里。
+4. 试做功能（`lib/features/registry.ts`）在目录里标 `tier: "experiment"`、`flag: key`，两边 key 相同，见 [feature-flags.md](feature-flags.md)。
+
+## 入口由目录生成（F2）
+
+侧边栏、顶栏 AI 按钮、老师课程页标签、学生课程页标签的项、顺序和文字都来自目录里功能的 `entries`（`place`、`label`、`order`，课程标签另写 `tab`）。`lib/features/entries.ts` 的 `featureEntries(place, role)` 按角色排出来；页面只配图标（侧边栏 `NAV_ICONS`）和标签内容。
+
+- 加入口：在功能上加一条 `entries`；侧边栏和顶栏指向功能的第一个 `routes`。课程标签还要在页面里加对应内容（`tests/feature-entries.test.ts` 会检查）。
+- 下线入口：删掉那条 `entries`，功能和使用记录不受影响。
+- 带试做开关（`flag`）的功能：入口经过 `components/features/feature-gate.tsx`，开关对这个人没打开就不显示（还没取到开关状态时也先不显示，免得闪一下）。
+- `tests/feature-entries.test.ts` 锁住每个角色现在看到的入口，改目录时它会提醒。
+
+## 怎么看使用数据
+
+- 管理员登录后点侧边栏「功能使用」（`/admin/usage`）：按 7/14/30/90 天看每个功能的使用人数（分学生、老师、管理员）、打开次数、主要动作、反馈条数、最近一次，「谁用过」展开到人；下面是 AI 按用途的调用、失败、人数和估算费用。
+- 接口：`GET /api/admin/usage?days=14`（管理员，不含姓名）、`GET /api/admin/usage/<key>?days=14`（管理员，到人）。
+- 服务器上（给功能评审的 Agent）：`python3 /opt/finsim/current/scripts/ops/usage-report.py /opt/finsim production 14` 打印 Markdown 汇总（只有人数和次数，没有姓名、邮箱、id）；`--json` 打印原始数据。它用本机 CRON_TOKEN 调 `/api/cron/usage-report`。仓库公开，Actions 日志所有人可见：不要明文打印，评审取数由专门的 workflow 加密后再进日志。
+
+## 口径提醒
+
+- 「打开」是去重后的次数，不是刷新次数；「用过的人」是这段时间有任何记录的人。
+- 数据洞察页的「学生提问」视图也会算一次「数据洞察」打开。
+- 反馈按提交时所在页面归功能，页面里的标签和弹窗归到页面本身的功能。
+- AI 费用按用途统计，「任务洞察与教学建议」同时被任务 AI 洞察和数据洞察使用，所以单列一张表，不拆到功能上。
+- 这批记录从上线当天开始累积，之前没有。

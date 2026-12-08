@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { FeatureOpen } from "@/lib/usage/track-client";
 
 export interface WeeklyInsightUiPayload {
   weakConceptsByCourse: Array<{
@@ -136,6 +137,7 @@ export function WeeklyInsightModal({
         // Unit 16: 移动端近全屏 (w 占满 viewport)，桌面保留 sm:max-w-3xl
         className="max-h-[90vh] w-[calc(100vw-1rem)] overflow-y-auto sm:max-w-3xl"
       >
+        <FeatureOpen feature="weekly_insight" />
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-ink">
             <Sparkles className="size-[16px] text-ochre" aria-hidden />

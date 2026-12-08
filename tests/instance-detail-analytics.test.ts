@@ -12,7 +12,8 @@ import type { NormalizedSubmission } from "@/components/instance-detail/submissi
 function row(overrides: Partial<NormalizedSubmission>): NormalizedSubmission {
   return {
     id: "s",
-    studentId: "u",
+    // 每行默认是不同的学生；同一学生多次提交的用例显式给 studentId
+    studentId: `u-${overrides.id ?? "s"}`,
     studentName: "X",
     status: "graded",
     score: 80,
@@ -39,6 +40,8 @@ describe("computeKPIs", () => {
     expect(k).toEqual({
       avgScore: null,
       medianScore: null,
+      unit: "percent",
+      maxScore: null,
       passRate: null,
       avgDurationSeconds: null,
       gradedCount: 0,
@@ -84,6 +87,31 @@ describe("computeKPIs", () => {
       row({ id: "3", durationSeconds: null }),
     ]);
     expect(k.avgDurationSeconds).toBe(1500);
+  });
+
+  it("counts each student once, with their latest graded attempt (lib/metrics/scores.ts)", () => {
+    const k = computeKPIs([
+      row({ id: "1", studentId: "a", score: 50, submittedAt: "2026-04-25T09:00:00Z" }),
+      row({ id: "2", studentId: "a", score: 90, submittedAt: "2026-04-25T10:00:00Z" }),
+      row({ id: "3", studentId: "b", score: 70 }),
+      row({ id: "4", studentId: "b", status: "submitted", score: null, submittedAt: "2026-04-25T11:00:00Z" }),
+    ]);
+    expect(k.gradedCount).toBe(2);
+    expect(k.avgScore).toBe(80);
+    expect(buildHistogram([row({ id: "1", studentId: "a", score: 50, submittedAt: "2026-04-25T09:00:00Z" }), row({ id: "2", studentId: "a", score: 90 })])
+      .reduce((n, b) => n + b.count, 0)).toBe(1);
+  });
+
+  it("averages raw points out of the shared max, or percents when maxima differ", () => {
+    const raw = computeKPIs([row({ id: "1", score: 3, maxScore: 9 }), row({ id: "2", score: 4, maxScore: 9 }), row({ id: "3", score: 3, maxScore: 9 }), row({ id: "4", score: 5, maxScore: 9 })]);
+    expect([raw.avgScore, raw.unit, raw.maxScore]).toEqual([3.8, "raw", 9]);
+    const mixed = computeKPIs([row({ id: "1", score: 8, maxScore: 10 }), row({ id: "2", score: 15, maxScore: 20 })]);
+    expect([mixed.avgScore, mixed.unit, mixed.maxScore]).toEqual([77.5, "percent", null]);
+  });
+
+  it("leaves out scores above the maximum", () => {
+    const k = computeKPIs([row({ id: "1", score: 80 }), row({ id: "2", score: 120 })]);
+    expect([k.gradedCount, k.avgScore]).toEqual([1, 80]);
   });
 
   it("rounds avgScore to 1 decimal", () => {

@@ -14,6 +14,7 @@ import type {
 } from "@/lib/validators/task.schema";
 import type { Prisma } from "@prisma/client";
 import { notifyTaskPublished } from "./notification.service";
+import { recordUsage } from "./usage.service";
 
 const taskSnapshotInclude = {
   simulationConfig: true,
@@ -221,6 +222,7 @@ export async function publishTaskInstance(
     },
   });
   await notifyTaskPublished(instanceId);
+  void recordUsage({ feature: "publish_task", action: "publish", userId: createdBy, role: userRole });
   return published;
 }
 
@@ -328,7 +330,10 @@ export async function updateTaskInstance(
     metadata: { changedFields: Object.keys(input), title: existing.title },
   });
   // 草稿第一次发布时通知学生（重新开放、改标题等不发）
-  if (publication) await notifyTaskPublished(instanceId);
+  if (publication) {
+    await notifyTaskPublished(instanceId);
+    void recordUsage({ feature: "publish_task", action: "publish", userId: createdBy, role: userRole });
+  }
 
   return updated;
 }
