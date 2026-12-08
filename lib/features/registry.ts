@@ -30,12 +30,19 @@ export interface FeatureDefinition {
   clientActions: Readonly<Record<string, readonly UsageRole[]>>;
   /** 管理员页上每个动作的中文名 */
   actionLabels: Readonly<Record<string, string>>;
+  /**
+   * 管理员还没动过开关（表里没有这一行）时的开放范围；不写为 off，只给名单里的人。
+   * 写 all 表示默认所有人打开，管理员仍可在「试做功能」页关闭或紧急停用。
+   */
+  defaultRollout?: "off" | "all";
 }
 
 const DEFINITIONS = [
   {
     key: "student_card",
     name: "学生作答卡（消费优化卡）",
+    // 2026-12-07 Yangsen 定：提出的老师试用认可后，默认对所有老师打开，管理员可关闭
+    defaultRollout: "all",
     description:
       "模拟对话右侧可填写的卡片：学生边聊边填、引用客户原话、发给客户确认；老师批改时看到完整对话和卡片。",
     completeUse:
