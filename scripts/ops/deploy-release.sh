@@ -117,3 +117,5 @@ if [[ -n "$PR_NUMBER" ]]; then printf '%s\n' "$PR_NUMBER" > "$ROOT/last-deployed
 date -u +%Y-%m-%dT%H:%M:%SZ > "$ROOT/last-deployed-at"
 SUCCESS=true
 printf 'Deployed %s at %s; database and uploads retained.\n' "$SHA" "$ENVIRONMENT"
+# Old images and build cache filled the disk by 2026-12-07; trim them (never fails the deploy).
+timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true
