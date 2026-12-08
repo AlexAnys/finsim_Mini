@@ -48,7 +48,7 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 2
 done
 wait "$pid" 2>/dev/null
-grep -i reclaimed /tmp/finsim-prune.out | tail -1
+grep -i -E 'total|error' /tmp/finsim-prune.out | tail -1
 rm -f /tmp/finsim-prune.out
 echo "$(date -u +%FT%TZ) cleanup end: disk $(df -h / | awk 'NR==2{print $5}'), engine $(engine_mb)MB"
 exit 0
