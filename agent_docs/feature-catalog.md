@@ -35,7 +35,7 @@
 
 - 管理员登录后点侧边栏「功能使用」（`/admin/usage`）：按 7/14/30/90 天看每个功能的使用人数（分学生、老师、管理员）、打开次数、主要动作、反馈条数、最近一次，「谁用过」展开到人；下面是 AI 按用途的调用、失败、人数和估算费用。
 - 接口：`GET /api/admin/usage?days=14`（管理员，不含姓名）、`GET /api/admin/usage/<key>?days=14`（管理员，到人）。
-- 服务器上（给功能评审的 Agent）：`python3 /opt/finsim/current/scripts/ops/usage-report.py /opt/finsim production 14` 打印 Markdown 汇总（只有人数和次数，没有姓名、邮箱、id）；`--json` 打印原始数据。它用本机 CRON_TOKEN 调 `/api/cron/usage-report`。仓库公开，Actions 日志所有人可见：不要明文打印，评审取数由专门的 workflow 加密后再进日志。
+- 服务器上（给功能评审的 Agent）：`python3 /opt/finsim/current/scripts/ops/usage-report.py /opt/finsim production 14` 打印 Markdown 汇总（只有人数和次数，没有姓名、邮箱、id）；`--json` 打印原始数据。它用本机 CRON_TOKEN 调 `/api/cron/usage-report`。仓库公开，Actions 日志所有人可见：不要明文打印，评审取数由专门的 workflow 加密后再进日志：`.github/workflows/usage-report.yml` 每周一 08:17（新加坡时间）在服务器上生成 14 天和 30 天的汇总及 14 天原始数据，用文件里的公开证书加密后输出，日志里只有密文；解密私钥不在仓库里，在评审方手中。改 usage-report.py 的参数或输出时同步改这个 workflow。
 
 ## 口径提醒
 
