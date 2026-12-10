@@ -34,7 +34,8 @@ if [[ -f "$ROOT/$COMPOSE" ]]; then cp -L "$ROOT/$COMPOSE" "$HISTORY/compose.yml"
 OLD_CURRENT="$(readlink "$ROOT/current" 2>/dev/null || true)"
 PROMOTED=false
 SUCCESS=false
-compose() { docker compose --project-directory "$ROOT" --env-file "$CANDIDATE" -f "$RELEASE/$COMPOSE" -p "$PROJECT" "$@"; }
+COMPOSE_CMD=(docker compose --project-directory "$ROOT" --env-file "$CANDIDATE" -f "$RELEASE/$COMPOSE" -p "$PROJECT")
+compose() { "${COMPOSE_CMD[@]}" "$@"; }
 # The new image is checked on a side port before it replaces the live container, then watched after.
 CHECK_NAME="$PROJECT-candidate"
 if [[ "$ENVIRONMENT" == production ]]; then CHECK_PORT=3002; WATCH_SECONDS=300; else CHECK_PORT=3003; WATCH_SECONDS=60; fi
@@ -70,7 +71,15 @@ flock -w 3600 8
 if [[ "$ENVIRONMENT" == staging && -f "$ROOT/$COMPOSE" ]]; then
   docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f "$ROOT/$COMPOSE" -p "$PROJECT" stop "$APP"
 fi
-FINSIM_BUILD_CONTEXT="$RELEASE" compose build "$APP"
+# A stalled package download once kept a build running for hours after its workflow had given up,
+# holding this lock and the deploy lock (2026-12-10). Past 40 minutes the build is cancelled and the
+# deploy fails; the exit trap starts the app again if staging stopped it above.
+BUILD_TIMEOUT=2400
+FINSIM_BUILD_CONTEXT="$RELEASE" timeout --kill-after=60 "$BUILD_TIMEOUT" "${COMPOSE_CMD[@]}" build "$APP" || {
+  status=$?
+  if [[ $status -eq 124 || $status -eq 137 ]]; then echo "image build ran past ${BUILD_TIMEOUT}s and was stopped" >&2; fi
+  exit "$status"
+}
 flock -u 8
 compose up -d "$DB"
 DB_READY=false
