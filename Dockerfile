@@ -26,8 +26,11 @@ WORKDIR /app
 ENV NODE_ENV=production
 # The deploy target is in mainland China; the default Alpine CDN can stall long
 # enough to hit the GitHub Actions timeout while installing OCR runtime deps.
-RUN sed -i 's|https://dl-cdn.alpinelinux.org/alpine|https://mirrors.aliyun.com/alpine|g' /etc/apk/repositories \
-  && apk add --no-cache poppler-utils
+# Alpine 3.25 (node:22-alpine since 2026-12-09) lists https://cdn.alpinelinux.org/v3.25/main rather
+# than https://dl-cdn.alpinelinux.org/alpine/..., so any listed host is rewritten to the mirror. A
+# stalled download fails after 10 minutes instead of holding the server's build lock for hours.
+RUN sed -i -E 's#^https?://[^/]+(/alpine)?/#https://mirrors.aliyun.com/alpine/#' /etc/apk/repositories \
+  && timeout 600 apk add --no-cache poppler-utils
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 -G nodejs nextjs
 
