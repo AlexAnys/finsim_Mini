@@ -2,6 +2,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The production server (2 CPUs, 4 GB, shared with other services) compiles every release.
+  // Measured 2026-12-09 on a 2-CPU runner: the default Turbopack build peaked near 2.5 GB and was
+  // killed under a 1.5 GB cap; webpack with these memory settings peaked near 1.45 GB and finished
+  // under it. Type errors are still blocked: CI runs `npm run typecheck` before anything reaches main.
+  typescript: { ignoreBuildErrors: true },
+  experimental: { webpackMemoryOptimizations: true },
   // Next 16.3 must not rewrite our tracked AGENTS.md on every dev start.
   agentRules: false,
   // serverExternalPackages: 这些库通过 dynamic require / 自带 worker / 包含大量子文件，
