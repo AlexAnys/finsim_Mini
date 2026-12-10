@@ -44,7 +44,7 @@ npx prisma migrate deploy
 npm run db:seed
 # Exercise the compiled production server: build-only failures surface here, before the shared staging build,
 # and pages do not compile on first visit (dev-mode lag made UI races flaky).
-node node_modules/next/dist/bin/next build > .harness/state/pilot-ci/build.log 2>&1 || { tail -n 80 .harness/state/pilot-ci/build.log >&2; exit 1; }
+node node_modules/next/dist/bin/next build --webpack > .harness/state/pilot-ci/build.log 2>&1 || { tail -n 80 .harness/state/pilot-ci/build.log >&2; exit 1; }
 setsid node tests/e2e/pilot/mock-ai-server.mjs > .harness/state/pilot-ci/mock.log 2>&1 & MOCK_PID=$!
 setsid node node_modules/next/dist/bin/next start --hostname 127.0.0.1 -p 3107 > .harness/state/pilot-ci/app.log 2>&1 & APP_PID=$!
 python3 scripts/ops/verify-ready.py "$PILOT_BASE_URL" "$APP_GIT_SHA"
