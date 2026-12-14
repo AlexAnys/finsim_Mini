@@ -6,7 +6,7 @@ name: Usage Report (encrypted)
 
 on:
   schedule:
-    - cron: '17 0 * * 1' # 每周一 08:17 新加坡时间，在评审开始之前
+    - cron: '17 0 * * *' # 每天 08:17 新加坡时间；GitHub 定时偶尔漏跑，每天跑保证评审时有近一两天的数据
   workflow_dispatch:
   push:
     branches: [main]
