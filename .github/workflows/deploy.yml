@@ -4,8 +4,18 @@ on:
   push:
     branches:
       - main
+  # A push to main only deploys content that already passed staging on its PR. When that evidence is missing,
+  # production keeps the previous version and this run fails so the owner sees it. Only the owner may then start
+  # this by hand (Actions → Deploy → Run workflow): it re-runs the PR quality checks and deploys main once
+  # confirm_unverified is ticked. Agents must not start it without the owner's explicit approval.
+  workflow_dispatch:
+    inputs:
+      confirm_unverified:
+        description: "没有试用站成功证据，只跑完整 quality 就上线当前 main（只由负责人勾选）"
+        type: boolean
+        default: false
 
-# 部署架构：确认合并内容就是已通过 PR 检查的那一份（否则补跑 quality）→ 打包源码 tarball → scp 到阿里云服务器 →
+# 部署架构：确认合并内容就是已通过 PR 检查（含试用站）的那一份（否则不上线，等负责人手动确认）→ 打包源码 tarball → scp 到阿里云服务器 →
 # 服务器本地 docker compose build + up。镜像不含 commit SHA，内容与 staging 相同时直接命中构建缓存。
 # 不再走 ghcr.io 镜像推拉，规避国际带宽问题。
 #
@@ -25,6 +35,7 @@ jobs:
       # False when only tests, CI, agent tooling or docs changed (change_policy.reaches_server).
       shipped: ${{ steps.scope.outputs.shipped }}
       verified: ${{ steps.pr.outputs.verified }}
+      detail: ${{ steps.pr.outputs.detail }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,35 +45,42 @@ jobs:
         id: scope
         uses: ./.github/actions/change-scope
 
-      # A squash merge of an up-to-date PR has exactly the tree that already passed
-      # quality + staging-deploy. Prove that instead of re-running the checks.
+      # A squash merge of an up-to-date PR has exactly the tree that already passed quality + staging-deploy.
+      # Only the latest GitHub Actions run of each check counts (PR #61: staging was skipped, yet production deployed).
       - name: Reuse the merged PR's passing checks when the tree is identical
         id: pr
-        if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.shipped == 'true'
+        if: github.event_name == 'push' && steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.shipped == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          verified=false
-          head=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty' || true)
-          if [ -n "$head" ]; then
-            merged_tree=$(git rev-parse "$SHA^{tree}")
-            head_tree=$(gh api "repos/$REPO/git/commits/$head" --jq '.tree.sha')
-            passed=$(gh api "repos/$REPO/commits/$head/check-runs?per_page=100" \
-              --jq '[.check_runs[] | select((.name == "quality" or .name == "staging-deploy") and .conclusion == "success") | .name] | unique | length')
-            if [ "$merged_tree" = "$head_tree" ] && [ "$passed" = 2 ]; then verified=true; fi
-            echo "PR head $head tree=$head_tree merged tree=$merged_tree passing required checks=$passed"
-          fi
-          echo "verified=$verified" >> "$GITHUB_OUTPUT"
-          echo "Reuse PR verification: $verified" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/release_gate.py reuse --sha "$SHA" --repo "$REPO" --github-output "$GITHUB_OUTPUT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Fallback only: an admin merge, a stale branch or a direct push gets the full static checks again.
+  # Production stays on the previous version. Failing here makes the missing evidence visible to the owner.
+  held:
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && needs.changes.outputs.verified != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Keep production on the previous version
+        env:
+          DETAIL: ${{ needs.changes.outputs.detail }}
+        run: |
+          message="正式站没有更新，仍是上一版。原因：${DETAIL:-没有拿到 PR 检查结果}。补救：下一个经过试用站的 PR 合并后会一起上线；或由负责人在 Actions → Deploy → Run workflow 勾选确认后上线当前 main。"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$message"
+          exit 1
+
+  # Owner-started runs only: the same checks as PR quality in ci.yml (kept equal by test_deploy_workflow.py),
+  # including the isolated browser pilot. Shared-staging smoke cannot be replayed here.
   quality:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && needs.changes.outputs.verified != 'true'
-    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true'
+    # Pinned like ci.yml: ubuntu-latest moved to 26.04, which Playwright 1.60 cannot install browsers on.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -86,17 +104,36 @@ jobs:
       - name: Test
         run: npx vitest run --passWithNoTests
 
+      - name: Install Chromium for isolated pilot E2E
+        run: npx playwright install --with-deps chromium
+
+      - name: Isolated pilot UI and database flows (controlled AI transport)
+        run: bash scripts/ops/pilot-ci.sh
+
   deploy:
     needs: [changes, quality]
-    if: ${{ always() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && (needs.quality.result == 'success' || needs.quality.result == 'skipped') }}
+    if: ${{ always() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && (needs.changes.outputs.verified == 'true' || (github.event_name == 'workflow_dispatch' && inputs.confirm_unverified && needs.quality.result == 'success')) }}
     concurrency:
       group: deploy-main
       cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # A re-run of an older Deploy must not replace a newer revision production already serves.
+      - name: Only move production forward
+        id: forward
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/release_gate.py forward --sha "$SHA" --url https://finsim.anlanai.cn --github-output "$GITHUB_OUTPUT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Create source tarball
+        if: steps.forward.outputs.proceed == 'true'
         run: |
           # git archive 自动排除 .git 和 untracked 文件
           # docker build 阶段 .dockerignore 还会再次过滤
@@ -104,6 +141,7 @@ jobs:
           ls -lh finsim-src.tar.gz
 
       - name: Copy source tarball to server
+        if: steps.forward.outputs.proceed == 'true'
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -136,6 +174,7 @@ jobs:
           exit 1
 
       - name: Build and deploy on server
+        if: steps.forward.outputs.proceed == 'true'
         uses: appleboy/ssh-action@v1
         env:
           GIT_SHA: ${{ github.sha }}
@@ -193,6 +232,7 @@ jobs:
             bash "$bootstrap/scripts/ops/deploy-release.sh" /opt/finsim production "/opt/finsim/finsim-src.tar.gz" "$GIT_SHA" "${PR_NUMBER:-}"
 
       - name: Verify deployed revision and database readiness
+        if: steps.forward.outputs.proceed == 'true'
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: python3 scripts/ops/verify-ready.py https://finsim.anlanai.cn "$EXPECTED_SHA"
