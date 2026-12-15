@@ -5,14 +5,18 @@ import { z } from "zod";
  *
  * 纯函数、前后端共用：
  * - 老师出题时填的卡片设置（config）和学生填的内容（answer）的校验；
- * - 计算核对：学生自己算每笔省多少、每月节省、月结余、结余率、目标缺口，这里只核对不替学生算；
- * - 原话核对：学生写的「客户原话」能不能在对话里客户说过的话中找到。
+ * - 计算核对：学生自己算每项省多少、每月节省、月结余、结余率、目标缺口，这里只核对不替学生算；
+ * - 原话来源：学生写的「客户原话」是点选引用的、在对话里能找到的，还是学生自己写的。
+ *   自己写也可以（老师 2026-12 反馈），只标来源给老师看，不算错。
+ *
+ * 要优化哪些消费、几项，由学生根据对话自己定（老师 2026-12 反馈）；老师出题时可以预填几项给学生起个头。
  *
  * 提交时服务端会用同一套函数重算一次并存下结果，不信前端传来的核对结果。
  */
 
 export const SPENDING_TEMPLATE = "spending_optimization" as const;
-export const MAX_CARD_ITEMS = 5;
+/** 一张卡最多几项消费（学生自己加，老师预填也算在内） */
+export const MAX_CARD_ITEMS = 8;
 
 const amount = z.number().min(0).max(100_000_000);
 
@@ -24,7 +28,10 @@ export const spendingCardConfigSchema = z.object({
   monthlyIncome: z.number().positive().max(100_000_000),
   monthlyExpense: amount,
   targetSurplus: amount,
-  /** 每一笔可以预填类别和原金额；不填就由学生从对话里找 */
+  /**
+   * 老师预填的消费项（类别、原金额），学生作答时作为起点，仍可改、删、加。
+   * 可以一项都不填（学生从一项空白开始）；早期任务存的是两项空白。
+   */
   items: z
     .array(
       z.object({
@@ -32,7 +39,6 @@ export const spendingCardConfigSchema = z.object({
         original: amount.optional(),
       }),
     )
-    .min(1)
     .max(MAX_CARD_ITEMS),
 });
 export type SpendingCardConfig = z.infer<typeof spendingCardConfigSchema>;
@@ -96,17 +102,22 @@ export function parseSpendingCardConfig(raw: unknown): SpendingCardConfig | null
   return parsed.success ? parsed.data : null;
 }
 
+export function emptySpendingItem(preset?: { category?: string; original?: number }): SpendingCardItemAnswer {
+  return {
+    category: preset?.category ?? "",
+    original: preset?.original !== undefined ? String(preset.original) : "",
+    adjusted: "",
+    saved: "",
+    quote: "",
+    motive: "",
+    method: "",
+  };
+}
+
 export function emptySpendingAnswer(config: SpendingCardConfig): SpendingCardAnswer {
   return {
-    items: config.items.map((it) => ({
-      category: it.category ?? "",
-      original: it.original !== undefined ? String(it.original) : "",
-      adjusted: "",
-      saved: "",
-      quote: "",
-      motive: "",
-      method: "",
-    })),
+    // 老师没预填就从一项空白开始，学生自己加
+    items: config.items.length > 0 ? config.items.map((it) => emptySpendingItem(it)) : [emptySpendingItem()],
     summary: { saved: "", surplus: "", rate: "", gap: "" },
     status: "draft",
     clientOpinion: "",
@@ -157,14 +168,13 @@ export interface SpendingExpected {
   gap: number;
 }
 
-/** 按学生填的「原金额 → 调整后」推出各项应得值；有一笔没填全，汇总就无法核对（NaN）。 */
+/**
+ * 按学生填的「原金额 → 调整后」推出各项应得值；有一项没填全，汇总就无法核对（NaN）。
+ * 只看学生卡上的数：老师预填的原金额已经在卡上，学生可以增删项，不能再按位置对回预填。
+ */
 export function expectedSpending(config: SpendingCardConfig, answer: SpendingCardAnswer): SpendingExpected {
   const baseSurplus = config.monthlyIncome - config.monthlyExpense;
-  const savedEach = answer.items.map((it, i) => {
-    const typed = parseAmount(it.original);
-    const original = Number.isFinite(typed) ? typed : (config.items[i]?.original ?? NaN);
-    return original - parseAmount(it.adjusted);
-  });
+  const savedEach = answer.items.map((it) => parseAmount(it.original) - parseAmount(it.adjusted));
   const saved = savedEach.length > 0 && savedEach.every(Number.isFinite) ? savedEach.reduce((s, x) => s + x, 0) : NaN;
   const surplus = baseSurplus + saved;
   return {
@@ -212,7 +222,7 @@ export interface SpendingCardCheck {
   summary: { saved: NumberMark; surplus: NumberMark; rate: NumberMark; gap: NumberMark };
   /** 算错的格子数 */
   wrongCount: number;
-  /** 对话里找不到的引用数 */
+  /** 学生自己写、对话里找不到原句的「客户原话」数（允许，只是给老师的信息，不算问题） */
   quoteMissingCount: number;
 }
 
@@ -266,7 +276,8 @@ export function renderCardForClient(config: SpendingCardConfig, answer: Spending
   ];
   answer.items.forEach((it, i) => {
     lines.push(`${String(i + 1).padStart(2, "0")} ${clip(it.category, 40) || "（没填类别）"}：每月 ${v(it.original)} 元 → ${v(it.adjusted)} 元（省 ${v(it.saved)} 元）`);
-    if (it.quote.trim()) lines.push(`  引用你说过的话：${clip(it.quote, 200)}`);
+    // 原话可能是学生自己写的，不说成「你说过的话」，免得客户纠结有没有说过
+    if (it.quote.trim()) lines.push(`  理财经理记下的你的话：${clip(it.quote, 200)}`);
     if (it.motive.trim()) lines.push(`  理财经理理解的动机与需要：${clip(it.motive, 300)}`);
     if (it.method.trim()) lines.push(`  调整做法：${clip(it.method, 300)}`);
   });

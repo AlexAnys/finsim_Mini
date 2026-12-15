@@ -240,7 +240,7 @@ export function EvaluationView({
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">批改时你会看到的消费优化卡</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  计算和原话的核对结果只给老师看，学生作答时看不到。学生交上来后，你在批改里会看到这张卡和下面的完整对话。
+                  计算的核对结果只给老师看，学生作答时看不到。学生交上来后，你在批改里会看到这张卡和下面的完整对话。
                 </p>
               </CardHeader>
               <CardContent>

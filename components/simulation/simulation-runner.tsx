@@ -15,6 +15,7 @@ import {
   Bot,
   Sparkles,
   Mic,
+  Quote,
 } from "lucide-react";
 import { openFeedback } from "@/lib/feedback/open";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
@@ -43,7 +44,14 @@ import { StudyBuddyPanel } from "./study-buddy-panel";
 import { SpendingCardPanel, MAX_CARD_SENDS } from "@/components/student-card/spending-card-panel";
 import { useSpendingCardDraft } from "@/components/student-card/use-spending-card-draft";
 import { useFeaturePaused, reportUsage } from "@/lib/hooks/use-feature";
-import { checkQuote, SPENDING_QUOTE_MAX, type SpendingCardConfig } from "@/lib/student-card/spending";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { checkQuote, emptySpendingItem, MAX_CARD_ITEMS, SPENDING_QUOTE_MAX, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 // ---------- Types ----------
 
@@ -290,6 +298,11 @@ export function SimulationRunner({
   const showCard = !!cardConfig && !!card.answer && cardPaused !== true;
   const cardClientName = cardConfig?.clientName || "客户";
   const cardQuoteMarks = card.answer ? card.answer.items.map((it) => checkQuote(it, messages)) : [];
+  // 客户消息下「引用到卡片」菜单里的选项：现有各项 + 新加一项
+  const cardQuoteTargets = showCard
+    ? card.answer!.items.map((it, i) => `${String(i + 1).padStart(2, "0")} ${it.category.trim() || "（还没写类别）"}`)
+    : [];
+  const cardCanAddItem = showCard && card.answer!.items.length < MAX_CARD_ITEMS;
 
   // Auto-send opening line
   useEffect(() => {
@@ -633,7 +646,7 @@ export function SimulationRunner({
     );
   }
 
-  // 学生作答卡：点客户的话「引用到 0N」
+  // 学生作答卡：点客户的话「引用到卡片」，选某一项或新加一项（slot 为 -1）
   function handleQuote(msg: TranscriptMessage, slot: number) {
     if (cardSending) {
       toast.info(`等${cardClientName}看完卡片再改`);
@@ -641,10 +654,13 @@ export function SimulationRunner({
     }
     // 原话格最多 500 字（和提交校验一致）；超长的话只引前 500 字，学生可再删改
     const quote = msg.text.slice(0, SPENDING_QUOTE_MAX);
-    card.edit((prev) => ({
-      ...prev,
-      items: prev.items.map((it, i) => (i === slot ? { ...it, quote, quoteMessageId: msg.id } : it)),
-    }));
+    card.edit((prev) => {
+      if (slot < 0) {
+        if (prev.items.length >= MAX_CARD_ITEMS) return prev;
+        return { ...prev, items: [...prev.items, { ...emptySpendingItem(), quote, quoteMessageId: msg.id }] };
+      }
+      return { ...prev, items: prev.items.map((it, i) => (i === slot ? { ...it, quote, quoteMessageId: msg.id } : it)) };
+    });
     reportUsage("student_card", "quote", { targetType: "TaskInstance", targetId: taskInstanceId });
   }
 
@@ -959,7 +975,8 @@ export function SimulationRunner({
           messagesEndRef={messagesEndRef}
           scenario={scenario}
           className={mobileTab === "chat" ? "flex" : "hidden md:flex"}
-          quoteSlots={showCard ? card.answer!.items.length : 0}
+          quoteTargets={cardQuoteTargets}
+          quoteCanAdd={cardCanAddItem}
           onQuote={showCard ? handleQuote : undefined}
         />
 
@@ -1353,7 +1370,8 @@ function SimChat({
   messagesEndRef,
   scenario,
   className,
-  quoteSlots = 0,
+  quoteTargets = [],
+  quoteCanAdd = false,
   onQuote,
 }: {
   messages: TranscriptMessage[];
@@ -1365,8 +1383,11 @@ function SimChat({
   messagesEndRef: React.RefObject<HTMLDivElement | null>;
   scenario: string;
   className?: string;
-  /** 学生作答卡：客户消息下显示「引用到 01 / 02」 */
-  quoteSlots?: number;
+  /** 学生作答卡：客户消息下「引用到卡片」菜单里的各项名称 */
+  quoteTargets?: string[];
+  /** 菜单里是否给「新加一项」 */
+  quoteCanAdd?: boolean;
+  /** slot 为 -1 表示新加一项 */
   onQuote?: (m: TranscriptMessage, slot: number) => void;
 }) {
   // 手机没有实体键盘，不提示 Enter / Shift + Enter（审计 2-3）
@@ -1564,7 +1585,7 @@ function SimChat({
             </div>
 
             {messages.map((msg) => (
-              <SimMsg key={msg.id} m={msg} quoteSlots={quoteSlots} onQuote={onQuote} />
+              <SimMsg key={msg.id} m={msg} quoteTargets={quoteTargets} quoteCanAdd={quoteCanAdd} onQuote={onQuote} />
             ))}
 
             {isSending && (
@@ -1686,11 +1707,13 @@ function SimChat({
 
 function SimMsg({
   m,
-  quoteSlots = 0,
+  quoteTargets = [],
+  quoteCanAdd = false,
   onQuote,
 }: {
   m: TranscriptMessage;
-  quoteSlots?: number;
+  quoteTargets?: string[];
+  quoteCanAdd?: boolean;
   onQuote?: (m: TranscriptMessage, slot: number) => void;
 }) {
   const isAI = m.role === "ai";
@@ -1773,19 +1796,35 @@ function SimMsg({
           </div>
         )}
 
-        {isAI && onQuote && quoteSlots > 0 && m.text.trim() && (
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {Array.from({ length: quoteSlots }, (_, slot) => (
-              <button
-                key={slot}
-                type="button"
-                onClick={() => onQuote(m, slot)}
-                className="h-7 rounded-md px-2.5 text-[11.5px] font-medium"
-                style={{ border: "1px solid var(--fs-line)", background: "var(--fs-surface)", color: "var(--fs-primary)" }}
-              >
-                引用到 {String(slot + 1).padStart(2, "0")}
-              </button>
-            ))}
+        {isAI && onQuote && (quoteTargets.length > 0 || quoteCanAdd) && m.text.trim() && (
+          <div className="mt-1.5">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium"
+                  style={{ border: "1px solid var(--fs-line)", background: "var(--fs-surface)", color: "var(--fs-primary)" }}
+                >
+                  <Quote className="size-3" aria-hidden="true" />
+                  引用到卡片
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-[200px]">
+                {quoteTargets.map((label, slot) => (
+                  <DropdownMenuItem key={slot} onSelect={() => onQuote(m, slot)} className="text-[12.5px]">
+                    引用到 {label}
+                  </DropdownMenuItem>
+                ))}
+                {quoteCanAdd && (
+                  <>
+                    {quoteTargets.length > 0 && <DropdownMenuSeparator />}
+                    <DropdownMenuItem onSelect={() => onQuote(m, -1)} className="text-[12.5px]">
+                      ＋ 作为新的一项
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         )}
 

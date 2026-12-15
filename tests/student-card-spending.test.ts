@@ -4,7 +4,9 @@ import {
   checkQuote,
   checkSpendingCard,
   emptySpendingAnswer,
+  emptySpendingItem,
   expectedSpending,
+  MAX_CARD_ITEMS,
   markNumber,
   parseAmount,
   parseSpendingCardConfig,
@@ -50,8 +52,18 @@ describe("消费优化卡 · 设置校验", () => {
     expect(parseSpendingCardConfig(config)).not.toBeNull();
     expect(parseSpendingCardConfig({ ...config, monthlyIncome: 0 })).toBeNull();
     expect(parseSpendingCardConfig({ ...config, template: "other" })).toBeNull();
-    expect(parseSpendingCardConfig({ ...config, items: [] })).toBeNull();
     expect(parseSpendingCardConfig(null)).toBeNull();
+  });
+
+  it("老师可以一项都不预填；预填超过上限不通过；早期的两项空白设置仍能读", () => {
+    expect(parseSpendingCardConfig({ ...config, items: [] })).not.toBeNull();
+    expect(parseSpendingCardConfig({ ...config, items: Array(MAX_CARD_ITEMS + 1).fill({}) })).toBeNull();
+    expect(parseSpendingCardConfig({ ...config, items: [{}, {}] })?.items).toHaveLength(2);
+  });
+
+  it("老师没预填：学生从一项空白开始", () => {
+    const a = emptySpendingAnswer({ ...config, items: [] });
+    expect(a.items).toEqual([emptySpendingItem()]);
   });
 
   it("空白答案按老师预填带出类别和原金额", () => {
@@ -64,6 +76,40 @@ describe("消费优化卡 · 设置校验", () => {
     const bad = answer();
     bad.items[0].motive = "很".repeat(1001);
     expect(spendingCardAnswerSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("学生自己加到上限可以交，超过上限被拒", () => {
+    const many = { ...answer(), items: Array.from({ length: MAX_CARD_ITEMS }, () => emptySpendingItem()) };
+    expect(spendingCardAnswerSchema.safeParse(many).success).toBe(true);
+    expect(spendingCardAnswerSchema.safeParse({ ...many, items: [...many.items, emptySpendingItem()] }).success).toBe(false);
+  });
+});
+
+describe("消费优化卡 · 学生自己增删项", () => {
+  it("删掉老师预填的第一项、自己加两项：按卡上的数核对，不再按位置对回预填", () => {
+    const a = answer();
+    a.items = [
+      a.items[1], // 饮品与非必要夜宵 600 → 300，省 300
+      { ...emptySpendingItem(), category: "打车", original: "400", adjusted: "250", saved: "150", quote: "我自己总结：下班太累就打车" },
+      { ...emptySpendingItem(), category: "会员订阅", original: "120", adjusted: "40", saved: "80" },
+    ];
+    // 每月节省 530；月结余 1600+530=2130；结余率 23.67%；目标缺口 370
+    a.summary = { saved: "530", surplus: "2130", rate: "23.67", gap: "370" };
+    const c = checkSpendingCard(config, a, transcript);
+    expect(c.items.map((i) => i.saved.status)).toEqual(["ok", "ok", "ok"]);
+    expect(Object.values(c.summary).map((m) => m.status)).toEqual(["ok", "ok", "ok", "ok"]);
+    expect(c.wrongCount).toBe(0);
+    // 自己写的原话照样记下来源，但批改摘要不算它是问题
+    expect(c.items[1].quote.status).toBe("not_found");
+    expect(cardProblemSummary(c)).toBe("计算都已核对");
+  });
+
+  it("新加的一项原金额没填：这一项和汇总无法核对（不会拿老师预填的金额补）", () => {
+    const a = answer();
+    a.items = [{ ...emptySpendingItem(), category: "打车", adjusted: "250", saved: "150" }, a.items[0]];
+    const c = checkSpendingCard(config, a, transcript);
+    expect(c.items[0].saved.status).toBe("na");
+    expect(c.summary.saved.status).toBe("na");
   });
 });
 
@@ -154,7 +200,7 @@ describe("消费优化卡 · 原话核对", () => {
     expect(checkQuote({ quote: "上个月光衣服包包就花了1100左右" }, transcript).status).toBe("found");
   });
 
-  it("改过字或编的引用：not_found", () => {
+  it("改过字或自己写的：not_found（允许，批改页只标「学生自己写的」）", () => {
     expect(checkQuote({ quote: "奶茶夜宵我可以全戒掉" }, transcript).status).toBe("not_found");
   });
 
@@ -172,11 +218,14 @@ describe("消费优化卡 · 原话核对", () => {
 });
 
 describe("消费优化卡 · 发给客户的文字", () => {
-  it("包含基础数字、两笔调整和汇总，只用学生填的内容", () => {
+  it("包含基础数字、各项调整和汇总，只用学生填的内容", () => {
     const text = renderCardForClient(config, answer());
     expect(text).toContain("月收入 9,000 元；原月支出 7,400 元；原月结余 1,600 元；目标月结余 2,500 元");
     expect(text).toContain("01 服饰鞋包：每月 1100 元 → 500 元（省 600 元）");
     expect(text).toContain("调整做法：每周两次");
+    // 原话可能是学生自己写的，不对客户说成「你说过的话」
+    expect(text).toContain("理财经理记下的你的话：奶茶夜宵每周留两次就好");
+    expect(text).not.toContain("引用你说过的话");
     expect(text).toContain("每月节省 900 元；月结余 2,500 元；结余率 27.78；目标缺口 0 元");
   });
 
@@ -187,15 +236,22 @@ describe("消费优化卡 · 发给客户的文字", () => {
 });
 
 describe("消费优化卡 · 批改页的一句话问题摘要", () => {
-  it("全填且都对：计算和原话都已核对", () => {
+  it("全填且都对：计算都已核对", () => {
     const check = checkSpendingCard(config, answer(), transcript);
     expect(check.wrongCount).toBe(0);
-    expect(cardProblemSummary(check)).toBe("计算和原话都已核对");
+    expect(cardProblemSummary(check)).toBe("计算都已核对");
   });
 
-  it("空卡不能说成都已核对：数出没填的格子", () => {
+  it("原话自己写或没写都不算问题", () => {
+    const a = answer();
+    a.items[0] = { ...a.items[0], quote: "小林说衣服是见客户用的", quoteMessageId: undefined };
+    a.items[1] = { ...a.items[1], quote: "" };
+    expect(cardProblemSummary(checkSpendingCard(config, a, transcript))).toBe("计算都已核对");
+  });
+
+  it("空卡不能说成都已核对：数出没填的数字格", () => {
     const check = checkSpendingCard(config, emptySpendingAnswer(config), transcript);
-    // 2 笔各 1 个「省多少」+ 1 句原话，汇总 4 格
-    expect(cardProblemSummary(check)).toBe("8 处没填");
+    // 2 项各 1 个「省多少」，汇总 4 格
+    expect(cardProblemSummary(check)).toBe("6 处没填");
   });
 });
