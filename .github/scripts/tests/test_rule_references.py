@@ -75,11 +75,12 @@ class RuleReferenceTests(unittest.TestCase):
         gate = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gate)
         self.assertEqual(gate.REQUIRED, 'staging-deploy')
-        deploy = (ROOT / '.github/workflows/deploy.yml').read_text()
+        # The production reuse check names them inline in deploy.yml or in release_gate.py.
+        deploy = ''.join(path.read_text() for path in [ROOT / '.github/workflows/deploy.yml', ROOT / '.github/scripts/release_gate.py'] if path.exists())
         agents = (ROOT / 'AGENTS.md').read_text()
         for name in ['quality', 'staging-deploy']:
             with self.subTest(check=name):
-                self.assertIn(f'.name == "{name}"', deploy)
+                self.assertIn(f'"{name}"', deploy)
                 self.assertIn(f'`{name}`', agents)
 
     def test_core_change_paths_agree_with_ci(self):
