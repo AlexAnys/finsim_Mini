@@ -33,8 +33,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # 获准自动跟进的老师：登录邮箱 sha256（逗号分隔）。增删须产品负责人同意。顺序即 teacher_no（从 1 开始）。
-  INBOX_TEACHERS: ''
+  # 获准自动跟进的老师：站内登录账号（去空格、小写）的 sha256，逗号分隔。增删须产品负责人同意。
+  # 顺序即 teacher_no（从 1 开始）；谁是谁只记在项目私有记录里，不写在这里。
+  INBOX_TEACHERS: '7fef0bb79ef0ca2e72d932a0c7141d2bfcc5f35d6008c686eab80e0f91e80e86'
 
 jobs:
   inbox:
