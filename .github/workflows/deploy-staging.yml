@@ -167,7 +167,7 @@ jobs:
         run: python3 scripts/ops/verify-ready.py https://staging.finsim.anlanai.cn "$EXPECTED_SHA"
 
       # PR-1 A: Playwright 主线 smoke (5 specs) 真浏览器跑 staging.
-      # 用 seeded baseline 账号 (teacher1/student1 @finsim.edu.cn / password123) —
+      # 用 seeded baseline 账号（teacher1/student1，见 CLAUDE.md）—
       # 不依赖 molly 演示数据；smoke 内自造 task/instance 并自清理.
       # fail-on-error 硬阻塞 PR merge；零重试，首次失败保留证据并排查。
       - name: Install Node for Playwright
@@ -193,14 +193,28 @@ jobs:
           PLAYWRIGHT_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: npx playwright test
 
-      - name: Upload Playwright trace + screenshots on failure
+      # staging 的数据最初来自生产库，截图、视频和 trace 可能含真实师生信息，而 artifact 是公开的。
+      # 所以失败证据先用 .github/certs/ops-evidence.crt 加密，只上传密文（私钥只在私有项目文件里）。
+      - name: Encrypt Playwright failure evidence
+        if: failure() && needs.changes.outputs.deploy == 'true'
+        run: |
+          set -uo pipefail
+          umask 077
+          mkdir -p evidence
+          tar -czf evidence/raw.tgz playwright-report test-results 2>/dev/null
+          if [ -s evidence/raw.tgz ]; then
+            openssl cms -encrypt -binary -aes256 -outform DER -in evidence/raw.tgz \
+              -out evidence/playwright-evidence.cms .github/certs/ops-evidence.crt
+          fi
+          rm -f evidence/raw.tgz
+
+      - name: Upload encrypted failure evidence
         if: failure() && needs.changes.outputs.deploy == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ github.event.pull_request.number }}
-          path: |
-            playwright-report/
-            test-results/
+          name: playwright-evidence-${{ github.event.pull_request.number }}-encrypted
+          path: evidence/playwright-evidence.cms
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Comment staging URL on PR
@@ -219,9 +233,9 @@ jobs:
           - 版本核验: https://staging.finsim.anlanai.cn/api/version（实测前后须与本 PR commit 一致）
           - Stack: \`docker compose -p finsim-staging\`
 
-          请用 \`teacher1@finsim.edu.cn / password123\` / \`student1@finsim.edu.cn / password123\` 实测。
+          测试账号见 CLAUDE.md 的 Test Accounts，这里不贴密码。
 
-          确认无问题后点 **Squash and merge** 推生产。
+          合并会推到正式站。涉及成绩评分、权限与数据、删改数据、账号安全、主流程或花钱的改动，合并前先问负责人。
           EOF
           )
 
