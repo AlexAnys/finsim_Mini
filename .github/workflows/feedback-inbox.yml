@@ -1,16 +1,29 @@
 name: Feedback Inbox (encrypted)
+run-name: feedback-inbox ${{ github.event.client_payload.request_id || inputs.request_id || 'manual' }}
 
-# 老师在网页「反馈」里提交的内容，供 Claude 每天检查（新反馈自动分析、实施、测试；上线和对外沟通先问产品负责人）。
-# 在服务器上只读查询近 30 天老师提交的反馈和老师名单，并在服务器上用下面的公开证书加密后才输出。
-# 仓库和 Actions 日志是公开的，日志里只有密文；解密私钥只在项目的私有文件里（与 usage-report 同一把）。
-# 只读：数据库会话设为只读事务；不改反馈状态、不改服务器上的任何东西、不部署。
+# 获准老师在网页「反馈」里提交的内容，供 Claude 每天检查（新反馈自动分诊、实施、测试；上线和对外沟通先问产品负责人）。
+# 只取 INBOX_TEACHERS 里列出的老师（登录邮箱去空格、小写后的 sha256），不出老师名单和姓名邮箱；按（时间, id）分页，
+# 每页 50 条，调用方带上一页的游标继续取，不会因为条数多而漏单。默认不带截图，只有请求点名某一条时才单独返回那张。
+# 在服务器上以只读事务查询，并在服务器上用下面的公开证书加密后才输出：仓库和 Actions 日志是公开的，日志里只有密文，
+# 解密私钥只在项目的私有文件里（与 usage-report 同一把）。不改反馈状态、不改服务器上的任何东西、不部署。
 # 本仓库 GitHub 定时从未触发过，会话令牌也不能 workflow_dispatch（403），但可以发 repository_dispatch，
-# 所以由 Claude 的每日定时任务发 repository_dispatch（type: feedback-inbox）来触发；workflow_dispatch 留给手动。
+# 所以由 Claude 的每日定时任务发 repository_dispatch（type: feedback-inbox）；workflow_dispatch 留给手动。
+# 请求编号（request_id）出现在运行名里，调用方据此认领自己的那一次运行，加密内容里也带同一个编号用于核对。
 
 on:
   repository_dispatch:
     types: [feedback-inbox]
   workflow_dispatch:
+    inputs:
+      request_id:
+        description: 请求编号（小写字母、数字、横线）
+        required: false
+      after:
+        description: 游标 <ISO 时间>|<反馈 id>，空 = 近 30 天
+        required: false
+      screenshot_of:
+        description: 只取这一条反馈的截图（反馈 id）
+        required: false
 
 permissions:
   contents: read
@@ -19,18 +32,44 @@ concurrency:
   group: feedback-inbox
   cancel-in-progress: false
 
+env:
+  # 获准自动跟进的老师：登录邮箱 sha256（逗号分隔）。增删须产品负责人同意。顺序即 teacher_no（从 1 开始）。
+  INBOX_TEACHERS: ''
+
 jobs:
   inbox:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Encrypted teacher feedback
+      - name: Validate request
+        env:
+          REQ: ${{ github.event.client_payload.request_id || inputs.request_id }}
+          AFTER: ${{ github.event.client_payload.after || inputs.after }}
+          SHOT: ${{ github.event.client_payload.screenshot_of || inputs.screenshot_of }}
+        run: |
+          set -euo pipefail
+          uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+          [[ "$REQ" =~ ^[a-z0-9-]{6,40}$ ]] || REQ="manual-$GITHUB_RUN_ID"
+          if [[ -n "$AFTER" ]]; then
+            [[ "$AFTER" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z\|($uuid)?$ ]] || { echo 'after must be <ISO time>|<feedback id>' >&2; exit 1; }
+          fi
+          [[ -z "$SHOT" || "$SHOT" =~ ^$uuid$ ]] || { echo 'screenshot_of must be a feedback id' >&2; exit 1; }
+          [[ "$INBOX_TEACHERS" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})*$ ]] || { echo 'INBOX_TEACHERS is empty or malformed: no teacher approved yet' >&2; exit 1; }
+          {
+            echo "INBOX_REQ=$REQ"
+            echo "INBOX_AFTER_TS=${AFTER%%|*}"
+            echo "INBOX_AFTER_ID=${AFTER#*|}"
+            echo "INBOX_SHOT=$SHOT"
+          } >> "$GITHUB_ENV"
+
+      - name: Encrypted feedback of approved teachers
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           command_timeout: 5m
+          envs: INBOX_TEACHERS,INBOX_REQ,INBOX_AFTER_TS,INBOX_AFTER_ID,INBOX_SHOT
           script: |
             set -euo pipefail
             umask 077
@@ -65,45 +104,63 @@ jobs:
             -----END CERTIFICATE-----
             CERT
             cat > "$work/query.sql" <<'SQL'
-            -- 只读（会话由 PGOPTIONS 设为只读事务）。近 30 天老师提交的反馈 + 老师名单（只用来认出要跟进的老师）。
-            WITH recent AS (
-              SELECT f.id, f."createdAt", f.type, f.status, f.content, f."pageUrl", f.context,
-                     f."recentErrors", f.viewport, f."userId", u.name AS user_name, f.screenshot,
-                     row_number() OVER (ORDER BY f."createdAt" DESC) AS rn
-              FROM "Feedback" f JOIN "User" u ON u.id = f."userId"
-              WHERE f."userRole" = 'teacher'
-                AND f."createdAt" >= (now() AT TIME ZONE 'UTC') - interval '30 days'
+            -- 只读（会话由 PGOPTIONS 设为只读事务）。只取获准老师（按登录邮箱的 sha256 匹配）提交的反馈，
+            -- 按（时间, id）升序分页，每页 50 条；不出老师名单、姓名、邮箱、页面报错原文、点选元素和截图。
+            -- 截图只在请求指定某一条（screenshot_of）时单独返回，且必须属于获准老师。
+            WITH keys AS (
+              SELECT k, ord FROM unnest(string_to_array(:'teachers', ',')) WITH ORDINALITY AS t(k, ord) WHERE k <> ''
+            ),
+            approved AS (
+              SELECT u.id, keys.ord AS teacher_no
+              FROM "User" u
+              JOIN keys ON keys.k = encode(sha256(convert_to(lower(btrim(u.email)), 'UTF8')), 'hex')
+              WHERE u.role = 'teacher'
+            ),
+            scope AS (
+              SELECT f.*, a.teacher_no FROM "Feedback" f JOIN approved a ON a.id = f."userId"
+            ),
+            remaining AS (
+              SELECT * FROM scope s
+              WHERE (s."createdAt", s.id) > (
+                coalesce(nullif(:'after_ts', '')::timestamp, (now() AT TIME ZONE 'UTC') - interval '30 days'),
+                :'after_id')
+            ),
+            page AS (
+              SELECT * FROM remaining ORDER BY "createdAt", id LIMIT 50
             )
             SELECT json_build_object(
-              'format', 1,
+              'format', 2,
+              'request_id', :'req',
               'generated_at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-              'window_days', 30,
-              'teachers', (
+              'after_ts', :'after_ts', 'after_id', :'after_id',
+              'teachers_requested', (SELECT count(*) FROM keys),
+              'teachers_found', (SELECT count(*) FROM approved),
+              'remaining_total', (SELECT count(*) FROM remaining),
+              'items', (
                 SELECT coalesce(json_agg(json_build_object(
-                  'id', t.id, 'name', t.name, 'email', t.email,
-                  'created_at', to_char(t."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-                ) ORDER BY t."createdAt"), '[]'::json)
-                FROM "User" t WHERE t.role = 'teacher'
+                  'id', p.id,
+                  'created_at', to_char(p."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                  'teacher_no', p.teacher_no, 'type', p.type, 'status', p.status, 'content', p.content,
+                  'page_path', regexp_replace(
+                    regexp_replace(split_part(split_part(p."pageUrl", '#', 1), '?', 1), '^[A-Za-z]+://[^/]*', ''),
+                    '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}', ':id', 'g'),
+                  'source_path', p.context->>'sourcePath', 'page_title', p.context->>'pageTitle',
+                  'dialog', p.context->'dialog', 'viewport', p.viewport,
+                  'has_screenshot', p.screenshot IS NOT NULL,
+                  'error_count', CASE WHEN jsonb_typeof(p."recentErrors") = 'array' THEN jsonb_array_length(p."recentErrors") ELSE 0 END
+                ) ORDER BY p."createdAt", p.id), '[]'::json)
+                FROM page p
               ),
-              'feedback_total', (SELECT count(*) FROM recent),
-              'feedback', (
-                SELECT coalesce(json_agg(json_build_object(
-                  'id', r.id,
-                  'created_at', to_char(r."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-                  'type', r.type, 'status', r.status, 'content', r.content,
-                  'page_url', r."pageUrl", 'context', r.context, 'recent_errors', r."recentErrors",
-                  'viewport', r.viewport, 'user_id', r."userId", 'user_name', r.user_name,
-                  'has_screenshot', r.screenshot IS NOT NULL,
-                  -- 截图体积大：只带最近 3 天里最新 6 条的（每天检查，新反馈都在这里面）
-                  'screenshot', CASE WHEN r.rn <= 6 AND r."createdAt" >= (now() AT TIME ZONE 'UTC') - interval '3 days'
-                                     THEN r.screenshot END
-                ) ORDER BY r."createdAt" DESC), '[]'::json)
-                FROM recent r WHERE r.rn <= 50
+              'screenshot', (
+                SELECT json_build_object('id', s.id, 'data', s.screenshot) FROM scope s WHERE s.id = nullif(:'shot_id', '')
               )
             );
             SQL
             docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=60000' finsim-postgres \
-              psql -X -q -At -v ON_ERROR_STOP=1 -U finsim -d finsim < "$work/query.sql" > "$work/inbox.json"
+              psql -X -q -At -v ON_ERROR_STOP=1 -U finsim -d finsim \
+                -v teachers="${INBOX_TEACHERS:-}" -v req="${INBOX_REQ:-}" -v after_ts="${INBOX_AFTER_TS:-}" \
+                -v after_id="${INBOX_AFTER_ID:-}" -v shot_id="${INBOX_SHOT:-}" \
+                < "$work/query.sql" > "$work/inbox.json"
             test -s "$work/inbox.json"
             gzip -9 -n "$work/inbox.json"
             echo "FEEDBACK-INBOX-BEGIN"
