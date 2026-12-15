@@ -31,17 +31,25 @@ SAFE = [
     re.compile(r'--quiet\b'),                       # validity check only
     re.compile(r'\$\('),                             # captured into a variable or a count
     re.compile(r'\|\s*(grep\s+-\w*c|wc\s+-l)'),      # counted, not printed
-    re.compile(r'>\s*"?\$?\w*[/"]'),                 # written to a file
+    re.compile(r'(?<!2)>\s*"?\$?\w*[/"]'),            # stdout written to a file (2> is stderr only)
 ]
 BEGIN, END = '# >>> encrypted', '# <<< encrypted'
 
 
 def risky_lines(path):
     """Risky commands outside an encrypted section, as (line number, text)."""
-    found, inside = [], False
+    found, inside, pending = [], False, None
     lines = path.read_text().splitlines()
     for number, line in enumerate(lines, 1):
         text = line.strip()
+        if pending:  # shell continuation: judge the whole command, wherever its redirect is
+            start, text = pending[0], pending[1] + ' ' + text
+            pending = None
+        else:
+            start = number
+        if text.endswith('\\') and not text.startswith('#'):
+            pending = (start, text[:-1].rstrip())
+            continue
         if text == BEGIN:
             inside = True
             continue
@@ -54,7 +62,7 @@ def risky_lines(path):
         if inside or not text or text.startswith('#'):
             continue
         if any(p.search(text) for p in RISKY) and not any(p.search(text) for p in SAFE):
-            found.append((number, text))
+            found.append((start, text))
     if inside:
         found.append((len(lines), 'encrypted section is never closed'))
     return found
@@ -102,11 +110,14 @@ class PublicOutputTests(unittest.TestCase):
     def test_detector_flags_plain_output(self):
         with tempfile.TemporaryDirectory() as directory:
             sample = Path(directory) / 'sample.yml'
-            sample.write_text('run: |\n  docker compose logs app --tail 200\n  docker compose config | head\n')
-            self.assertEqual([n for n, _ in risky_lines(sample)], [2, 3])
+            sample.write_text('run: |\n  docker compose logs app --tail 200\n  docker compose config | head\n'
+                              '  docker compose logs app 2>/dev/null\n  docker compose logs app > /dev/null\n')
+            self.assertEqual([n for n, _ in risky_lines(sample)], [2, 3, 4])
             sample.write_text('run: |\n  # >>> encrypted\n  docker compose logs app > "$work/x"\n  # <<< encrypted\n  echo done\n')
             self.assertEqual([t for _, t in risky_lines(sample)],
                              ['encrypted section is not followed by openssl cms -encrypt'])
+            sample.write_text('run: |\n  docker exec db \\\n    psql -At \\\n    < q.sql > "$work/out.json"\n  docker exec db \\\n    psql -At\n')
+            self.assertEqual([n for n, _ in risky_lines(sample)], [5])
 
     def test_staging_and_production_artifacts_are_ciphertext(self):
         for name in ['deploy-staging.yml', 'deploy.yml']:
