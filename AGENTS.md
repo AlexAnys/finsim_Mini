@@ -11,12 +11,12 @@
 
 ## 二、铁律
 
-1. **绝对不直 push main**：被 branch protection 拒绝，浪费时间。一律走 PR。
-2. **每个任务一个 feature 分支**：命名 `<agent>-<topic>`，例：`claude-quiz-fix`、`codex-deploy-env`。
+1. **绝对不直 push main**：一律走 PR。注意当前分支保护只约束非管理员，管理员身份在技术上不会被拦住，这条靠纪律遵守，不是机器保证。
+2. **每个任务一个 feature 分支**：命名 `<agent>-<topic>`，例：`claude-quiz-fix`、`codex-deploy-env`；云端会话使用平台分配的分支名（如 `claude/project-thread-*`）也可以。
 3. **按影响范围验证**：先执行下方变更分类。纯说明文档只检查文档和实际展示；应用代码提交前跑 `npx tsc --noEmit && npx vitest run`。工作流修改本地检查路由与 YAML，由 CI 完成一次完整验证，避免重复无关检查。
 4. **必需检查名称不变**：`quality` 与 `staging-deploy` 都必须成功。纯说明文档由这两个检查明确报告轻量验证成功，不安装应用依赖、不部署 staging、不跑应用测试；其它变更保留完整验证。草稿 PR 不部署 staging，它的运行以别的名字报告，不能满足 `staging-deploy`；推送后马上转可审也会由其中一次运行完成部署（`.github/scripts/staging_gate.py`）。
 5. **squash merge 强制**：repo 设置只允许 squash，merge 后自动删 feature 分支。
-6. **分支/worktree 必须从最新 `origin/main` 出生**：创建前**先 `git fetch origin`**，再基于 `origin/main` 建，**绝不从本地 `main` 切**。原因：PR 的 squash 合并发生在 GitHub 服务器端，本地 `main` 不主动 `pull` 就会滞后，从它切出的分支一出生就缺最新 commit、卡在「This branch is out of date with the base branch」。本仓库已配自带 `fetch` 的快捷别名：`git nb <topic>`（建分支）、`git nw <topic> <path>`（建 worktree）、`git syncmain`（拉平本地 main）。
+6. **分支/worktree 必须从最新 `origin/main` 出生**：创建前**先 `git fetch origin`**，再基于 `origin/main` 建，**绝不从本地 `main` 切**。原因：PR 的 squash 合并发生在 GitHub 服务器端，本地 `main` 不主动 `pull` 就会滞后，从它切出的分支一出生就缺最新 commit、卡在「This branch is out of date with the base branch」。仓库不提供快捷别名，按下方标准任务流的命令执行。
 
 ## 变更分类与验证
 
@@ -41,7 +41,6 @@ git fetch origin
 git switch -c <agent>-<topic> origin/main
 # 用 worktree 时：
 git worktree add -b <agent>-<topic> <path> origin/main
-# 快捷：git nb <topic>   或   git nw <topic> <path>（已自带 fetch）
 
 # 2. 修改后先分类，按上表运行必要检查
 python3 .github/scripts/change_policy.py --base origin/main --working-tree
@@ -61,7 +60,8 @@ gh pr create --base main --fill
 gh pr checks
 gh pr view --web
 
-# 6. 文档查看实际排版/引用；应用变更完成 staging 自验后 squash merge
+# 6. 文档查看实际排版/引用；应用变更完成 staging 自验，Codex 已审到最新一版（见「十一」）
+#    合并前按「十、先问负责人」判断要不要先问，并在 PR 正文写明合并许可，再 squash merge
 # 7. 应用/配置变更部署生产；纯文档不部署，feature 分支自动删
 ```
 
@@ -74,9 +74,9 @@ PR 改到下面任一路径会自动打 `core-change` 红色标签（**提醒，
 - `lib/auth/**`、`app/api/auth/**` — 认证 / 权限
 - `lib/services/grading.service.ts` — AI 批改主路径
 - `prisma/schema.prisma`、`prisma/migrations/**` — DB schema
-- `.github/workflows/**`、`Dockerfile`、`docker-compose*.yml` — 部署基础设施
+- `.github/**`（workflow、检查脚本、迁移审批清单）、`Dockerfile`、`docker-compose*.yml` — 部署基础设施与门禁
 
-带这个标签的 PR 用户应该花更多时间在 staging 实测。
+路径清单以 `.github/workflows/ci.yml` 的 `CORE_PATTERN` 为准（`.github/scripts/tests/test_rule_references.py` 对拍）。标签只是提醒：成绩口径、提交服务、功能默认开放、AI 提示词、`scripts/ops/` 不在清单里，是否属于高风险按「十」判断。
 
 ## 五、撞车处理（多 agent 同时改）
 
@@ -116,3 +116,30 @@ scope 用小写、`-` 连接；消息英文中文都行（团队偏中文）。
 应用任务使用 `.harness/WORKFLOW.md` 的 task_state.py：当前 task/spec/分支/源文件指纹/实际运行版本/环境绑定。Builder 生成，QA 独立验收并记录，coordinator 关闭；不由生成者代写 QA。代码或环境变了，旧 PASS 无效。讨论或等待用户不被 Stop 强制续跑；旧 spec.md 不代表当前任务。历史记录保留，纯文档不强制新建 harness 记录。
 
 CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再重复监听push；strict保护下base更新要求update-branch，新head通过synchronize重验。
+
+## 十、先问负责人（边界规则）
+
+负责人定下的规则：不影响核心功能和稳定性的优化与新功能，包括学生能看到的优化，检查通过后可以直接合并上线，事后告诉负责人。下面这些先问，拿到明确同意后再做：
+
+- 成绩与评分：评分逻辑、评分输入（包括会进入批改的对话、作答卡）、成绩口径、成绩公布时机。
+- 权限与数据：角色、资源归属、数据可见范围，以及删改已有数据。
+- 账号安全：登录、密码、会话、密钥。
+- 主流程与默认行为：老师建任务、学生作答、AI 批改、成绩回流这条主线；功能默认对所有人开放。
+- 花钱：明显增加的模型调用、新的付费服务或资源。
+- 门禁本身：分支保护、仓库设置、密钥与权限、必需检查、迁移审批清单、上线脚本的放行条件。
+- 对外：对外发消息、启用新的定时任务或对外部数据的持续访问。
+- 老师网页反馈触发的改动：可以自动分析、实现和测试，合并上线前先报告。
+
+拿不准就按「先问」处理。同一个 PR 不能证明自己已获授权：改审批清单、检查脚本或本文件的 PR，授权要来自 PR 之外负责人的明确同意。
+
+## 十一、合并许可与最终审查
+
+- Agent 和负责人在 GitHub 上用的可能是同一个账号，GitHub 分不清是谁按的合并。所以 PR 正文要写一行「合并许可：……」，写明是「负责人某时在某处同意」，还是「按常规改动规则直接合并」。
+- 请求合并前，看 Codex 摘要评论里审的是不是当前这一版（`codex-review-state` 里的 `commit_sha` 与 PR head 一致）。不是，就在 PR 里发 `@codex review`，等结果出来再合并。额度用完时，换另一个独立审查者，并在 PR 里留下证据。
+
+## Code Review Rules
+
+- 检查资源归属和数据可见性。角色正确仍须验证课程、班级、任务及提交归属；未经授权的用户不得从接口、导出、缓存或错误响应拿到受限数据。
+- 检查成绩与学习记录的一致性。未公布的成绩和评语不得提前暴露；修改提交、重试、对话、作答卡、评分输入或统计口径时，检查是否会改变已有学生的成绩或重复计分。成绩指标只能来自 `lib/metrics/scores.ts`。
+- 检查默认行为和外部副作用。新功能默认对所有人开放、已发布任务的行为变化、额外的模型调用、对外发送或不可逆的数据操作，需要写明范围，并对照「十」看是否需要负责人同意。
+- 不重复 CI 已经做的事（类型、lint、格式、测试命令）；只报告会造成上述后果的问题。

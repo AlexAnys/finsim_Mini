@@ -169,7 +169,7 @@ agent_docs/            部署、运维、专题文档
 > 详见 [`AGENTS.md`](AGENTS.md)（多 agent 协作约定）和 [`agent_docs/deployment.md`](agent_docs/deployment.md)（部署细节）。
 
 ```
-feat 分支 → push → 自动开 PR
+feat 分支 → push → 开 PR
   ↓
 GitHub Actions 并行：
   · ci.yml#quality           typecheck / lint / vitest
@@ -178,14 +178,14 @@ GitHub Actions 并行：
   ↓
 PR 评论自动出现 staging URL
   ↓
-人工在 staging 实测 → 点 Squash and merge
+staging 实测 → 按 AGENTS.md 第十节判断是否先问负责人 → Squash and merge
   ↓
-deploy.yml 触发 → 生产 ~4 分钟上线
+deploy.yml 触发 → 生产构建、等空闲、备份、体检、切换、观察（通常 6–12 分钟）
   ↓
 cleanup-staging.yml 关 staging（仅当当前 staging 是这个 PR 时）
 ```
 
-`main` 受 GitHub branch protection 保护：必须 PR + `quality` + `staging-deploy` 双绿才能 merge。强制 squash merge + 自动删 feature 分支。
+`main` 受 GitHub branch protection 保护：必须 PR + `quality` + `staging-deploy` 双绿才能 merge（目前只约束非管理员）。强制 squash merge + 自动删 feature 分支。
 
 ## 常用命令
 
