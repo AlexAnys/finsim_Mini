@@ -198,15 +198,21 @@ jobs:
       - name: Encrypt Playwright failure evidence
         if: failure() && needs.changes.outputs.deploy == 'true'
         run: |
-          set -uo pipefail
+          set -euo pipefail
           umask 077
           mkdir -p evidence
-          tar -czf evidence/raw.tgz playwright-report test-results 2>/dev/null
-          if [ -s evidence/raw.tgz ]; then
-            openssl cms -encrypt -binary -aes256 -outform DER -in evidence/raw.tgz \
-              -out evidence/playwright-evidence.cms .github/certs/ops-evidence.crt
+          trap 'rm -f evidence/raw.tgz' EXIT
+          dirs=()
+          for dir in playwright-report test-results; do
+            if [ -d "$dir" ]; then dirs+=("$dir"); fi
+          done
+          if [ "${#dirs[@]}" -eq 0 ]; then
+            echo "No Playwright evidence to encrypt."
+            exit 0
           fi
-          rm -f evidence/raw.tgz
+          tar -czf evidence/raw.tgz "${dirs[@]}"
+          openssl cms -encrypt -binary -aes256 -outform DER -in evidence/raw.tgz \
+            -out evidence/playwright-evidence.cms .github/certs/ops-evidence.crt
 
       - name: Upload encrypted failure evidence
         if: failure() && needs.changes.outputs.deploy == 'true'
