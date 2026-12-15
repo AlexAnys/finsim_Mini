@@ -321,9 +321,14 @@ export function QuizRunner({
   }
 
   // Navigation
+  // 手机上导航不再贴底（会挡住最后一个选项），换题时滚回题目顶部
+  const questionPanel = useRef<HTMLDivElement>(null);
   function goToQuestion(index: number) {
     if (index >= 0 && index < questions.length) {
       setCurrentIndex(index);
+      if (window.matchMedia("(max-width: 767px)").matches) {
+        requestAnimationFrame(() => questionPanel.current?.scrollIntoView({ block: "start" }));
+      }
     }
   }
 
@@ -483,9 +488,9 @@ export function QuizRunner({
       />
 
       {/* Main area — 手机端纵向；md+ 保持原桌面横向布局 */}
-      <div className="flex flex-1 flex-col gap-4 overflow-hidden md:flex-row">
+      <div className="contents md:flex md:flex-1 md:flex-row md:gap-4 md:overflow-hidden">
         {/* Question panel */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div ref={questionPanel} className="flex min-w-0 flex-1 scroll-mt-32 flex-col">
           <Card className="flex flex-1 flex-col">
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -715,8 +720,8 @@ export function QuizRunner({
         </div>
       </div>
 
-      {/* Bottom navigation (prev/next only — submit moved to topbar)；手机上贴在屏幕底部（审计 2-2） */}
-      <Card className="sticky bottom-0 z-10 py-3 md:static">
+      {/* Bottom navigation (prev/next only — submit moved to topbar)；在手机上紧接选项，避免覆盖最后一个答案 */}
+      <Card className="shrink-0 py-3">
         <CardContent className="flex items-center justify-between">
           <Button
             variant="outline"
