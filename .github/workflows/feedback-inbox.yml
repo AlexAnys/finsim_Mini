@@ -157,11 +157,13 @@ jobs:
               )
             );
             SQL
+            # >>> encrypted
             docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=60000' finsim-postgres \
               psql -X -q -At -v ON_ERROR_STOP=1 -U finsim -d finsim \
                 -v teachers="${INBOX_TEACHERS:-}" -v req="${INBOX_REQ:-}" -v after_ts="${INBOX_AFTER_TS:-}" \
                 -v after_id="${INBOX_AFTER_ID:-}" -v shot_id="${INBOX_SHOT:-}" \
                 < "$work/query.sql" > "$work/inbox.json"
+            # <<< encrypted
             test -s "$work/inbox.json"
             gzip -9 -n "$work/inbox.json"
             echo "FEEDBACK-INBOX-BEGIN"
