@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  checks: read
 
 # 部署到 /opt/finsim-staging/，反代 staging.finsim.anlanai.cn → 127.0.0.1:3001
 # Caddy 在 host network，独立 stack 不污染生产容器
@@ -18,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      mode: ${{ steps.route.outputs.mode }}
+      deploy: ${{ steps.route.outputs.mode == 'deploy' && steps.scope.outputs.docs_only != 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,35 +29,47 @@ jobs:
       - name: Select validation scope
         id: scope
         uses: ./.github/actions/change-scope
+      # Last, so the live PR state is read as late as possible.
+      - name: Decide whether this run deploys staging
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/staging_gate.py --event "$GITHUB_EVENT_PATH" --repo "$GITHUB_REPOSITORY" --github-output "$GITHUB_OUTPUT"
 
   staging-deploy:
     needs: changes
-    if: ${{ always() && !cancelled() && !github.event.pull_request.draft }}
+    # Never skipped: GitHub counts a skipped required check as passing (PR #61 merged without staging).
+    # A draft run, or one whose commit another run already covers, reports under a name that cannot satisfy it.
+    name: ${{ needs.changes.outputs.mode == 'draft' && 'staging (draft PR, not deployed)' || needs.changes.outputs.mode == 'covered' && 'staging (commit covered by another run)' || 'staging-deploy' }}
+    if: ${{ always() }}
     # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 cannot install browsers on.
     runs-on: ubuntu-24.04
     concurrency:
-      group: ${{ (needs.changes.outputs.docs_only == 'true' || needs.changes.result != 'success') && format('docs-staging-{0}', github.run_id) || 'staging-shared' }}
+      group: ${{ needs.changes.outputs.deploy != 'true' && format('docs-staging-{0}', github.run_id) || 'staging-shared' }}
       cancel-in-progress: false
     steps:
       - name: Require successful scope and documentation checks
         if: needs.changes.result != 'success'
         run: exit 1
+      - name: Nothing to deploy in this run
+        if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'covered'
+        run: echo 'Draft PR, or another run deploys or already passed this commit. The required staging-deploy check comes from that run.'
       - name: Documentation-only check complete
-        if: needs.changes.outputs.docs_only == 'true'
+        if: needs.changes.outputs.mode == 'deploy' && needs.changes.outputs.docs_only == 'true'
         run: echo 'Documentation checks passed. No app dependencies, build, deployment or browser tests required.'
       - uses: actions/checkout@v4
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Create source tarball
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         run: |
           python3 scripts/ops/archive-source.py --ref HEAD --output finsim-staging-src.tar.gz
           ls -lh finsim-staging-src.tar.gz
 
       - name: Copy source tarball to server
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -87,7 +102,7 @@ jobs:
           exit 1
 
       - name: Build and deploy staging on server
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         uses: appleboy/ssh-action@v1
         env:
           GIT_SHA: ${{ github.event.pull_request.head.sha }}
@@ -146,7 +161,7 @@ jobs:
             bash "$bootstrap/scripts/ops/deploy-release.sh" /opt/finsim-staging staging "/opt/finsim-staging/finsim-staging-src.tar.gz" "$GIT_SHA" "${PR_NUMBER:-}"
 
       - name: Verify deployed revision and database readiness
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ops/verify-ready.py https://staging.finsim.anlanai.cn "$EXPECTED_SHA"
@@ -156,22 +171,22 @@ jobs:
       # 不依赖 molly 演示数据；smoke 内自造 task/instance 并自清理.
       # fail-on-error 硬阻塞 PR merge；零重试，首次失败保留证据并排查。
       - name: Install Node for Playwright
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies (Playwright only needed)
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         run: npm ci
 
       - name: Install Playwright browsers
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         run: npx playwright install --with-deps chromium
 
       - name: Playwright 5 主线 smoke (staging)
-        if: needs.changes.outputs.docs_only != 'true'
+        if: needs.changes.outputs.deploy == 'true'
         env:
           PLAYWRIGHT_BASE_URL: https://staging.finsim.anlanai.cn
           CI: "true"
@@ -179,7 +194,7 @@ jobs:
         run: npx playwright test
 
       - name: Upload Playwright trace + screenshots on failure
-        if: failure() && needs.changes.outputs.docs_only != 'true'
+        if: failure() && needs.changes.outputs.deploy == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ github.event.pull_request.number }}
@@ -189,7 +204,7 @@ jobs:
           retention-days: 7
 
       - name: Comment staging URL on PR
-        if: success() && needs.changes.outputs.docs_only != 'true'
+        if: success() && needs.changes.outputs.deploy == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
