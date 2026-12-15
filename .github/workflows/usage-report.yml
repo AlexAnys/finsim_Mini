@@ -5,12 +5,13 @@ name: Usage Report (encrypted)
 # 解密私钥只在评审用的私有项目文件里。只读：不改服务器上的任何东西，不部署。
 
 on:
+  # 本仓库 GitHub 定时 12-14、12-15 都没有触发过，所以每次合并到 main 也生成一份（几秒钟的只读 SSH）；
+  # 评审读取最近一次成功的运行并注明数据日期。定时保留，哪天开始触发也不影响。
   schedule:
-    - cron: '17 0 * * *' # 每天 08:17 新加坡时间；GitHub 定时偶尔漏跑，每天跑保证评审时有近一两天的数据
+    - cron: '17 0 * * *' # 每天 08:17 新加坡时间
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/usage-report.yml']
 
 permissions:
   contents: read
