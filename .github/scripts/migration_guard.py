@@ -5,22 +5,27 @@ Deployments restore the previous app version on failure, never the database. A m
 tables, nullable columns, columns with defaults or indexes leaves the previous version working; anything
 that removes, renames, retypes or rewrites existing data does not. Such a migration, or any edit to a
 migration already on main, fails this check until its folder name is listed in
-.github/migration-approvals.txt (added only after the product owner agreed).
+.github/migration-approvals.txt (added only after the product owner agreed). The approval has to be
+merged before the migration: a change that both adds a migration and approves it cannot vouch for itself.
 """
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
 APPROVALS = ".github/migration-approvals.txt"
 RISKY = [
-    (r"\bDROP\s+(TABLE|COLUMN|TYPE|SCHEMA|VIEW)\b", "删除表、列或类型"),
+    (r"\bDROP\s+(TABLE|COLUMN|TYPE|SCHEMA|VIEW|SEQUENCE)\b", "删除表、列或类型"),
+    # ALTER TABLE ... DROP "col" without the COLUMN keyword; dropping a constraint, default or index is not data loss.
+    (r"\bDROP\s+(IF\s+EXISTS\s+)?(?!(CONSTRAINT|DEFAULT|NOT|INDEX|IDENTITY|EXPRESSION)\b)X\b", "删除表、列或类型"),
     (r"\bRENAME\b", "改名"),
     (r"\bALTER\s+COLUMN\b.*\b(SET\s+DATA\s+)?TYPE\b", "改列的类型"),
     (r"\bALTER\s+COLUMN\b.*\bSET\s+NOT\s+NULL\b", "把列改成必填"),
     (r"\bALTER\s+COLUMN\b.*\bDROP\s+NOT\s+NULL\b", "把必填列改成可空（退回后旧版本可能读到空值）"),
-    (r"\b(TRUNCATE|DELETE\s+FROM)\b|\bUPDATE\s+\S+\s+SET\b", "批量改写或删除已有数据"),
+    (r"\b(TRUNCATE|DELETE\s+FROM)\b|\bUPDATE\s+(ONLY\s+)?\S+(\s+(AS\s+)?\w+)?\s+SET\b|\bDO\s+UPDATE\b",
+     "批量改写或删除已有数据"),
 ]
 
 
@@ -35,8 +40,24 @@ def clauses(sql: str):
                 yield clause
 
 
+TIGHTENED = "新增唯一或检查约束（退回后旧版本的写入可能被拒绝）"
+
+
+def tightens_existing_table(sql: str) -> bool:
+    """A UNIQUE/CHECK rule on a table that already has rows; one created in the same migration is empty."""
+    sql = re.sub(r"--[^\n]*", "", sql)
+    created = set(re.findall(r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([\w.]+)"?', sql, re.I))
+    tables = re.findall(r'CREATE\s+UNIQUE\s+INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?"?([\w.]+)"?', sql, re.I)
+    for statement in sql.split(";"):
+        match = re.search(r'ALTER\s+TABLE\s+(?:ONLY\s+)?"?([\w.]+)"?.*\bADD\s+(?:CONSTRAINT\s+\S+\s+)?(?:UNIQUE|CHECK)\b',
+                          " ".join(statement.split()), re.I)
+        if match:
+            tables.append(match.group(1))
+    return any(table not in created for table in tables)
+
+
 def risks(sql: str) -> list:
-    found = []
+    found = [TIGHTENED] if tightens_existing_table(sql) else []
     for clause in clauses(sql):
         upper = clause.upper()
         for pattern, label in RISKY:
@@ -56,9 +77,17 @@ def approved(root: Path) -> set:
     return {line.split("#")[0].strip() for line in path.read_text(encoding="utf-8").splitlines()} - {""}
 
 
-def review(root: Path, changes: list) -> list:
+def approved_at(root: Path, ref: str) -> set:
+    shown = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{APPROVALS}"], capture_output=True, text=True)
+    return {line.split("#")[0].strip() for line in shown.stdout.splitlines()} - {""} if shown.returncode == 0 else set()
+
+
+def review(root: Path, changes: list, base: str = None) -> list:
     """Return (migration, reasons) pairs that still need a person's approval."""
     allowed = approved(root)
+    if any(change["path"] == APPROVALS for change in changes):
+        # An approval added by this same change cannot vouch for it; it has to be merged on its own first.
+        allowed &= approved_at(root, base) if base else set()
     pending = []
     for change in changes:
         path = PurePosixPath(change["path"])
@@ -86,13 +115,13 @@ def main() -> None:
         # An unknown change range is not an empty one: fail closed rather than wave migrations through.
         print("::error::无法确定这次改动的范围，不能确认有没有需要批准的数据库改动；请修复变更分类后重跑。")
         sys.exit(1)
-    pending = review(Path(args.root), scope.get("changes", []))
+    pending = review(Path(args.root), scope.get("changes", []), scope.get("base"))
     if not pending:
         print("No database change needs approval.")
         return
     for name, reasons in pending:
         print(f"::error::数据库改动 {name}：{'、'.join(reasons)}。上线失败时自动退回只恢复代码、不恢复数据库，"
-              f"需要产品负责人同意后把 {name} 写进 {APPROVALS} 再提交。")
+              f"需要产品负责人同意后把 {name} 写进 {APPROVALS}，并且这份批准要先单独合并，不能和迁移放在同一个 PR。")
     sys.exit(1)
 
 
