@@ -503,6 +503,12 @@ const COST_PER_1K_TOKENS: Record<string, { input: number; output: number }> = {
   "qwen-plus-2025-09-11": { input: 0.0008, output: 0.002 },
   "qwen-turbo": { input: 0.0003, output: 0.0006 },
   "qwen-max": { input: 0.0028, output: 0.0084 },
+  // DeepSeek 官方价目 https://api-docs.deepseek.com/quick_start/pricing（2026-12-15 核对）：
+  // 取高峰时段、未命中缓存的价格作为上限；非高峰半价、命中缓存更低，实际账单会更少。
+  // deepseek-v4-flash 已退役但仍被接受，按 deepseek-flash 计价。
+  "deepseek-flash": { input: 0.0003, output: 0.0012 },
+  "deepseek-v4-flash": { input: 0.0003, output: 0.0012 },
+  "deepseek-v4-pro": { input: 0.00132, output: 0.00396 },
   "deepseek-chat": { input: 0.0003, output: 0.0014 },
   "deepseek-reasoner": { input: 0.00055, output: 0.0022 },
   "gpt-4o-mini": { input: 0.00015, output: 0.0006 },
@@ -512,7 +518,7 @@ const COST_PER_1K_TOKENS: Record<string, { input: number; output: number }> = {
   "gemini-1.5-pro": { input: 0.00125, output: 0.005 },
 };
 
-function estimateCostUSD(
+export function estimateCostUSD(
   model: string,
   inputTokens: number | undefined,
   outputTokens: number | undefined,

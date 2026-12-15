@@ -111,40 +111,23 @@ export async function aggregateAiUsageByFeature(
     if (scope.dateTo) where.createdAt.lte = scope.dateTo;
   }
 
-  const rows = await prisma.aiRun.findMany({
+  // 在数据库里按功能分组求和：原来先读出最多 1 万条再在内存里加，超过就少算且不提示。
+  const rows = await prisma.aiRun.groupBy({
+    by: ["feature"],
     where,
-    select: {
-      feature: true,
-      inputTokens: true,
-      outputTokens: true,
-      costEstUSD: true,
-    },
-    take: 10_000,
+    _count: { _all: true, costEstUSD: true },
+    _sum: { inputTokens: true, outputTokens: true, costEstUSD: true },
   });
 
-  const agg = new Map<string, AiUsageAggregate>();
-  for (const r of rows) {
-    let entry = agg.get(r.feature);
-    if (!entry) {
-      entry = {
-        feature: r.feature,
-        count: 0,
-        totalInputTokens: 0,
-        totalOutputTokens: 0,
-        totalCostUSD: 0,
-        runsWithoutCost: 0,
-      };
-      agg.set(r.feature, entry);
-    }
-    entry.count++;
-    entry.totalInputTokens += r.inputTokens ?? 0;
-    entry.totalOutputTokens += r.outputTokens ?? 0;
-    if (r.costEstUSD == null) {
-      entry.runsWithoutCost++;
-    } else {
-      entry.totalCostUSD += Number(r.costEstUSD);
-    }
-  }
-
-  return Array.from(agg.values()).sort((a, b) => b.totalCostUSD - a.totalCostUSD);
+  return rows
+    .map((row) => ({
+      feature: row.feature,
+      count: row._count._all,
+      totalInputTokens: row._sum.inputTokens ?? 0,
+      totalOutputTokens: row._sum.outputTokens ?? 0,
+      totalCostUSD: Number(row._sum.costEstUSD ?? 0),
+      // _count.costEstUSD 只数非空值
+      runsWithoutCost: row._count._all - row._count.costEstUSD,
+    }))
+    .sort((a, b) => b.totalCostUSD - a.totalCostUSD);
 }
