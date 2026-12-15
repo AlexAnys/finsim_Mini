@@ -1,10 +1,12 @@
 "use client";
 
-import { Loader2, Send } from "lucide-react";
+import { Loader2, Plus, Send, Trash2 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { CardStatusChip } from "./spending-card-review";
 import {
+  emptySpendingItem,
   formatMoney,
+  MAX_CARD_ITEMS,
   SPENDING_QUOTE_MAX,
   type QuoteMark,
   type SpendingCardAnswer,
@@ -30,7 +32,7 @@ export function SpendingCardPanel({
 }: {
   config: SpendingCardConfig;
   answer: SpendingCardAnswer;
-  /** 每笔的客户原话来源（第几句 / 自己输入的） */
+  /** 每项的客户原话来源（第几句 / 自己写的） */
   quoteMarks: QuoteMark[];
   disabled: boolean;
   sending: boolean;
@@ -43,6 +45,10 @@ export function SpendingCardPanel({
 
   const setItem = (i: number, patch: Partial<SpendingCardItemAnswer>) =>
     onEdit((prev) => ({ ...prev, items: prev.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) }));
+  const addItem = () =>
+    onEdit((prev) => (prev.items.length >= MAX_CARD_ITEMS ? prev : { ...prev, items: [...prev.items, emptySpendingItem()] }));
+  const removeItem = (i: number) =>
+    onEdit((prev) => (prev.items.length <= 1 ? prev : { ...prev, items: prev.items.filter((_, j) => j !== i) }));
   const setSum = (key: keyof SpendingCardAnswer["summary"], value: string) =>
     onEdit((prev) => ({ ...prev, summary: { ...prev.summary, [key]: value } }));
 
@@ -75,12 +81,15 @@ export function SpendingCardPanel({
           <span>原月结余 {formatMoney(config.monthlyIncome - config.monthlyExpense)} 元</span>
           <span>目标月结余 {formatMoney(config.targetSurplus)} 元</span>
         </div>
+        <p className="m-0 text-[12px]" style={{ color: "var(--fs-ink-4)" }}>
+          要优化哪些消费，根据对话自己选；可以加项、删项，最多 {MAX_CARD_ITEMS} 项。
+        </p>
 
         {answer.items.map((it, i) => {
           const no = String(i + 1).padStart(2, "0");
           const mark = quoteMarks[i];
           const source =
-            mark?.status === "linked" ? `引自第 ${mark.messageIndex} 句` : mark?.status === "found" ? `在第 ${mark.messageIndex} 句找到` : mark?.status === "not_found" ? "自己输入的" : "";
+            mark?.status === "linked" ? `引自第 ${mark.messageIndex} 句` : mark?.status === "found" ? `在第 ${mark.messageIndex} 句找到` : mark?.status === "not_found" ? "自己写的" : "";
           return (
             <div key={i} className="overflow-hidden rounded-lg border" style={{ borderColor: "var(--fs-line)" }}>
               <div className="space-y-2 px-3 py-2.5" style={{ background: "var(--fs-primary-soft)" }}>
@@ -89,7 +98,7 @@ export function SpendingCardPanel({
                     {no}
                   </span>
                   <input
-                    aria-label={`第 ${no} 笔要优化的消费`}
+                    aria-label={`第 ${no} 项要优化的消费`}
                     value={it.category}
                     maxLength={40}
                     disabled={disabled}
@@ -97,46 +106,71 @@ export function SpendingCardPanel({
                     onChange={(e) => setItem(i, { category: e.target.value })}
                     className={`${inputCls} min-w-0 flex-1 font-semibold`}
                   />
+                  <button
+                    type="button"
+                    aria-label={`删掉第 ${no} 项`}
+                    title={answer.items.length <= 1 ? "至少留一项" : `删掉第 ${no} 项`}
+                    disabled={disabled || answer.items.length <= 1}
+                    onClick={() => removeItem(i)}
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-md disabled:opacity-40"
+                    style={{ color: "var(--fs-ink-4)" }}
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                  </button>
                 </div>
                 <span className="flex flex-wrap items-center gap-1 pl-6 text-[12.5px]" style={{ color: "var(--fs-primary)" }}>
                   <span>每月</span>
-                  <input aria-label={`第 ${no} 笔原来每月金额`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.original} placeholder="原金额" onChange={(e) => setItem(i, { original: e.target.value })} className={`${inputCls} w-[72px] text-right tabular-nums`} />
+                  <input aria-label={`第 ${no} 项原来每月金额`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.original} placeholder="原金额" onChange={(e) => setItem(i, { original: e.target.value })} className={`${inputCls} w-[72px] text-right tabular-nums`} />
                   <span aria-hidden="true">→</span>
-                  <input aria-label={`第 ${no} 笔调整后每月金额`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.adjusted} placeholder="调整后" onChange={(e) => setItem(i, { adjusted: e.target.value })} className={`${inputCls} w-[72px] text-right tabular-nums`} />
+                  <input aria-label={`第 ${no} 项调整后每月金额`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.adjusted} placeholder="调整后" onChange={(e) => setItem(i, { adjusted: e.target.value })} className={`${inputCls} w-[72px] text-right tabular-nums`} />
                   <span>元，省</span>
-                  <input aria-label={`第 ${no} 笔每月省多少`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.saved} placeholder="__" onChange={(e) => setItem(i, { saved: e.target.value })} className={`${inputCls} w-[64px] text-right tabular-nums`} />
+                  <input aria-label={`第 ${no} 项每月省多少`} inputMode="decimal" maxLength={20} disabled={disabled} value={it.saved} placeholder="__" onChange={(e) => setItem(i, { saved: e.target.value })} className={`${inputCls} w-[64px] text-right tabular-nums`} />
                   <span>元</span>
                 </span>
               </div>
               <div className="space-y-2.5 px-3 py-2.5" style={{ background: "var(--fs-bg)" }}>
                 <label className="block space-y-1">
                   <span className="flex justify-between gap-2 text-[12px] font-semibold" style={{ color: "var(--fs-ink-3)" }}>
-                    客户原话
+                    <span>
+                      客户原话
+                      <span className="ml-1 font-normal" style={{ color: "var(--fs-ink-4)" }}>（可引用，也可自己写）</span>
+                    </span>
                     <span className="font-normal" style={{ color: "var(--fs-ink-4)" }}>{source}</span>
                   </span>
                   <Textarea
-                    aria-label={`第 ${no} 笔的客户原话`}
+                    aria-label={`第 ${no} 项的客户原话`}
                     rows={2}
                     maxLength={SPENDING_QUOTE_MAX}
                     disabled={disabled}
                     value={it.quote}
-                    placeholder={`点左边${clientName}说的话下面的「引用到 ${no}」，或自己输入`}
+                    placeholder={`点左边${clientName}说的话下面的「引用到卡片」，或者自己写${clientName}的想法`}
                     onChange={(e) => setItem(i, { quote: e.target.value, quoteMessageId: undefined })}
                     className="min-h-0 text-[13px]"
                   />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-[12px] font-semibold" style={{ color: "var(--fs-ink-3)" }}>动机与需要</span>
-                  <Textarea aria-label={`第 ${no} 笔的动机与需要`} rows={2} maxLength={1000} disabled={disabled} value={it.motive} placeholder="客户为什么花这笔钱，背后真正的需要是什么" onChange={(e) => setItem(i, { motive: e.target.value })} className="min-h-0 text-[13px]" />
+                  <Textarea aria-label={`第 ${no} 项的动机与需要`} rows={2} maxLength={1000} disabled={disabled} value={it.motive} placeholder="客户为什么花这笔钱，背后真正的需要是什么" onChange={(e) => setItem(i, { motive: e.target.value })} className="min-h-0 text-[13px]" />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-[12px] font-semibold" style={{ color: "var(--fs-ink-3)" }}>调整做法</span>
-                  <Textarea aria-label={`第 ${no} 笔的调整做法`} rows={2} maxLength={1000} disabled={disabled} value={it.method} placeholder="具体怎么调，客户能接受的做法" onChange={(e) => setItem(i, { method: e.target.value })} className="min-h-0 text-[13px]" />
+                  <Textarea aria-label={`第 ${no} 项的调整做法`} rows={2} maxLength={1000} disabled={disabled} value={it.method} placeholder="具体怎么调，客户能接受的做法" onChange={(e) => setItem(i, { method: e.target.value })} className="min-h-0 text-[13px]" />
                 </label>
               </div>
             </div>
           );
         })}
+
+        <button
+          type="button"
+          onClick={addItem}
+          disabled={disabled || answer.items.length >= MAX_CARD_ITEMS}
+          className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed text-[13px] font-semibold disabled:opacity-50"
+          style={{ borderColor: "var(--fs-primary)", color: "var(--fs-primary)" }}
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          {answer.items.length >= MAX_CARD_ITEMS ? `最多 ${MAX_CARD_ITEMS} 项` : "再加一项要优化的消费"}
+        </button>
 
         <div className="grid grid-cols-2 gap-3 rounded-lg p-3" style={{ background: "var(--fs-success-soft)" }}>
           {(

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_CARD_ITEMS } from "@/lib/student-card/spending";
 import {
   emptyStudentCardForm,
   restoreStudentCardForm,
@@ -36,6 +37,19 @@ describe("出题向导 · 卡片设置转成任务配置", () => {
     });
   });
 
+  it("不预填任何项：设置里没有预填项，学生自己选", () => {
+    const { config } = toSpendingCardConfig({ ...filled, items: [] });
+    expect(config?.items).toEqual([]);
+  });
+
+  it("两格都空的预填行丢掉，只填了一格的保留", () => {
+    const { config } = toSpendingCardConfig({
+      ...filled,
+      items: [{ category: "", original: "" }, { category: "打车", original: "" }, { category: " ", original: "300" }],
+    });
+    expect(config?.items).toEqual([{ category: "打车" }, { original: 300 }]);
+  });
+
   it("没填月收入：给老师看得懂的提示", () => {
     expect(toSpendingCardConfig({ ...filled, monthlyIncome: "" }).error).toBe("请填写客户的月收入");
   });
@@ -52,11 +66,12 @@ describe("出题向导 · 存草稿后恢复卡片设置", () => {
     expect(restoreStudentCardForm([1])).toBeNull();
   });
 
-  it("缺字段补空，笔数最多 5 笔，没有笔数时给两笔空的", () => {
-    const r = restoreStudentCardForm({ enabled: true, monthlyIncome: 9000, items: Array(7).fill({ category: "a" }) });
+  it("缺字段补空，预填项最多 MAX_CARD_ITEMS 项，没有就是空列表", () => {
+    const r = restoreStudentCardForm({ enabled: true, monthlyIncome: 9000, items: Array(MAX_CARD_ITEMS + 2).fill({ category: "a" }) });
     expect(r?.monthlyIncome).toBe("");
-    expect(r?.items).toHaveLength(5);
+    expect(r?.items).toHaveLength(MAX_CARD_ITEMS);
     expect(r?.items[0]).toEqual({ category: "a", original: "" });
-    expect(restoreStudentCardForm({ enabled: true })?.items).toEqual(emptyStudentCardForm().items);
+    expect(restoreStudentCardForm({ enabled: true })?.items).toEqual([]);
+    expect(emptyStudentCardForm().items).toEqual([]);
   });
 });

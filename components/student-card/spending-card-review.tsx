@@ -14,7 +14,7 @@ import {
 } from "@/lib/student-card/spending";
 
 /**
- * 老师看到的消费优化卡：学生填的内容 + 系统核对结果（算错的、原话对不上的标出来）。
+ * 老师看到的消费优化卡：学生填的内容 + 系统核对结果（算错的标出来；客户原话标来源，自己写的不算错）。
  * 批改抽屉和老师预览结束页共用。
  */
 
@@ -52,7 +52,7 @@ function NumberMarkLine({ mark, rate = false }: { mark: NumberMark; rate?: boole
   }
   return (
     <span className="text-[11.5px] text-ink-5">
-      {mark.status === "empty" ? "学生没填" : "缺调整后金额，无法核对"}
+      {mark.status === "empty" ? "学生没填" : "原金额或调整后金额没填，无法核对"}
     </span>
   );
 }
@@ -66,30 +66,23 @@ function QuoteMarkLine({ mark, clientName }: { mark: QuoteMark; clientName: stri
       </span>
     );
   }
-  if (mark.status === "not_found") {
-    return (
-      <span className="inline-flex items-center gap-0.5 text-[11.5px] font-semibold text-danger">
-        <X className="size-3" aria-hidden="true" />
-        对话里找不到{clientName}说过这句
-      </span>
-    );
-  }
-  return <span className="text-[11.5px] text-ink-5">学生没填</span>;
+  // 老师 2026-12 反馈：原话可以不引用、学生自己写；只标来源，不当错误
+  if (mark.status === "not_found") return <span className="text-[11.5px] text-ink-4">学生自己写的</span>;
+  return null; // 没写：上面已显示「（没填）」
 }
 
-/** 没填的数字格和原话格（动机、做法是文字，不计入） */
+/** 没填的数字格（原话、动机、做法是文字，可以自己写，不计入） */
 function blankCount(check: SpendingCardCheck): number {
   const nums = [...check.items.map((x) => x.saved), ...Object.values(check.summary)];
-  return nums.filter((m) => m.status === "empty").length + check.items.filter((x) => x.quote.status === "empty").length;
+  return nums.filter((m) => m.status === "empty").length;
 }
 
 export function cardProblemSummary(check: SpendingCardCheck): string {
   const parts: string[] = [];
   if (check.wrongCount > 0) parts.push(`${check.wrongCount} 处计算不对`);
-  if (check.quoteMissingCount > 0) parts.push(`${check.quoteMissingCount} 句原话在对话里找不到`);
   const blank = blankCount(check);
   if (blank > 0) parts.push(`${blank} 处没填`);
-  return parts.length > 0 ? parts.join(" · ") : "计算和原话都已核对";
+  return parts.length > 0 ? parts.join(" · ") : "计算都已核对";
 }
 
 export function SpendingCardReview({
@@ -104,7 +97,7 @@ export function SpendingCardReview({
   studentName?: string;
 }) {
   const clientName = config.clientName || "客户";
-  const problems = check.wrongCount + check.quoteMissingCount + blankCount(check);
+  const problems = check.wrongCount + blankCount(check);
   const sums: Array<{ key: keyof SpendingCardCheck["summary"]; label: string; unit: string }> = [
     { key: "saved", label: "每月节省", unit: "元" },
     { key: "surplus", label: "月结余", unit: "元" },
@@ -117,7 +110,7 @@ export function SpendingCardReview({
         <div className="min-w-0">
           <h4 className="m-0 text-[16px] font-bold text-brand">消费优化卡</h4>
           <p className="m-0 mt-0.5 text-[11.5px] text-ink-4">
-            {studentName ? `学生 ${studentName} · ` : ""}客户：{clientName} ·{" "}
+            {studentName ? `学生 ${studentName} · ` : ""}客户：{clientName} · 共 {answer.items.length} 项 ·{" "}
             <span className={problems > 0 ? "font-semibold text-danger" : "text-success-deep"}>{cardProblemSummary(check)}</span>
           </p>
           {/* 评分标准没到之前 AI 不看卡片打分（成绩相关，等老师定）；先说清楚，免得把 AI 分当成看过卡片的分 */}

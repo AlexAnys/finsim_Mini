@@ -1,11 +1,13 @@
 "use client";
 
+import { Plus, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { WizardCard } from "@/components/task-wizard/wizard-card";
 import {
   formatMoney,
+  MAX_CARD_ITEMS,
   parseAmount,
   spendingCardConfigSchema,
   type SpendingCardConfig,
@@ -18,6 +20,7 @@ export interface StudentCardForm {
   monthlyIncome: string;
   monthlyExpense: string;
   targetSurplus: string;
+  /** 预填给学生的消费项（可以一项都没有：学生根据对话自己选、自己加） */
   items: Array<{ category: string; original: string }>;
 }
 
@@ -28,10 +31,7 @@ export function emptyStudentCardForm(): StudentCardForm {
     monthlyIncome: "",
     monthlyExpense: "",
     targetSurplus: "",
-    items: [
-      { category: "", original: "" },
-      { category: "", original: "" },
-    ],
+    items: [],
   };
 }
 
@@ -41,7 +41,7 @@ export function restoreStudentCardForm(raw: unknown): StudentCardForm | null {
   const d = raw as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   const items = Array.isArray(d.items)
-    ? d.items.slice(0, 5).map((it) => {
+    ? d.items.slice(0, MAX_CARD_ITEMS).map((it) => {
         const x = it && typeof it === "object" ? (it as Record<string, unknown>) : {};
         return { category: str(x.category), original: str(x.original) };
       })
@@ -52,7 +52,7 @@ export function restoreStudentCardForm(raw: unknown): StudentCardForm | null {
     monthlyIncome: str(d.monthlyIncome),
     monthlyExpense: str(d.monthlyExpense),
     targetSurplus: str(d.targetSurplus),
-    items: items.length > 0 ? items : emptyStudentCardForm().items,
+    items,
   };
 }
 
@@ -65,13 +65,16 @@ export function toSpendingCardConfig(form: StudentCardForm): { config: SpendingC
   if (!(income > 0)) return { config: null, error: "请填写客户的月收入" };
   if (!(expense >= 0)) return { config: null, error: "请填写客户原来的月支出" };
   if (!(target >= 0)) return { config: null, error: "请填写目标月结余" };
-  const items = form.items.map((it) => {
-    const original = parseAmount(it.original);
-    return {
-      ...(it.category.trim() ? { category: it.category.trim() } : {}),
-      ...(Number.isFinite(original) && original >= 0 ? { original } : {}),
-    };
-  });
+  // 两格都空的预填行不算（学生作答时从自己加的项开始）
+  const items = form.items
+    .map((it) => {
+      const original = parseAmount(it.original);
+      return {
+        ...(it.category.trim() ? { category: it.category.trim() } : {}),
+        ...(Number.isFinite(original) && original >= 0 ? { original } : {}),
+      };
+    })
+    .filter((it) => it.category !== undefined || it.original !== undefined);
   const parsed = spendingCardConfigSchema.safeParse({
     template: "spending_optimization",
     version: 1,
@@ -96,6 +99,8 @@ export function StudentCardWizardSection({
   const set = (patch: Partial<StudentCardForm>) => onChange({ ...value, ...patch });
   const setItem = (i: number, patch: Partial<StudentCardForm["items"][number]>) =>
     set({ items: value.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
+  const addItem = () => set({ items: [...value.items, { category: "", original: "" }].slice(0, MAX_CARD_ITEMS) });
+  const removeItem = (i: number) => set({ items: value.items.filter((_, j) => j !== i) });
   const income = parseAmount(value.monthlyIncome);
   const expense = parseAmount(value.monthlyExpense);
   const baseSurplus = Number.isFinite(income) && Number.isFinite(expense) ? income - expense : NaN;
@@ -103,7 +108,7 @@ export function StudentCardWizardSection({
   return (
     <WizardCard
       title="学生作答卡（试做）"
-      subtitle="学生在对话右边一边聊一边填消费优化卡，可以把卡发给客户确认；你批改时会看到完整对话和卡片，算错的、原话对不上的会标出来。这一栏目前只对你开放。"
+      subtitle="学生在对话右边一边聊一边填消费优化卡，要优化哪些消费由学生根据对话自己选、自己加，可以把卡发给客户确认；你批改时会看到完整对话和卡片，算错的会标出来。"
       extra={
         <label className="flex shrink-0 items-center gap-2 text-[12.5px] text-ink-3">
           <Switch checked={value.enabled} onCheckedChange={(enabled) => set({ enabled })} aria-label="在这个任务里用消费优化卡" />
@@ -137,14 +142,26 @@ export function StudentCardWizardSection({
             原月结余 = 月收入 − 原月支出：<b className="tabular-nums text-ink-2">{Number.isFinite(baseSurplus) ? `${formatMoney(baseSurplus)} 元` : "填好上面两项后自动算"}</b>
           </p>
           <div className="space-y-2">
-            <Label className="text-xs">两笔要优化的消费（可不填，不填就由学生自己从对话里找）</Label>
+            <Label className="text-xs">要优化的消费</Label>
+            <p className="m-0 text-[12px] text-ink-4">
+              默认由学生根据对话自己选、自己加（每张卡最多 {MAX_CARD_ITEMS} 项）。想给学生起个头，可以在这里预填几项，学生仍可修改或删掉。
+            </p>
             {value.items.map((it, i) => (
               <div key={i} className="flex items-center gap-2">
                 <span className="w-6 shrink-0 text-[12px] font-semibold text-brand">{String(i + 1).padStart(2, "0")}</span>
-                <Input aria-label={`第 ${i + 1} 笔消费类别`} value={it.category} maxLength={40} placeholder="类别，例如：服饰鞋包" onChange={(e) => setItem(i, { category: e.target.value })} className="flex-1" />
-                <Input aria-label={`第 ${i + 1} 笔原来每月金额`} inputMode="decimal" value={it.original} placeholder="原每月金额" onChange={(e) => setItem(i, { original: e.target.value })} className="w-32 text-right tabular-nums" />
+                <Input aria-label={`预填第 ${i + 1} 项消费类别`} value={it.category} maxLength={40} placeholder="类别，例如：服饰鞋包" onChange={(e) => setItem(i, { category: e.target.value })} className="flex-1" />
+                <Input aria-label={`预填第 ${i + 1} 项原来每月金额`} inputMode="decimal" value={it.original} placeholder="原每月金额" onChange={(e) => setItem(i, { original: e.target.value })} className="w-32 text-right tabular-nums" />
+                <button type="button" aria-label={`去掉预填的第 ${i + 1} 项`} onClick={() => removeItem(i)} className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-4 hover:bg-paper-alt">
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </button>
               </div>
             ))}
+            {value.items.length < MAX_CARD_ITEMS && (
+              <button type="button" onClick={addItem} className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12.5px] font-medium text-brand hover:bg-brand-soft">
+                <Plus className="size-3.5" aria-hidden="true" />
+                预填一项
+              </button>
+            )}
           </div>
           <p className="m-0 rounded-md bg-paper-alt px-3 py-2 text-[12px] leading-relaxed text-ink-4">
             学生每月节省、月结余、结余率和目标缺口要自己算，系统只核对不代算；核对结果只给你看。卡片的评价标准请写进上面的「评分标准」。

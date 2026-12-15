@@ -10,7 +10,7 @@ import {
 
 /**
  * 学生作答卡的草稿：存在浏览器里，刷新页面不丢（和对话草稿同一个 key 前缀，按用户 / 预览隔离）。
- * 卡片设置变了（笔数不同）就丢弃旧草稿重新开始。
+ * 项数由学生自己增删，草稿里有几项就恢复几项（至少一项）。
  */
 export function useSpendingCardDraft(config: SpendingCardConfig | null, storageKey: string) {
   const [answer, setAnswerState] = useState<SpendingCardAnswer | null>(() => {
@@ -20,7 +20,7 @@ export function useSpendingCardDraft(config: SpendingCardConfig | null, storageK
         const raw = localStorage.getItem(storageKey);
         if (raw) {
           const parsed = spendingCardAnswerSchema.safeParse(JSON.parse(raw));
-          if (parsed.success && parsed.data.items.length === config.items.length) return parsed.data;
+          if (parsed.success && parsed.data.items.length > 0) return parsed.data;
         }
       } catch {
         // 草稿坏了就重新开始
