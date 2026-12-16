@@ -4,6 +4,8 @@ const TEACHER_FIELDS = new Set([
   "systemPrompt", "evaluatorPersona", "strictnessLevel",
   // 对话记录核对结果只给老师看
   "reviewReason",
+  // 新教学模式：角色掌握的事实和账本最低预算只给老师和 AI 看
+  "privateFacts", "minimum",
 ]);
 export function studentTaskView<T>(value: T): T {
   if (Array.isArray(value)) return value.map(studentTaskView) as T;

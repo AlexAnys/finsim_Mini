@@ -1,4 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai";
+import { buildTeachingChat, type TeachingContext } from "@/lib/learning/chat";
+import { customerAnswer, isInquiry, visiblePrefix } from "@/lib/learning/role";
 import { generateText, streamText } from "ai";
 import { z } from "zod";
 import type { AIFeature } from "@/lib/types";
@@ -55,6 +57,8 @@ export interface AiCallOptions {
   /** One-off diagnostic settings; never persisted. */
   runtimeSetting?: AiRuntimeSetting;
   allowFallback?: boolean;
+  /** 本次调用的默认温度；老师在工作台设了温度时仍以设置为准。 */
+  temperature?: number;
   onResolved?: (value: { provider: string; model: string; runId: string | null }) => void;
 }
 
@@ -938,7 +942,7 @@ async function executeAi<T>(
         const attemptDeadline = candidateIndex === 0 && fallback
           ? Math.min(deadlineAt, Date.now() + Math.max(1, (deadlineAt - Date.now()) * 0.65)) : deadlineAt;
         const response = await boundedGenerate({ model: openai.chat(model), system: mergedSystemPrompt,
-          prompt: userPrompt + repair, temperature: setting?.temperature ?? FEATURE_TEMPERATURES[feature],
+          prompt: userPrompt + repair, temperature: setting?.temperature ?? options.temperature ?? FEATURE_TEMPERATURES[feature],
           maxOutputTokens: options.maxOutputTokens ?? 8192,
           providerOptions: getProviderOptions(provider, setting, feature),
         }, attemptDeadline);
@@ -1082,6 +1086,8 @@ export interface ChatAllocationSection {
  * chatReply 与 chatReplyStream 都用同一份 system/user prompt，避免两份漂移。
  */
 interface ChatRequestData {
+  /** 新教学模式：任务打开时由 chat route 从发布快照组装，没打开时为空、完全走原来的对话 */
+  teaching?: TeachingContext;
   /** PR-FIX-2 B1: optional hint 字段允许服务端从 transcript 自行推导 lastHintTurn（不信任客户端 optional 字段） */
   transcript: Array<{ role: string; text: string; hint?: string }>;
   scenario: string;
@@ -1101,7 +1107,17 @@ interface ChatRequestData {
   cardText?: string;
 }
 
+/** 新教学模式的对话温度（T3 02 的取值），只用于打开了新教学模式的任务。 */
+const TEACHING_CHAT_TEMPERATURE = 0.35;
+
+/** 学生在向客户了解情况：客户只答所问，不反问学生自己的情况。 */
+function answeringInterview(data: ChatRequestData) {
+  return data.teaching?.plan.role === "customer" && (data.messageType ?? "user_message") === "user_message"
+    && isInquiry(data.transcript.at(-1)?.text ?? "");
+}
+
 function buildChatPrompts(data: ChatRequestData): {
+  version: string;
   personaPrompt: string;
   systemPrompt: string;
   userPrompt: string;
@@ -1117,10 +1133,14 @@ function buildChatPrompts(data: ChatRequestData): {
     allocations: data.allocations,
     cardText: data.cardText,
   };
+  const currentTurn = data.transcript.filter((m) => m.role === "student").length;
+  if (data.teaching) {
+    const built = buildTeachingChat({ ...opts, teaching: data.teaching });
+    return { ...built, currentTurn };
+  }
   const { systemPrompt, userPrompt } = buildSimulationChatPrompt(opts);
   const personaPrompt = buildSimulationChatPersona(opts);
-  const currentTurn = data.transcript.filter((m) => m.role === "student").length;
-  return { personaPrompt, systemPrompt, userPrompt, currentTurn };
+  return { version: SIMULATION_CHAT_PROMPT_VERSION, personaPrompt, systemPrompt, userPrompt, currentTurn };
 }
 
 /**
@@ -1169,22 +1189,29 @@ async function finalizeChatReply(
       : currentTurn >= 3
         ? 3
         : 0;
+  // 新教学模式：偏离维度只认老师的评分维度名；考核模式和发卡片那一轮不给提示
+  if (data.teaching) parsed = { ...parsed, deviated_dimensions: parsed.deviated_dimensions.filter((d) => data.objectives?.includes(d)) };
   const offTrack =
     parsed.student_perf < 0.5 || parsed.deviated_dimensions.length >= 1;
-  const hintTriggered = offTrack && turnsSinceHint >= 3;
+  const hintAllowed = !data.teaching || (data.teaching.plan.mode !== "assessment" && data.messageType !== "card_submission");
+  const hintTriggered = hintAllowed && offTrack && turnsSinceHint >= 3;
 
   let hint: string | undefined;
   if (hintTriggered) {
     hint = await generateSocraticHint(userId, {
       transcript: data.transcript,
-      scenario: data.scenario,
+      scenario: data.teaching
+        ? [data.scenario, data.teaching.requirements, data.teaching.cardFacts,
+          data.teaching.plan.ledger.length ? "核定公开账本优先，不复述未经核实的金额。" + JSON.stringify(data.teaching.plan.ledger.map(({ category, original }) => ({ category, original }))) : ""]
+          .filter(Boolean).join("\n")
+        : data.scenario,
       objectives: data.objectives ?? [],
       deviatedDimensions: parsed.deviated_dimensions,
     }, options);
   }
 
   return {
-    reply: parsed.reply,
+    reply: answeringInterview(data) ? customerAnswer(parsed.reply) : parsed.reply,
     mood: { score: parsed.mood_score, key: moodKey, label: moodLabel },
     hint,
     studentPerf: parsed.student_perf,
@@ -1199,12 +1226,13 @@ export async function chatReply(
   data: ChatRequestData,
   options: AiCallOptions = {},
 ): Promise<ChatReplyResult> {
-  const { personaPrompt, systemPrompt, userPrompt } = buildChatPrompts(data);
+  const { personaPrompt, systemPrompt, userPrompt, version } = buildChatPrompts(data);
 
   const callOptions: AiCallOptions = {
     ...options,
     deadlineAt: aiActionDeadline("simulation", options),
-    promptVersion: options.promptVersion ?? SIMULATION_CHAT_PROMPT_VERSION,
+    promptVersion: options.promptVersion ?? version,
+    ...(data.teaching && { temperature: options.temperature ?? TEACHING_CHAT_TEMPERATURE }),
   };
 
   let parsed: z.infer<typeof chatReplySchema>;
@@ -1218,7 +1246,9 @@ export async function chatReply(
       2,
       callOptions,
     );
-  } catch {
+  } catch (error) {
+    // 新教学模式的角色分工和核定事实都在 JSON 提示词里，纯文本兜底会丢掉，宁可让学生重发
+    if (data.teaching) throw error;
     const fallbackText = await aiGenerateText(
       "simulation",
       userId,
@@ -1280,7 +1310,7 @@ export async function chatReplyStream(
   options: AiCallOptions = {},
 ): Promise<ChatReplyStreamResult> {
   options = { ...options, deadlineAt: aiActionDeadline("simulation", options) };
-  const { systemPrompt, userPrompt } = buildChatPrompts(data);
+  const { systemPrompt, userPrompt, version } = buildChatPrompts(data);
 
   if (!checkRateLimit(userId, "simulation")) {
     throw new Error("RATE_LIMIT_EXCEEDED");
@@ -1290,7 +1320,7 @@ export async function chatReplyStream(
   const setting = options.runtimeSetting ?? await getRuntimeSetting(settingsUserId, "simulation");
   const { provider, model } = getProviderForFeature("simulation", setting);
   const openai = createProvider(provider);
-  const temperature = setting?.temperature ?? FEATURE_TEMPERATURES["simulation"];
+  const temperature = setting?.temperature ?? (data.teaching ? options.temperature ?? TEACHING_CHAT_TEMPERATURE : FEATURE_TEMPERATURES["simulation"]);
   const mergedSystemPrompt = `${mergeSystemPrompt(systemPrompt, setting)}\n\n请严格返回 JSON 格式，不要包含其他文字。`;
   const startedAt = Date.now();
   const aiRun = await createAiRun({
@@ -1302,7 +1332,7 @@ export async function chatReplyStream(
     systemPrompt: mergedSystemPrompt,
     userPrompt,
     metadata: { ...(options.metadata ?? {}), streaming: true },
-    promptVersion: options.promptVersion ?? SIMULATION_CHAT_PROMPT_VERSION,
+    promptVersion: options.promptVersion ?? version,
   });
 
   // Fix 3 · 30s AbortController 上限。模型卡死时主动断流，前端走中文超时分支。
@@ -1350,7 +1380,9 @@ export async function chatReplyStream(
       for await (const chunk of result.textStream) {
         rawAccum += chunk;
         // 增量 parse partial JSON，取出 reply 字段的当前值
-        const parsedReply = await tryExtractReplyFromPartial(rawAccum);
+        const partial = await tryExtractReplyFromPartial(rawAccum);
+        // 学生在了解情况时，先只显示第一句，结尾若是反问学生的问题由收尾时去掉
+        const parsedReply = partial !== null && answeringInterview(data) ? visiblePrefix(partial) : partial;
         if (parsedReply !== null && parsedReply.length > lastReplyEmitted.length) {
           const delta = parsedReply.slice(lastReplyEmitted.length);
           lastReplyEmitted = parsedReply;

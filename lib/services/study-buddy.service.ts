@@ -1,3 +1,5 @@
+import { isFeaturePaused } from "@/lib/services/feature-flag.service";
+import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { prisma } from "@/lib/db/prisma";
 import * as aiService from "./ai.service";
 import { z } from "zod";
@@ -17,6 +19,14 @@ import {
   buildStudyBuddySummaryPrompt,
   STUDY_BUDDY_SUMMARY_PROMPT_VERSION,
 } from "@/lib/ai/prompts/study-buddy-summary";
+
+/** 新教学模式的考核任务：作答期间不开学习伙伴（紧急停用新教学模式时照常开放）。 */
+async function assertNotAssessment(snapshot: unknown) {
+  const config = (snapshot as { simulationConfig?: { teachingPlan?: unknown } } | null | undefined)?.simulationConfig;
+  if (readPlan(config?.teachingPlan)?.mode === "assessment" && !(await isFeaturePaused(TEACHING_FEATURE))) {
+    throw new Error("ASSESSMENT_NO_HINTS");
+  }
+}
 
 type UserLike = { id: string; role: string; classId?: string | null };
 type StudyBuddyMessageRecord = {
@@ -59,9 +69,10 @@ export async function createPost(data: {
     await assertTaskInstanceReadable(data.taskInstanceId, data.user);
     const instance = await prisma.taskInstance.findUnique({
       where: { id: data.taskInstanceId },
-      select: { taskId: true, courseId: true },
+      select: { taskId: true, courseId: true, taskSnapshot: true },
     });
     if (!instance) throw new Error("INSTANCE_NOT_FOUND");
+    if (data.user.role === "student") await assertNotAssessment(instance.taskSnapshot);
     if (data.taskId && instance.taskId !== data.taskId) {
       throw new Error("FORBIDDEN");
     }
@@ -77,9 +88,10 @@ export async function createPost(data: {
     if (!userClassId) throw new Error("FORBIDDEN");
     const anyInst = await prisma.taskInstance.findFirst({
       where: { taskId: data.taskId, classId: userClassId },
-      select: { courseId: true },
+      select: { courseId: true, taskSnapshot: true },
     });
     if (!anyInst) throw new Error("FORBIDDEN");
+    if (data.user.role === "student") await assertNotAssessment(anyInst.taskSnapshot);
     resolvedCourseId = anyInst.courseId ?? undefined;
   } else if (data.courseId) {
     // Codex-P1-2: 自由问 + courseId → 校验学生属于该 course 的某 class（防跨课程 KS 泄漏）
@@ -261,6 +273,10 @@ export async function continueConversation(postId: string, userId: string, conte
 
   if (!post || post.studentId !== userId) {
     throw new Error("FORBIDDEN");
+  }
+  if (post.taskInstanceId) {
+    const instance = await prisma.taskInstance.findUnique({ where: { id: post.taskInstanceId }, select: { taskSnapshot: true } });
+    await assertNotAssessment(instance?.taskSnapshot);
   }
 
   const messages = (post.messages as StudyBuddyMessageRecord[]) || [];

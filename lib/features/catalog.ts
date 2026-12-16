@@ -226,6 +226,9 @@ export const CATALOG = [
   { key: "student_card", name: "学生作答卡（消费优化卡）", area: "student", tier: "experiment", roles: ALL,
     summary: "模拟对话右侧可填写的卡片，老师批改时看到完整对话和卡片。",
     usedWhen: "见试做功能页「完整用一次」。", hostPages: ["/sim/[id]"], flag: "student_card" },
+  { key: "teaching_mode", name: "新教学模式（模拟对话）", area: "student", tier: "experiment", roles: ALL,
+    summary: "按任务打开：客户只答所问，按核定事实和账本回答；考核时关提示和学习伙伴。",
+    usedWhen: "见试做功能页「完整用一次」。", hostPages: ["/sim/[id]"], flag: "teaching_mode" },
 
   // ---------- 所有人 ----------
   { key: "account_settings", name: "个人资料与安全", area: "shared", tier: "standard", roles: ALL,

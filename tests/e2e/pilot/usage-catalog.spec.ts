@@ -1,4 +1,8 @@
 import { test, expect, login, createPublished } from "./fixtures";
+import { FEATURES } from "@/lib/features/registry";
+
+// 试做功能的记录本来就带任务编号（见 agent_docs/feature-flags.md），这里只查功能目录的页面记录
+const TRIAL_FEATURES = FEATURES.map((f) => f.key);
 
 // 体检第 4 批 F1：功能目录 + 自动使用记录（记录到人，只有管理员能看）。
 // 真浏览器打开页面、切标签、发布任务后，数据库里按人记下「哪个功能、什么时候」，不存地址和内容；
@@ -36,7 +40,7 @@ test("pages, tabs and publishing are recorded per person; only admins can see wh
 
   // 只记谁、何时、哪个功能：不存地址、对象和内容
   const rows = await db.usageEvent.findMany({
-    where: { userId: { in: [teacherUser.id, pilot.studentId] }, createdAt: { gte: recent }, feature: { not: "student_card" } },
+    where: { userId: { in: [teacherUser.id, pilot.studentId] }, createdAt: { gte: recent }, feature: { notIn: TRIAL_FEATURES } },
   });
   expect(rows.length).toBeGreaterThan(0);
   for (const row of rows) {

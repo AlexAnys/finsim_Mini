@@ -1,3 +1,5 @@
+import { cardPlanCheck, readPlan } from "@/lib/learning/plan";
+import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { assertGroupsInClass, studentInstanceFilter } from "@/lib/auth/instance-groups";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
 import { loadInstanceGradingTask, freezeTask } from "./task-version";
@@ -56,6 +58,13 @@ export function assertTaskReadyForPublish(task: PublishableTaskConfig) {
   }
   if ((task.taskType === "simulation" || task.taskType === "subjective") && !hasUsableRubric(task.scoringCriteria)) {
     throw new Error("TASK_RUBRIC_REQUIRED");
+  }
+  // 新教学模式和作答卡一起用时，账本要能凑出达标方案、对话分工要匹配
+  if (task.taskType === "simulation" && task.simulationConfig && typeof task.simulationConfig === "object") {
+    const config = task.simulationConfig as { teachingPlan?: unknown; studentCard?: unknown };
+    const plan = readPlan(config.teachingPlan);
+    const card = parseSpendingCardConfig(config.studentCard);
+    if (plan && card && cardPlanCheck(plan, card).error) throw new Error("INVALID_TEACHING_PLAN");
   }
 }
 
