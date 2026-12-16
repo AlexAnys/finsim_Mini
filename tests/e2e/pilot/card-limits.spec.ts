@@ -41,6 +41,14 @@ test("teacher sets optional item limits in the wizard; the student card starts w
   await expect(pilot.student.getByLabel("删掉第 02 项")).toBeDisabled();
   await expect(pilot.student.getByRole("button", { name: "发给客户确认" })).toBeDisabled();
   await expect(pilot.student.getByText(/请填写至少 2 项不同的消费/)).toBeVisible();
+  // 「引用到卡片 → 作为新的一项」也按最多 3 项：加到第 3 项后就不再提供
+  const quote = pilot.student.getByRole("button", { name: "引用到卡片" }).first();
+  await quote.click();
+  await pilot.student.getByRole("menuitem", { name: "＋ 作为新的一项" }).click();
+  await expect(pilot.student.getByLabel("第 03 项的客户原话")).toHaveValue("我想保留聚餐。");
+  await quote.click();
+  await expect(pilot.student.getByRole("menuitem", { name: "引用到 03 （还没写类别）" })).toBeVisible();
+  await expect(pilot.student.getByRole("menuitem", { name: "＋ 作为新的一项" })).toHaveCount(0);
 });
 
 test("a minimum-item card can be sent and handed in only with enough real changes; the card reply is not quote evidence", async ({ pilot }) => {

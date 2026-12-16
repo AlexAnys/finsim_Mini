@@ -52,7 +52,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { checkQuote, emptySpendingItem, MAX_CARD_ITEMS, SPENDING_QUOTE_MAX, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { checkQuote, emptySpendingItem, SPENDING_QUOTE_MAX, spendingLimits, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 // ---------- Types ----------
 
@@ -303,7 +303,9 @@ export function SimulationRunner({
   const cardQuoteTargets = showCard
     ? card.answer!.items.map((it, i) => `${String(i + 1).padStart(2, "0")} ${it.category.trim() || "（还没写类别）"}`)
     : [];
-  const cardCanAddItem = showCard && card.answer!.items.length < MAX_CARD_ITEMS;
+  // 老师设了最多项数时，「新加一项」也按这个上限（和卡片面板的加项按钮一致）
+  const cardMaxItems = cardConfig ? spendingLimits(cardConfig).max : 0;
+  const cardCanAddItem = showCard && card.answer!.items.length < cardMaxItems;
 
   // Auto-send opening line
   useEffect(() => {
@@ -659,7 +661,7 @@ export function SimulationRunner({
     const quote = msg.text.slice(0, SPENDING_QUOTE_MAX);
     card.edit((prev) => {
       if (slot < 0) {
-        if (prev.items.length >= MAX_CARD_ITEMS) return prev;
+        if (prev.items.length >= cardMaxItems) return prev;
         return { ...prev, items: [...prev.items, { ...emptySpendingItem(), quote, quoteMessageId: msg.id }] };
       }
       return { ...prev, items: prev.items.map((it, i) => (i === slot ? { ...it, quote, quoteMessageId: msg.id } : it)) };
