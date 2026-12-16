@@ -1,3 +1,4 @@
+import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma } from "@prisma/client";
 import { gradingTaskInclude, resolveGradingTask, freezeTask, type GradingTask } from "./task-version";
@@ -8,19 +9,37 @@ function taskFromAttempt(snapshot: Prisma.JsonValue): GradingTask { return snaps
 function settings(task: GradingTask) { return { maxQuestions: task.quizConfig?.maxQuestions ?? 8, startDifficulty: task.quizConfig?.startDifficulty ?? 5, difficultyStep: task.quizConfig?.difficultyStep ?? 1 }; }
 function publicQuestion(q: GradingTask["quizQuestions"][number]) { return { id: q.id, type: q.type, prompt: q.prompt, options: q.options, points: q.points }; }
 
+function expired(task: GradingTask, createdAt: Date) {
+  const minutes = task.quizConfig?.timeLimitMinutes;
+  return !!minutes && Date.now() - createdAt.getTime() > minutes * 60000 + 30000;
+}
+
 export async function nextQuizQuestion(taskId: string, instanceId: string, userId: string, attemptId?: string) {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "TaskInstance" WHERE id = ${instanceId} FOR UPDATE`;
     const instance = await tx.taskInstance.findUnique({ where: { id: instanceId }, include: { task: { include: gradingTaskInclude } } });
     if (!instance || instance.taskId !== taskId) throw new Error("FORBIDDEN");
+    // 分组和次数限制只管学生；老师/管理员「以学生视角预览」照常可用（访问权已由路由校验）
+    let role: string | null | undefined;
+    const isStudent = async () => (role ??= (await tx.user.findUnique({ where: { id: userId }, select: { role: true } }))?.role ?? null) === "student";
+    if (instance.groupIds?.length && await isStudent() && !await isStudentInInstanceGroups(instance.groupIds, userId, tx)) throw new Error("FORBIDDEN");
     const task = resolveGradingTask(instance.taskSnapshot, instance.task);
     if (task.quizConfig?.mode !== "adaptive") throw new Error("MODE_NOT_ADAPTIVE");
     let attempt = attemptId
       ? await tx.quizAttempt.findUnique({ where: { id: attemptId } })
-      : await tx.quizAttempt.findFirst({ where: { studentId: userId, taskInstanceId: instanceId, completedAt: null }, orderBy: { createdAt: "desc" } });
+      // 没带编号时接上最近一次还没交卷的作答（含已答完未点交卷的），换设备也能交，不会白占次数
+      : await tx.quizAttempt.findFirst({ where: { studentId: userId, taskInstanceId: instanceId, submission: null }, orderBy: { createdAt: "desc" } });
     if (attempt && (attempt.studentId !== userId || attempt.taskInstanceId !== instanceId)) throw new Error("FORBIDDEN");
     if (!attempt) {
       if (attemptId) throw new Error("QUIZ_ATTEMPT_NOT_FOUND");
+      if (instance.attemptsAllowed && await isStudent()) {
+        const where = { taskInstanceId: instanceId, studentId: userId };
+        const [submitted, pending] = await Promise.all([
+          tx.submission.count({ where: { ...where, deletedAt: null } }),
+          tx.quizAttempt.count({ where: { ...where, submission: null } }),
+        ]);
+        if (submitted + pending >= instance.attemptsAllowed) throw new Error("MAX_ATTEMPTS_REACHED");
+      }
       attempt = await tx.quizAttempt.create({ data: { studentId: userId, taskInstanceId: instanceId, taskSnapshot: freezeTask(task), issuedQuestionIds: [], answers: [] } });
     }
     const frozen = taskFromAttempt(attempt.taskSnapshot);
@@ -29,7 +48,7 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     const state = buildAdaptiveState(history, frozen.quizQuestions, config);
     const unansweredId = attempt.issuedQuestionIds.find(id => !history.some(a => a.questionId === id));
     const next = unansweredId ? frozen.quizQuestions.find(q => q.id === unansweredId) : selectNextQuestion(state, frozen.quizQuestions, config);
-    if (attempt.completedAt || (!unansweredId && (shouldStop(state, config) || !next))) {
+    if (attempt.completedAt || expired(frozen, attempt.createdAt) || (!unansweredId && (shouldStop(state, config) || !next))) {
       await tx.quizAttempt.update({ where: { id: attempt.id }, data: { completedAt: attempt.completedAt ?? new Date() } });
       return { attemptId: attempt.id, done: true, masteryReport: buildMasteryReport(state, history) };
     }
@@ -43,7 +62,9 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
 export async function checkQuizAttemptAnswer(attemptId: string, instanceId: string, userId: string, questionId: string, answer: { selectedOptionIds?: string[]; textAnswer?: string }) {
   const attempt = await prisma.quizAttempt.findUnique({ where: { id: attemptId }, include: { taskInstance: { select: { createdBy: true } } } });
   if (!attempt || attempt.studentId !== userId || attempt.taskInstanceId !== instanceId || !attempt.issuedQuestionIds.includes(questionId)) throw new Error("FORBIDDEN");
+  if (attempt.completedAt) throw new Error("QUIZ_ATTEMPT_COMPLETE");
   const task = taskFromAttempt(attempt.taskSnapshot);
+  if (expired(task, attempt.createdAt)) throw new Error("QUIZ_ATTEMPT_COMPLETE");
   if (task.quizConfig?.mode !== "adaptive") throw new Error("MODE_NOT_ADAPTIVE");
   const question = task.quizQuestions.find(q => q.id === questionId);
   if (!question) throw new Error("QUESTION_NOT_FOUND");
@@ -57,16 +78,17 @@ export async function checkQuizAttemptAnswer(attemptId: string, instanceId: stri
     checked = { questionId, textAnswer: answer.textAnswer, correct: grade.correct, grade };
   } else {
     const ids = [...new Set(answer.selectedOptionIds ?? [])].sort();
-    const correct = [...question.correctOptionIds].sort();
-    checked = { questionId, selectedOptionIds: ids, correct: JSON.stringify(ids) === JSON.stringify(correct) };
+    const correct = [...new Set(question.correctOptionIds)].sort();
+    checked = { questionId, selectedOptionIds: ids, correct: correct.length > 0 && ids.length === correct.length && ids.every((id, i) => id === correct[i]) };
   }
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "QuizAttempt" WHERE id = ${attemptId} FOR UPDATE`;
     const current = await tx.quizAttempt.findUnique({ where: { id: attemptId } });
     if (!current || current.completedAt) throw new Error("QUIZ_ATTEMPT_COMPLETE");
+    if (expired(task, current.createdAt)) throw new Error("QUIZ_ATTEMPT_COMPLETE");
     const answers = current.answers as unknown as CheckedAnswer[];
     const stored = answers.find(a => a.questionId === questionId) ?? checked;
     if (!answers.some(a => a.questionId === questionId)) await tx.quizAttempt.update({ where: { id: attemptId }, data: { answers: [...answers, checked] as unknown as Prisma.InputJsonValue } });
-    return { correct: stored.correct, correctOptionIds: question.correctOptionIds };
+    return { correct: stored.correct, ...(task.quizConfig?.showCorrectAnswer && { correctOptionIds: question.correctOptionIds }) };
   });
 }

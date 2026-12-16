@@ -301,7 +301,7 @@ async function resolveSettingsUserId(input: {
   taskInstanceId?: string;
 }) {
   if (input.taskInstanceId) {
-    await assertTaskInstanceReadable(input.taskInstanceId, input.user);
+    await assertTaskInstanceReadable(input.taskInstanceId, input.user, { newWork: true });
     const instance = await prisma.taskInstance.findUnique({
       where: { id: input.taskInstanceId },
       select: { taskId: true, createdBy: true },

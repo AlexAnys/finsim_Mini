@@ -83,7 +83,10 @@ export async function GET(request: NextRequest) {
       filters.createdBy = user.id;
     }
 
-    const instances = await getTaskInstances(filters);
+    let instances = await getTaskInstances(filters);
+    if (user.role === "student" && instances.some((instance) => instance.groupIds.length > 0)) {
+      instances = await getTaskInstances({ ...filters, studentId: user.id });
+    }
     return success(user.role === "student" ? studentTaskView(instances) : instances);
   } catch (err) {
     return handleServiceError(err);

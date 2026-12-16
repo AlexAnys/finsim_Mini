@@ -1,3 +1,4 @@
+import { studentInstanceFilter } from "@/lib/auth/instance-groups";
 import { prisma } from "@/lib/db/prisma";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { Prisma } from "@prisma/client";
@@ -217,7 +218,9 @@ export async function getCoursesByClass(
   });
 }
 
-export async function getCourseWithStructure(courseId: string) {
+export async function getCourseWithStructure(courseId: string, viewer?: { id: string; role: string; classId?: string | null }) {
+  const student = viewer?.role === "student";
+  const visibility = student && viewer.classId ? await studentInstanceFilter(viewer.id, viewer.classId) : undefined;
   return prisma.course.findUnique({
     where: { id: courseId },
     include: {
@@ -235,10 +238,10 @@ export async function getCourseWithStructure(courseId: string) {
                 orderBy: [{ slot: "asc" }, { order: "asc" }],
               },
               taskInstances: {
-                where: { status: { in: ["published", "draft"] } },
+                where: student ? { ...visibility, status: "published", classId: viewer.classId ?? "__none__" } : { status: { in: ["published", "draft"] } },
                 orderBy: { createdAt: "desc" },
               },
-              taskBuildDrafts: {
+              taskBuildDrafts: student ? false : {
                 where: {
                   // publish-flow: approved 是 with-task 已接受的合法待发布态，必须在课程结构里露出来，
                   // 否则「批准全部」(ready→approved) 后草稿从小节消失 + 发布按钮成死代码。

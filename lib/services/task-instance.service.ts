@@ -1,3 +1,4 @@
+import { assertGroupsInClass, studentInstanceFilter } from "@/lib/auth/instance-groups";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
 import { loadInstanceGradingTask, freezeTask } from "./task-version";
 import { randomUUID } from "node:crypto";
@@ -87,6 +88,7 @@ function applyClearSemantics(
 }
 
 export async function createTaskInstance(createdBy: string, input: CreateTaskInstanceInput) {
+  await assertGroupsInClass(input.groupIds, input.classId);
   return prisma.taskInstance.create({
     data: {
       title: input.title,
@@ -116,6 +118,7 @@ export async function createPublishedTaskWithInstanceInTransaction(
   createdBy: string,
   input: CreatePublishedTaskWithInstanceInput,
 ) {
+  await assertGroupsInClass(input.instance.groupIds, input.instance.classId, tx);
   const task = await createTaskInTransaction(tx, createdBy, input.task);
   const taskForSnapshot = await tx.task.findUnique({
     where: { id: task.id },
@@ -227,6 +230,7 @@ export async function publishTaskInstance(
 }
 
 export async function getTaskInstances(filters: {
+  studentId?: string;
   courseId?: string;
   classId?: string;
   status?: string;
@@ -243,6 +247,7 @@ export async function getTaskInstances(filters: {
       ...(!filters.courseId && {
         AND: [{ OR: [{ courseId: null }, { course: { deletedAt: null } }] }],
       }),
+      ...(filters.studentId && filters.classId && await studentInstanceFilter(filters.studentId, filters.classId)),
       ...(filters.createdBy && {
         OR: [
           { createdBy: filters.createdBy },
@@ -300,6 +305,7 @@ export async function updateTaskInstance(
     throw new Error("FORBIDDEN");
   }
 
+  await assertGroupsInClass(input.groupIds, existing.classId);
   let publication: { taskSnapshot: Prisma.InputJsonValue; publishedAt: Date } | undefined;
   if (input.status === "published") {
     const task = await loadInstanceGradingTask(instanceId);
