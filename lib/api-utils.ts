@@ -189,6 +189,8 @@ export function handleServiceError(err: unknown) {
         return error("GROUP_MEMBER_CLASS_MISMATCH", "分组成员必须是本班学生", 400);
       case "SUBMISSION_NOT_GRADED":
         return error("SUBMISSION_NOT_GRADED", "提交尚未完成评估，无法公布", 400);
+      case "SUBMISSION_NEEDS_REVIEW":
+        return error("SUBMISSION_NEEDS_REVIEW", "这份作答的对话记录需要老师先复核评分，复核后才能公布", 400);
       case "SUBMISSION_RETRY_NOT_ALLOWED":
         return error("SUBMISSION_RETRY_NOT_ALLOWED", "只有未出分或批改失败的提交可以重新批改", 400);
       case "MISSING_SIMULATION_DATA":

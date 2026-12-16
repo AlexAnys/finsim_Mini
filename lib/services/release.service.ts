@@ -47,6 +47,7 @@ export async function releaseSubmission(
       deletedAt: true,
       taskInstanceId: true,
       studentId: true,
+      reviewReason: true,
     },
   });
   if (!sub || sub.deletedAt) throw new Error("SUBMISSION_NOT_FOUND");
@@ -60,6 +61,8 @@ export async function releaseSubmission(
   }
 
   if (sub.status !== "graded") throw new Error("SUBMISSION_NOT_GRADED");
+  // 对话记录对不上系统记录的作答：老师复核评分前不公布
+  if (sub.reviewReason) throw new Error("SUBMISSION_NEEDS_REVIEW");
 
   const updated = await prisma.submission.update({
     where: { id: submissionId },
@@ -154,6 +157,7 @@ export async function batchReleaseSubmissions(
       status: true,
       releasedAt: true,
       taskInstanceId: true,
+      reviewReason: true,
     },
   });
 
@@ -171,16 +175,16 @@ export async function batchReleaseSubmissions(
     await assertSubmissionReadable(s.id, user);
   }
 
-  // 公布时仅 graded 才生效；撤回时所有都允许
+  // 公布时仅 graded 且不待复核才生效；撤回时所有都允许
   const eligible = released
-    ? subs.filter((s) => s.status === "graded")
+    ? subs.filter((s) => s.status === "graded" && !s.reviewReason)
     : subs;
   const eligibleIds = eligible.map((s) => s.id);
   const skipped = subs.length - eligible.length;
 
   if (eligibleIds.length > 0) {
     await prisma.submission.updateMany({
-      where: { id: { in: eligibleIds }, deletedAt: null, ...(released && { status: "graded" as const }) },
+      where: { id: { in: eligibleIds }, deletedAt: null, ...(released && { status: "graded" as const, reviewReason: null }) },
       data: { releasedAt: released ? new Date() : null, releaseSuppressedAt: released ? null : new Date() },
     });
   }
@@ -272,6 +276,7 @@ export async function autoReleaseSubmissions(
       releasedAt: null,
       releaseSuppressedAt: null,
       deletedAt: null,
+      reviewReason: null,
       taskInstance: {
         releaseMode: "auto",
         OR: [{ autoReleaseAt: null }, { autoReleaseAt: { lte: t } }],
@@ -300,7 +305,7 @@ export async function autoReleaseSubmissions(
   );
 
   const updated = await prisma.submission.updateMany({
-    where: { id: { in: eligible.map((s) => s.id) }, status: "graded", releasedAt: null, releaseSuppressedAt: null, deletedAt: null, taskInstance: { releaseMode: "auto", OR: [{ autoReleaseAt: null }, { autoReleaseAt: { lte: t } }] } },
+    where: { id: { in: eligible.map((s) => s.id) }, status: "graded", releasedAt: null, releaseSuppressedAt: null, deletedAt: null, reviewReason: null, taskInstance: { releaseMode: "auto", OR: [{ autoReleaseAt: null }, { autoReleaseAt: { lte: t } }] } },
     data: { releasedAt: t },
   });
 

@@ -1,4 +1,5 @@
 import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
+import { checkTranscript } from "@/lib/simulation/transcript-receipt";
 import { invalidateSubmissionInsights } from "./insight-invalidation";
 import { buildAdaptiveState, buildMasteryReport } from "./quiz-adaptive.service";
 import { gradingTaskInclude, resolveGradingTask, freezeTask } from "./task-version";
@@ -183,9 +184,14 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
       }
       if (!input.textAnswer?.trim() && uploads.length === 0) throw new Error("SUBMISSION_CONTENT_REQUIRED");
     }
+    // 模拟对话：核对每条客户回复的系统凭证，对不上的不自动出分、转老师复核
+    const transcriptCheck = input.taskType === "simulation"
+      ? checkTranscript({ taskInstanceId: instance.id, studentId }, input.transcript, task.simulationConfig?.openingLine)
+      : null;
     const submission = await tx.submission.create({ data: {
       studentId, taskId: input.taskId, taskType: input.taskType, taskInstanceId: instance.id,
       requestId: input.requestId, quizAttemptId, taskSnapshot: freezeTask(task), status: "submitted",
+      reviewReason: transcriptCheck && !transcriptCheck.ok ? transcriptCheck.reason : null,
     } });
     created = true;
     if (input.taskType === "simulation") {
@@ -329,7 +335,7 @@ export async function updateSubmissionGrade(
   submissionId: string,
   data: {
     status: "grading" | "graded" | "failed";
-    score?: number;
+    score?: number | null;
     maxScore?: number;
     evaluation?: Record<string, unknown>;
     conceptTags?: string[];
@@ -340,6 +346,8 @@ export async function updateSubmissionGrade(
      * - undefined：保持现有 releasedAt 值不变（grading 中间态、grading.service 当前默认）
      */
     releasedAt?: Date | null;
+    /** 老师手动评分：清掉「需复核」标记 */
+    clearReview?: boolean;
   }
 ) {
   let newlyReleased = false;
@@ -361,6 +369,7 @@ export async function updateSubmissionGrade(
         maxScore: data.maxScore,
         gradedAt: data.status === "graded" ? new Date() : undefined,
         ...(data.releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : data.releasedAt }),
+        ...(data.clearReview && { reviewReason: null }),
       },
     });
     newlyReleased = !current.releasedAt && !!submission.releasedAt;

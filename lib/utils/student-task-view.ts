@@ -2,6 +2,8 @@
 const TEACHER_FIELDS = new Set([
   "correctOptionIds", "correctAnswer", "referenceAnswer", "explanation",
   "systemPrompt", "evaluatorPersona", "strictnessLevel",
+  // 对话记录核对结果只给老师看
+  "reviewReason",
 ]);
 export function studentTaskView<T>(value: T): T {
   if (Array.isArray(value)) return value.map(studentTaskView) as T;

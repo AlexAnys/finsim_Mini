@@ -144,6 +144,15 @@ function SubmissionRow({
         >
           {analysis.label}
         </span>
+        {row.reviewReason && (
+          <span
+            className="ml-1 inline-block rounded bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn"
+            title={row.reviewReason}
+            data-testid="review-needed-badge"
+          >
+            需复核
+          </span>
+        )}
       </div>
       <div className="text-right tabular-nums">
         {row.score == null ? (
@@ -204,7 +213,7 @@ function SubmissionRow({
             重试
           </Button>
         )}
-        {row.analysisStatus === "analyzed_unreleased" && (
+        {row.analysisStatus === "analyzed_unreleased" && !row.reviewReason && (
           <Button
             size="xs"
             onClick={() => onRelease(row.id, true)}
@@ -326,7 +335,7 @@ export function SubmissionsTab({
     if (selected.size === 0) return [] as string[];
     const ids: string[] = [];
     for (const r of visibleRows) {
-      if (selected.has(r.id) && r.analysisStatus === "analyzed_unreleased") {
+      if (selected.has(r.id) && r.analysisStatus === "analyzed_unreleased" && !r.reviewReason) {
         ids.push(r.id);
       }
     }

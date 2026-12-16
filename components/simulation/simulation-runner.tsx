@@ -18,6 +18,7 @@ import {
   Quote,
 } from "lucide-react";
 import { openFeedback } from "@/lib/feedback/open";
+import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { Textarea } from "@/components/ui/textarea";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
@@ -353,9 +354,8 @@ export function SimulationRunner({
   // PR-7B legacy fallback: still strip residual [MOOD: XXX] tag if a non-JSON
   // provider response slipped through (e.g. fallback path in chatReply). Modern
   // mood now arrives as a structured field from /api/ai/chat.
-  function stripLegacyMoodTag(text: string): string {
-    return text.replace(/\[(?:MOOD:\s*)?\w+\]\s*$/i, "").trim();
-  }
+  // 与服务器签凭证用同一个函数，保证保存的文字和凭证一致。
+  const stripLegacyMoodTag = normalizeReplyText;
 
   // Map AI's 8 Chinese mood labels → MoodType key. Defensive default = NEUTRAL.
   function moodKeyFromLabel(label?: string): MoodType {
@@ -502,9 +502,11 @@ export function SimulationRunner({
               typeof evt.data?.hint === "string" && evt.data.hint.trim().length > 0
                 ? (evt.data.hint as string)
                 : undefined;
+            // 服务器对这条回复签的凭证，交卷时核对；带凭证时原样保存服务器给的文字（已处理过）
+            const receipt = typeof evt.data?.receipt === "string" ? (evt.data.receipt as string) : undefined;
             const finalReplyText: string =
               typeof evt.data?.reply === "string" && evt.data.reply.length > 0
-                ? stripLegacyMoodTag(evt.data.reply as string)
+                ? receipt ? (evt.data.reply as string) : stripLegacyMoodTag(evt.data.reply as string)
                 : stripLegacyMoodTag(accumulatedReply);
             setMessages((prev) =>
               prev.map((m) =>
@@ -515,6 +517,7 @@ export function SimulationRunner({
                       mood: newMood,
                       moodScore: newMoodScore,
                       hint: aiHint,
+                      receipt,
                     }
                   : m,
               ),

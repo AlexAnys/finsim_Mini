@@ -583,6 +583,8 @@ model Submission {
   gradedAt       DateTime?
   releasedAt     DateTime?
   releaseSuppressedAt DateTime?
+  /// 非空 = 不自动出分、需老师复核（例如对话记录与系统凭证对不上）；老师手动评分后清空
+  reviewReason        String?
   requestId           String?
   taskSnapshot        Json?
   quizAttemptId       String?          @unique

@@ -335,9 +335,11 @@ async function gradeSimulation(submission: SubmissionFull, releasedAt: Date | nu
     submittedAt: submission.submittedAt,
   });
 
+  // 对话记录与系统凭证对不上：AI 评分只作参考写进 evaluation，不出分、不公布，等老师复核
+  const held = !!submission.reviewReason;
   await updateSubmissionGrade(submission.id, {
     status: "graded",
-    score: penalty.score,
+    score: held ? null : penalty.score,
     maxScore: evaluation.maxScore,
     evaluation: {
       ...(evaluation as unknown as Record<string, unknown>),
@@ -345,7 +347,7 @@ async function gradeSimulation(submission: SubmissionFull, releasedAt: Date | nu
       latePenalty: latePenaltyMetadata(penalty),
     },
     conceptTags: evaluation.conceptTags ?? [],
-    releasedAt,
+    releasedAt: held ? null : releasedAt,
   });
 }
 

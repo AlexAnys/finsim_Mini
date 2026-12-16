@@ -22,8 +22,11 @@ interface UnreleasedGroup {
   instanceId: string | null;
   title: string;
   className: string | null;
-  submissions: Array<{ id: string; studentName: string; score: number | null; maxScore: number | null }>;
+  submissions: Array<{ id: string; studentName: string; score: number | null; maxScore: number | null; reviewReason?: string | null }>;
 }
+
+// 对话记录对不上系统记录的作答先不给分，老师逐份复核评分后才能公布
+const releasableIds = (subs: UnreleasedGroup["submissions"]) => subs.filter((s) => !s.reviewReason).map((s) => s.id);
 
 interface UnreleasedData {
   total: number;
@@ -96,7 +99,8 @@ export function UnreleasedGradesSheet({
     }
   }
 
-  const allIds = data?.groups.flatMap((g) => g.submissions.map((s) => s.id)) ?? [];
+  const allIds = data?.groups.flatMap((g) => releasableIds(g.submissions)) ?? [];
+  const heldCount = data?.groups.reduce((n, g) => n + g.submissions.filter((s) => s.reviewReason).length, 0) ?? 0;
 
   return (
     <>
@@ -125,12 +129,19 @@ export function UnreleasedGradesSheet({
                   <span className="text-[13px] text-ink-3">
                     共 {data.total} 份{data.listed < data.total ? `，下面先列最近 ${data.listed} 份` : ""}
                   </span>
-                  <Button size="sm" onClick={() => setConfirm({ label: "全部", ids: allIds })} disabled={releasing}>
+                  <Button size="sm" onClick={() => setConfirm({ label: "全部", ids: allIds })} disabled={releasing || allIds.length === 0}>
                     <Send className="mr-1 size-3.5" />
                     全部公布（{allIds.length} 份）
                   </Button>
                 </div>
-                {data.groups.map((group) => (
+                {heldCount > 0 && (
+                  <p className="rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-[13px] text-ink-2" data-testid="review-held-note">
+                    有 {heldCount} 份模拟对话的记录和系统记录对不上，AI 已先不给分。请点「逐份看」看对话、手动评分后再公布；公布按钮会跳过这几份。
+                  </p>
+                )}
+                {data.groups.map((group) => {
+                  const groupIds = releasableIds(group.submissions);
+                  return (
                   <section key={group.instanceId ?? group.title} className="rounded-lg border border-line p-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -138,6 +149,7 @@ export function UnreleasedGradesSheet({
                         <p className="text-[12px] text-ink-4">
                           {group.className ? `${group.className} · ` : ""}
                           {group.submissions.length} 份待公布
+                          {groupIds.length < group.submissions.length ? `，其中 ${group.submissions.length - groupIds.length} 份需复核` : ""}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -149,26 +161,35 @@ export function UnreleasedGradesSheet({
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={releasing}
-                          onClick={() => setConfirm({ label: `「${group.title}」的`, ids: group.submissions.map((s) => s.id) })}
+                          disabled={releasing || groupIds.length === 0}
+                          onClick={() => setConfirm({ label: `「${group.title}」的`, ids: groupIds })}
                         >
-                          公布这 {group.submissions.length} 份
+                          公布这 {groupIds.length} 份
                         </Button>
                       </div>
                     </div>
                     <ul className="mt-2 flex flex-wrap gap-1.5">
                       {group.submissions.map((s) => (
-                        <li key={s.id} className="rounded bg-paper-alt px-2 py-0.5 text-[12px] text-ink-3">
+                        <li
+                          key={s.id}
+                          title={s.reviewReason ?? undefined}
+                          className={s.reviewReason ? "rounded bg-warn-soft px-2 py-0.5 text-[12px] text-ink-2" : "rounded bg-paper-alt px-2 py-0.5 text-[12px] text-ink-3"}
+                        >
                           {s.studentName}{" "}
-                          <span className="tabular-nums text-ink-5">
-                            {s.score ?? "—"}
-                            {s.maxScore ? `/${s.maxScore}` : ""}
-                          </span>
+                          {s.reviewReason ? (
+                            <span className="font-medium text-warn">需复核</span>
+                          ) : (
+                            <span className="tabular-nums text-ink-5">
+                              {s.score ?? "—"}
+                              {s.maxScore ? `/${s.maxScore}` : ""}
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>
                   </section>
-                ))}
+                  );
+                })}
               </>
             )}
           </div>
