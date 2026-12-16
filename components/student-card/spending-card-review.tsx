@@ -71,16 +71,20 @@ function QuoteMarkLine({ mark, clientName }: { mark: QuoteMark; clientName: stri
   return null; // 没写：上面已显示「（没填）」
 }
 
-/** 没填的数字格（原话、动机、做法是文字，可以自己写，不计入） */
-function blankCount(check: SpendingCardCheck): number {
-  const nums = [...check.items.map((x) => x.saved), ...Object.values(check.summary)];
-  return nums.filter((m) => m.status === "empty").length;
+/** 没填 / 无法核对的数字格（原话、动机、做法是文字，可以自己写，不计入；不计入核算的行也不算） */
+function countMarks(check: SpendingCardCheck, status: "empty" | "na"): number {
+  const nums = [...check.items.filter((x) => !x.skipped).map((x) => x.saved), ...Object.values(check.summary)];
+  return nums.filter((m) => m.status === status).length;
 }
+
+const SKIPPED_LABEL = { empty: "空白项", unchanged: "金额不变", preset: "未选作调整" } as const;
 
 export function cardProblemSummary(check: SpendingCardCheck): string {
   const parts: string[] = [];
   if (check.wrongCount > 0) parts.push(`${check.wrongCount} 处计算不对`);
-  const blank = blankCount(check);
+  const unavailable = countMarks(check, "na");
+  if (unavailable > 0) parts.push(`${unavailable} 处无法核对`);
+  const blank = countMarks(check, "empty");
   if (blank > 0) parts.push(`${blank} 处没填`);
   return parts.length > 0 ? parts.join(" · ") : "计算都已核对";
 }
@@ -97,7 +101,7 @@ export function SpendingCardReview({
   studentName?: string;
 }) {
   const clientName = config.clientName || "客户";
-  const problems = check.wrongCount + blankCount(check);
+  const problems = check.wrongCount + countMarks(check, "empty") + countMarks(check, "na");
   const sums: Array<{ key: keyof SpendingCardCheck["summary"]; label: string; unit: string }> = [
     { key: "saved", label: "每月节省", unit: "元" },
     { key: "surplus", label: "月结余", unit: "元" },
@@ -139,7 +143,9 @@ export function SpendingCardReview({
                 <span className="tabular-nums">
                   {it.original || "____"} → {it.adjusted || "____"} 元　省 {it.saved || "__"} 元
                 </span>
-                {mark && <NumberMarkLine mark={mark.saved} />}
+                {mark?.skipped ? (
+                  <span className="text-xs text-ink-4">{SKIPPED_LABEL[mark.skipped]}，不计入核算</span>
+                ) : mark && <NumberMarkLine mark={mark.saved} />}
               </span>
             </div>
             <dl className="m-0 grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 gap-y-2 bg-paper px-3 py-2.5 text-[12.5px] leading-relaxed">

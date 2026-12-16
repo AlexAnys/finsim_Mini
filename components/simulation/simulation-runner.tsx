@@ -52,7 +52,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { checkQuote, emptySpendingItem, MAX_CARD_ITEMS, SPENDING_QUOTE_MAX, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { checkQuote, emptySpendingItem, interviewTurns, SPENDING_QUOTE_MAX, spendingLimits, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 // ---------- Types ----------
 
@@ -298,12 +298,17 @@ export function SimulationRunner({
   const [cardSending, setCardSending] = useState(false);
   const showCard = !!cardConfig && !!card.answer && cardPaused !== true;
   const cardClientName = cardConfig?.clientName || "客户";
-  const cardQuoteMarks = card.answer ? card.answer.items.map((it) => checkQuote(it, messages)) : [];
+  // 客户对卡片本身的回应不算访谈里的原话：卡片上实时显示的来源和交卷时的核对用同一口径，这些回应下面也不给「引用到卡片」
+  const cardReplyIds = new Set(card.answer?.sends.flatMap((s) => (s.messageId ? [s.messageId] : [])) ?? []);
+  const cardInterview = card.answer ? interviewTurns(messages, card.answer.sends) : messages;
+  const cardQuoteMarks = card.answer ? card.answer.items.map((it) => checkQuote(it, cardInterview)) : [];
   // 客户消息下「引用到卡片」菜单里的选项：现有各项 + 新加一项
   const cardQuoteTargets = showCard
     ? card.answer!.items.map((it, i) => `${String(i + 1).padStart(2, "0")} ${it.category.trim() || "（还没写类别）"}`)
     : [];
-  const cardCanAddItem = showCard && card.answer!.items.length < MAX_CARD_ITEMS;
+  // 老师设了最多项数时，「新加一项」也按这个上限（和卡片面板的加项按钮一致）
+  const cardMaxItems = cardConfig ? spendingLimits(cardConfig).max : 0;
+  const cardCanAddItem = showCard && card.answer!.items.length < cardMaxItems;
 
   // Auto-send opening line
   useEffect(() => {
@@ -659,7 +664,7 @@ export function SimulationRunner({
     const quote = msg.text.slice(0, SPENDING_QUOTE_MAX);
     card.edit((prev) => {
       if (slot < 0) {
-        if (prev.items.length >= MAX_CARD_ITEMS) return prev;
+        if (prev.items.length >= cardMaxItems) return prev;
         return { ...prev, items: [...prev.items, { ...emptySpendingItem(), quote, quoteMessageId: msg.id }] };
       }
       return { ...prev, items: prev.items.map((it, i) => (i === slot ? { ...it, quote, quoteMessageId: msg.id } : it)) };
@@ -980,6 +985,7 @@ export function SimulationRunner({
           className={mobileTab === "chat" ? "flex" : "hidden md:flex"}
           quoteTargets={cardQuoteTargets}
           quoteCanAdd={cardCanAddItem}
+          quoteExclude={cardReplyIds}
           onQuote={showCard ? handleQuote : undefined}
         />
 
@@ -1375,6 +1381,7 @@ function SimChat({
   className,
   quoteTargets = [],
   quoteCanAdd = false,
+  quoteExclude,
   onQuote,
 }: {
   messages: TranscriptMessage[];
@@ -1390,6 +1397,8 @@ function SimChat({
   quoteTargets?: string[];
   /** 菜单里是否给「新加一项」 */
   quoteCanAdd?: boolean;
+  /** 不给「引用到卡片」的消息（客户对卡片本身的回应） */
+  quoteExclude?: ReadonlySet<string>;
   /** slot 为 -1 表示新加一项 */
   onQuote?: (m: TranscriptMessage, slot: number) => void;
 }) {
@@ -1588,7 +1597,7 @@ function SimChat({
             </div>
 
             {messages.map((msg) => (
-              <SimMsg key={msg.id} m={msg} quoteTargets={quoteTargets} quoteCanAdd={quoteCanAdd} onQuote={onQuote} />
+              <SimMsg key={msg.id} m={msg} quoteTargets={quoteTargets} quoteCanAdd={quoteCanAdd} onQuote={quoteExclude?.has(msg.id) ? undefined : onQuote} />
             ))}
 
             {isSending && (

@@ -21,7 +21,7 @@ vi.mock("@/lib/services/async-job.service", () => ({ scheduleAsyncJob: vi.fn() }
 vi.mock("@/lib/services/insight-invalidation", () => ({ invalidateSubmissionInsights: vi.fn(async () => {}) }));
 vi.mock("@/lib/auth/resource-access", () => ({ assertSubmissionReadable: vi.fn(async () => {}) }));
 vi.mock("@/lib/services/usage.service", () => ({ recordUsage: vi.fn(async () => true) }));
-vi.mock("@/lib/services/feature-flag.service", () => ({ isFeatureEnabled: vi.fn() }));
+vi.mock("@/lib/services/feature-flag.service", () => ({ isFeatureEnabled: vi.fn(), isFeaturePaused: vi.fn(async () => false) }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn() }));
 
 import { Prisma } from "@prisma/client";
@@ -29,8 +29,9 @@ import { prisma } from "@/lib/db/prisma";
 import { createSubmission, stripSubmissionForStudent } from "@/lib/services/submission.service";
 import { createTaskInTransaction } from "@/lib/services/task.service";
 import { recordUsage } from "@/lib/services/usage.service";
-import { isFeatureEnabled } from "@/lib/services/feature-flag.service";
+import { isFeatureEnabled, isFeaturePaused } from "@/lib/services/feature-flag.service";
 import { emptySpendingAnswer, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { signReply, type ReceiptTurn } from "@/lib/simulation/transcript-receipt";
 
 const fn = (value: unknown) => value as ReturnType<typeof vi.fn>;
 
@@ -77,6 +78,29 @@ beforeEach(() => {
 });
 
 describe("交作业时的作答卡", () => {
+  it("卡片暂停使用时，设了最少项数也能交对话，并保存未写完的卡片", async () => {
+    const limits = { ...cardConfig, minItems: 2 };
+    fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith(limits));
+    fn(isFeaturePaused).mockResolvedValueOnce(true);
+    const draft = emptySpendingAnswer(limits);
+    await createSubmission("student", input(draft));
+    expect(prisma.simulationSubmission.create).toHaveBeenCalledTimes(1);
+    expect(fn(prisma.simulationSubmission.create).mock.calls[0][0].data.studentCard.answer).toEqual(draft);
+  });
+
+  it("老师规定了项数：漏交、类别重复、没调整的行、超出上限都交不了", async () => {
+    fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith({ ...cardConfig, minItems: 2, maxItems: 2 }));
+    const a = filledAnswer();
+    const items = a.items;
+    for (const bad of [undefined, [], items.slice(0, 1), [items[0], { ...items[0], category: "服饰 鞋包" }],
+      [items[0], { ...items[1], adjusted: items[1].original }], [...items, items[0]]]) {
+      await expect(createSubmission("student", input(bad && { ...a, items: bad }))).rejects.toThrow("CARD_ITEMS_INVALID");
+    }
+    expect(prisma.submission.create).not.toHaveBeenCalled();
+    await createSubmission("student", input(a));
+    expect(prisma.simulationSubmission.create).toHaveBeenCalledTimes(1);
+  });
+
   it("任务有卡片：存设置、填写内容和服务端重算的核对结果，并记一次使用", async () => {
     fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith(cardConfig));
     await createSubmission("student", input(filledAnswer()));
@@ -86,6 +110,33 @@ describe("交作业时的作答卡", () => {
     expect(data.studentCard.check.items[0].quote.status).toBe("not_found");
     expect(data.studentCard.check.items[1].quote).toEqual({ status: "linked", messageIndex: 1 });
     expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ feature: "student_card", action: "submit", userId: "student" }));
+  });
+
+  it("学生交卷时删掉卡片的发送记录：服务器按凭证认出客户对卡片的回应，照样不算原话证据", async () => {
+    const before = process.env.AUTH_SECRET;
+    process.env.AUTH_SECRET = "test-secret-for-card-replies-0123456789";
+    try {
+      fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith(cardConfig));
+      const binding = { taskInstanceId: "instance", studentId: "student" };
+      const turns: Array<ReceiptTurn & { id: string; timestamp: string }> = [{ id: "m0", role: "ai", text: "o", timestamp: "t" }];
+      const add = (id: string, role: string, text: string, kind?: "reply" | "card") =>
+        turns.push({ id, role, text, timestamp: "t", ...(kind && { receipt: signReply(binding, turns, text, undefined, kind) }) });
+      add("m1", "student", "你每月奶茶花多少？");
+      add("m2", "ai", "奶茶每月六百左右。", "reply");
+      add("m3", "ai", "奶茶夜宵每周留两次就好，全戒掉我做不到。", "card");
+      const a = filledAnswer();
+      a.items[0] = { ...a.items[0], quote: "奶茶每月六百左右", quoteMessageId: "m2" };
+      a.items[1] = { ...a.items[1], quote: "奶茶夜宵每周留两次就好", quoteMessageId: "m3" };
+      a.sends = [];
+      await createSubmission("student", { ...input(a), transcript: turns } as Parameters<typeof createSubmission>[1]);
+      expect(fn(prisma.submission.create).mock.calls[0][0].data.reviewReason).toBeNull();
+      const check = fn(prisma.simulationSubmission.create).mock.calls[0][0].data.studentCard.check;
+      expect(check.items[0].quote).toEqual({ status: "linked", messageIndex: 3 });
+      expect(check.items[1].quote.status).toBe("not_found");
+    } finally {
+      if (before === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = before;
+    }
   });
 
   it("任务没卡片：前端传了也不存，不记使用", async () => {

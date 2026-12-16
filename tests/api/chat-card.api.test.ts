@@ -75,6 +75,15 @@ describe("POST /api/ai/chat · card_submission", () => {
     expect(usage.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ feature: "student_card", action: "send_to_client", role: "student", targetId: INSTANCE }));
   });
 
+  it("400 使用冻结的项数限制，不能通过直接发送或空卡绕过", async () => {
+    vi.mocked(version.loadInstanceGradingTask).mockResolvedValue(frozen({ ...cardConfig, items: [], maxItems: 1 }) as never);
+    for (const items of [card.items, []]) {
+      const res = await POST(buildJsonRequest("/api/ai/chat", "POST", body({ card: { ...card, items } })));
+      expect(res.status).toBe(400);
+    }
+    expect(ai.chatReply).not.toHaveBeenCalled();
+  });
+
   it("400 没带卡片", async () => {
     expect((await POST(buildJsonRequest("/api/ai/chat", "POST", body({ card: undefined })))).status).toBe(400);
     expect(ai.chatReply).not.toHaveBeenCalled();

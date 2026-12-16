@@ -110,6 +110,7 @@ describe("消费优化卡 · 学生自己增删项", () => {
     const c = checkSpendingCard(config, a, transcript);
     expect(c.items[0].saved.status).toBe("na");
     expect(c.summary.saved.status).toBe("na");
+    expect(cardProblemSummary(c)).toContain("无法核对");
   });
 });
 
@@ -212,6 +213,28 @@ describe("消费优化卡 · 原话核对", () => {
     expect(checkQuote({ quote: "能说说钱主要花在哪儿吗", quoteMessageId: "m2" }, transcript).status).toBe("not_found");
   });
 
+  it("客户对学生卡片的回应不算访谈里的原话证据，其他句子编号不变", () => {
+    const a = answer();
+    a.sends = [{ ts: "t", messageId: "m3" }];
+    const check = checkSpendingCard(config, a, transcript);
+    expect(check.items[0].quote.status).toBe("not_found");
+    expect(check.items[1].quote.messageIndex).toBe(5);
+  });
+
+  it("学生把发送记录删掉也没用：凭证认出的对卡片的回应照样不算原话证据", () => {
+    const a = answer();
+    a.sends = [];
+    expect(checkSpendingCard(config, a, transcript).items[0].quote.status).not.toBe("not_found");
+    const check = checkSpendingCard(config, a, transcript, [2]);
+    expect(check.items[0].quote.status).toBe("not_found");
+    expect(check.items[1].quote.messageIndex).toBe(5);
+  });
+
+  it("只有一个字的引用要整句相同才算找到", () => {
+    expect(checkQuote({ quote: "好" }, [{ role: "ai", text: "好的，我想想" }]).status).toBe("not_found");
+    expect(checkQuote({ quote: "好" }, [{ role: "ai", text: "好。" }]).status).toBe("found");
+  });
+
   it("没填：empty", () => {
     expect(checkQuote({ quote: "  " }, transcript).status).toBe("empty");
   });
@@ -251,7 +274,8 @@ describe("消费优化卡 · 批改页的一句话问题摘要", () => {
 
   it("空卡不能说成都已核对：数出没填的数字格", () => {
     const check = checkSpendingCard(config, emptySpendingAnswer(config), transcript);
-    // 2 项各 1 个「省多少」，汇总 4 格
-    expect(cardProblemSummary(check)).toBe("6 处没填");
+    // 没动过的两项预填不算调整项，不计入；汇总 4 格仍是空的
+    expect(check.items.map((item) => item.skipped)).toEqual(["preset", "preset"]);
+    expect(cardProblemSummary(check)).toBe("4 处没填");
   });
 });

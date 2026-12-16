@@ -6,7 +6,8 @@ import { CardStatusChip } from "./spending-card-review";
 import {
   emptySpendingItem,
   formatMoney,
-  MAX_CARD_ITEMS,
+  spendingLimits,
+  spendingRangeIssue,
   SPENDING_QUOTE_MAX,
   type QuoteMark,
   type SpendingCardAnswer,
@@ -41,14 +42,16 @@ export function SpendingCardPanel({
   className?: string;
 }) {
   const clientName = config.clientName || "客户";
+  const { min, max, label } = spendingLimits(config);
+  const issue = spendingRangeIssue(config, answer);
   const sendsLeft = MAX_CARD_SENDS - answer.sends.length;
 
   const setItem = (i: number, patch: Partial<SpendingCardItemAnswer>) =>
     onEdit((prev) => ({ ...prev, items: prev.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) }));
   const addItem = () =>
-    onEdit((prev) => (prev.items.length >= MAX_CARD_ITEMS ? prev : { ...prev, items: [...prev.items, emptySpendingItem()] }));
+    onEdit((prev) => (prev.items.length >= max ? prev : { ...prev, items: [...prev.items, emptySpendingItem()] }));
   const removeItem = (i: number) =>
-    onEdit((prev) => (prev.items.length <= 1 ? prev : { ...prev, items: prev.items.filter((_, j) => j !== i) }));
+    onEdit((prev) => (prev.items.length <= min ? prev : { ...prev, items: prev.items.filter((_, j) => j !== i) }));
   const setSum = (key: keyof SpendingCardAnswer["summary"], value: string) =>
     onEdit((prev) => ({ ...prev, summary: { ...prev.summary, [key]: value } }));
 
@@ -82,7 +85,7 @@ export function SpendingCardPanel({
           <span>目标月结余 {formatMoney(config.targetSurplus)} 元</span>
         </div>
         <p className="m-0 text-[12px]" style={{ color: "var(--fs-ink-4)" }}>
-          要优化哪些消费，根据对话自己选；可以加项、删项，最多 {MAX_CARD_ITEMS} 项。
+          要优化哪些消费，根据对话自己选 {label} 项；可以加项、删项。空行、没动过的预填行和金额不变的项目不计入核算。
         </p>
 
         {answer.items.map((it, i) => {
@@ -109,8 +112,8 @@ export function SpendingCardPanel({
                   <button
                     type="button"
                     aria-label={`删掉第 ${no} 项`}
-                    title={answer.items.length <= 1 ? "至少留一项" : `删掉第 ${no} 项`}
-                    disabled={disabled || answer.items.length <= 1}
+                    title={answer.items.length <= min ? `至少留 ${min} 项` : `删掉第 ${no} 项`}
+                    disabled={disabled || answer.items.length <= min}
                     onClick={() => removeItem(i)}
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-md disabled:opacity-40"
                     style={{ color: "var(--fs-ink-4)" }}
@@ -164,12 +167,12 @@ export function SpendingCardPanel({
         <button
           type="button"
           onClick={addItem}
-          disabled={disabled || answer.items.length >= MAX_CARD_ITEMS}
+          disabled={disabled || answer.items.length >= max}
           className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed text-[13px] font-semibold disabled:opacity-50"
           style={{ borderColor: "var(--fs-primary)", color: "var(--fs-primary)" }}
         >
           <Plus className="size-4" aria-hidden="true" />
-          {answer.items.length >= MAX_CARD_ITEMS ? `最多 ${MAX_CARD_ITEMS} 项` : "再加一项要优化的消费"}
+          {answer.items.length >= max ? `最多 ${max} 项` : "再加一项要优化的消费"}
         </button>
 
         <div className="grid grid-cols-2 gap-3 rounded-lg p-3" style={{ background: "var(--fs-success-soft)" }}>
@@ -200,10 +203,15 @@ export function SpendingCardPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5 px-[18px] py-3" style={{ borderTop: "1px solid var(--fs-line-2)" }}>
+        {issue && (
+          <p role="status" className="m-0 w-full text-[12px]" style={{ color: "var(--fs-warn)" }}>
+            {issue}
+          </p>
+        )}
         <button
           type="button"
           onClick={onSend}
-          disabled={disabled || sending || sendsLeft <= 0}
+          disabled={disabled || sending || !!issue || sendsLeft <= 0}
           className="inline-flex h-10 items-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold text-white disabled:opacity-50"
           style={{ background: "var(--fs-primary)" }}
         >

@@ -6,7 +6,7 @@ import { success, validationError, handleServiceError } from "@/lib/api-utils";
 import { prisma } from "@/lib/db/prisma";
 import { assertTaskInstanceReadable, assertTaskReadable } from "@/lib/auth/resource-access";
 import { z } from "zod";
-import { parseSpendingCardConfig, renderCardForClient, spendingCardAnswerSchema } from "@/lib/student-card/spending";
+import { parseSpendingCardConfig, renderCardForClient, spendingCardAnswerSchema, spendingRangeIssue } from "@/lib/student-card/spending";
 import { isFeaturePaused } from "@/lib/services/feature-flag.service";
 import { recordUsage } from "@/lib/services/usage.service";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
@@ -145,6 +145,8 @@ export async function POST(request: NextRequest) {
       const cardConfig = parseSpendingCardConfig(frozenConfig?.studentCard);
       if (!cardConfig) return validationError("这个任务没有作答卡");
       if (await isFeaturePaused("student_card")) return validationError("作答卡暂停使用，请继续对话或直接结束对话");
+      const issue = spendingRangeIssue(cardConfig, parsed.data.card);
+      if (issue) return validationError(issue);
       cardText = renderCardForClient(cardConfig, parsed.data.card!);
       void recordUsage({
         feature: "student_card", action: "send_to_client", userId: result.session.user.id, role: result.session.user.role,
@@ -160,12 +162,14 @@ export async function POST(request: NextRequest) {
       systemPrompt: frozenConfig?.systemPrompt ?? trustedSystemPrompt,
       ...(frozenConfig && { scenario: frozenConfig.scenario, openingLine: frozenConfig.openingLine, objectives: frozenTask!.scoringCriteria.map(c => c.name) }),
     };
-    // 学生在任务里对话：给这条客户回复签凭证，绑定之前的整段对话（未截断）
+    // 学生在任务里对话：给这条客户回复签凭证，绑定之前的整段对话（未截断）；
+    // 对作答卡的回应另签一种凭证，交卷时服务器据此认出，不算客户原话证据
     const { user } = result.session;
     const taskInstanceId = parsed.data.taskInstanceId;
+    const replyKind = parsed.data.messageType === "card_submission" ? "card" : "reply";
     const sign = (reply: string) =>
       user.role === "student" && taskInstanceId
-        ? signReply({ taskInstanceId, studentId: user.id }, parsed.data.transcript, reply)
+        ? signReply({ taskInstanceId, studentId: user.id }, parsed.data.transcript, reply, undefined, replyKind)
         : undefined;
     const callerOptions = {
       settingsUserId,

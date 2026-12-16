@@ -9,15 +9,20 @@ import { resolveAuthSecret } from "@/lib/auth/secret";
  */
 export type ReceiptBinding = { taskInstanceId: string; studentId: string };
 export type ReceiptTurn = { role: string; text: string; receipt?: string };
-export type TranscriptCheck = { ok: true } | { ok: false; reason: string };
+/** card：客户对学生发来的作答卡的回应（凭证里带上这一点，交卷时由服务器认出来，不靠前端报） */
+export type ReplyKind = "reply" | "card";
+/** cardReplies：凭证认出的「客户对卡片的回应」在对话里的位置（从 0 数） */
+export type TranscriptCheck = { ok: true; cardReplies: number[] } | { ok: false; reason: string; cardReplies: number[] };
 
 function receiptKey(secret: string) {
   return createHmac("sha256", secret).update("finsim/simulation-receipt/v1").digest();
 }
 
-function conversationDigest(binding: ReceiptBinding, turns: ReceiptTurn[]) {
+function conversationDigest(binding: ReceiptBinding, turns: ReceiptTurn[], kind: ReplyKind) {
   const hash = createHash("sha256").update(JSON.stringify(["simulation-receipt/v1", binding.taskInstanceId, binding.studentId]));
   for (const turn of turns) hash.update(JSON.stringify([turn.role, turn.text]));
+  // 普通回复的凭证和原来一样（已经在进行的对话不受影响）；对卡片的回应另加一段，两种凭证互不通用
+  if (kind === "card") hash.update(JSON.stringify(["kind", "card"]));
   return hash.digest();
 }
 
@@ -26,9 +31,10 @@ export function signReply(
   previous: ReceiptTurn[],
   replyText: string,
   secret = resolveAuthSecret(),
+  kind: ReplyKind = "reply",
 ): string | undefined {
   if (!secret) return undefined;
-  const digest = conversationDigest(binding, [...previous, { role: "ai", text: replyText }]);
+  const digest = conversationDigest(binding, [...previous, { role: "ai", text: replyText }], kind);
   return createHmac("sha256", receiptKey(secret)).update(digest).digest("hex");
 }
 
@@ -48,9 +54,10 @@ export function checkTranscript(
   openingLine: string | null | undefined,
   secret = resolveAuthSecret(),
 ): TranscriptCheck {
-  if (!secret) return { ok: true };
+  if (!secret) return { ok: true, cardReplies: [] };
   let missing = 0;
   let mismatched = 0;
+  const cardReplies: number[] = [];
   transcript.forEach((turn, index) => {
     if (turn.role !== "ai") return;
     if (index === 0 && !turn.receipt && openingLine && turn.text === openingLine) return;
@@ -58,10 +65,14 @@ export function checkTranscript(
       missing++;
       return;
     }
-    const expected = signReply(binding, transcript.slice(0, index), turn.text, secret);
-    if (!expected || !sameReceipt(expected, turn.receipt)) mismatched++;
+    const previous = transcript.slice(0, index);
+    const asReply = signReply(binding, previous, turn.text, secret, "reply");
+    if (asReply && sameReceipt(asReply, turn.receipt)) return;
+    const asCard = signReply(binding, previous, turn.text, secret, "card");
+    if (asCard && sameReceipt(asCard, turn.receipt)) cardReplies.push(index);
+    else mismatched++;
   });
-  if (mismatched) return { ok: false, reason: `对话里有 ${mismatched} 处与系统记录不符（客户的话或之前的发言被改过），请核对对话后手动评分` };
-  if (missing) return { ok: false, reason: `对话里有 ${missing} 条客户回复没有系统记录（可能是上线前开始的对话，也可能被改过），请核对对话后手动评分` };
-  return { ok: true };
+  if (mismatched) return { ok: false, cardReplies, reason: `对话里有 ${mismatched} 处与系统记录不符（客户的话或之前的发言被改过），请核对对话后手动评分` };
+  if (missing) return { ok: false, cardReplies, reason: `对话里有 ${missing} 条客户回复没有系统记录（可能是上线前开始的对话，也可能被改过），请核对对话后手动评分` };
+  return { ok: true, cardReplies };
 }

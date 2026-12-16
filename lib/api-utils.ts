@@ -213,6 +213,8 @@ export function handleServiceError(err: unknown) {
         return error("TASK_NOT_PUBLISHED", "任务尚未发布", 400);
       case "TASK_OVERDUE":
         return error("TASK_OVERDUE", "任务已过期", 400);
+      case "CARD_ITEMS_INVALID":
+        return error("CARD_ITEMS_INVALID", "请按任务要求核对消费项数、类别和调整金额，草稿已保留", 400);
       case "MAX_ATTEMPTS_REACHED":
         return error("MAX_ATTEMPTS_REACHED", "已达到最大提交次数", 400);
       case "INVALID_STATUS":

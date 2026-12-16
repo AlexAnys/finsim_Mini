@@ -19,6 +19,7 @@ export const SPENDING_TEMPLATE = "spending_optimization" as const;
 export const MAX_CARD_ITEMS = 8;
 
 const amount = z.number().min(0).max(100_000_000);
+const itemLimit = z.number().int().min(1).max(MAX_CARD_ITEMS);
 
 export const spendingCardConfigSchema = z.object({
   template: z.literal(SPENDING_TEMPLATE),
@@ -28,6 +29,9 @@ export const spendingCardConfigSchema = z.object({
   monthlyIncome: z.number().positive().max(100_000_000),
   monthlyExpense: amount,
   targetSurplus: amount,
+  /** 老师可规定学生至少、最多选几项；旧任务没有这两个字段，沿用学生自选 1–8 项。 */
+  minItems: itemLimit.optional(),
+  maxItems: itemLimit.optional(),
   /**
    * 老师预填的消费项（类别、原金额），学生作答时作为起点，仍可改、删、加。
    * 可以一项都不填（学生从一项空白开始）；早期任务存的是两项空白。
@@ -40,6 +44,8 @@ export const spendingCardConfigSchema = z.object({
       }),
     )
     .max(MAX_CARD_ITEMS),
+}).refine((c) => Math.max(c.minItems ?? 1, c.items.length) <= (c.maxItems ?? MAX_CARD_ITEMS), {
+  message: "最少项数和预填项数都不能超过最多项数",
 });
 export type SpendingCardConfig = z.infer<typeof spendingCardConfigSchema>;
 
@@ -114,10 +120,38 @@ export function emptySpendingItem(preset?: { category?: string; original?: numbe
   };
 }
 
+export function spendingLimits(config: SpendingCardConfig) {
+  const min = config.minItems ?? 1;
+  const max = config.maxItems ?? MAX_CARD_ITEMS;
+  return { min, max, label: min === max ? String(min) : `${min}–${max}` };
+}
+
+export function categoryKey(name: string) {
+  return name.normalize("NFKC").replace(/\s/g, "").toLowerCase();
+}
+
+/**
+ * 项数是否符合老师的要求；返回给学生看的提示，没问题返回 undefined。
+ * 老师明确设了最少项数时，还要求有这么多项不同类别、金额确实有调整的消费；没设的旧任务照旧可以交未写完的卡。
+ */
+export function spendingRangeIssue(config: SpendingCardConfig, answer?: SpendingCardAnswer | null): string | undefined {
+  const { min, max, label } = spendingLimits(config);
+  if (!answer && !config.minItems) return;
+  if (!answer || answer.items.length < min || answer.items.length > max) return `请保留 ${label} 项消费`;
+  if (!config.minItems) return;
+  const changed = new Set(answer.items.flatMap((item) => {
+    const name = categoryKey(item.category);
+    const before = parseAmount(item.original);
+    const after = parseAmount(item.adjusted);
+    return name && before >= 0 && after >= 0 && before !== after ? [name] : [];
+  }));
+  if (changed.size < min) return `请填写至少 ${min} 项不同的消费和调整前后的金额，金额不变的项目不计入`;
+}
+
 export function emptySpendingAnswer(config: SpendingCardConfig): SpendingCardAnswer {
   return {
-    // 老师没预填就从一项空白开始，学生自己加
-    items: config.items.length > 0 ? config.items.map((it) => emptySpendingItem(it)) : [emptySpendingItem()],
+    // 老师没预填就从空白开始（老师设了最少项数就先列够这么多行），学生自己加
+    items: Array.from({ length: Math.max(config.minItems ?? 1, config.items.length) }, (_, i) => emptySpendingItem(config.items[i])),
     summary: { saved: "", surplus: "", rate: "", gap: "" },
     status: "draft",
     clientOpinion: "",
@@ -155,12 +189,31 @@ export function markNumber(raw: string, expected: number): NumberMark {
   const value = parseAmount(raw);
   if (!Number.isFinite(value)) return { status: "wrong", expected };
   const factor = 10 ** decimalsOf(raw);
-  const rounded = Math.round(expected * factor) / factor;
+  // 负数也按绝对值四舍五入（-12.5 → -13，和学生手算一致）
+  const rounded = (Math.sign(expected) * Math.round((Math.abs(expected) + 1e-12) * factor)) / factor;
   return { status: Math.abs(value - rounded) < 1e-9 || Math.abs(value - expected) < 1e-9 ? "ok" : "wrong", expected };
+}
+
+/**
+ * 不计入核算的行：保留行号（证据和显示不乱），但空行、没动过的预填行、金额没变的行不算分。
+ * 编出来的节省、看不懂的金额不会被这条规则藏起来。
+ */
+type ReferenceRows = SpendingCardConfig["items"];
+export type SkippedRow = "empty" | "unchanged" | "preset";
+function skippedSpendingRow(item: SpendingCardItemAnswer, references: ReferenceRows): SkippedRow | undefined {
+  const { category, original, adjusted, saved, quote, motive, method } = item;
+  if (![category, original, adjusted, saved, quote, motive, method].some((v) => v.trim())) return "empty";
+  const before = parseAmount(original);
+  if (!adjusted.trim() && !saved.trim() && !method.trim() && references.some((row) =>
+    categoryKey(row.category ?? "") === categoryKey(category) &&
+    (row.original === undefined ? !original.trim() : row.original === before)
+  )) return "preset";
+  if (before >= 0 && before === parseAmount(adjusted) && (!saved.trim() || parseAmount(saved) === 0)) return "unchanged";
 }
 
 export interface SpendingExpected {
   baseSurplus: number;
+  skipped: Array<SkippedRow | undefined>;
   savedEach: number[];
   saved: number;
   surplus: number;
@@ -174,11 +227,14 @@ export interface SpendingExpected {
  */
 export function expectedSpending(config: SpendingCardConfig, answer: SpendingCardAnswer): SpendingExpected {
   const baseSurplus = config.monthlyIncome - config.monthlyExpense;
-  const savedEach = answer.items.map((it) => parseAmount(it.original) - parseAmount(it.adjusted));
-  const saved = savedEach.length > 0 && savedEach.every(Number.isFinite) ? savedEach.reduce((s, x) => s + x, 0) : NaN;
+  const skipped = answer.items.map((it) => skippedSpendingRow(it, config.items));
+  const savedEach = answer.items.map((it, i) => (skipped[i] ? 0 : parseAmount(it.original) - parseAmount(it.adjusted)));
+  const hasWork = skipped.some((reason) => !reason);
+  const saved = hasWork && savedEach.every(Number.isFinite) ? savedEach.reduce((s, x) => s + x, 0) : NaN;
   const surplus = baseSurplus + saved;
   return {
     baseSurplus,
+    skipped,
     savedEach,
     saved,
     surplus,
@@ -205,20 +261,33 @@ export function normalizeQuote(s: string): string {
   return String(s ?? "").replace(/[\s"'“”‘’「」『』《》,，。.!！?？、;；:：…—\-~～()（）]/g, "");
 }
 
+/**
+ * 保留句子编号，但客户对卡片本身的回应不算对话里的原话证据（否则学生发卡后就能引用客户对卡片的话）。
+ * 哪些是对卡片的回应：交卷时由系统凭证认出（cardReplies，对话里的位置），再加上卡片自己记的发送记录；
+ * 学生改发送记录只能多排除、不能少排除。
+ */
+export function interviewTurns<T extends TranscriptLike>(messages: T[], sends: SpendingCardAnswer["sends"], cardReplies: readonly number[] = []) {
+  const responses = new Set(sends.flatMap((s) => (s.messageId ? [s.messageId] : [])));
+  const verified = new Set(cardReplies);
+  return messages.map((m, i) => ((m.id && responses.has(m.id)) || verified.has(i) ? { ...m, role: "event" } : m));
+}
+
 export function checkQuote(item: Pick<SpendingCardItemAnswer, "quote" | "quoteMessageId">, transcript: TranscriptLike[]): QuoteMark {
   const q = normalizeQuote(item.quote);
   if (!q) return { status: "empty" };
+  // 只有一个字的引用要整句相同才算找到（一个「好」字到处都有）
+  const matches = (text: string) => normalizeQuote(text) === q || (Array.from(q).length >= 2 && normalizeQuote(text).includes(q));
   if (item.quoteMessageId) {
     const idx = transcript.findIndex((m) => m.id === item.quoteMessageId);
     const m = transcript[idx];
-    if (m && m.role === "ai" && normalizeQuote(m.text).includes(q)) return { status: "linked", messageIndex: idx + 1 };
+    if (m && m.role === "ai" && matches(m.text)) return { status: "linked", messageIndex: idx + 1 };
   }
-  const idx = transcript.findIndex((m) => m.role === "ai" && normalizeQuote(m.text).includes(q));
+  const idx = transcript.findIndex((m) => m.role === "ai" && matches(m.text));
   return idx === -1 ? { status: "not_found" } : { status: "found", messageIndex: idx + 1 };
 }
 
 export interface SpendingCardCheck {
-  items: Array<{ saved: NumberMark; quote: QuoteMark }>;
+  items: Array<{ saved: NumberMark; quote: QuoteMark; skipped?: SkippedRow }>;
   summary: { saved: NumberMark; surplus: NumberMark; rate: NumberMark; gap: NumberMark };
   /** 算错的格子数 */
   wrongCount: number;
@@ -230,11 +299,14 @@ export function checkSpendingCard(
   config: SpendingCardConfig,
   answer: SpendingCardAnswer,
   transcript: TranscriptLike[],
+  cardReplies: readonly number[] = [],
 ): SpendingCardCheck {
   const exp = expectedSpending(config, answer);
+  const interview = interviewTurns(transcript, answer.sends, cardReplies);
   const items = answer.items.map((it, i) => ({
+    ...(exp.skipped[i] && { skipped: exp.skipped[i] }),
     saved: markNumber(it.saved, exp.savedEach[i]),
-    quote: checkQuote(it, transcript),
+    quote: checkQuote(it, interview),
   }));
   const summary = {
     saved: markNumber(answer.summary.saved, exp.saved),
