@@ -19,7 +19,10 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     await tx.$queryRaw`SELECT id FROM "TaskInstance" WHERE id = ${instanceId} FOR UPDATE`;
     const instance = await tx.taskInstance.findUnique({ where: { id: instanceId }, include: { task: { include: gradingTaskInclude } } });
     if (!instance || instance.taskId !== taskId) throw new Error("FORBIDDEN");
-    if (!await isStudentInInstanceGroups(instance.groupIds, userId, tx)) throw new Error("FORBIDDEN");
+    // 分组和次数限制只管学生；老师/管理员「以学生视角预览」照常可用（访问权已由路由校验）
+    let role: string | null | undefined;
+    const isStudent = async () => (role ??= (await tx.user.findUnique({ where: { id: userId }, select: { role: true } }))?.role ?? null) === "student";
+    if (instance.groupIds?.length && await isStudent() && !await isStudentInInstanceGroups(instance.groupIds, userId, tx)) throw new Error("FORBIDDEN");
     const task = resolveGradingTask(instance.taskSnapshot, instance.task);
     if (task.quizConfig?.mode !== "adaptive") throw new Error("MODE_NOT_ADAPTIVE");
     let attempt = attemptId
@@ -28,7 +31,7 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     if (attempt && (attempt.studentId !== userId || attempt.taskInstanceId !== instanceId)) throw new Error("FORBIDDEN");
     if (!attempt) {
       if (attemptId) throw new Error("QUIZ_ATTEMPT_NOT_FOUND");
-      if (instance.attemptsAllowed) {
+      if (instance.attemptsAllowed && await isStudent()) {
         const where = { taskInstanceId: instanceId, studentId: userId };
         const [submitted, pending] = await Promise.all([
           tx.submission.count({ where: { ...where, deletedAt: null } }),

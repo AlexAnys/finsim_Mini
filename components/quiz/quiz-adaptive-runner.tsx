@@ -211,6 +211,13 @@ export function QuizAdaptiveRunner({
       );
       const checkData = await checkRes.json();
       if (!checkData.success) {
+        if (checkData.error?.code === "QUIZ_ATTEMPT_COMPLETE") {
+          // 时间到了：这题不再判，直接拉终态（掌握报告），学生可以交卷
+          toast.info("测验时间已到，已为你结束本次测验");
+          setCurrentQuestion(null);
+          await fetchNext(history);
+          return;
+        }
         toast.error(checkData.error?.message ?? "判定失败");
         return;
       }

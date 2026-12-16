@@ -9,6 +9,7 @@ vi.mock("@/lib/db/prisma", () => ({
     studentGroupMember: { findFirst: vi.fn() },
     studentGroup: { count: vi.fn() },
     quizAttempt: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
+    user: { findUnique: vi.fn() },
   },
 }));
 
@@ -24,6 +25,7 @@ const student = { id: "s1", role: "student", classId: "class-A" };
 beforeEach(() => {
   vi.clearAllMocks();
   mk(prisma.$transaction).mockImplementation(async (callback: (tx: unknown) => unknown) => callback(prisma));
+  mk(prisma.user.findUnique).mockResolvedValue({ role: "student" });
 });
 
 describe("小组任务：只有组里的学生能看到和作答", () => {
@@ -139,6 +141,18 @@ describe("自适应测验：答案、次数、小组都在服务器端把关", (
     mk(prisma.quizAttempt.count).mockResolvedValue(0);
     await expect(nextQuizQuestion("task", "instance", "s1")).rejects.toThrow("MAX_ATTEMPTS_REACHED");
     expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it("老师以学生视角预览小组任务的测验，不受分组和次数限制", async () => {
+    mk(prisma.user.findUnique).mockResolvedValue({ role: "teacher" });
+    mk(prisma.taskInstance.findUnique).mockResolvedValue({ id: "instance", taskId: "task", groupIds: ["g1"], attemptsAllowed: 1, taskSnapshot: quiz(false), task: quiz(false) });
+    mk(prisma.quizAttempt.findFirst).mockResolvedValue(null);
+    mk(prisma.quizAttempt.count).mockResolvedValue(5);
+    mk(prisma.quizAttempt.create).mockResolvedValue({ ...attempt(false), studentId: "t1", issuedQuestionIds: [], answers: [] });
+    mk(prisma.quizAttempt.update).mockResolvedValue({});
+    const out = await nextQuizQuestion("task", "instance", "t1");
+    expect(out.done).toBe(false);
+    expect(prisma.studentGroupMember.findFirst).not.toHaveBeenCalled();
   });
 
   it("超过时限后不再判题", async () => {

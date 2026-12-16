@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { test, expect, api, createPublished, gradeRow } from "./fixtures";
+import { test, expect, api, createPublished, gradeRow, objectiveQuestion } from "./fixtures";
 
 const essay = (prompt: string) => ({
   taskType: "subjective",
@@ -66,4 +66,22 @@ test("a released quiz never shows the correct answer when the teacher turned it 
   expect(seen).toContain("回答有误");
   // 老师那边照常能看到
   expect(await (await teacher.request.get(`/api/submissions/${row.id}`)).text()).toMatch(/正确答案[:：]\s*A/);
+});
+
+test("an adaptive quiz whose time runs out mid-question ends cleanly and can still be handed in", async ({ pilot }) => {
+  const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions: 2, startDifficulty: 1, difficultyStep: 1, timeLimitMinutes: 5 }, quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(`限时第${i + 1}题：分散投资的作用？`, i)) });
+  await pilot.student.goto(`/tasks/${instance.id}`);
+  await pilot.student.getByRole("radio", { name: /分散风险/ }).check();
+  await pilot.student.getByRole("button", { name: "提交本题", exact: true }).click();
+  await expect(pilot.student.getByText(/第 2 题/)).toBeVisible();
+  // 做第二题时时间到了
+  await pilot.db.quizAttempt.updateMany({ where: { taskInstanceId: instance.id }, data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
+  await pilot.student.getByRole("radio", { name: /分散风险/ }).check();
+  await pilot.student.getByRole("button", { name: "提交本题", exact: true }).click();
+  await pilot.student.getByRole("button", { name: "提交答卷", exact: true }).click();
+  const row = await gradeRow(pilot, instance.id);
+  expect(row.status).toBe("graded");
+  const attempt = await pilot.db.quizAttempt.findFirstOrThrow({ where: { taskInstanceId: instance.id } });
+  expect(attempt.completedAt).not.toBeNull();
+  expect(attempt.answers as unknown[]).toHaveLength(1);
 });
