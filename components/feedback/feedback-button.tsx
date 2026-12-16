@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { MessageSquarePlus, Bug, Lightbulb, Loader2, Camera, CameraOff, MousePointerClick, X } from "lucide-react";
+import { MessageSquarePlus, Bug, Lightbulb, Loader2, Camera, CameraOff, MousePointerClick, X, Clock, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -103,6 +103,7 @@ export function FeedbackButton() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<FeedbackType>("issue");
+  const [urgent, setUrgent] = useState(false);
   const [content, setContent] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -166,6 +167,7 @@ export function FeedbackButton() {
 
   function reset() {
     setType("issue");
+    setUrgent(false);
     setContent("");
     setShotReason(null);
     setPicked(null);
@@ -224,6 +226,7 @@ export function FeedbackButton() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           type,
+          urgent,
           content: text,
           pageUrl: window.location.href,
           screenshot: shot.dataUrl,
@@ -242,6 +245,8 @@ export function FeedbackButton() {
         toast.success("感谢反馈！截图过大已省略，其余信息已提交");
       } else if (shot.reason === "failed") {
         toast.success("感谢反馈！截图未能生成，其余信息已提交");
+      } else if (urgent) {
+        toast.success("感谢反馈！已标为很急，我们会优先处理");
       } else {
         toast.success("感谢反馈！我们已收到，会尽快处理");
       }
@@ -335,6 +340,22 @@ export function FeedbackButton() {
               }
               className="resize-none"
             />
+
+            {/* 紧急程度：很急 = 影响正常使用，优先处理；不急 = 当天统一处理 */}
+            <div className="grid grid-cols-2 gap-2" aria-label="紧急程度">
+              <TypeOption
+                active={!urgent}
+                onClick={() => setUrgent(false)}
+                icon={<Clock className="size-4" />}
+                label="不急，当天处理"
+              />
+              <TypeOption
+                active={urgent}
+                onClick={() => setUrgent(true)}
+                icon={<Zap className="size-4" />}
+                label="很急，影响使用"
+              />
+            </div>
 
             {/* AC11：可选点选元素 */}
             <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-paper-alt px-3 py-2">

@@ -42,6 +42,7 @@ interface FeedbackRow {
   viewport: string | null;
   userAgent: string | null;
   status: "new" | "handled";
+  urgent: boolean;
   createdAt: string;
   userName: string | null;
   userEmail: string | null;
@@ -161,6 +162,11 @@ export default function AdminFeedbackPage() {
                     {r.type === "issue" ? <Bug className="size-3" /> : <Lightbulb className="size-3" />}
                     {r.type === "issue" ? "报告问题" : "想要功能"}
                   </Badge>
+                  {r.urgent && (
+                    <Badge variant="destructive" className="text-[10.5px]">
+                      很急
+                    </Badge>
+                  )}
                   <Badge variant="outline" className="text-[10.5px]">
                     {ROLE_LABEL[r.userRole] ?? r.userRole}
                   </Badge>

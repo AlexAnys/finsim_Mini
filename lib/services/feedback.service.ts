@@ -28,6 +28,7 @@ type Author = { id: string; role: string };
 
 export interface CreateFeedbackInput {
   type: FeedbackType;
+  urgent?: boolean; // 「很急，影响使用」；缺省为不急
   content: string;
   pageUrl: string;
   screenshot?: string | null;
@@ -80,6 +81,7 @@ export async function createFeedback(
         userId: author.id,
         userRole: author.role as Role,
         type: input.type,
+        urgent: input.urgent === true,
         content,
         pageUrl: input.pageUrl,
         screenshot,
@@ -109,6 +111,7 @@ export interface FeedbackListItem {
   viewport: string | null;
   userAgent: string | null;
   status: FeedbackStatus;
+  urgent: boolean;
   createdAt: Date;
   userName: string | null;
   userEmail: string | null;
@@ -153,6 +156,7 @@ export async function listFeedback(
       viewport: r.viewport ?? null,
       userAgent: r.userAgent ?? null,
       status: r.status,
+      urgent: r.urgent ?? false,
       createdAt: r.createdAt,
       userName: r.user?.name ?? null,
       userEmail: r.user?.email ?? null,
