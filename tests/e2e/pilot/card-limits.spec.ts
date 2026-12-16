@@ -85,6 +85,12 @@ test("a minimum-item card can be sent and handed in only with enough real change
   // 第一项抄客户对卡片本身的回应：这不算访谈里的原话。
   // 交卷时把卡片的发送记录删掉也没用：服务器按凭证认出哪条是对卡片的回应
   await student.getByLabel("第 01 项的客户原话").fill("奶茶夜宵每周留两次我能做到");
+  // 卡片上实时显示的来源和交卷时同一口径；客户对卡片的回应下面也不给「引用到卡片」
+  const source = (n: string) => student.getByLabel(`第 ${n} 项的客户原话`).locator("xpath=ancestor::label[1]");
+  await expect(source("01")).toContainText("自己写的");
+  await expect(source("02")).toContainText("在第 1 句找到");
+  await expect(student.getByText(/我看了你的消费优化卡/).first()).toBeVisible();
+  await expect(student.getByRole("button", { name: "引用到卡片" })).toHaveCount(2);
   await student.route("**/api/submissions", async (route) => {
     const body = route.request().postDataJSON();
     expect(body.studentCard.sends.length).toBe(1);
