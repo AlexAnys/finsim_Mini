@@ -30,6 +30,7 @@ const feedbackContextSchema = z.object({
 
 const createFeedbackSchema = z.object({
   type: z.enum(["issue", "feature"]),
+  urgent: z.boolean().optional(),
   content: z.string().min(1, "请填写反馈内容").max(5000),
   pageUrl: z.string().max(2000),
   // 截图为客户端降采样后的 base64 dataURL，可空。AC12：Zod 仅用**宽松 DoS 上限**拦绝对畸形
