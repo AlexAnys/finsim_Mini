@@ -25,6 +25,7 @@ const { summarizeInstanceScores, buildStudentRanking } = await import("@/compone
 const { buildStudentInstanceAttempts } = await import("@/lib/services/analytics-v2.service");
 const { averagePercent: studentAverage, buildHeaderStats } = await import("@/lib/utils/grades-transforms");
 const { GET: insightsGET } = await import("@/app/api/lms/task-instances/[id]/insights/route");
+const { summarizeTaskOutcomes } = await import("@/lib/services/usage-report.service");
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 8, minute));
 const SUBMISSIONS = [
@@ -155,5 +156,17 @@ describe("student's own average (grades page, course page, dashboard)", () => {
       submittedAt: at(i).toISOString(), analysisStatus: "released",
     }) as never));
     expect(header.avgPercent).toBe(61);
+  });
+});
+
+describe("feature review usage report (task outcomes)", () => {
+  it("pools the same latest graded scores per student", () => {
+    const [row] = summarizeTaskOutcomes(
+      SUBMISSIONS.map((s) => ({ ...s, taskType: "quiz", taskInstanceId: "ti", releasedAt: null, reviewReason: null })),
+    );
+    expect(row.gradedStudents).toBe(truth.gradedStudents);
+    expect(row.avgPercent).toBeCloseTo(truth.avgPercent!, 6);
+    expect(row.lowScoreStudents).toBe(truth.lowScoreStudents);
+    expect(row.students).toBe(4);
   });
 });

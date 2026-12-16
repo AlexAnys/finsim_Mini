@@ -8,6 +8,8 @@ const prismaMock = {
   usageEvent: { groupBy: vi.fn() },
   aiRun: { groupBy: vi.fn() },
   feedback: { findMany: vi.fn() },
+  user: { groupBy: vi.fn() },
+  submission: { findMany: vi.fn() },
 };
 vi.mock("@/lib/db/prisma", () => ({ prisma: prismaMock }));
 
@@ -20,6 +22,8 @@ beforeEach(() => {
   prismaMock.usageEvent.groupBy.mockResolvedValue([]);
   prismaMock.aiRun.groupBy.mockResolvedValue([]);
   prismaMock.feedback.findMany.mockResolvedValue([]);
+  prismaMock.user.groupBy.mockResolvedValue([]);
+  prismaMock.submission.findMany.mockResolvedValue([]);
 });
 
 describe("getUsageReport", () => {
@@ -90,5 +94,68 @@ describe("getUsageReport", () => {
     expect(report.features.find((f) => f.key === "simulation")?.feedback).toBe(1);
     expect(report.features.find((f) => f.key === "task_preview")?.feedback).toBe(1);
     expect(report.totals.feedback).toBe(4);
+  });
+
+  it("回头用：按北京时间在两个不同日子用过才算，跨动作合并", async () => {
+    const row = (userId: string, action: string, first: string, last: string) => ({
+      feature: "grading", action, role: "teacher", userId, _count: { _all: 1 },
+      _min: { createdAt: new Date(first) }, _max: { createdAt: new Date(last) },
+    });
+    prismaMock.usageEvent.groupBy.mockResolvedValue([
+      row("t1", "open", "2026-12-05T01:00:00Z", "2026-12-06T01:00:00Z"), // 两天
+      row("t2", "open", "2026-12-05T15:00:00Z", "2026-12-05T17:00:00Z"), // 北京 12-05 23:00 与 12-06 01:00
+      row("t3", "open", "2026-12-05T16:30:00Z", "2026-12-06T10:00:00Z"), // 都是北京 12-06
+      row("t4", "open", "2026-12-05T02:00:00Z", "2026-12-05T02:00:00Z"),
+      row("t4", "release", "2026-12-07T02:00:00Z", "2026-12-07T02:00:00Z"), // 两个动作在不同日子
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-08T00:00:00Z") });
+    const grading = report.features.find((f) => f.key === "grading")!;
+    expect(grading.people.total).toBe(4);
+    expect(grading.returning).toBe(3);
+    expect(report.features.find((f) => f.key === "admin_audit")?.returning).toBe(0);
+  });
+
+  it("注册账号按角色数，AI 记下 tokens 和有费用记录的次数", async () => {
+    prismaMock.user.groupBy.mockResolvedValue([
+      { role: "student", _count: { _all: 30 } },
+      { role: "teacher", _count: { _all: 2 } },
+    ]);
+    prismaMock.aiRun.groupBy
+      .mockResolvedValueOnce([
+        { feature: "simulation", status: "succeeded", _count: { _all: 5, costEstUSD: 0 }, _sum: { costEstUSD: null, inputTokens: 1000, outputTokens: 200 } },
+        { feature: "simulation", status: "failed", _count: { _all: 1, costEstUSD: 0 }, _sum: { costEstUSD: null, inputTokens: null, outputTokens: null } },
+      ])
+      .mockResolvedValueOnce([{ feature: "simulation", userId: "s1" }]);
+    const report = await getUsageReport({ days: 14 });
+    expect(report.accounts).toEqual({ student: 30, teacher: 2, admin: 0 });
+    expect(report.ai[0]).toMatchObject({ calls: 6, failed: 1, tokens: 1200, costKnownCalls: 0, costUSD: 0 });
+    expect(report.totals.aiCostKnownCalls).toBe(0);
+  });
+
+  it("任务结果按类型汇总这段时间的提交和成绩，不出现任何 id", async () => {
+    const sub = (o: Record<string, unknown>) => ({
+      taskType: "quiz", taskInstanceId: "ti1", status: "graded", score: null, maxScore: 100,
+      submittedAt: new Date("2026-12-06T01:00:00Z"), releasedAt: null, reviewReason: null, ...o,
+    });
+    prismaMock.submission.findMany.mockResolvedValue([
+      sub({ studentId: "s1", score: 90, releasedAt: new Date("2026-12-06T02:00:00Z") }),
+      sub({ studentId: "s2", score: 40 }),
+      sub({ studentId: "s2", taskInstanceId: "ti2", score: 80 }),
+      sub({ studentId: "s3", status: "submitted" }),
+      sub({ studentId: "s1", taskType: "simulation", taskInstanceId: "ti3", status: "failed" }),
+      sub({ studentId: "s4", taskType: "simulation", taskInstanceId: "ti3", score: 70, reviewReason: "transcript_mismatch" }),
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    const where = prismaMock.submission.findMany.mock.calls[0][0].where;
+    expect(where.deletedAt).toBeNull();
+    expect(where.submittedAt.gte.toISOString()).toBe("2026-11-23T00:00:00.000Z");
+    expect(report.tasks.find((t) => t.taskType === "quiz")).toEqual({
+      taskType: "quiz", tasks: 2, students: 3, submissions: 4, graded: 3, released: 1, needsReview: 0, failed: 0,
+      gradedStudents: 3, avgPercent: 70, lowScoreStudents: 1,
+    });
+    expect(report.tasks.find((t) => t.taskType === "simulation")).toMatchObject({
+      tasks: 1, students: 2, submissions: 2, graded: 1, needsReview: 1, failed: 1, gradedStudents: 1, avgPercent: 70,
+    });
+    expect(JSON.stringify(report.tasks)).not.toMatch(/ti[123]|s[1-4]/);
   });
 });
