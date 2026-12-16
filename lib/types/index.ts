@@ -147,6 +147,8 @@ export interface TranscriptMessage {
   moodScore?: number;
   /** PR-7B: Socratic hint surfaced when student perf low or off-track */
   hint?: string;
+  /** 服务器对这条客户回复签的凭证（lib/simulation/transcript-receipt.ts），交卷时核对 */
+  receipt?: string;
 }
 
 // 资产配置

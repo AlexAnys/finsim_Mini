@@ -39,6 +39,7 @@ export const transcriptMessageSchema = z.object({
     .optional(),
   moodScore: z.number().min(0).max(1).optional(),
   hint: z.string().max(500).optional(),
+  receipt: z.string().max(128).optional(),
 });
 
 // 资产配置 snapshot（PR-7C：学生在对话过程中按"记录当前配比"按钮触发）

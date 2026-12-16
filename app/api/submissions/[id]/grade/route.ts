@@ -63,10 +63,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       };
     }
 
+    // 老师手动评分即完成复核（清掉「对话记录对不上」等需复核标记）
     const updated = await updateSubmissionGrade(id, {
       status: "graded",
       score: parsed.data.score,
       maxScore: parsed.data.maxScore,
+      clearReview: true,
       ...(mergedEvaluation !== undefined && { evaluation: mergedEvaluation }),
     });
     await logAuditEvent({

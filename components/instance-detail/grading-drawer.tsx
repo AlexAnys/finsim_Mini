@@ -53,6 +53,8 @@ interface SubmissionDetail {
   score: number | null;
   maxScore: number | null;
   taskType: string;
+  /** 对话记录和系统记录对不上：AI 先不给分，老师评分保存后清除 */
+  reviewReason?: string | null;
   student: { id: string; name: string };
   task: {
     id: string;
@@ -307,6 +309,13 @@ export function GradingDrawer({
             {/* Right: scoring */}
             <section className="flex min-h-0 flex-col overflow-y-auto bg-surface">
               <div className="space-y-4 p-4">
+                {detail.reviewReason && (
+                  <div className="rounded-lg border border-warn/40 bg-warn-soft p-3 text-[12.5px] text-ink-2" data-testid="review-reason-banner">
+                    <p className="font-semibold text-warn">需复核：AI 已先不给分</p>
+                    <p className="mt-1">{detail.reviewReason}</p>
+                    <p className="mt-1 text-ink-4">请看左边的对话，确认是学生本人和模拟客户的真实对话后手动评分；保存评分后这份作答就可以公布。</p>
+                  </div>
+                )}
                 {evaluation && showAiSuggestion && (
                   <div className="rounded-lg border border-line bg-sim-soft/40 p-3">
                     <div className="mb-1.5 flex items-center justify-between">

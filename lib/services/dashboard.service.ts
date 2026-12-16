@@ -161,6 +161,7 @@ export async function getUnreleasedGrades(teacherId: string) {
         score: true,
         maxScore: true,
         gradedAt: true,
+        reviewReason: true,
         student: { select: { name: true } },
         task: { select: { taskName: true } },
         taskInstance: { select: { id: true, title: true, class: { select: { name: true } } } },
@@ -171,7 +172,7 @@ export async function getUnreleasedGrades(teacherId: string) {
     instanceId: string | null;
     title: string;
     className: string | null;
-    submissions: Array<{ id: string; studentName: string; score: number | null; maxScore: number | null }>;
+    submissions: Array<{ id: string; studentName: string; score: number | null; maxScore: number | null; reviewReason?: string }>;
   }>();
   for (const r of rows) {
     const key = r.taskInstance?.id ?? `task:${r.task?.taskName ?? ""}`;
@@ -186,6 +187,8 @@ export async function getUnreleasedGrades(teacherId: string) {
       studentName: r.student?.name ?? "学生",
       score: r.score == null ? null : Number(r.score),
       maxScore: r.maxScore == null ? null : Number(r.maxScore),
+      // 对话记录对不上的作答：AI 先不给分，带上原因让老师复核
+      ...(r.reviewReason && { reviewReason: r.reviewReason }),
     });
     groups.set(key, group);
   }

@@ -48,6 +48,8 @@ export interface NormalizedSubmission {
   // PR-SIM-1b · D1 后端透传 / 派生
   releasedAt: string | null;
   analysisStatus: SubmissionAnalysisStatus;
+  /** 对话记录和系统记录对不上：AI 先不给分，老师复核评分后才能公布 */
+  reviewReason?: string | null;
 }
 
 interface RawSubmission {
@@ -69,6 +71,7 @@ interface RawSubmission {
   } | null;
   releasedAt?: string | null;
   analysisStatus?: SubmissionAnalysisStatus;
+  reviewReason?: string | null;
 }
 
 /**
@@ -113,6 +116,7 @@ export function normalizeSubmission(s: RawSubmission): NormalizedSubmission {
     attachments: s.subjectiveSubmission?.attachments,
     releasedAt,
     analysisStatus,
+    reviewReason: s.reviewReason ?? null,
   };
 }
 

@@ -9,6 +9,8 @@ import { z } from "zod";
 import { parseSpendingCardConfig, renderCardForClient, spendingCardAnswerSchema } from "@/lib/student-card/spending";
 import { isFeaturePaused } from "@/lib/services/feature-flag.service";
 import { recordUsage } from "@/lib/services/usage.service";
+import { normalizeReplyText } from "@/lib/simulation/reply-text";
+import { signReply } from "@/lib/simulation/transcript-receipt";
 
 // PR-FIX-1 A9: 长度上限，防 prompt-injection / token 浪费 / context overflow
 const MAX_TRANSCRIPT_ENTRIES = 50;
@@ -105,8 +107,8 @@ export async function POST(request: NextRequest) {
     //     合法重试模式，结构层面无法稳定区分 "失败重试" 与 "伪造连发"；
     // (3) role enum 已限制为 ["student","ai"]，能拦下手写 "customer"/"system" 等
     //     乱写的字符串；但学生用 role="ai" 伪造 customer 历史（codex P0#1 描述的
-    //     真实攻击路径）光靠结构校验拦不住，需要服务端可信 turn log（migration
-    //     工作量较大，下一迭代专项做）。
+    //     真实攻击路径）光靠结构校验拦不住：每条客户回复都带服务端签的凭证
+    //     （lib/simulation/transcript-receipt.ts），交卷时核对，对不上的转老师复核。
 
     // PR-FIX-1 A9: 服务端最终只保留最近 N 轮（即使客户端绕过 max 限制 也能兜底）
     const trimmedTranscript = parsed.data.transcript.slice(
@@ -158,6 +160,13 @@ export async function POST(request: NextRequest) {
       systemPrompt: frozenConfig?.systemPrompt ?? trustedSystemPrompt,
       ...(frozenConfig && { scenario: frozenConfig.scenario, openingLine: frozenConfig.openingLine, objectives: frozenTask!.scoringCriteria.map(c => c.name) }),
     };
+    // 学生在任务里对话：给这条客户回复签凭证，绑定之前的整段对话（未截断）
+    const { user } = result.session;
+    const taskInstanceId = parsed.data.taskInstanceId;
+    const sign = (reply: string) =>
+      user.role === "student" && taskInstanceId
+        ? signReply({ taskInstanceId, studentId: user.id }, parsed.data.transcript, reply)
+        : undefined;
     const callerOptions = {
       settingsUserId,
       metadata: {
@@ -171,12 +180,15 @@ export async function POST(request: NextRequest) {
     // 旧 JSON 路径保留为默认（向后兼容 e2e / curl / 任意非浏览器调用）。
     const wantsStream = request.headers.get("accept")?.includes("text/event-stream") ?? false;
     if (wantsStream) {
-      return streamChatResponse(result.session.user.id, chatInput, callerOptions);
+      return streamChatResponse(result.session.user.id, chatInput, callerOptions, sign);
     }
 
-    const out = await chatReply(result.session.user.id, chatInput, callerOptions);
+    const raw = await chatReply(result.session.user.id, chatInput, callerOptions);
+    // 返回和签凭证用同一份处理过的文字
+    const out = { ...raw, reply: normalizeReplyText(raw.reply) };
     return success({
       reply: out.reply,
+      receipt: sign(out.reply),
       mood: out.mood,
       hint: out.hint,
       hintTriggered: out.hintTriggered,
@@ -202,6 +214,7 @@ function streamChatResponse(
   userId: string,
   data: Parameters<typeof chatReplyStream>[1],
   options: Parameters<typeof chatReplyStream>[2],
+  sign: (reply: string) => string | undefined,
 ): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -216,8 +229,10 @@ function streamChatResponse(
           send("chunk", { delta });
         }
         const metadata = await meta();
+        const reply = normalizeReplyText(metadata.reply);
         send("meta", {
-          reply: metadata.reply,
+          reply,
+          receipt: sign(reply),
           mood: metadata.mood,
           hint: metadata.hint,
           hintTriggered: metadata.hintTriggered,
