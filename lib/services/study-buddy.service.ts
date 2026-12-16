@@ -91,7 +91,14 @@ export async function createPost(data: {
       select: { courseId: true, taskSnapshot: true },
     });
     if (!anyInst) throw new Error("FORBIDDEN");
-    if (data.user.role === "student") await assertNotAssessment(anyInst.taskSnapshot);
+    // 只带任务编号时，这个任务在本班的每次发布都要查：其中有考核就不开，不能借另一次练习发布绕开
+    if (data.user.role === "student") {
+      const sameTask = await prisma.taskInstance.findMany({
+        where: { taskId: data.taskId, classId: userClassId },
+        select: { taskSnapshot: true },
+      });
+      for (const inst of sameTask) await assertNotAssessment(inst.taskSnapshot);
+    }
     resolvedCourseId = anyInst.courseId ?? undefined;
   } else if (data.courseId) {
     // Codex-P1-2: 自由问 + courseId → 校验学生属于该 course 的某 class（防跨课程 KS 泄漏）

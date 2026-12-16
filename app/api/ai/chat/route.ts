@@ -2,7 +2,7 @@ import { loadInstanceGradingTask } from "@/lib/services/task-version";
 import { NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth/guards";
 import { chatReply, chatReplyStream } from "@/lib/services/ai.service";
-import { success, validationError, handleServiceError } from "@/lib/api-utils";
+import { success, validationError, handleServiceError, forbidden } from "@/lib/api-utils";
 import { prisma } from "@/lib/db/prisma";
 import { assertTaskInstanceReadable, assertTaskReadable } from "@/lib/auth/resource-access";
 import { z } from "zod";
@@ -88,6 +88,11 @@ export async function POST(request: NextRequest) {
     const parsed = chatSchema.safeParse(body);
     if (!parsed.success) {
       return validationError("请求参数错误", parsed.error.flatten());
+    }
+    // 学生只在发布出来的任务里和客户对话，必须带发布编号：考核关提示、作答卡、回复凭证都按这次发布的
+    // 快照判断，只带任务编号或什么都不带就会绕开（例如在考核任务里照样拿到提示）
+    if (result.session.user.role === "student" && !parsed.data.taskInstanceId) {
+      return forbidden("请从任务入口进入对话");
     }
 
     // PR-SIM-3 D3: messageType=config_submission 时必须带 allocations

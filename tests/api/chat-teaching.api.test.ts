@@ -13,7 +13,7 @@ vi.mock("@/lib/services/ai.service", () => ({ chatReply: vi.fn(), chatReplyStrea
 vi.mock("@/lib/services/task-version", () => ({ loadInstanceGradingTask: vi.fn() }));
 vi.mock("@/lib/services/feature-flag.service", () => ({ isFeaturePaused: vi.fn() }));
 vi.mock("@/lib/services/usage.service", () => ({ recordUsage: vi.fn(async () => true) }));
-vi.mock("@/lib/db/prisma", () => ({ prisma: { taskInstance: { findUnique: vi.fn() }, simulationConfig: { findUnique: vi.fn() } } }));
+vi.mock("@/lib/db/prisma", () => ({ prisma: { taskInstance: { findUnique: vi.fn() }, simulationConfig: { findUnique: vi.fn() }, task: { findUnique: vi.fn() } } }));
 
 const { requireAuth } = await import("@/lib/auth/guards");
 const access = await import("@/lib/auth/resource-access");
@@ -84,6 +84,24 @@ describe("POST /api/ai/chat · 新教学模式", () => {
     vi.mocked(version.loadInstanceGradingTask).mockResolvedValue(frozen(null, plan) as never);
     vi.mocked(flags.isFeaturePaused).mockImplementation(async (key: string) => key === "teaching_mode");
     await POST(buildJsonRequest("/api/ai/chat", "POST", body(ask)));
+    expect(input().teaching).toBeUndefined();
+  });
+
+  it("学生必须带发布编号：只带任务编号或都不带会绕开考核关提示，直接拒绝", async () => {
+    vi.mocked(version.loadInstanceGradingTask).mockResolvedValue(frozen(null, plan) as never);
+    for (const over of [{ taskInstanceId: undefined }, { taskId: undefined, taskInstanceId: undefined }]) {
+      const res = await POST(buildJsonRequest("/api/ai/chat", "POST", body({ ...ask, ...over })));
+      expect(res.status).toBe(403);
+    }
+    expect(ai.chatReply).not.toHaveBeenCalled();
+  });
+
+  it("老师只带任务编号预览时照常对话", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1) as never);
+    vi.mocked(prisma.simulationConfig.findUnique).mockResolvedValue({ systemPrompt: null } as never);
+    vi.mocked(prisma.task.findUnique).mockResolvedValue({ creatorId: "teacher" } as never);
+    const res = await POST(buildJsonRequest("/api/ai/chat", "POST", body({ ...ask, taskInstanceId: undefined })));
+    expect(res.status).toBe(200);
     expect(input().teaching).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 /** 新教学模式的服务端把关：考核任务作答期间不开学习伙伴；和消费卡一起用时账本对不上就不能发布。 */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/lib/db/prisma", () => ({ prisma: { taskInstance: { findUnique: vi.fn(), findFirst: vi.fn() }, studyBuddyPost: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() } } }));
+vi.mock("@/lib/db/prisma", () => ({ prisma: { taskInstance: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() }, studyBuddyPost: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() } } }));
 vi.mock("@/lib/auth/resource-access", () => ({ assertTaskInstanceReadable: vi.fn(async () => {}), assertTaskReadable: vi.fn(async () => {}) }));
 vi.mock("@/lib/services/feature-flag.service", () => ({ isFeaturePaused: vi.fn(async () => false), isFeatureEnabled: vi.fn(async () => false) }));
 vi.mock("@/lib/services/ai.service", () => ({}));
@@ -37,6 +37,15 @@ describe("考核模式下的学习伙伴", () => {
     vi.mocked(isFeaturePaused).mockResolvedValue(true);
     vi.mocked(prisma.taskInstance.findUnique).mockResolvedValue({ taskId: "t", courseId: null, taskSnapshot: snapshot("assessment") } as never);
     await expect(createPost(post("i1"))).rejects.not.toThrow("ASSESSMENT_NO_HINTS");
+  });
+
+  it("只带任务编号：本班这个任务有一次是考核就不开，不能借练习那次发布绕开", async () => {
+    const byTask = { user: student, taskId: "t", title: "t", question: "q", mode: "socratic" as const, anonymous: false };
+    vi.mocked(prisma.taskInstance.findFirst).mockResolvedValue({ courseId: null, taskSnapshot: snapshot("practice") } as never);
+    vi.mocked(prisma.taskInstance.findMany).mockResolvedValue([{ taskSnapshot: snapshot("practice") }, { taskSnapshot: snapshot("assessment") }] as never);
+    await expect(createPost(byTask)).rejects.toThrow("ASSESSMENT_NO_HINTS");
+    vi.mocked(prisma.taskInstance.findMany).mockResolvedValue([{ taskSnapshot: snapshot("practice") }] as never);
+    await expect(createPost(byTask)).rejects.not.toThrow("ASSESSMENT_NO_HINTS");
   });
 });
 
