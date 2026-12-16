@@ -23,7 +23,9 @@
 
 分类范围与本地命令见 [按变更范围验证](validation-routing.md)。只有完整路径占用共享 staging 锁；文档失败会明确报告失败，不把整个必需检查留在等待状态。
 
-完整路径的部署架构（不走 ghcr.io）：合并提交与 PR head 的 tree 相同且 PR 的两项必需检查已通过时直接部署，否则 runner 补跑 quality → `git archive` 成 tarball → scp 到阿里云 → 服务器本地 `docker compose build + up`。规避国际带宽问题。镜像不含 commit SHA（`APP_GIT_SHA` 由 compose 在运行时注入），所以与 staging 内容相同的生产构建直接命中服务器上的构建缓存。
+完整路径的部署架构（不走 ghcr.io）：合并提交与 PR head 的 tree 相同、且 PR 最后一版上两项必需检查各自最近一次 GitHub Actions 结果都是成功时才部署（`.github/scripts/release_gate.py reuse`）→ `git archive` 成 tarball → scp 到阿里云 → 服务器本地 `docker compose build + up`。规避国际带宽问题。镜像不含 commit SHA（`APP_GIT_SHA` 由 compose 在运行时注入），所以与 staging 内容相同的生产构建直接命中服务器上的构建缓存。
+
+缺这份证据时（管理员合并、分支落后、直接推送、试用站被跳过或后来失败），正式站保持上一版，`held` job 失败并写明原因。补救有两条：下一个经过试用站的 PR 合并时会把这次改动一起上线；或由负责人在 Actions → Deploy → Run workflow 勾选 `confirm_unverified`，先跑与 `ci.yml#quality` 相同的检查（含 pilot，`test_deploy_workflow.py` 保证两边一致）再上线当前 main。Agent 不得在没有负责人明确同意时发起这个手动上线。部署前还会读正式站当前版本，正式站已是更新的提交时放弃这次切换，旧运行被重跑也不会盖掉新版。
 
 ## 干净版本发布与运行身份
 
