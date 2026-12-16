@@ -109,9 +109,23 @@ def catalog_blocks(text):
     return blocks
 
 
-def catalog_reasons(patch, catalog_text):
-    """(reasons, flagged). Entries may only be added inside a feature that has a flag (flagged=True
-    then); entries and flags are never removed."""
+def off_by_default(registry_text):
+    """Flag keys in the PR's registry that stay off until the admin opens them (no defaultRollout "all").
+    Unknown keys, or no registry text at all, count as not off."""
+    keys, current = set(), None
+    for line in (registry_text or "").splitlines():
+        match = re.search(r'\bkey:\s*"([\w-]+)"', line)
+        if match:
+            current = match.group(1)
+            keys.add(current)
+        elif current and re.search(r'defaultRollout:\s*"all"', line):
+            keys.discard(current)
+    return keys
+
+
+def catalog_reasons(patch, catalog_text, off_flags):
+    """(reasons, flagged). Entries may only be added inside a feature whose flag is off by default
+    (flagged=True then); entries and flags are never removed."""
     added, removed = changed_lines(patch)
     reasons, flagged = [], False
     if any(re.search(r"\bplace:|\bflag:", text) for _, text in removed):
@@ -121,17 +135,20 @@ def catalog_reasons(patch, catalog_text):
         if not re.search(r"\bplace:", text):
             continue
         block = next((b for b in blocks if b[0] <= line_no <= b[1]), None)
-        if block is None or not re.search(r"\bflag:", block[2]):
-            reasons.append("给没有开关的功能加了入口")
+        flag = re.search(r'\bflag:\s*"([\w-]+)"', block[2]) if block else None
+        if not flag or flag.group(1) not in off_flags:
+            reasons.append("给没有默认关闭开关的功能加了入口")
             break
         flagged = True
     return reasons, flagged
 
 
-def classify(title, labels, files, catalog_text=None):
+def classify(title, labels, files, catalog_text=None, registry_text=None):
     """{'tier': 1|2, 'category': str|None, 'reasons': [...], 'blocking': bool}.
 
-    files: the PR files API entries (filename, status, patch, previous_filename).
+    files: the PR files API entries (filename, status, patch, previous_filename); catalog_text and
+    registry_text: those two files at the PR head. A feature only counts as off by default when the
+    flag it uses is off by default in registry_text.
     blocking marks fewer or skipped tests: shown as a failure rather than a wait.
     """
     reasons, blocking = [], False
@@ -145,6 +162,7 @@ def classify(title, labels, files, catalog_text=None):
 
     tests_added = False
     flag_evidence = False
+    off_flags = off_by_default(registry_text)
     for entry in files:
         paths = [entry.get("filename", "")] + ([entry["previous_filename"]] if entry.get("previous_filename") else [])
         name = paths[0]
@@ -177,15 +195,17 @@ def classify(title, labels, files, catalog_text=None):
         if name == REGISTRY:
             if any(re.search(r'defaultRollout:\s*"all"', t) for _, t in added):
                 reasons.append("新功能默认对所有人打开")
-            if any(re.search(r'\bkey:\s*"', t) for _, t in added):
+            if any(m and m.group(1) in off_flags for m in (re.search(r'\bkey:\s*"([\w-]+)"', t) for _, t in added)):
                 flag_evidence = True
         if name == CATALOG:
-            found, flagged = catalog_reasons(patch, catalog_text)
+            found, flagged = catalog_reasons(patch, catalog_text, off_flags)
             reasons.extend(found)
-            if flagged or any(re.search(r"\bflag:", t) for _, t in added):
+            if flagged or any(m and m.group(1) in off_flags for m in (re.search(r'\bflag:\s*"([\w-]+)"', t) for _, t in added)):
                 flag_evidence = True
-        if any("isFeatureEnabled(" in t for _, t in added):
-            flag_evidence = True
+        for _, text in added:
+            for key in re.findall(r'isFeatureEnabled\(\s*["\']([\w-]+)["\']', text):
+                if key in off_flags:
+                    flag_evidence = True
 
     if kind == "fix" and not tests_added:
         reasons.append("问题修复没有带测试")
@@ -274,21 +294,18 @@ def gh_pages(path, limit=30):
     return items
 
 
-def net_patch_id(sha):
-    if run("git", "cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode != 0:
-        run("git", "fetch", "--quiet", "--no-tags", "origin", sha, check=False)
-    base = run("git", "merge-base", "origin/main", sha, check=False).stdout.strip()
+def caught_up_with_main(reviewed, head):
+    """True only when head's files are exactly the reviewed commit merged with the main commit head
+    contains (what update-branch or a clean rebase produces), so head carries no unreviewed edit."""
+    if run("git", "cat-file", "-e", f"{reviewed}^{{commit}}", check=False).returncode != 0:
+        run("git", "fetch", "--quiet", "--no-tags", "origin", reviewed, check=False)
+    base = run("git", "merge-base", "origin/main", head, check=False).stdout.strip()
     if not base:
-        return None
-    diff = run("git", "diff", "--binary", "--full-index", base, sha, check=False).stdout
-    ids = subprocess.run(["git", "patch-id", "--verbatim"], input=diff, capture_output=True, text=True).stdout.split()
-    return ids[0] if ids else None
-
-
-def same_net_change(reviewed, head):
-    """True when head only differs from the reviewed commit by catching up with main."""
-    left, right = net_patch_id(reviewed), net_patch_id(head)
-    return bool(left) and left == right
+        return False
+    merged = run("git", "merge-tree", "--write-tree", base, reviewed, check=False)
+    if merged.returncode != 0 or not merged.stdout.split():
+        return False
+    return merged.stdout.split()[0] == run("git", "rev-parse", f"{head}^{{tree}}", check=False).stdout.strip()
 
 
 def main():
@@ -307,15 +324,18 @@ def main():
     head = pr["head"]["sha"]
     labels = [label["name"] for label in pr.get("labels", [])]
     files = gh_pages(f"repos/{repo}/pulls/{number}/files")
-    catalog_text = None
-    if any(f.get("filename") == CATALOG and f.get("status") != "removed" for f in files):
-        content = gh_json(f"repos/{repo}/contents/{CATALOG}?ref={head}").get("content", "")
-        catalog_text = base64.b64decode(content).decode("utf-8", "replace")
-    result = classify(pr.get("title", ""), labels, files, catalog_text)
+    texts = {}
+    for path in (CATALOG, REGISTRY):
+        try:
+            content = gh_json(f"repos/{repo}/contents/{path}?ref={head}").get("content", "")
+            texts[path] = base64.b64decode(content).decode("utf-8", "replace")
+        except subprocess.CalledProcessError:
+            texts[path] = None
+    result = classify(pr.get("title", ""), labels, files, texts[CATALOG], texts[REGISTRY])
 
     run("git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:refs/remotes/pr/{number}", check=False)
     comments = gh_pages(f"repos/{repo}/issues/{number}/comments")
-    covered, why_not = review_status(codex_state(comments), head, same_net_change)
+    covered, why_not = review_status(codex_state(comments), head, caught_up_with_main)
     state, description = verdict(result, labels, pr.get("body"), covered, why_not)
     if pr.get("draft") and state == "success":
         description = "草稿：" + description

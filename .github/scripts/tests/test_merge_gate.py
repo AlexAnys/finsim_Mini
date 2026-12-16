@@ -20,8 +20,17 @@ def code(name, *added, removed=(), status='modified'):
     return {'filename': name, 'status': status, 'patch': '\n'.join(lines)}
 
 
-def tier(title, files, labels=(), catalog=None):
-    return gate.classify(title, list(labels), files, catalog)
+REGISTRY = '\n'.join([
+    'const DEFINITIONS = [',
+    '  {', '    key: "student_card",', '    defaultRollout: "all",', '    name: "作答卡",', '  },',
+    '  {', '    key: "board",', '    name: "案例板",', '  },',
+    '  {', '    key: "case_board",', '    name: "新案例板",', '  },',
+    '] as const;',
+])
+
+
+def tier(title, files, labels=(), catalog=None, registry=REGISTRY):
+    return gate.classify(title, list(labels), files, catalog, registry)
 
 
 class TitleTests(unittest.TestCase):
@@ -109,8 +118,13 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(tier('feat(board): 案例板', [off, code('components/board.tsx', 'x')])['tier'], 1)
         on = code('lib/features/registry.ts', '    key: "case_board",', '    defaultRollout: "all",')
         self.assertIn('新功能默认对所有人打开', tier('feat: x', [on])['reasons'])
-        gated = code('app/teacher/page.tsx', 'if (await isFeatureEnabled("student_card", id)) {')
+        gated = code('app/teacher/page.tsx', 'if (await isFeatureEnabled("board", id)) {')
         self.assertEqual(tier('feat: x', [gated])['tier'], 1)
+        # student_card is already open to everyone, so code behind it is not off by default.
+        default_on = code('app/teacher/page.tsx', 'if (await isFeatureEnabled("student_card", id)) {')
+        self.assertEqual(tier('feat: x', [default_on])['tier'], 2)
+        self.assertEqual(tier('feat: x', [gated], registry=None)['tier'], 2)
+        self.assertEqual(gate.off_by_default(REGISTRY), {'board', 'case_board'})
         self.assertIn('新功能看不出默认关闭（没有新开关，也没有按开关判断）',
                       tier('feat: x', [code('components/board.tsx', 'x')])['reasons'])
 
@@ -131,7 +145,8 @@ class ClassifyTests(unittest.TestCase):
         plain = {'filename': 'lib/features/catalog.ts', 'status': 'modified',
                  'patch': '@@ -2,1 +2,2 @@\n   { key: "plain", name: "a", area: "teacher", tier: "standard", roles: T,\n'
                           '+    entries: [{ place: "sidebar", label: "a", order: 10 }] },'}
-        self.assertIn('给没有开关的功能加了入口', tier('refactor: x', [plain], catalog=self.CATALOG)['reasons'])
+        self.assertIn('给没有默认关闭开关的功能加了入口', tier('refactor: x', [plain], catalog=self.CATALOG)['reasons'])
+        self.assertEqual(tier('feat: x', [flagged], catalog=self.CATALOG.replace('flag: "board"', 'flag: "student_card"'))['tier'], 2)
         dropped = code('lib/features/catalog.ts', 'x', removed=['    entries: [{ place: "sidebar", label: "a", order: 10 }] },'])
         self.assertIn('拿掉或改了功能入口、开关', tier('refactor: x', [dropped], catalog=self.CATALOG)['reasons'])
 
@@ -204,10 +219,10 @@ class VerdictTests(unittest.TestCase):
         self.assertFalse(gate.keep_auto_merge('failure', 2, False, True))
 
 
-class SameChangeTests(unittest.TestCase):
-    """Catching up with main keeps a review; main editing next to the PR's lines asks for a new one."""
+class CaughtUpTests(unittest.TestCase):
+    """A review still covers head only when head is exactly the reviewed commit merged with main."""
 
-    def test_patch_identity_across_update_branch(self):
+    def test_tree_identity_across_update_branch(self):
         old = os.getcwd()
         with tempfile.TemporaryDirectory() as tmp:
             os.chdir(tmp)
@@ -215,17 +230,27 @@ class SameChangeTests(unittest.TestCase):
                 git = lambda *a: subprocess.run(['git', *a], check=True, capture_output=True, text=True).stdout.strip()
                 git('init', '-q', '-b', 'main')
                 git('config', 'user.email', 't@t'); git('config', 'user.name', 't')
-                Path('f.txt').write_text(''.join(f'{i}\n' for i in range(1, 31)))
-                git('add', 'f.txt'); git('commit', '-qm', 'base')
+                block = ['def handler():', '    ready = check()', '    note()', '    flag = False', '    log(flag)', '    save()', '    return flag']
+                body = ['# first'] + block + [f'# line {i}' for i in range(10)] + block + [f'# tail {i}' for i in range(20)]
+                Path('f.py').write_text('\n'.join(body) + '\n')
+                git('add', 'f.py'); git('commit', '-qm', 'base')
+                lines = lambda: Path('f.py').read_text().split('\n')
+                def set_flag(index, value):
+                    content = lines(); content[index] = f'    flag = {value}'; Path('f.py').write_text('\n'.join(content))
+                first, second = 4, 4 + len(block) + 10
+                edit = lambda old_text, new_text: Path('f.py').write_text(Path('f.py').read_text().replace(old_text, new_text, 1))
                 git('switch', '-qc', 'pr')
-                edit = lambda old_line, new_line: Path('f.txt').write_text(Path('f.txt').read_text().replace(f'\n{old_line}\n', f'\n{new_line}\n'))
-                edit(15, '15 pr'); git('commit', '-qam', 'pr'); reviewed = git('rev-parse', 'HEAD')
-                git('switch', '-q', 'main'); edit(2, '2 main'); git('commit', '-qam', 'far')
-                git('switch', '-q', 'pr'); git('merge', '-q', '--no-edit', 'main'); caught_up = git('rev-parse', 'HEAD')
+                set_flag(first, True); git('commit', '-qam', 'pr')
+                reviewed = git('rev-parse', 'HEAD')
+                git('switch', '-q', 'main'); edit('# tail 15', '# tail 15 main'); git('commit', '-qam', 'main moves')
+                git('switch', '-q', 'pr'); git('merge', '-q', '--no-edit', 'main')
                 git('update-ref', 'refs/remotes/origin/main', 'main')
-                self.assertTrue(gate.same_net_change(reviewed, caught_up))
-                git('switch', '-q', 'pr'); edit(20, '20 more'); git('commit', '-qam', 'more')
-                self.assertFalse(gate.same_net_change(reviewed, git('rev-parse', 'HEAD')))
+                self.assertTrue(gate.caught_up_with_main(reviewed, git('rev-parse', 'HEAD')))
+                # The same edit moved to the second copy: identical patch text and context, different behaviour.
+                set_flag(first, False); set_flag(second, True); git('commit', '-qam', 'moved')
+                self.assertFalse(gate.caught_up_with_main(reviewed, git('rev-parse', 'HEAD')))
+                git('reset', '-q', '--hard', 'HEAD~1'); edit('# line 3', '# line 3 extra'); git('commit', '-qam', 'extra')
+                self.assertFalse(gate.caught_up_with_main(reviewed, git('rev-parse', 'HEAD')))
             finally:
                 os.chdir(old)
 
