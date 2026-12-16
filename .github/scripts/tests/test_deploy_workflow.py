@@ -37,7 +37,8 @@ class DeployWorkflowTests(unittest.TestCase):
     def test_push_deploys_only_with_staging_evidence(self):
         deploy = condition(job("deploy.yml", "deploy"))
         self.assertIn("needs.changes.outputs.verified == 'true'", deploy)
-        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.confirm_unverified && needs.quality.result == 'success'", deploy)
+        # A dispatch may target any branch; only main may reach production that way.
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_unverified && needs.quality.result == 'success'", deploy)
         self.assertNotIn("skipped", deploy)
         self.assertIn("github.event_name == 'workflow_dispatch'", condition(job("deploy.yml", "quality")))
 

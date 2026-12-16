@@ -8,6 +8,7 @@ on:
   # production keeps the previous version and this run fails so the owner sees it. Only the owner may then start
   # this by hand (Actions → Deploy → Run workflow): it re-runs the PR quality checks and deploys main once
   # confirm_unverified is ticked. Agents must not start it without the owner's explicit approval.
+  # Only main can be deployed by hand; a run started on another branch stops after the quality checks.
   workflow_dispatch:
     inputs:
       confirm_unverified:
@@ -112,7 +113,7 @@ jobs:
 
   deploy:
     needs: [changes, quality]
-    if: ${{ always() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && (needs.changes.outputs.verified == 'true' || (github.event_name == 'workflow_dispatch' && inputs.confirm_unverified && needs.quality.result == 'success')) }}
+    if: ${{ always() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && (needs.changes.outputs.verified == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_unverified && needs.quality.result == 'success')) }}
     concurrency:
       group: deploy-main
       cancel-in-progress: false
