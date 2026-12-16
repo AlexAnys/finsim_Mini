@@ -8,7 +8,7 @@
 
 ## CI/CD Pipeline（GitHub Actions）
 
-四个 workflow，位于 `.github/workflows/`：
+六个 workflow，位于 `.github/workflows/`：
 
 | Workflow | 触发条件 | 作用 |
 |----------|---------|------|
@@ -16,6 +16,10 @@
 | `deploy-staging.yml` | PR 开/同步/重开/转 ready_for_review | 纯文档报告轻量检查成功；其余部署 staging、迁移、健康检查与 Playwright smoke |
 | `deploy.yml` | push 到 main（PR merge 触发） | 纯文档只检查文档；只改测试/CI/Agent 工具也不部署；其余 tarball→scp→build→docker compose up→prod SHA + schema-ready smoke |
 | `cleanup-staging.yml` | PR closed | 纯文档不连接服务器；其余仅在 staging 属于这个 PR 时 down |
+| `usage-report.yml` | 合并到 main（定时从未触发） | 在服务器上生成功能使用汇总，加密后才输出 |
+| `server-diagnose.yml` | 手动 | 只读诊断：明文只有状态字段，日志和响应头加密后输出 |
+
+仓库、Actions 日志和 artifact 都是公开的。会打出日志、展开后的配置或查询结果的命令，只能放在 `# >>> encrypted` / `# <<< encrypted` 之间，并紧接着用 `openssl cms -encrypt` 加密；staging 失败的截图、视频和 trace 用 `.github/certs/ops-evidence.crt` 加密后才上传。`.github/scripts/tests/test_public_outputs.py` 检查这些规则。解密私钥不在仓库里。
 
 分类范围与本地命令见 [按变更范围验证](validation-routing.md)。只有完整路径占用共享 staging 锁；文档失败会明确报告失败，不把整个必需检查留在等待状态。
 
