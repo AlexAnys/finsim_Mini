@@ -348,8 +348,13 @@ export async function getStudentDashboard(studentId: string, classId: string) {
       .map((s) => s.taskInstanceId)
       .filter((id): id is string => typeof id === "string" && id.length > 0),
   );
+  const memberships = taskInstances.some((ti) => ti.groupIds?.length)
+    ? await prisma.studentGroupMember.findMany({ where: { studentId }, select: { groupId: true } })
+    : [];
+  const myGroups = new Set(memberships.map((m) => m.groupId));
   const visibleTaskInstances = taskInstances.filter((ti) =>
-    ti.status === "published" || (ti.status === "closed" && mySubInstanceIds.has(ti.id)),
+    mySubInstanceIds.has(ti.id) ||
+    (ti.status === "published" && (!ti.groupIds?.length || ti.groupIds.some((id) => myGroups.has(id)))),
   );
 
   // 为每个任务实例计算学生状态
