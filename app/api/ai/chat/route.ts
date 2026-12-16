@@ -162,12 +162,14 @@ export async function POST(request: NextRequest) {
       systemPrompt: frozenConfig?.systemPrompt ?? trustedSystemPrompt,
       ...(frozenConfig && { scenario: frozenConfig.scenario, openingLine: frozenConfig.openingLine, objectives: frozenTask!.scoringCriteria.map(c => c.name) }),
     };
-    // 学生在任务里对话：给这条客户回复签凭证，绑定之前的整段对话（未截断）
+    // 学生在任务里对话：给这条客户回复签凭证，绑定之前的整段对话（未截断）；
+    // 对作答卡的回应另签一种凭证，交卷时服务器据此认出，不算客户原话证据
     const { user } = result.session;
     const taskInstanceId = parsed.data.taskInstanceId;
+    const replyKind = parsed.data.messageType === "card_submission" ? "card" : "reply";
     const sign = (reply: string) =>
       user.role === "student" && taskInstanceId
-        ? signReply({ taskInstanceId, studentId: user.id }, parsed.data.transcript, reply)
+        ? signReply({ taskInstanceId, studentId: user.id }, parsed.data.transcript, reply, undefined, replyKind)
         : undefined;
     const callerOptions = {
       settingsUserId,

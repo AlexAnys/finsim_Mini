@@ -35,7 +35,7 @@ describe("模拟对话凭证核对", () => {
   const real = converse([["我每月结余 3000 元", "那您更看重稳健还是收益？"], ["稳健一些", "明白，我们先看风险承受能力。"]]);
 
   it("服务器真实生成的对话核对通过（开场白不需要凭证）", () => {
-    expect(checkTranscript(binding, real, OPENING, SECRET)).toEqual({ ok: true });
+    expect(checkTranscript(binding, real, OPENING, SECRET)).toEqual({ ok: true, cardReplies: [] });
   });
 
   it("改了客户的话、改了前面学生的话、凭空加客户回复都对不上", () => {
@@ -63,7 +63,21 @@ describe("模拟对话凭证核对", () => {
   });
 
   it("没有配置密钥（本地开发）时不核对", () => {
-    expect(checkTranscript(binding, [{ role: "ai", text: "随便" }], OPENING, "")).toEqual({ ok: true });
+    expect(checkTranscript(binding, [{ role: "ai", text: "随便" }], OPENING, "")).toEqual({ ok: true, cardReplies: [] });
+  });
+
+  it("客户对作答卡的回应用另一种凭证：交卷时服务器认出位置，两种凭证不能互换", () => {
+    const transcript = converse([["我每月结余 3000 元", "那您更看重稳健还是收益？"]]);
+    const cardReply = "你的方案我看了，奶茶减半我能做到。";
+    transcript.push({ role: "ai", text: cardReply, receipt: signReply(binding, transcript, cardReply, SECRET, "card") });
+    transcript.push({ role: "student", text: "好的" });
+    transcript.push({ role: "ai", text: "那就这么定。", receipt: signReply(binding, transcript, "那就这么定。", SECRET) });
+    expect(checkTranscript(binding, transcript, OPENING, SECRET)).toEqual({ ok: true, cardReplies: [3] });
+    // 普通回复的凭证不会被当成对卡片的回应，反过来也一样：拿错的凭证就对不上
+    const swapped = transcript.map((t, i) => (i === 3 ? { ...t, receipt: signReply(binding, transcript.slice(0, 3), cardReply, SECRET) } : t));
+    expect(checkTranscript(binding, swapped, OPENING, SECRET)).toEqual({ ok: true, cardReplies: [] });
+    const forgedCard = transcript.map((t, i) => (i === 2 ? { ...t, receipt: signReply(binding, transcript.slice(0, 2), t.text, SECRET, "card") } : t));
+    expect(checkTranscript(binding, forgedCard, OPENING, SECRET).cardReplies).toEqual([2, 3]);
   });
 
   it("服务器签名前和浏览器保存前用同一个文字处理", () => {

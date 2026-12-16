@@ -74,10 +74,17 @@ test("a minimum-item card can be sent and handed in only with enough real change
   await expect(send).toBeEnabled();
   await send.click();
   await expect(student.getByText("客户已确认", { exact: true })).toBeVisible();
-  // 第一项抄客户对卡片本身的回应：这不算访谈里的原话
+  // 第一项抄客户对卡片本身的回应：这不算访谈里的原话。
+  // 交卷时把卡片的发送记录删掉也没用：服务器按凭证认出哪条是对卡片的回应
   await student.getByLabel("第 01 项的客户原话").fill("奶茶夜宵每周留两次我能做到");
+  await student.route("**/api/submissions", async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body.studentCard.sends.length).toBe(1);
+    await route.continue({ postData: JSON.stringify({ ...body, studentCard: { ...body.studentCard, sends: [] } }) });
+  });
   await student.getByRole("button", { name: "结束对话", exact: true }).click();
   const row = await gradeRow(pilot, instance.id);
+  expect(row.reviewReason).toBeNull();
   const stored = await db.simulationSubmission.findUniqueOrThrow({ where: { submissionId: row.id } });
   const card = parseStoredSpendingCard(stored.studentCard);
   expect(card?.check?.items.map((x) => x.quote.status)).toEqual(["not_found", "found"]);

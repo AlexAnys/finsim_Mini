@@ -201,7 +201,7 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
     } });
     created = true;
     if (input.taskType === "simulation") {
-      const studentCard = buildStudentCardRecord(task.simulationConfig?.studentCard, input.studentCard, input.transcript);
+      const studentCard = buildStudentCardRecord(task.simulationConfig?.studentCard, input.studentCard, input.transcript, transcriptCheck?.cardReplies ?? []);
       cardSaved = studentCard !== undefined;
       await tx.simulationSubmission.create({ data: { submissionId: submission.id, transcript: input.transcript, assets: input.assets ?? undefined, studentCard } });
     } else if (input.taskType === "quiz") {
@@ -229,10 +229,16 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
  * 学生交的作答卡：只在任务（按发布时快照）启用了卡片时保存；
  * 计算和原话核对在这里按服务端拿到的对话重算，不信前端。
  */
-function buildStudentCardRecord(rawConfig: unknown, answer: Extract<CreateSubmissionInput, { taskType: "simulation" }>["studentCard"], transcript: Array<{ id: string; role: string; text: string }>) {
+function buildStudentCardRecord(
+  rawConfig: unknown,
+  answer: Extract<CreateSubmissionInput, { taskType: "simulation" }>["studentCard"],
+  transcript: Array<{ id: string; role: string; text: string }>,
+  /** 凭证认出的客户对卡片的回应（不靠学生交上来的发送记录） */
+  cardReplies: readonly number[],
+) {
   const config = parseSpendingCardConfig(rawConfig);
   if (!config || !answer) return undefined;
-  const check = checkSpendingCard(config, answer, transcript);
+  const check = checkSpendingCard(config, answer, transcript, cardReplies);
   return { template: config.template, version: config.version, config, answer, check, checkedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue;
 }
 

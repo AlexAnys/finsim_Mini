@@ -221,6 +221,15 @@ describe("消费优化卡 · 原话核对", () => {
     expect(check.items[1].quote.messageIndex).toBe(5);
   });
 
+  it("学生把发送记录删掉也没用：凭证认出的对卡片的回应照样不算原话证据", () => {
+    const a = answer();
+    a.sends = [];
+    expect(checkSpendingCard(config, a, transcript).items[0].quote.status).not.toBe("not_found");
+    const check = checkSpendingCard(config, a, transcript, [2]);
+    expect(check.items[0].quote.status).toBe("not_found");
+    expect(check.items[1].quote.messageIndex).toBe(5);
+  });
+
   it("只有一个字的引用要整句相同才算找到", () => {
     expect(checkQuote({ quote: "好" }, [{ role: "ai", text: "好的，我想想" }]).status).toBe("not_found");
     expect(checkQuote({ quote: "好" }, [{ role: "ai", text: "好。" }]).status).toBe("found");

@@ -261,10 +261,15 @@ export function normalizeQuote(s: string): string {
   return String(s ?? "").replace(/[\s"'“”‘’「」『』《》,，。.!！?？、;；:：…—\-~～()（）]/g, "");
 }
 
-/** 保留句子编号，但客户对卡片本身的回应不算对话里的原话证据（否则学生发卡后就能引用客户对卡片的话）。 */
-export function interviewTurns<T extends TranscriptLike>(messages: T[], sends: SpendingCardAnswer["sends"]) {
+/**
+ * 保留句子编号，但客户对卡片本身的回应不算对话里的原话证据（否则学生发卡后就能引用客户对卡片的话）。
+ * 哪些是对卡片的回应：交卷时由系统凭证认出（cardReplies，对话里的位置），再加上卡片自己记的发送记录；
+ * 学生改发送记录只能多排除、不能少排除。
+ */
+export function interviewTurns<T extends TranscriptLike>(messages: T[], sends: SpendingCardAnswer["sends"], cardReplies: readonly number[] = []) {
   const responses = new Set(sends.flatMap((s) => (s.messageId ? [s.messageId] : [])));
-  return messages.map((m) => (m.id && responses.has(m.id) ? { ...m, role: "event" } : m));
+  const verified = new Set(cardReplies);
+  return messages.map((m, i) => ((m.id && responses.has(m.id)) || verified.has(i) ? { ...m, role: "event" } : m));
 }
 
 export function checkQuote(item: Pick<SpendingCardItemAnswer, "quote" | "quoteMessageId">, transcript: TranscriptLike[]): QuoteMark {
@@ -294,9 +299,10 @@ export function checkSpendingCard(
   config: SpendingCardConfig,
   answer: SpendingCardAnswer,
   transcript: TranscriptLike[],
+  cardReplies: readonly number[] = [],
 ): SpendingCardCheck {
   const exp = expectedSpending(config, answer);
-  const interview = interviewTurns(transcript, answer.sends);
+  const interview = interviewTurns(transcript, answer.sends, cardReplies);
   const items = answer.items.map((it, i) => ({
     ...(exp.skipped[i] && { skipped: exp.skipped[i] }),
     saved: markNumber(it.saved, exp.savedEach[i]),
