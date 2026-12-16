@@ -1,0 +1,180 @@
+"""Run scripts/ops/deploy-release.sh against fake docker/flock/timeout and fake helper scripts.
+
+The release script is what actually touches production: locks, build limit, waiting for a quiet
+moment, backup before migration, checking the new image before switching, and restoring the old
+release when the first minutes go wrong. These tests pin that order and those refusals.
+"""
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / 'scripts/ops/deploy-release.sh'
+SHA = 'a' * 40
+OLD_SHA = 'b' * 40
+
+FAKE_DOCKER = r'''#!/bin/bash
+echo "docker $*" >> "$CALLS"
+case "$*" in
+  *" exec -T "*psql*)
+    if [ -s "$ACTIVITY" ]; then head -n1 "$ACTIVITY"; sed -i 1d "$ACTIVITY"; else echo 0; fi ;;
+  *" run --rm "*"migrate deploy"*) [ "$FAIL" = migrate ] && exit 1 ;;
+  *" run -d "*) echo candidate-id ;;
+esac
+exit 0
+'''
+FAKE_TIMEOUT = r'''#!/bin/bash
+echo "timeout $*" >> "$CALLS"
+while [[ "$1" == -* ]]; do shift; done
+shift  # the limit
+[ "$FAIL" = build-timeout ] && [[ "$*" == *" build "* ]] && exit 124
+exec "$@"
+'''
+HELPERS = {
+    'prepare-release.py': r'''import os, sys
+root, sha = sys.argv[1], sys.argv[3]
+release = os.path.join(root, 'releases', sha)
+os.makedirs(os.path.join(release, 'lib/ai'), exist_ok=True)
+for name in ('docker-compose.yml', 'docker-compose.staging.yml'):
+    open(os.path.join(release, name), 'w').write('services: {}\n')
+open(os.path.join(release, 'lib/ai/text-model-policy.json'), 'w').write('{}')
+open(os.environ['CALLS'], 'a').write('prepare-release\n')
+print(release)
+''',
+    'sync-env.py': r'''import shutil, sys, os
+shutil.copy(sys.argv[1], sys.argv[2])
+open(sys.argv[2], 'a').write('APP_GIT_SHA=%s\n' % sys.argv[4])
+open(os.environ['CALLS'], 'a').write('sync-env\n')
+''',
+    'backup.sh': 'echo backup >> "$CALLS"; [ "$FAIL" = backup ] && exit 1; echo /backups/x\n',
+    'live-check.py': r'''import os, sys
+open(os.environ['CALLS'], 'a').write('live-check %s\n' % sys.argv[1])
+sys.exit(1 if os.environ.get('FAIL') == sys.argv[1] else 0)
+''',
+    'verify-ready.py': "import os; open(os.environ['CALLS'], 'a').write('verify-ready\\n')\n",
+    'update-health-guard.py': "import os; open(os.environ['CALLS'], 'a').write('health-guard\\n')\n",
+    'install-schedule.sh': 'echo install-schedule >> "$CALLS"\n',
+    'docker-cleanup.sh': 'echo docker-cleanup >> "$CALLS"\n',
+}
+
+
+def executable(path, body):
+    path.write_text(body)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+class DeployReleaseTests(unittest.TestCase):
+    def deploy(self, environment='production', sha=SHA, fail='', activity=()):
+        temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, temp)
+        ops, binary, root = temp / 'ops', temp / 'bin', temp / 'srv'
+        for directory in (ops, binary, root, temp / 'cron.d', temp / 'lock'):
+            directory.mkdir()
+        # Only the two host paths change; everything else is the script as it runs on the server.
+        script = SCRIPT.read_text().replace('/etc/cron.d', str(temp / 'cron.d')).replace('/run/lock', str(temp / 'lock'))
+        executable(ops / 'deploy-release.sh', script)
+        for name, body in HELPERS.items():
+            executable(ops / name, body)
+        executable(binary / 'docker', FAKE_DOCKER)
+        executable(binary / 'timeout', FAKE_TIMEOUT)
+        executable(binary / 'flock', '#!/bin/bash\nexit 0\n')
+        executable(binary / 'sleep', '#!/bin/bash\necho "sleep $*" >> "$CALLS"\n')
+        compose = 'docker-compose.yml' if environment == 'production' else 'docker-compose.staging.yml'
+        old = root / 'releases' / OLD_SHA
+        old.mkdir(parents=True)
+        (old / compose).write_text('services: {old: {}}\n')
+        (root / 'current').symlink_to(old)
+        (root / compose).symlink_to(Path('current') / compose)
+        (root / '.env').write_text('OLD=1\n')
+        (temp / 'activity').write_text(''.join(f'{line}\n' for line in activity))
+        env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', CALLS=str(temp / 'calls'),
+                   ACTIVITY=str(temp / 'activity'), FAIL=fail)
+        (temp / 'calls').write_text('')
+        result = subprocess.run(['bash', str(ops / 'deploy-release.sh'), str(root), environment, str(temp / 'src.tgz'), sha],
+                                capture_output=True, text=True, env=env, timeout=60)
+        calls = (temp / 'calls').read_text().splitlines()
+        return result, calls, root, old
+
+    @staticmethod
+    def index(calls, needle):
+        return next((i for i, call in enumerate(calls) if needle in call), None)
+
+    def test_rejects_short_sha_before_touching_anything(self):
+        result, calls, root, _ = self.deploy(sha='abc123')
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(calls, [])
+
+    def test_production_order_backup_migrate_check_switch_watch(self):
+        result, calls, root, _ = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        order = ['compose', ' build ', 'pg_isready', 'psql', 'backup', 'migrate deploy', 'live-check candidate',
+                 'verify-ready', 'live-check watch', 'health-guard', 'install-schedule', 'docker-cleanup']
+        positions = [self.index(calls, step) for step in order]
+        self.assertNotIn(None, positions, dict(zip(order, positions)))
+        self.assertEqual(positions, sorted(positions), dict(zip(order, positions)))
+        self.assertEqual((root / 'last-deployed-sha').read_text().strip(), SHA)
+        self.assertEqual(os.readlink(root / 'current'), str(root / 'releases' / SHA))
+        self.assertIn(f'APP_GIT_SHA={SHA}', (root / '.env').read_text())
+
+    def test_build_past_limit_stops_before_backup_and_migration(self):
+        result, calls, root, old = self.deploy(fail='build-timeout')
+        self.assertEqual(result.returncode, 124)
+        self.assertIn('ran past 2400s', result.stderr)
+        for step in ('backup', 'migrate deploy', 'live-check'):
+            self.assertIsNone(self.index(calls, step), step)
+        self.assertFalse((root / 'last-deployed-sha').exists())
+        self.assertEqual(os.readlink(root / 'current'), str(old))
+
+    def test_failed_backup_never_migrates(self):
+        result, calls, root, old = self.deploy(fail='backup')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIsNone(self.index(calls, 'migrate deploy'))
+        self.assertEqual(os.readlink(root / 'current'), str(old))
+
+    def test_unhealthy_candidate_is_never_switched_in(self):
+        result, calls, root, old = self.deploy(fail='candidate')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIsNone(self.index(calls, 'verify-ready'))
+        self.assertEqual(os.readlink(root / 'current'), str(old))
+        self.assertEqual((root / '.env').read_text(), 'OLD=1\n')
+        self.assertFalse((root / 'last-deployed-sha').exists())
+        self.assertIn('migrations are never automatically reversed', result.stderr)
+
+    def test_failed_watch_restores_previous_release(self):
+        result, calls, root, old = self.deploy(fail='watch')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(os.readlink(root / 'current'), str(old))
+        self.assertEqual((root / '.env').read_text(), 'OLD=1\n')
+        self.assertIn('old', (root / 'docker-compose.yml').read_text())
+        self.assertFalse((root / 'last-deployed-sha').exists())
+        restart = [c for c in calls if ' up -d app' in c]
+        self.assertTrue(restart and f'--env-file {root}/.env' in restart[-1], restart)
+
+    def test_production_waits_for_a_quiet_moment(self):
+        result, calls, _, _ = self.deploy(activity=['3', '1', '0'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([c for c in calls if c.startswith('sleep 60')], ['sleep 60', 'sleep 60'])
+        self.assertLess(self.index(calls, 'sleep 60'), self.index(calls, 'backup'))
+
+    def test_unreadable_activity_switches_without_waiting(self):
+        # Current behaviour, pinned so a change to it is deliberate: an unreadable count does not block.
+        result, calls, _, _ = self.deploy(activity=['ERROR'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('activity check unavailable', result.stderr)
+        self.assertFalse([c for c in calls if c.startswith('sleep 60')])
+
+    def test_staging_stops_its_app_for_the_build_and_skips_the_quiet_wait(self):
+        result, calls, _, _ = self.deploy(environment='staging', activity=['5'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(self.index(calls, 'stop staging-app'), self.index(calls, ' build '))
+        self.assertIsNone(self.index(calls, 'psql'))
+        self.assertIsNone(self.index(calls, 'health-guard'))
+
+
+if __name__ == '__main__':
+    unittest.main()
