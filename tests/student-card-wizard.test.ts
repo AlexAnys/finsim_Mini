@@ -50,6 +50,16 @@ describe("出题向导 · 卡片设置转成任务配置", () => {
     expect(config?.items).toEqual([{ category: "打车" }, { original: 300 }]);
   });
 
+  it("项数范围可选，保留在草稿与冻结配置，和预填分开校验", () => {
+    const form = { ...filled, minItems: "2", maxItems: "3" };
+    expect(restoreStudentCardForm(form)).toEqual(form);
+    expect(toSpendingCardConfig(form).config).toMatchObject({ minItems: 2, maxItems: 3 });
+    expect(toSpendingCardConfig({ ...form, minItems: "4" }).error).toContain("最少");
+    expect(toSpendingCardConfig({ ...filled, maxItems: "1" }).error).toContain("预填");
+    expect(toSpendingCardConfig({ ...form, maxItems: "9" }).config).toBeNull();
+    expect(toSpendingCardConfig(filled).config).not.toHaveProperty("minItems");
+  });
+
   it("没填月收入：给老师看得懂的提示", () => {
     expect(toSpendingCardConfig({ ...filled, monthlyIncome: "" }).error).toBe("请填写客户的月收入");
   });

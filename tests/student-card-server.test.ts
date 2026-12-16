@@ -21,7 +21,7 @@ vi.mock("@/lib/services/async-job.service", () => ({ scheduleAsyncJob: vi.fn() }
 vi.mock("@/lib/services/insight-invalidation", () => ({ invalidateSubmissionInsights: vi.fn(async () => {}) }));
 vi.mock("@/lib/auth/resource-access", () => ({ assertSubmissionReadable: vi.fn(async () => {}) }));
 vi.mock("@/lib/services/usage.service", () => ({ recordUsage: vi.fn(async () => true) }));
-vi.mock("@/lib/services/feature-flag.service", () => ({ isFeatureEnabled: vi.fn() }));
+vi.mock("@/lib/services/feature-flag.service", () => ({ isFeatureEnabled: vi.fn(), isFeaturePaused: vi.fn(async () => false) }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn() }));
 
 import { Prisma } from "@prisma/client";
@@ -29,7 +29,7 @@ import { prisma } from "@/lib/db/prisma";
 import { createSubmission, stripSubmissionForStudent } from "@/lib/services/submission.service";
 import { createTaskInTransaction } from "@/lib/services/task.service";
 import { recordUsage } from "@/lib/services/usage.service";
-import { isFeatureEnabled } from "@/lib/services/feature-flag.service";
+import { isFeatureEnabled, isFeaturePaused } from "@/lib/services/feature-flag.service";
 import { emptySpendingAnswer, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 const fn = (value: unknown) => value as ReturnType<typeof vi.fn>;
@@ -77,6 +77,29 @@ beforeEach(() => {
 });
 
 describe("交作业时的作答卡", () => {
+  it("卡片暂停使用时，设了最少项数也能交对话，并保存未写完的卡片", async () => {
+    const limits = { ...cardConfig, minItems: 2 };
+    fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith(limits));
+    fn(isFeaturePaused).mockResolvedValueOnce(true);
+    const draft = emptySpendingAnswer(limits);
+    await createSubmission("student", input(draft));
+    expect(prisma.simulationSubmission.create).toHaveBeenCalledTimes(1);
+    expect(fn(prisma.simulationSubmission.create).mock.calls[0][0].data.studentCard.answer).toEqual(draft);
+  });
+
+  it("老师规定了项数：漏交、类别重复、没调整的行、超出上限都交不了", async () => {
+    fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith({ ...cardConfig, minItems: 2, maxItems: 2 }));
+    const a = filledAnswer();
+    const items = a.items;
+    for (const bad of [undefined, [], items.slice(0, 1), [items[0], { ...items[0], category: "服饰 鞋包" }],
+      [items[0], { ...items[1], adjusted: items[1].original }], [...items, items[0]]]) {
+      await expect(createSubmission("student", input(bad && { ...a, items: bad }))).rejects.toThrow("CARD_ITEMS_INVALID");
+    }
+    expect(prisma.submission.create).not.toHaveBeenCalled();
+    await createSubmission("student", input(a));
+    expect(prisma.simulationSubmission.create).toHaveBeenCalledTimes(1);
+  });
+
   it("任务有卡片：存设置、填写内容和服务端重算的核对结果，并记一次使用", async () => {
     fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith(cardConfig));
     await createSubmission("student", input(filledAnswer()));

@@ -12,7 +12,8 @@ import type { CreateSubmissionInput } from "@/lib/validators/submission.schema";
 import { assertSubmissionReadable } from "@/lib/auth/resource-access";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { clampPage, clampTake } from "@/lib/pagination";
-import { checkSpendingCard, parseSpendingCardConfig } from "@/lib/student-card/spending";
+import { checkSpendingCard, parseSpendingCardConfig, spendingRangeIssue } from "@/lib/student-card/spending";
+import { isFeaturePaused } from "./feature-flag.service";
 import { recordUsage } from "@/lib/services/usage.service";
 import { notifyGradesReleased } from "@/lib/services/notification.service";
 
@@ -145,6 +146,11 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
       if (count >= instance.attemptsAllowed) throw new Error("MAX_ATTEMPTS_REACHED");
     }
     let task = resolveGradingTask(instance.taskSnapshot, instance.task);
+    if (input.taskType === "simulation") {
+      // 老师规定了消费卡项数：不符合就不收（卡片暂停使用时不卡学生交卷）
+      const card = parseSpendingCardConfig(task.simulationConfig?.studentCard);
+      if (card && spendingRangeIssue(card, input.studentCard) && !(await isFeaturePaused("student_card"))) throw new Error("CARD_ITEMS_INVALID");
+    }
     let quizAnswers = input.taskType === "quiz" ? input.answers : [];
     let quizAttemptId: string | undefined;
     let masteryReport: Prisma.InputJsonValue | undefined;

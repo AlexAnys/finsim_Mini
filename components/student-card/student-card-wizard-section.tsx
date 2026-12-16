@@ -20,6 +20,9 @@ export interface StudentCardForm {
   monthlyIncome: string;
   monthlyExpense: string;
   targetSurplus: string;
+  /** 学生至少、最多选几项（空 = 不另限制，学生自选 1–8 项） */
+  minItems?: string;
+  maxItems?: string;
   /** 预填给学生的消费项（可以一项都没有：学生根据对话自己选、自己加） */
   items: Array<{ category: string; original: string }>;
 }
@@ -52,6 +55,8 @@ export function restoreStudentCardForm(raw: unknown): StudentCardForm | null {
     monthlyIncome: str(d.monthlyIncome),
     monthlyExpense: str(d.monthlyExpense),
     targetSurplus: str(d.targetSurplus),
+    ...(str(d.minItems) ? { minItems: str(d.minItems) } : {}),
+    ...(str(d.maxItems) ? { maxItems: str(d.maxItems) } : {}),
     items,
   };
 }
@@ -75,7 +80,12 @@ export function toSpendingCardConfig(form: StudentCardForm): { config: SpendingC
       };
     })
     .filter((it) => it.category !== undefined || it.original !== undefined);
+  const max = form.maxItems ? Number(form.maxItems) : MAX_CARD_ITEMS;
+  if (Number(form.minItems || 1) > max) return { config: null, error: "最少项数不能超过最多项数" };
+  if (items.length > max) return { config: null, error: "预填项数超过了最多项数，请减少预填或提高上限" };
   const parsed = spendingCardConfigSchema.safeParse({
+    ...(form.minItems ? { minItems: Number(form.minItems) } : {}),
+    ...(form.maxItems ? { maxItems: max } : {}),
     template: "spending_optimization",
     version: 1,
     ...(form.clientName.trim() ? { clientName: form.clientName.trim() } : {}),
@@ -144,8 +154,25 @@ export function StudentCardWizardSection({
           <div className="space-y-2">
             <Label className="text-xs">要优化的消费</Label>
             <p className="m-0 text-[12px] text-ink-4">
-              默认由学生根据对话自己选、自己加（每张卡最多 {MAX_CARD_ITEMS} 项）。想给学生起个头，可以在这里预填几项，学生仍可修改或删掉。
+              默认由学生根据对话自己选、自己加（每张卡 1–{MAX_CARD_ITEMS} 项）。想给学生起个头，可以在这里预填几项，学生仍可修改或删掉。设了最少项数时，只算类别不同、金额确实有调整的项目。
             </p>
+            <div className="grid grid-cols-2 gap-3">
+              {(["minItems", "maxItems"] as const).map((key) => (
+                <label className="grid gap-1 text-xs" key={key}>
+                  {key === "minItems" ? "最少项数" : "最多项数"}
+                  <select
+                    className="h-9 rounded-md border border-line bg-surface px-2 text-sm"
+                    value={value[key] ?? ""}
+                    onChange={(e) => set({ [key]: e.target.value })}
+                  >
+                    <option value="">不另限制</option>
+                    {Array.from({ length: MAX_CARD_ITEMS }, (_, i) => (
+                      <option key={i} value={i + 1}>{i + 1} 项</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
             {value.items.map((it, i) => (
               <div key={i} className="flex items-center gap-2">
                 <span className="w-6 shrink-0 text-[12px] font-semibold text-brand">{String(i + 1).padStart(2, "0")}</span>
@@ -156,7 +183,7 @@ export function StudentCardWizardSection({
                 </button>
               </div>
             ))}
-            {value.items.length < MAX_CARD_ITEMS && (
+            {value.items.length < Number(value.maxItems || MAX_CARD_ITEMS) && (
               <button type="button" onClick={addItem} className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12.5px] font-medium text-brand hover:bg-brand-soft">
                 <Plus className="size-3.5" aria-hidden="true" />
                 预填一项
