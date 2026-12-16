@@ -162,7 +162,7 @@ describe("student's own average (grades page, course page, dashboard)", () => {
 describe("feature review usage report (task outcomes)", () => {
   it("pools the same latest graded scores per student", () => {
     const [row] = summarizeTaskOutcomes(
-      SUBMISSIONS.map((s) => ({ ...s, taskType: "quiz", taskInstanceId: "ti", releasedAt: null, reviewReason: null })),
+      SUBMISSIONS.map((s) => ({ ...s, taskType: "quiz", taskId: "t", taskInstanceId: "ti", releasedAt: null, reviewReason: null })),
     );
     expect(row.gradedStudents).toBe(truth.gradedStudents);
     expect(row.avgPercent).toBeCloseTo(truth.avgPercent!, 6);

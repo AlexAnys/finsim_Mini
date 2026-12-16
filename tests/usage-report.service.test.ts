@@ -134,7 +134,7 @@ describe("getUsageReport", () => {
 
   it("任务结果按类型汇总这段时间的提交和成绩，不出现任何 id", async () => {
     const sub = (o: Record<string, unknown>) => ({
-      taskType: "quiz", taskInstanceId: "ti1", status: "graded", score: null, maxScore: 100,
+      taskType: "quiz", taskId: "task1", taskInstanceId: "ti1", status: "graded", score: null, maxScore: 100,
       submittedAt: new Date("2026-12-06T01:00:00Z"), releasedAt: null, reviewReason: null, ...o,
     });
     prismaMock.submission.findMany.mockResolvedValue([
@@ -157,5 +157,15 @@ describe("getUsageReport", () => {
       tasks: 1, students: 2, submissions: 2, graded: 1, needsReview: 1, failed: 1, gradedStudents: 1, avgPercent: 70,
     });
     expect(JSON.stringify(report.tasks)).not.toMatch(/ti[123]|s[1-4]/);
+  });
+
+  it("没有发布实例的单独提交按任务分组，不同任务不混在一起", async () => {
+    const sub = (studentId: string, taskId: string, score: number) => ({
+      taskType: "quiz", taskId, taskInstanceId: null, studentId, status: "graded", score, maxScore: 100,
+      submittedAt: new Date("2026-12-06T01:00:00Z"), releasedAt: null, reviewReason: null,
+    });
+    prismaMock.submission.findMany.mockResolvedValue([sub("s1", "taskA", 40), sub("s1", "taskB", 90)]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    expect(report.tasks[0]).toMatchObject({ tasks: 2, students: 1, gradedStudents: 2, avgPercent: 65, lowScoreStudents: 1 });
   });
 });

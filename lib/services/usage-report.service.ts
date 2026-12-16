@@ -70,6 +70,7 @@ export interface TaskOutcomeRow {
 
 export interface OutcomeSubmission {
   taskType: string;
+  taskId: string;
   taskInstanceId: string | null;
   studentId: string;
   status: string;
@@ -87,7 +88,8 @@ export function summarizeTaskOutcomes(rows: ReadonlyArray<OutcomeSubmission>): T
   return [...byType.entries()].map(([taskType, list]) => {
     const byTask = new Map<string, OutcomeSubmission[]>();
     for (const row of list) {
-      const key = row.taskInstanceId ?? "";
+      // 没有发布实例的单独提交按任务本身分组，不同任务不能混成一个
+      const key = row.taskInstanceId ? `instance:${row.taskInstanceId}` : `task:${row.taskId}`;
       byTask.set(key, [...(byTask.get(key) ?? []), row]);
     }
     const latest = [...byTask.values()].flatMap((subs) => latestGradedPerStudent(subs));
@@ -163,7 +165,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     prisma.submission.findMany({
       where: { submittedAt: range, deletedAt: null },
       select: {
-        taskType: true, taskInstanceId: true, studentId: true, status: true, score: true, maxScore: true,
+        taskType: true, taskId: true, taskInstanceId: true, studentId: true, status: true, score: true, maxScore: true,
         submittedAt: true, releasedAt: true, reviewReason: true,
       },
     }),
