@@ -113,7 +113,7 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 
 1. 明确计划与验收，沿用用户已给的授权；范围不清时再澄清。
 2. For application changes: run `npx tsc --noEmit` and the required tests; pure docs use the validation scope above.
-3. Keep each diff under 150 lines
+3. 一个 PR 只做一件可独立验证的事，按风险拆分，不按行数（高风险改动单独成 PR）
 4. After editing `schema.prisma`: **must** `npx prisma migrate dev` + `npx prisma generate` + **kill & restart dev server** + 验证页面正常加载（不能跳过重启！）
 5. List modified files and validation evidence; pure docs record this in the PR without forced `.harness` edits.
 6. If unsure, switch to Plan Mode: explore + propose plan before editing.
@@ -130,7 +130,7 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 ### Bug Fix Rule
 
 - **Fix root causes, never bypass**: trace the failing code path, repair it, verify the original path works. Workarounds (e.g. replacing `router.push` with `window.location.href`) are not fixes.
-- 若走不通，builder 调用 gstack `/investigate` 做结构化根因追查，不用 workaround。
+- 若走不通，做结构化根因追查（有 gstack `/investigate` 就用，没有就按复现 → 定位 → 验证假设的步骤手工做），不用 workaround。
 
 ### Code Standards
 
@@ -148,7 +148,7 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 
 - **⚠️ CRITICAL — 已多次导致 500 错误**: 编辑 `schema.prisma` 后，必须执行完整三步：`npx prisma migrate dev` → `npx prisma generate` → **杀掉并重启 dev server**。仅 generate 不够，运行中的 dev server 内存里缓存了旧 client，新的 model/relation 会导致运行时 500 错误，而 `tsc --noEmit` 不会报错。**在完成所有代码改动之后、告知用户"完成"之前，必须重启 dev server 并验证页面能正常加载。**
 - Every nested relation referenced in frontend (e.g., `task.analytics`, `task.chapter`) **must** be explicitly included in the Prisma query's `include`
-- `npx tsc --noEmit` passes even when Prisma runtime fields are wrong — always verify queries actually run（qa 用 `/qa-only` 真加载页面验证）
+- `npx tsc --noEmit` passes even when Prisma runtime fields are wrong — always verify queries actually run（真加载页面验证：本地预览槽位或 pilot 浏览器测试）
 - When adding `include`/`select` fields, verify the field name exists in `schema.prisma`
 
 ### Testing Strategy
@@ -178,7 +178,7 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 4. **按内容验证**：文档看排版/引用/媒体；应用变更在 staging 实测。
 5. **squash merge**：repo 强制 squash + 自动删分支，main 历史一行一 PR
 6. **撞车 rebase**：`git rebase origin/main` + `git push --force-with-lease` 自己分支
-7. **core-change 标签自动打**：触摸 `lib/auth/`、`grading.service`、`prisma/schema.prisma`、`prisma/migrations/`、`.github/workflows/`、`Dockerfile`、`docker-compose*.yml` 时自动加红色 `core-change` 标签提醒（不阻塞 merge）
+7. **core-change 标签自动打**：触摸 `lib/auth/`、`app/api/auth/`、`grading.service`、`prisma/schema.prisma`、`prisma/migrations/`、`.github/`、`Dockerfile`、`docker-compose*.yml` 时自动加红色 `core-change` 标签提醒（不阻塞 merge）。哪些改动要先问负责人、合并许可怎么记录，见 AGENTS.md 第十、十一节
 
 ## CLAUDE.md 维护原则
 
