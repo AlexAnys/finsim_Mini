@@ -142,6 +142,8 @@ jobs:
                   'id', p.id,
                   'created_at', to_char(p."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
                   'teacher_no', p.teacher_no, 'type', p.type, 'status', p.status, 'content', p.content,
+                  -- 「很急，影响使用」；用 to_jsonb 读，列还没迁移上去时按不急，不让取件失败
+                  'urgent', coalesce((to_jsonb(p)->>'urgent')::boolean, false),
                   'page_path', regexp_replace(
                     regexp_replace(split_part(split_part(p."pageUrl", '#', 1), '?', 1), '^[A-Za-z]+://[^/]*', ''),
                     '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}', ':id', 'g'),

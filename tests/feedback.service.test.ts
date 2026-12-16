@@ -59,6 +59,14 @@ describe("createFeedback", () => {
     expect(createArg.data.content).toBe("登录后仪表盘加载很慢");
   });
 
+  it("urgency: stores urgent=true only when the submitter marks it, defaults to false", async () => {
+    await createFeedback({ ...baseInput, urgent: true }, author);
+    await createFeedback(baseInput, author);
+    const calls = asMock(prisma.feedback.create).mock.calls;
+    expect(calls[0][0].data.urgent).toBe(true);
+    expect(calls[1][0].data.urgent).toBe(false);
+  });
+
   it("rate limit: throws FEEDBACK_RATE_LIMITED when recent count >= limit", async () => {
     asMock(prisma.feedback.count).mockResolvedValue(5);
     await expect(createFeedback(baseInput, author)).rejects.toThrow("FEEDBACK_RATE_LIMITED");
@@ -155,6 +163,7 @@ describe("listFeedback", () => {
     expect(total).toBe(1);
     expect(items[0].userName).toBe("张三");
     expect(items[0].userEmail).toBe("z@x.cn");
+    expect(items[0].urgent).toBe(false); // 旧数据没有该字段时按「不急」
 
     const findArg = asMock(prisma.feedback.findMany).mock.calls[0][0];
     expect(findArg.orderBy.createdAt).toBe("desc");

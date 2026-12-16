@@ -1116,6 +1116,7 @@ model Feedback {
   viewport     String?        @db.VarChar(40) // 如 "1440x900"
   userAgent    String?        @db.Text
   status       FeedbackStatus @default(new)
+  urgent       Boolean        @default(false) // 提交人标「很急，影响使用」：自动跟进白天每小时查，其余当晚统一处理
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
