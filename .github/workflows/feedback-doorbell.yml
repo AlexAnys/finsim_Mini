@@ -1,0 +1,49 @@
+name: Feedback doorbell
+
+# 获准老师在网站提交反馈后，网站（lib/services/feedback-doorbell.service.ts）用一把只有 Issues 读写、
+# 只限本仓库的钥匙改一下门铃议题正文；这里收到后叫醒自动跟进去走加密取件通道（feedback-inbox）取件。
+# - 只认仓库主人改、带 feedback-doorbell 标签的议题（陌生人改自己的议题不会响）。
+# - 不读反馈内容，不碰服务器；GITHUB_TOKEN 没有任何权限。
+# - 60 秒内连着提交几条只叫醒一次（新的一次会取消还在等的那次）。
+# - 两个密钥没配时什么都不做；钥匙由负责人在 claude.ai（定时任务的 API 触发）生成、自己存进仓库密钥。
+
+on:
+  issues:
+    types: [edited]
+
+permissions: {}
+
+concurrency:
+  group: feedback-doorbell
+  cancel-in-progress: true
+
+jobs:
+  ring:
+    if: >-
+      github.event.sender.login == github.repository_owner &&
+      contains(github.event.issue.labels.*.name, 'feedback-doorbell')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Wait for a burst of submissions to settle
+        run: sleep 60
+
+      - name: Wake the feedback follow-up
+        env:
+          FIRE_URL: ${{ secrets.FEEDBACK_ROUTINE_FIRE_URL }}
+          FIRE_TOKEN: ${{ secrets.FEEDBACK_ROUTINE_FIRE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FIRE_URL:-}" ] || [ -z "${FIRE_TOKEN:-}" ]; then
+            echo 'doorbell is not connected yet; nothing to do'
+            exit 0
+          fi
+          [[ "$FIRE_URL" =~ ^https://api\.anthropic\.com/v1/claude_code/routines/trig_[A-Za-z0-9]+/fire$ ]] \
+            || { echo 'FEEDBACK_ROUTINE_FIRE_URL is not a routine fire URL' >&2; exit 1; }
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X POST "$FIRE_URL" \
+            -H "Authorization: Bearer $FIRE_TOKEN" \
+            -H 'anthropic-version: 2026-10-21' \
+            -H 'Content-Type: application/json' \
+            -d '{"text":"feedback-doorbell: an approved teacher just submitted feedback (no content attached)."}')
+          echo "routine fire returned HTTP $status"
+          [ "$status" = 200 ]

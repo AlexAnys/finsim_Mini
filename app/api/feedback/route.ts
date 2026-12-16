@@ -1,8 +1,9 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import { z } from "zod";
 import { requireAuth, requireRole } from "@/lib/auth/guards";
 import { success, created, validationError, handleServiceError } from "@/lib/api-utils";
 import { createFeedback, listFeedback } from "@/lib/services/feedback.service";
+import { ringFeedbackDoorbell } from "@/lib/services/feedback-doorbell.service";
 import { FEEDBACK_SCREENSHOT_DOS_LIMIT } from "@/lib/feedback/constants";
 
 const recentErrorSchema = z.object({
@@ -62,6 +63,8 @@ export async function POST(request: NextRequest) {
       id: user.id,
       role: user.role,
     });
+    // 获准老师的反馈：响应发出后响一下门铃叫醒自动跟进；不影响提交结果
+    after(() => ringFeedbackDoorbell(user.email));
     return created({ id: feedback.id });
   } catch (err) {
     return handleServiceError(err);

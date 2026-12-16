@@ -39,6 +39,7 @@ services:
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-}
       - CRON_TOKEN=${CRON_TOKEN:?CRON_TOKEN must be set}
+      - FEEDBACK_DOORBELL_GH_TOKEN=${FEEDBACK_DOORBELL_GH_TOKEN:-}
       - APP_GIT_SHA=${APP_GIT_SHA:-development}
       - APP_ENV=${APP_ENV:-production}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}

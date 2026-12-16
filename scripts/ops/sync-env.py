@@ -15,7 +15,7 @@ def sync(source, target, root, sha, environment, policy_path=None):
     for line in lines:
         if line and not line.lstrip().startswith('#') and '=' in line:
             key, value = line.split('=', 1); values[key] = value
-    allowed = {'CRON_TOKEN', 'AI_PROVIDER', 'AI_FALLBACK_PROVIDER', 
+    allowed = {'CRON_TOKEN', 'FEEDBACK_DOORBELL_GH_TOKEN', 'AI_PROVIDER', 'AI_FALLBACK_PROVIDER', 
                'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL', 'DEEPSEEK_MODEL', 
                'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL', 'GEMINI_API_KEY', 'GEMINI_BASE_URL', 'GEMINI_MODEL'}
     allowed.update(key for key in os.environ if re.fullmatch(r'AI_[A-Z_]+_(PROVIDER|MODEL|TIMEOUT_MS)', key))
