@@ -1,10 +1,14 @@
 """merge-gate decides which PRs may merge without the owner during the tier-1 trial (2026-12-16)."""
+import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location('merge_gate', ROOT / '.github/scripts/merge_gate.py')
@@ -247,6 +251,55 @@ class GateSelfTests(unittest.TestCase):
         agents = (ROOT / 'AGENTS.md').read_text()
         self.assertIn('撤回同意', agents)
         self.assertIn('merge-gate*.yml', agents)
+
+
+class MainOrderTests(unittest.TestCase):
+    """main() must turn auto-merge off before it publishes success for a PR that changes the gate itself."""
+    HEAD = 'f' * 40
+
+    def run_main(self, disable_works):
+        calls, pr = [], {'state': 'open', 'title': 'fix: relay', 'labels': [{'name': 'owner-approved'}],
+                         'body': '合并许可：负责人同意', 'head': {'sha': self.HEAD}, 'base': {'ref': 'main'},
+                         'node_id': 'PR_x', 'auto_merge': {'merge_method': 'squash'}, 'draft': False}
+
+        def fake_run(*args, check=True):
+            calls.append(args)
+            ok = disable_works or 'graphql' not in args
+            if ok and 'graphql' in args:
+                pr['auto_merge'] = None
+            return subprocess.CompletedProcess(args, 0 if ok else 1, '', '')
+
+        def fake_json(path):
+            if '/contents/' in path:
+                raise subprocess.CalledProcessError(1, ['gh'])
+            if path.endswith('/branches/main'):
+                return {'protection': {'required_status_checks': {'contexts': ['quality', 'staging-deploy', 'merge-gate']}}}
+            return dict(pr)
+
+        def fake_pages(path, limit=30):
+            if path.endswith('/files'):
+                return [code('.github/workflows/merge-gate-relay.yml', 'x'), TEST]
+            return [summary(self.HEAD)]
+
+        argv = ['merge_gate.py', '--repo', 'o/r', '--pr', '78']
+        with mock.patch.object(gate, 'run', fake_run), mock.patch.object(gate, 'gh_json', fake_json), \
+                mock.patch.object(gate, 'gh_pages', fake_pages), mock.patch.object(sys, 'argv', argv), \
+                contextlib.redirect_stdout(io.StringIO()):
+            gate.main()
+        disable = [i for i, c in enumerate(calls) if 'graphql' in c]
+        statuses = [(i, next(a for a in c if a.startswith('state='))) for i, c in enumerate(calls) if any('/statuses/' in a for a in c)]
+        return disable, statuses
+
+    def test_turns_auto_merge_off_before_success(self):
+        disable, statuses = self.run_main(disable_works=True)
+        self.assertEqual(len(disable), 1)
+        self.assertEqual([state for _, state in statuses], ['state=success'])
+        self.assertLess(disable[0], statuses[0][0])
+
+    def test_withholds_success_when_auto_merge_stays_on(self):
+        disable, statuses = self.run_main(disable_works=False)
+        self.assertLess(disable[0], statuses[0][0])
+        self.assertEqual([state for _, state in statuses], ['state=pending'])
 
 
 class CaughtUpTests(unittest.TestCase):

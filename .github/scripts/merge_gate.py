@@ -326,6 +326,11 @@ def fork_pr_number(event, repo, pages=None):
     return None
 
 
+def disable_auto_merge(node_id):
+    query = "query=mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}"
+    return run("gh", "api", "graphql", "-f", query, "-f", f"id={node_id}", check=False).returncode == 0
+
+
 def caught_up_with_main(reviewed, head):
     """True only when head's files are exactly the reviewed commit merged with the main commit head
     contains (what update-branch or a clean rebase produces), so head carries no unreviewed edit."""
@@ -379,22 +384,32 @@ def main():
     if pr.get("draft") and state == "success":
         description = "草稿：" + description
 
+    # Turn auto-merge off before publishing the status: GitHub merges as soon as the required checks pass,
+    # so a success written first could merge a PR that must not merge on its own (gate_self).
+    protection = gh_json(f"repos/{repo}/branches/{pr['base']['ref']}").get("protection") or {}
+    gate_required = CONTEXT in ((protection.get("required_status_checks") or {}).get("contexts") or [])
+    approved = OWNER_APPROVED in labels and "合并许可" in (pr.get("body") or "")
+    gate_self = result.get("gate_self", False)
+    auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required, gate_self)
+    if auto_merge_off and not args.dry_run:
+        turned_off = disable_auto_merge(pr["node_id"])
+        auto_merge_off = "已关闭这个 PR 的自动合并" if turned_off else "没能关掉这个 PR 的自动合并"
+        if not turned_off and state == "success" and gate_self:
+            state, description = "pending", "改了门禁自身，但没能关掉自动合并，先不放行"
+
     if not args.dry_run:
         run("gh", "api", "-X", "POST", f"repos/{repo}/statuses/{head}", "-f", f"state={state}", "-f", f"context={CONTEXT}",
             "-f", f"description={description[:140]}", "-f", f"target_url={args.target_url}")
+        if gate_self and state == "success" and gh_json(f"repos/{repo}/pulls/{number}").get("auto_merge"):
+            # Someone turned auto-merge on while this ran: turn it off again, or take the success back.
+            if not disable_auto_merge(pr["node_id"]):
+                run("gh", "api", "-X", "POST", f"repos/{repo}/statuses/{head}", "-f", "state=pending", "-f", f"context={CONTEXT}",
+                    "-f", "description=改了门禁自身，但没能关掉自动合并，先不放行", "-f", f"target_url={args.target_url}")
+                state = "pending"
         tier_label, other = TIER_LABELS[result["tier"]], TIER_LABELS[3 - result["tier"]]
         run("gh", "api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", "-f", f"labels[]={tier_label}", check=False)
         if other in labels:
             run("gh", "api", "-X", "DELETE", f"repos/{repo}/issues/{number}/labels/{other}", check=False)
-
-    protection = gh_json(f"repos/{repo}/branches/{pr['base']['ref']}").get("protection") or {}
-    gate_required = CONTEXT in ((protection.get("required_status_checks") or {}).get("contexts") or [])
-    approved = OWNER_APPROVED in labels and "合并许可" in (pr.get("body") or "")
-    auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required, result.get("gate_self", False))
-    if auto_merge_off and not args.dry_run:
-        turned_off = run("gh", "api", "graphql", "-f", "query=mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}",
-                         "-f", f"id={pr['node_id']}", check=False).returncode == 0
-        auto_merge_off = "已关闭这个 PR 的自动合并" if turned_off else "没能关掉这个 PR 的自动合并"
 
     print(f"## merge-gate PR #{number} @ {head[:7]}\n")
     print(f"- 结果：{state}，{description}")
