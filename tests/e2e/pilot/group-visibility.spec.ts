@@ -85,3 +85,24 @@ test("an adaptive quiz whose time runs out mid-question ends cleanly and can sti
   expect(attempt.completedAt).not.toBeNull();
   expect(attempt.answers as unknown[]).toHaveLength(1);
 });
+
+test("a one-attempt adaptive quiz finished but not handed in can still be handed in from another device", async ({ pilot }) => {
+  const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions: 2, startDifficulty: 1, difficultyStep: 1 }, quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(`换设备第${i + 1}题：分散投资的作用？`, i)) });
+  await pilot.db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 1 } });
+  await pilot.student.goto(`/tasks/${instance.id}`);
+  for (const n of [1, 2]) {
+    await expect(pilot.student.getByText(new RegExp(`第 ${n} 题`))).toBeVisible();
+    await pilot.student.getByRole("radio", { name: /分散风险/ }).check();
+    await pilot.student.getByRole("button", { name: "提交本题", exact: true }).click();
+  }
+  await expect(pilot.student.getByRole("button", { name: "提交答卷", exact: true })).toBeVisible();
+  // 没点交卷就离开；换一台设备（浏览器里没有这次作答的编号）再打开
+  await pilot.student.evaluate(() => localStorage.clear());
+  await pilot.student.reload();
+  await pilot.student.getByRole("button", { name: "提交答卷", exact: true }).click();
+  const row = await gradeRow(pilot, instance.id);
+  expect(row.status).toBe("graded");
+  const attempts = await pilot.db.quizAttempt.findMany({ where: { taskInstanceId: instance.id } });
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0].answers as unknown[]).toHaveLength(2);
+});

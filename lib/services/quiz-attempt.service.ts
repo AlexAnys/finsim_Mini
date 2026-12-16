@@ -27,7 +27,8 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     if (task.quizConfig?.mode !== "adaptive") throw new Error("MODE_NOT_ADAPTIVE");
     let attempt = attemptId
       ? await tx.quizAttempt.findUnique({ where: { id: attemptId } })
-      : await tx.quizAttempt.findFirst({ where: { studentId: userId, taskInstanceId: instanceId, completedAt: null }, orderBy: { createdAt: "desc" } });
+      // 没带编号时接上最近一次还没交卷的作答（含已答完未点交卷的），换设备也能交，不会白占次数
+      : await tx.quizAttempt.findFirst({ where: { studentId: userId, taskInstanceId: instanceId, submission: null }, orderBy: { createdAt: "desc" } });
     if (attempt && (attempt.studentId !== userId || attempt.taskInstanceId !== instanceId)) throw new Error("FORBIDDEN");
     if (!attempt) {
       if (attemptId) throw new Error("QUIZ_ATTEMPT_NOT_FOUND");

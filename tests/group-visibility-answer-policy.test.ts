@@ -143,6 +143,18 @@ describe("自适应测验：答案、次数、小组都在服务器端把关", (
     expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
   });
 
+  it("答完没点交卷、换了设备再打开：接上那次作答去交卷，不算用完次数", async () => {
+    mk(prisma.taskInstance.findUnique).mockResolvedValue({ id: "instance", taskId: "task", groupIds: [], attemptsAllowed: 1, taskSnapshot: quiz(false), task: quiz(false) });
+    const finished = { ...attempt(false), answers: [{ questionId: "q1", selectedOptionIds: ["A"], correct: true }], completedAt: new Date() };
+    mk(prisma.quizAttempt.findFirst).mockResolvedValue(finished);
+    mk(prisma.quizAttempt.update).mockResolvedValue({});
+    const out = await nextQuizQuestion("task", "instance", "s1");
+    expect(out).toMatchObject({ attemptId: "attempt", done: true });
+    expect(mk(prisma.quizAttempt.findFirst).mock.calls[0][0].where).toMatchObject({ studentId: "s1", taskInstanceId: "instance", submission: null });
+    expect(prisma.quizAttempt.count).not.toHaveBeenCalled();
+    expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
+  });
+
   it("老师以学生视角预览小组任务的测验，不受分组和次数限制", async () => {
     mk(prisma.user.findUnique).mockResolvedValue({ role: "teacher" });
     mk(prisma.taskInstance.findUnique).mockResolvedValue({ id: "instance", taskId: "task", groupIds: ["g1"], attemptsAllowed: 1, taskSnapshot: quiz(false), task: quiz(false) });
