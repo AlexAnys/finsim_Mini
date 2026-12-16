@@ -1,4 +1,4 @@
-import { cardPlanCheck, readPlan } from "@/lib/learning/plan";
+import { cardPlanCheck, readPlan, rubricPlanCheck } from "@/lib/learning/plan";
 import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { assertGroupsInClass, studentInstanceFilter } from "@/lib/auth/instance-groups";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
@@ -65,6 +65,9 @@ export function assertTaskReadyForPublish(task: PublishableTaskConfig) {
     const plan = readPlan(config.teachingPlan);
     const card = parseSpendingCardConfig(config.studentCard);
     if (plan && card && cardPlanCheck(plan, card).error) throw new Error("INVALID_TEACHING_PLAN");
+    // 新教学模式按「N分｜行为」逐点评分：写了清单就必须写对，否则会悄悄退回整段描述评分
+    const criteria = Array.isArray(task.scoringCriteria) ? (task.scoringCriteria as Parameters<typeof rubricPlanCheck>[0]) : [];
+    if (plan && rubricPlanCheck(criteria)) throw new Error("INVALID_TEACHING_RUBRIC");
   }
 }
 

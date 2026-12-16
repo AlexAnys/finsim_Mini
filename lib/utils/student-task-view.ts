@@ -2,8 +2,8 @@
 const TEACHER_FIELDS = new Set([
   "correctOptionIds", "correctAnswer", "referenceAnswer", "explanation",
   "systemPrompt", "evaluatorPersona", "strictnessLevel",
-  // 对话记录核对结果只给老师看
-  "reviewReason",
+  // 对话记录核对结果、AI 评分要老师复核的原因只给老师看
+  "reviewReason", "reviewReasons",
   // 新教学模式：角色掌握的事实和账本最低预算只给老师和 AI 看
   "privateFacts", "minimum",
 ]);

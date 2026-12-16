@@ -8,6 +8,8 @@ import { prisma } from "@/lib/db/prisma";
 import { z } from "zod";
 import * as aiService from "./ai.service";
 import { updateSubmissionGrade } from "./submission.service";
+import { isFeaturePaused } from "./feature-flag.service";
+import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { logAuditEvent } from "./audit.service";
 import {
   buildQuizShortAnswerGradePrompt,
@@ -294,6 +296,8 @@ async function performGrading(submissionId: string) {
 // 模拟对话批改
 // ============================================
 
+const AI_REVIEW_PREFIX = "AI 评分需老师复核：";
+
 async function gradeSimulation(submission: SubmissionFull, releasedAt: Date | null) {
   if (!submission.simulationSubmission || !submission.task.simulationConfig) {
     throw new Error("MISSING_SIMULATION_DATA");
@@ -304,9 +308,13 @@ async function gradeSimulation(submission: SubmissionFull, releasedAt: Date | nu
   const assets = submission.simulationSubmission.assets as Record<string, unknown> | null;
 
   const settingsUserId = getSubmissionSettingsUserId(submission);
+  // 打开了新教学模式（且开关没被暂停）的任务按编号证据逐点评分；其他任务照旧
+  const plan = readPlan((config as { teachingPlan?: unknown }).teachingPlan);
+  const teaching = plan && !(await isFeaturePaused(TEACHING_FEATURE)) ? { plan } : undefined;
   const evaluation = await aiService.evaluateSimulation(submission.studentId, {
     taskName: submission.task.taskName,
     requirements: submission.task.requirements || undefined,
+    teaching,
     scenario: config.scenario,
     evaluatorPersona: config.evaluatorPersona || undefined,
     strictnessLevel: config.strictnessLevel,
@@ -335,10 +343,16 @@ async function gradeSimulation(submission: SubmissionFull, releasedAt: Date | nu
     submittedAt: submission.submittedAt,
   });
 
-  // 对话记录与系统凭证对不上：AI 评分只作参考写进 evaluation，不出分、不公布，等老师复核
-  const held = !!submission.reviewReason;
+  // 对话记录与系统凭证对不上，或新教学模式评分证据不足、拿不准：
+  // AI 评分只作参考写进 evaluation，不出分、不公布，等老师复核
+  // 重新批改时，上次 AI 评分留下的复核原因按这次结果更新；对话对不上的原因一直保留到老师手动评分
+  const reasons = evaluation.reviewReasons ?? [];
+  const carried = submission.reviewReason && !submission.reviewReason.startsWith(AI_REVIEW_PREFIX) ? submission.reviewReason : null;
+  const reviewReason = carried || (reasons.length ? AI_REVIEW_PREFIX + reasons.join("；") : null);
+  const held = !!reviewReason;
   await updateSubmissionGrade(submission.id, {
     status: "graded",
+    ...(!carried && { reviewReason }),
     score: held ? null : penalty.score,
     maxScore: evaluation.maxScore,
     evaluation: {

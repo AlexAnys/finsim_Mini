@@ -213,6 +213,8 @@ export function handleServiceError(err: unknown) {
         return error("TASK_NOT_PUBLISHED", "任务尚未发布", 400);
       case "TASK_OVERDUE":
         return error("TASK_OVERDUE", "任务已过期", 400);
+      case "INVALID_TEACHING_RUBRIC":
+        return error("INVALID_TEACHING_RUBRIC", "新教学模式的逐点评分写法不对：每行写成「N分｜行为」，各行分数加起来等于这个维度的满分，最多 8 行", 400);
       case "INVALID_TEACHING_PLAN":
         return error("INVALID_TEACHING_PLAN", "新教学模式的账本和消费卡对不上：请核对对话分工、账本金额和卡片的目标与项数后再发布", 400);
       case "ASSESSMENT_NO_HINTS":

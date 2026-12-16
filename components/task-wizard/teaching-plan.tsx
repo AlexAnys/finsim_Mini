@@ -2,7 +2,8 @@
 
 /**
  * 新教学模式（试做功能 teaching_mode）的出题设置，取自 T3 交接包 02 的「考核方式与案例事实」。
- * 只在开关对这位老师打开时显示；不勾选就和原来完全一样。评分暂不变。
+ * 只在开关对这位老师打开时显示；不勾选就和原来完全一样。
+ * 打开后评分也换成按编号证据、逐点清单评分（lib/learning/review.ts），拿不准的交老师复核。
  */
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,15 +12,17 @@ import { Textarea } from "@/components/ui/textarea";
 import type { SpendingCardConfig } from "@/lib/student-card/spending";
 import { cardPlanCheck, defaultPlan, type TeachingPlan } from "@/lib/learning/plan";
 
+type Criterion = { name: string; maxPoints: number };
 type Props = {
   value: TeachingPlan | null;
   onChange: (next: TeachingPlan | null) => void;
   card?: SpendingCardConfig | null;
+  criteria?: Criterion[];
   error?: string;
 };
 const selectStyle = "rounded-md border border-line bg-surface px-2 py-2 text-sm min-w-0";
 
-export function TeachingPlanEditor({ value: plan, onChange, card, error }: Props) {
+export function TeachingPlanEditor({ value: plan, onChange, card, criteria = [], error }: Props) {
   const check = plan && card ? cardPlanCheck(plan, card) : undefined;
   const warning = !error ? check?.error ?? check?.warning : undefined;
   return (
@@ -34,12 +37,15 @@ export function TeachingPlanEditor({ value: plan, onChange, card, error }: Props
         <span>
           <span className="font-semibold">试用新教学模式</span>
           <span className="mt-1 block text-xs text-ink-3">
-            只对这个任务生效：客户只回答学生问到的事，不反问学生自己的情况；按你写的核定事实和月均账本回答。可设为考核（关提示和学习伙伴）。评分方式暂不变。
+            只对这个任务生效：客户只回答学生问到的事，不反问学生自己的情况；按你写的核定事实和月均账本回答。可设为考核（关提示和学习伙伴）。评分改为逐项找学生原话作证据，证据不足或拿不准的先不出分，交你复核。
           </span>
         </span>
       </label>
       {plan && (
-        <PlanFields plan={plan} onChange={onChange} />
+        <>
+          <PlanFields plan={plan} onChange={onChange} />
+          <ProofRules plan={plan} onChange={onChange} criteria={criteria} />
+        </>
       )}
       {warning && <p className="text-amber-700">{warning}</p>}
       {error && (
@@ -149,5 +155,55 @@ function PlanFields({ plan, onChange }: { plan: TeachingPlan; onChange: (next: T
         </div>
       )}
     </>
+  );
+}
+
+const PROOF_OPTIONS: Array<{ value: TeachingPlan["proofRules"][number]["require"]; label: string }> = [
+  { value: "student", label: "学生原话" },
+  { value: "pair", label: "双方访谈记录" },
+  { value: "assets", label: "最终资产配置" },
+];
+
+/** 评分方式说明 + 每个评分维度给正分必须有的证据（取自 02 的 proof-rules，去掉作答卡相关选项）。 */
+function ProofRules({ plan, onChange, criteria }: { plan: TeachingPlan; onChange: (next: TeachingPlan) => void; criteria: Criterion[] }) {
+  const named = criteria.filter((c) => c.name.trim());
+  return (
+    <div className="space-y-2 rounded-md border border-line p-3">
+      <b>评分方式</b>
+      <p className="text-xs text-ink-3">
+        想逐点给分时，把评分维度的说明写成每行「N分｜行为」，例如「4分｜问清每月固定支出」，各行分数加起来等于这个维度的满分，最多 8 行。AI 只判断每点做到没有，分数按你写的分值加。不写清单就按整段说明评。
+      </p>
+      {named.length > 0 && (
+        <details>
+          <summary className="cursor-pointer">指定每项得分需要的证据（可选）</summary>
+          <p className="my-2 text-xs text-ink-3">缺少指定的证据时先不给这一项的分，交你核对。</p>
+          {named.map((c, i) => {
+            const name = c.name.trim();
+            return (
+              <label key={i} className="mt-2 grid grid-cols-2 items-center gap-2">
+                <span className="break-words">{name}</span>
+                <select
+                  aria-label={name + "需要的证据"}
+                  className={selectStyle}
+                  value={plan.proofRules.find((r) => r.criterion === name)?.require ?? ""}
+                  onChange={(e) => {
+                    const rest = plan.proofRules.filter((r) => r.criterion !== name);
+                    const require = e.target.value as TeachingPlan["proofRules"][number]["require"] | "";
+                    onChange({ ...plan, proofRules: require ? [...rest, { criterion: name, require }] : rest });
+                  }}
+                >
+                  <option value="">任一学生作答证据</option>
+                  {PROOF_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          })}
+        </details>
+      )}
+    </div>
   );
 }
