@@ -982,6 +982,7 @@ export function SimulationRunner({
           disabled={!!evaluation}
           messagesEndRef={messagesEndRef}
           scenario={scenario}
+          interviewer={interviewer}
           className={mobileTab === "chat" ? "flex" : "hidden md:flex"}
           quoteTargets={cardQuoteTargets}
           quoteCanAdd={cardCanAddItem}

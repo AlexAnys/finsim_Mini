@@ -92,3 +92,26 @@ test("without the switch a teaching plan is ignored and the dialogue stays as be
   expect(JSON.stringify(calls.map((c) => c.body.messages))).not.toContain("核定事实");
   expect(calls[0].body.temperature).toBe(0.9);
 });
+
+test("in AI-interviewer mode the chat labels the AI as the interviewer and the student as themselves", async ({ pilot, browser }) => {
+  const { student, db } = pilot;
+  const admin = await login(browser, "admin@finsim.edu.cn");
+  const granted = await api(admin.request, "post", flag + "/grants", { email: "teacher1@finsim.edu.cn" });
+  try {
+    const instance = await createPublished(pilot, {
+      taskType: "simulation",
+      simulationConfig: { scenario: "了解学生的消费习惯", openingLine: "你平时每月在饮品上花多少？", teachingPlan: { mode: "practice", role: "interviewer", privateFacts: "", ledger: [] } },
+      scoringCriteria: [{ name: "自我陈述", maxPoints: 10, order: 0 }],
+    });
+    const config = await db.simulationConfig.findUniqueOrThrow({ where: { taskId: instance.taskId } });
+    expect(config.teachingPlan).toMatchObject({ role: "interviewer" });
+    await student.goto("/sim/" + instance.id);
+    await expect(student.getByText("你平时每月在饮品上花多少？").first()).toBeVisible();
+    // 对话里 AI 是访谈者、学生就是自己，不显示客户情绪
+    await expect(student.getByText("访谈者", { exact: true }).first()).toBeVisible();
+    await expect(student.getByText("你（理财顾问）", { exact: true })).toHaveCount(0);
+  } finally {
+    await api(admin.request, "delete", flag + "/grants/" + granted.userId);
+    await admin.context().close();
+  }
+});
