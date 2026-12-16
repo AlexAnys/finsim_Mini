@@ -18,6 +18,7 @@ import json
 import re
 import subprocess
 import sys
+import urllib.parse
 
 CONTEXT = "merge-gate"
 CODEX = "chatgpt-codex-connector[bot]"
@@ -294,6 +295,24 @@ def gh_pages(path, limit=30):
     return items
 
 
+def fork_pr_number(event, repo, pages=None):
+    """For a workflow_run of the relay on a fork's PR: the open PR whose head is that fork branch at
+    that commit, or None. The fork's own relay cannot dispatch (its token is read-only), and the event
+    carries no PR number for forks, so it is looked up here; every value comes from GitHub."""
+    pages = pages or gh_pages
+    run_info = event.get("workflow_run") or {}
+    head_repo = run_info.get("head_repository") or {}
+    owner = (head_repo.get("owner") or {}).get("login")
+    branch, sha = run_info.get("head_branch"), run_info.get("head_sha")
+    if not (owner and branch and sha) or head_repo.get("full_name") == repo:
+        return None
+    query = urllib.parse.urlencode({"state": "open", "head": f"{owner}:{branch}"})
+    for pr in pages(f"repos/{repo}/pulls?{query}"):
+        if (pr.get("head") or {}).get("sha") == sha:
+            return pr["number"]
+    return None
+
+
 def caught_up_with_main(reviewed, head):
     """True only when head's files are exactly the reviewed commit merged with the main commit head
     contains (what update-branch or a clean rebase produces), so head carries no unreviewed edit."""
@@ -311,10 +330,17 @@ def caught_up_with_main(reviewed, head):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--pr", type=int, required=True)
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--pr", type=int)
+    which.add_argument("--find-fork-pr", metavar="EVENT_PATH", help="只输出 fork PR 的编号（workflow_run 事件），找不到就不输出")
     parser.add_argument("--target-url", default="")
     parser.add_argument("--dry-run", action="store_true", help="只打印判定，不写状态、标签，不关自动合并")
     args = parser.parse_args()
+    if args.find_fork_pr:
+        with open(args.find_fork_pr, encoding="utf-8") as handle:
+            number = fork_pr_number(json.load(handle), args.repo)
+        print(number or "")
+        return
     repo, number = args.repo, args.pr
 
     pr = gh_json(f"repos/{repo}/pulls/{number}")

@@ -255,6 +255,38 @@ class CaughtUpTests(unittest.TestCase):
                 os.chdir(old)
 
 
+class ForkPrTests(unittest.TestCase):
+    REPO = 'AlexAnys/finsim_Mini'
+
+    def event(self, full_name='someone/finsim_Mini', owner='someone', branch='fix/a&b', sha='abc123'):
+        return {'workflow_run': {'head_repository': {'full_name': full_name, 'owner': {'login': owner}},
+                                 'head_branch': branch, 'head_sha': sha}}
+
+    def pages(self, prs):
+        asked = []
+        def fake(path):
+            asked.append(path)
+            return prs
+        return fake, asked
+
+    def test_finds_the_open_pr_at_that_commit(self):
+        fake, asked = self.pages([{'number': 90, 'head': {'sha': 'old'}}, {'number': 91, 'head': {'sha': 'abc123'}}])
+        self.assertEqual(gate.fork_pr_number(self.event(), self.REPO, fake), 91)
+        self.assertEqual(asked, ['repos/AlexAnys/finsim_Mini/pulls?state=open&head=someone%3Afix%2Fa%26b'])
+
+    def test_nothing_when_pushed_again_or_closed(self):
+        fake, _ = self.pages([{'number': 91, 'head': {'sha': 'newer'}}])
+        self.assertIsNone(gate.fork_pr_number(self.event(), self.REPO, fake))
+        fake, _ = self.pages([])
+        self.assertIsNone(gate.fork_pr_number(self.event(), self.REPO, fake))
+
+    def test_leaves_own_branches_and_deleted_forks_to_the_relay(self):
+        fake, asked = self.pages([{'number': 91, 'head': {'sha': 'abc123'}}])
+        self.assertIsNone(gate.fork_pr_number(self.event(full_name=self.REPO), self.REPO, fake))
+        self.assertIsNone(gate.fork_pr_number({'workflow_run': {'head_repository': None, 'head_branch': 'x', 'head_sha': 'abc123'}}, self.REPO, fake))
+        self.assertEqual(asked, [])
+
+
 class WorkflowTests(unittest.TestCase):
     TEXT = (ROOT / '.github/workflows/merge-gate.yml').read_text()
     RELAY = (ROOT / '.github/workflows/merge-gate-relay.yml').read_text()
@@ -281,6 +313,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('actions/checkout', self.RELAY)
         self.assertNotIn('python3', self.RELAY)
         self.assertIn('event_type=merge-gate', self.RELAY)
+        # Own branches dispatch; a fork's token is read-only, so its PRs are picked up through workflow_run.
+        self.assertIn('if: github.event.pull_request.head.repo.full_name == github.repository', self.RELAY)
+
+    def test_fork_prs_come_back_through_workflow_run(self):
+        self.assertRegex(self.RELAY, r'(?m)^name: Merge Gate Relay$')
+        self.assertIn('workflow_run:\n    workflows: [Merge Gate Relay]\n    types: [completed]', self.TEXT)
+        self.assertIn("github.event.workflow_run.head_repository.full_name != github.repository", self.TEXT)
+        self.assertIn('--find-fork-pr "$GITHUB_EVENT_PATH"', self.TEXT)
+        self.assertIn("needs.find-fork-pr.outputs.pr != ''", self.TEXT)
 
     def test_rules_name_the_labels_and_status(self):
         agents = (ROOT / 'AGENTS.md').read_text()
