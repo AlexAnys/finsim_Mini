@@ -1,3 +1,4 @@
+import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { prisma } from "@/lib/db/prisma";
 import { assertCourseAccess } from "@/lib/auth/course-access";
 import type { Prisma } from "@prisma/client";
@@ -31,7 +32,7 @@ type UserLike = { id: string; role: string; classId?: string | null };
 export async function assertTaskInstanceReadable(
   instanceId: string,
   user: UserLike,
-  opts: { allowClosedWithOwnSubmission?: boolean } = {},
+  opts: { allowClosedWithOwnSubmission?: boolean; newWork?: boolean } = {},
 ): Promise<void> {
   if (user.role === "admin") return;
   const inst = await prisma.taskInstance.findUnique({
@@ -42,6 +43,7 @@ export async function assertTaskInstanceReadable(
       courseId: true,
       createdBy: true,
       status: true,
+      groupIds: true,
       // F1：用于学生分支拒绝已归档课程的实例（teacher/owner 分支保持开放以便恢复）
       course: { select: { deletedAt: true } },
     },
@@ -53,6 +55,15 @@ export async function assertTaskInstanceReadable(
     if (inst.classId !== user.classId) throw new Error("FORBIDDEN");
     // F1：实例所属课程已归档 → 学生不可访问（即便实例 status 仍是 published）
     if (inst.course && inst.course.deletedAt !== null) throw new Error("FORBIDDEN");
+    // 只发给部分小组的任务：不在组里的学生不能开始新作答；已交过的仍可查看自己的作答
+    if (inst.groupIds?.length && !(await isStudentInInstanceGroups(inst.groupIds, user.id))) {
+      if (opts.newWork) throw new Error("FORBIDDEN");
+      const own = await prisma.submission.findFirst({
+        where: { taskInstanceId: instanceId, studentId: user.id, deletedAt: null },
+        select: { id: true },
+      });
+      if (!own) throw new Error("FORBIDDEN");
+    }
     if (inst.status === "published") return;
     if (inst.status === "draft") throw new Error("TASK_INSTANCE_DRAFT_NOT_VISIBLE");
     if (inst.status === "closed" && opts.allowClosedWithOwnSubmission) {

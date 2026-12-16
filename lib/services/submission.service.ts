@@ -1,3 +1,4 @@
+import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { invalidateSubmissionInsights } from "./insight-invalidation";
 import { buildAdaptiveState, buildMasteryReport } from "./quiz-adaptive.service";
 import { gradingTaskInclude, resolveGradingTask, freezeTask } from "./task-version";
@@ -61,7 +62,20 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
   });
 
   if (analysisStatus === "released") {
-    return { ...studentTaskView(submission), analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
+    const view = studentTaskView(submission);
+    type QuizSettings = { quizConfig?: { showCorrectAnswer?: boolean } };
+    type QuizView = { evaluation?: { quizBreakdown?: Array<{ comment?: string }> } & Record<string, unknown> } & Record<string, unknown>;
+    const task = (submission.taskSnapshot ?? submission.task) as QuizSettings | undefined;
+    const quiz = view.quizSubmission as QuizView | undefined;
+    // 老师没开「显示正确答案」：公布后也不把答案给学生（复制后再改，不动原对象）
+    if (!task?.quizConfig?.showCorrectAnswer && quiz?.evaluation && Array.isArray(quiz.evaluation.quizBreakdown)) {
+      const quizBreakdown = quiz.evaluation.quizBreakdown.map((item) =>
+        typeof item?.comment === "string" && /^正确答案[:：]/.test(item.comment) ? { ...item, comment: "回答有误" } : item,
+      );
+      const quizSubmission = { ...quiz, evaluation: { ...quiz.evaluation, quizBreakdown } };
+      return { ...view, quizSubmission, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
+    }
+    return { ...view, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
   }
 
   // pending / analyzed_unreleased: 剥离敏感字段
@@ -120,6 +134,7 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
         return { ...previous, gradingJob };
       }
     }
+    if (!await isStudentInInstanceGroups(instance.groupIds, studentId, tx)) throw new Error("FORBIDDEN");
     if (instance.status !== "published") throw new Error("TASK_NOT_PUBLISHED");
     if (instance.course?.deletedAt) throw new Error("COURSE_ARCHIVED");
     if (!(input.taskType === "quiz" && input.attemptId) && input.taskVersion !== undefined && input.taskVersion !== instance.contentVersion) throw new Error("TASK_VERSION_CHANGED");

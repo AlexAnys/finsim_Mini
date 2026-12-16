@@ -21,7 +21,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       role: user.role,
       classId: user.classId,
     });
-    const course = await getCourseWithStructure(id);
+    const course = await getCourseWithStructure(id, user);
     if (!course) return notFound("课程不存在");
     return success(user.role === "student" ? studentTaskView(course) : course);
   } catch (err) {
