@@ -136,6 +136,7 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
 
 - Agent 和负责人在 GitHub 上用的可能是同一个账号，GitHub 分不清是谁按的合并。所以 PR 正文要写一行「合并许可：……」，写明是「负责人某时在某处同意」，还是「按常规改动规则直接合并」。
 - 请求合并前，看 Codex 摘要评论里审的是不是当前这一版（`codex-review-state` 里的 `commit_sha` 与 PR head 一致）。不是，就在 PR 里发 `@codex review`，等结果出来再合并。额度用完时，换另一个独立审查者，并在 PR 里留下证据。
+- 会上线的 PR（变更分类 `shipped=true`）合并前，分支要和最新 main 一致（GitHub 显示 behind 时先更新分支，等两项检查重新通过）。生产只上线和 PR 最后一版文件树完全相同、且这一版试用站通过的内容；落后合并会被 `deploy.yml` 的 `held` 拦下，正式站保持上一版。
 
 ## Code Review Rules
 
