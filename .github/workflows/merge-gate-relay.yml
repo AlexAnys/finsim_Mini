@@ -1,0 +1,24 @@
+name: Merge Gate Relay
+
+# PR 一有变化（推送、改标题或正文、加减标签、转草稿或转可审、打开自动合并），请 main 上的 merge-gate
+# 重新判定这个 PR。这里只发一个 repository_dispatch，判定本身由 merge-gate.yml 以 main 的版本完成。
+# 不 checkout、不运行 PR 的代码。即使有 PR 改掉这个文件让它不发，新一版上也就没有 merge-gate 状态，
+# 自动合并不会被放行。
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review, converted_to_draft, auto_merge_enabled]
+
+permissions:
+  contents: write
+
+jobs:
+  ask-merge-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Ask main's merge-gate to judge this PR again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api -X POST "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR"

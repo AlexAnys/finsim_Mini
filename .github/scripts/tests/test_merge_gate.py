@@ -257,20 +257,30 @@ class CaughtUpTests(unittest.TestCase):
 
 class WorkflowTests(unittest.TestCase):
     TEXT = (ROOT / '.github/workflows/merge-gate.yml').read_text()
+    RELAY = (ROOT / '.github/workflows/merge-gate-relay.yml').read_text()
 
-    def test_runs_trusted_copy_only(self):
-        self.assertIn('pull_request_target:', self.TEXT)
-        self.assertNotRegex(self.TEXT, r'(?m)^  pull_request:')
+    def test_judges_only_with_mains_copy(self):
+        # issue_comment and repository_dispatch run the default branch's workflow; pull_request would run the PR's,
+        # and pull_request_target is blocked by default in public repositories since 2026-12-02.
+        self.assertNotRegex(self.TEXT, r'(?m)^  pull_request(_target)?:')
         self.assertNotIn('refs/pull', self.TEXT)
         self.assertNotIn('head.sha', self.TEXT)
         self.assertIn('ref: main', self.TEXT)
         self.assertIn('persist-credentials: false', self.TEXT)
         self.assertIn('python3 .github/scripts/merge_gate.py', self.TEXT)
 
-    def test_reacts_to_codex_and_auto_merge(self):
-        for needle in ['issue_comment:', 'auto_merge_enabled', 'chatgpt-codex-connector[bot]', 'repository_dispatch:']:
+    def test_reacts_to_codex_and_dispatch(self):
+        for needle in ['issue_comment:', 'repository_dispatch:', 'types: [merge-gate]']:
             self.assertIn(needle, self.TEXT)
         self.assertIn(gate.CODEX, self.TEXT)
+
+    def test_relay_only_forwards_pr_changes(self):
+        self.assertRegex(self.RELAY, r'(?m)^  pull_request:')
+        for kind in ['synchronize', 'labeled', 'unlabeled', 'edited', 'ready_for_review', 'auto_merge_enabled']:
+            self.assertIn(kind, self.RELAY)
+        self.assertNotIn('actions/checkout', self.RELAY)
+        self.assertNotIn('python3', self.RELAY)
+        self.assertIn('event_type=merge-gate', self.RELAY)
 
     def test_rules_name_the_labels_and_status(self):
         agents = (ROOT / 'AGENTS.md').read_text()
