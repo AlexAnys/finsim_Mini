@@ -1,6 +1,6 @@
 /** 新教学模式的服务端把关：考核任务作答期间不开学习伙伴；和消费卡一起用时账本对不上就不能发布。 */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/lib/db/prisma", () => ({ prisma: { taskInstance: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() }, studyBuddyPost: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() } } }));
+vi.mock("@/lib/db/prisma", () => ({ prisma: { taskInstance: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() }, studyBuddyPost: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() }, user: { findUnique: vi.fn() } } }));
 vi.mock("@/lib/auth/resource-access", () => ({ assertTaskInstanceReadable: vi.fn(async () => {}), assertTaskReadable: vi.fn(async () => {}) }));
 vi.mock("@/lib/services/feature-flag.service", () => ({ isFeaturePaused: vi.fn(async () => false), isFeatureEnabled: vi.fn(async () => false) }));
 vi.mock("@/lib/services/ai.service", () => ({}));
@@ -46,6 +46,18 @@ describe("考核模式下的学习伙伴", () => {
     await expect(createPost(byTask)).rejects.toThrow("ASSESSMENT_NO_HINTS");
     vi.mocked(prisma.taskInstance.findMany).mockResolvedValue([{ taskSnapshot: snapshot("practice") }] as never);
     await expect(createPost(byTask)).rejects.not.toThrow("ASSESSMENT_NO_HINTS");
+  });
+
+  it("以前只带任务编号开的提问：本班这个任务现在有考核发布，续问也不行", async () => {
+    vi.mocked(prisma.studyBuddyPost.findUnique).mockResolvedValue({ id: "p", studentId: "s1", taskId: "t", taskInstanceId: null, messages: [] } as never);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ classId: "c1" } as never);
+    vi.mocked(prisma.taskInstance.findMany).mockResolvedValue([{ taskSnapshot: snapshot("practice") }, { taskSnapshot: snapshot("assessment") }] as never);
+    await expect(continueConversation("p", "s1", "再问一下")).rejects.toThrow("ASSESSMENT_NO_HINTS");
+    expect(prisma.taskInstance.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { taskId: "t", classId: "c1" } }));
+    expect(prisma.studyBuddyPost.update).not.toHaveBeenCalled();
+    vi.mocked(prisma.taskInstance.findMany).mockResolvedValue([{ taskSnapshot: snapshot("practice") }] as never);
+    await continueConversation("p", "s1", "再问一下");
+    expect(prisma.studyBuddyPost.update).toHaveBeenCalled();
   });
 });
 

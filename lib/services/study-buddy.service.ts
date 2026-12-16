@@ -28,6 +28,15 @@ async function assertNotAssessment(snapshot: unknown) {
   }
 }
 
+/** 只带任务编号的提问：这个任务在本班的每次发布都要查，其中有考核就不开，不能借另一次练习发布绕开。 */
+async function assertTaskNotAssessedInClass(taskId: string, classId: string | null | undefined) {
+  const sameTask = await prisma.taskInstance.findMany({
+    where: classId ? { taskId, classId } : { taskId },
+    select: { taskSnapshot: true },
+  });
+  for (const inst of sameTask) await assertNotAssessment(inst.taskSnapshot);
+}
+
 type UserLike = { id: string; role: string; classId?: string | null };
 type StudyBuddyMessageRecord = {
   role: string;
@@ -91,14 +100,7 @@ export async function createPost(data: {
       select: { courseId: true, taskSnapshot: true },
     });
     if (!anyInst) throw new Error("FORBIDDEN");
-    // 只带任务编号时，这个任务在本班的每次发布都要查：其中有考核就不开，不能借另一次练习发布绕开
-    if (data.user.role === "student") {
-      const sameTask = await prisma.taskInstance.findMany({
-        where: { taskId: data.taskId, classId: userClassId },
-        select: { taskSnapshot: true },
-      });
-      for (const inst of sameTask) await assertNotAssessment(inst.taskSnapshot);
-    }
+    if (data.user.role === "student") await assertTaskNotAssessedInClass(data.taskId, userClassId);
     resolvedCourseId = anyInst.courseId ?? undefined;
   } else if (data.courseId) {
     // Codex-P1-2: 自由问 + courseId → 校验学生属于该 course 的某 class（防跨课程 KS 泄漏）
@@ -284,6 +286,10 @@ export async function continueConversation(postId: string, userId: string, conte
   if (post.taskInstanceId) {
     const instance = await prisma.taskInstance.findUnique({ where: { id: post.taskInstanceId }, select: { taskSnapshot: true } });
     await assertNotAssessment(instance?.taskSnapshot);
+  } else if (post.taskId) {
+    // 以前（练习发布时、或新教学模式紧急停用时）只带任务编号开的提问，续问时也按本班现在的发布查
+    const owner = await prisma.user.findUnique({ where: { id: userId }, select: { classId: true } });
+    await assertTaskNotAssessedInClass(post.taskId, owner?.classId);
   }
 
   const messages = (post.messages as StudyBuddyMessageRecord[]) || [];
