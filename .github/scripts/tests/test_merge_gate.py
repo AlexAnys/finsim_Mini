@@ -219,6 +219,36 @@ class VerdictTests(unittest.TestCase):
         self.assertFalse(gate.keep_auto_merge('failure', 2, False, True))
 
 
+class GateSelfTests(unittest.TestCase):
+    BODY = '合并许可：负责人 12-16 在项目聊天同意'
+
+    def test_changing_the_gates_own_files_is_marked(self):
+        for name in ['.github/workflows/merge-gate-relay.yml', '.github/workflows/merge-gate.yml', '.github/scripts/merge_gate.py']:
+            with self.subTest(name=name):
+                result = gate.classify('fix: relay', [], [code(name, 'x'), TEST])
+                self.assertEqual(result['tier'], 2)
+                self.assertTrue(result['gate_self'])
+        renamed = dict(code('.github/workflows/other.yml', 'x'), previous_filename='.github/workflows/merge-gate-relay.yml')
+        self.assertTrue(gate.classify('fix: relay', [], [renamed, TEST])['gate_self'])
+        self.assertFalse(gate.classify('fix: ci', [], [code('.github/workflows/ci.yml', 'x'), TEST])['gate_self'])
+        self.assertFalse(gate.classify('fix: a', [], [code('lib/a.ts', 'x'), TEST])['gate_self'])
+
+    def test_approved_but_never_auto_merged(self):
+        result = gate.classify('fix: relay', ['owner-approved'], [code('.github/workflows/merge-gate-relay.yml', 'x'), TEST])
+        state, description = gate.verdict(result, ['owner-approved'], self.BODY, True, None)
+        self.assertEqual(state, 'success')
+        self.assertIn('不自动合并', description)
+        self.assertLessEqual(len(description), 140)
+        self.assertFalse(gate.keep_auto_merge('success', 2, True, True, True))
+        self.assertFalse(gate.keep_auto_merge('success', 2, True, False, True))
+        self.assertTrue(gate.keep_auto_merge('success', 2, True, True, False))
+
+    def test_rules_say_how_to_revoke_and_merge_by_hand(self):
+        agents = (ROOT / 'AGENTS.md').read_text()
+        self.assertIn('撤回同意', agents)
+        self.assertIn('merge-gate*.yml', agents)
+
+
 class CaughtUpTests(unittest.TestCase):
     """A review still covers head only when head is exactly the reviewed commit merged with main."""
 

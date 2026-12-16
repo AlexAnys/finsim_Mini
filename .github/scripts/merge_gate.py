@@ -30,6 +30,11 @@ TEACHER_FEEDBACK = "teacher-feedback"
 CATALOG = "lib/features/catalog.ts"
 REGISTRY = "lib/features/registry.ts"
 
+# Files that decide whether and when this gate runs. A PR changing them is tier 2 like any .github change,
+# and it never merges on its own: the relay that re-judges label changes runs in the PR's own context,
+# so the merging agent dispatches the gate and merges by hand right after the owner approves.
+GATE_SELF = r"^\.github/(workflows/merge-gate[\w.-]*\.ya?ml|scripts/merge_gate\.py)$"
+
 TYPES = {
     "fix": "带测试的问题修复", "refactor": "重构", "perf": "重构", "style": "界面打磨", "ui": "界面打磨",
     "feat": "默认关闭的新功能", "test": "补测试", "docs": "说明文字", "revert": "撤回",
@@ -145,7 +150,7 @@ def catalog_reasons(patch, catalog_text, off_flags):
 
 
 def classify(title, labels, files, catalog_text=None, registry_text=None):
-    """{'tier': 1|2, 'category': str|None, 'reasons': [...], 'blocking': bool}.
+    """{'tier': 1|2, 'category': str|None, 'reasons': [...], 'blocking': bool, 'gate_self': bool}.
 
     files: the PR files API entries (filename, status, patch, previous_filename); catalog_text and
     registry_text: those two files at the PR head. A feature only counts as off by default when the
@@ -163,11 +168,13 @@ def classify(title, labels, files, catalog_text=None, registry_text=None):
 
     tests_added = False
     flag_evidence = False
+    gate_self = False
     off_flags = off_by_default(registry_text)
     for entry in files:
         paths = [entry.get("filename", "")] + ([entry["previous_filename"]] if entry.get("previous_filename") else [])
         name = paths[0]
         is_test = bool(TEST_FILE.search(name))
+        gate_self = gate_self or any(re.search(GATE_SELF, path) for path in paths)
         for path in paths:
             for pattern, reason, tests_too in RED_PATHS:
                 if (tests_too or not is_test) and re.search(pattern, path):
@@ -213,7 +220,8 @@ def classify(title, labels, files, catalog_text=None, registry_text=None):
     if kind == "feat" and not flag_evidence:
         reasons.append("新功能看不出默认关闭（没有新开关，也没有按开关判断）")
     reasons = list(dict.fromkeys(reasons))
-    return {"tier": 2 if reasons else 1, "category": TYPES.get(kind), "reasons": reasons, "blocking": blocking}
+    return {"tier": 2 if reasons else 1, "category": TYPES.get(kind), "reasons": reasons, "blocking": blocking,
+            "gate_self": gate_self}
 
 
 def codex_state(comments):
@@ -260,13 +268,18 @@ def verdict(result, labels, body, covered, why_not):
         return "pending", f"第二档，等负责人：{result['reasons'][0]}"
     if not covered:
         return "pending", why_not
+    if result.get("gate_self"):
+        return "success", "负责人已同意，Codex 已审到这一版；改了门禁自身，不自动合并，由 Agent 重判后手动合并"
     if result["tier"] == 2:
         return "success", "负责人已同意，Codex 已审到这一版"
     return "success", f"第一档（{result['category']}），Codex 已审到这一版"
 
 
-def keep_auto_merge(state, tier, approved, gate_required):
-    """Auto-merge stays on only when the gate itself would stop a premature merge."""
+def keep_auto_merge(state, tier, approved, gate_required, gate_self=False):
+    """Auto-merge stays on only when the gate itself would stop a premature merge. Never for a PR that
+    changes the gate's own trigger files (GATE_SELF)."""
+    if gate_self:
+        return False
     if state == "success":
         return True
     if tier == 2 and not approved:
@@ -377,7 +390,7 @@ def main():
     protection = gh_json(f"repos/{repo}/branches/{pr['base']['ref']}").get("protection") or {}
     gate_required = CONTEXT in ((protection.get("required_status_checks") or {}).get("contexts") or [])
     approved = OWNER_APPROVED in labels and "合并许可" in (pr.get("body") or "")
-    auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required)
+    auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required, result.get("gate_self", False))
     if auto_merge_off and not args.dry_run:
         turned_off = run("gh", "api", "graphql", "-f", "query=mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}",
                          "-f", f"id={pr['node_id']}", check=False).returncode == 0
