@@ -154,6 +154,21 @@ describe("交作业时的作答卡", () => {
     expect(fn(prisma.simulationSubmission.create).mock.calls[0][0].data).toEqual({ submissionId: "sub", transcript, assets: undefined, studentCard: undefined });
   });
 
+  it("新教学模式「AI 访谈学生」：看不到的资产配置不存（紧急停用时界面恢复配置，照常存）", async () => {
+    const assets = { sections: [{ label: "配置", items: [{ label: "股票", value: 0 }] }], snapshots: [] };
+    const interviewerInstance = () => {
+      const inst = instanceWith(undefined);
+      return { ...inst, task: { ...inst.task, simulationConfig: { ...inst.task.simulationConfig, teachingPlan: { mode: "practice", role: "interviewer", privateFacts: "", ledger: [] } } } };
+    };
+    fn(prisma.taskInstance.findUnique).mockResolvedValue(interviewerInstance());
+    await createSubmission("student", { ...input(), assets } as Parameters<typeof createSubmission>[1]);
+    expect(fn(prisma.simulationSubmission.create).mock.calls[0][0].data.assets).toBeUndefined();
+    fn(isFeaturePaused).mockImplementation(async (key: string) => key === "teaching_mode");
+    fn(prisma.taskInstance.findUnique).mockResolvedValue(interviewerInstance());
+    await createSubmission("student", { ...input(), assets, requestId: "22222222-2222-4222-8222-222222222222" } as Parameters<typeof createSubmission>[1]);
+    expect(fn(prisma.simulationSubmission.create).mock.calls[1][0].data.assets).toEqual(assets);
+  });
+
   it("重复提交（同一 requestId）返回旧提交，不重复记使用", async () => {
     fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith(cardConfig));
     fn(prisma.submission.findUnique).mockResolvedValue({ id: "old", taskInstanceId: "instance", deletedAt: null });

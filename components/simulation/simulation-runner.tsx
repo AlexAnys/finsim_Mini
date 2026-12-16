@@ -300,6 +300,8 @@ export function SimulationRunner({
   const teaching = teachingPaused === true ? undefined : taskConfig.teaching;
   const assessment = teaching?.assessment === true;
   const interviewer = teaching?.interviewer === true;
+  // AI 访谈学生时不显示资产配置：学生看不到、改不了的配置不随评估和交卷带上
+  const submitAssets = !interviewer && allocations.length > 0 ? { sections: allocations, snapshots } : undefined;
   const card = useSpendingCardDraft(cardConfig, `${buildDraftKey(userId, isPreview ?? false, taskInstanceId)}:card`);
   // 卡片发出后到客户回应前锁住卡片：客户的表态只对应发出去的那一版
   const [cardSending, setCardSending] = useState(false);
@@ -753,10 +755,7 @@ export function SimulationRunner({
             rubric: scoringCriteria.map(c => ({
               id: c.id, name: c.label, description: c.description ?? undefined, maxPoints: c.maxScore,
             })),
-            assets:
-              allocations.length > 0
-                ? { sections: allocations, snapshots }
-                : undefined,
+            assets: submitAssets,
           }),
         });
         if (!res.ok) {
@@ -786,10 +785,7 @@ export function SimulationRunner({
           requestId: submissionRequestId(userId, taskInstanceId),
           taskVersion,
           transcript: messages,
-          assets:
-            allocations.length > 0
-              ? { sections: allocations, snapshots }
-              : undefined,
+          assets: submitAssets,
           studentCard: cardConfig && card.answer ? card.answer : undefined,
         }),
       });
@@ -832,10 +828,7 @@ export function SimulationRunner({
           requestId: submissionRequestId(userId, taskInstanceId),
           taskVersion,
           transcript: messages,
-          assets:
-            allocations.length > 0
-              ? { sections: allocations, snapshots }
-              : undefined,
+          assets: submitAssets,
           studentCard: cardConfig && card.answer ? card.answer : undefined,
           evaluation,
         }),

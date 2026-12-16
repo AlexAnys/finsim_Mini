@@ -140,4 +140,17 @@ describe("对话服务：只有打开的任务走新教学模式", () => {
     expect((await stream.meta()).reply).toBe("我每月奶茶大概600元。");
     expect((vi.mocked(streamText).mock.calls[0][0] as { temperature: number }).temperature).toBe(0.35);
   });
+
+  it("流式：打开时收尾校验失败不走兜底文字（会带着反问当成正常回复），让学生重发；没打开照旧兜底", async () => {
+    const bad = reply("我每月奶茶大概600元。那你自己每月花多少在饮品上？", { mood_label: "不存在的情绪" });
+    const streamOf = () => ({ textStream: (async function* () { yield bad; })(), totalUsage: Promise.resolve({}) });
+    vi.mocked(streamText).mockReturnValue(streamOf() as never);
+    const opened = await chatReplyStream("u", { ...base, teaching: teaching() });
+    for await (const chunk of opened.replyStream) void chunk;
+    await expect(opened.meta()).rejects.toThrow();
+    vi.mocked(streamText).mockReturnValue(streamOf() as never);
+    const legacy = await chatReplyStream("u", base);
+    for await (const chunk of legacy.replyStream) void chunk;
+    expect(await legacy.meta()).toMatchObject({ degraded: true, reply: "我每月奶茶大概600元。那你自己每月花多少在饮品上？" });
+  });
 });

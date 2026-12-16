@@ -1448,6 +1448,8 @@ export async function chatReplyStream(
         usage: streamUsage,
         model,
       });
+      // 新教学模式和 chatReply 一样宁可让学生重发：兜底文字没经过角色分工和「只答所问」的处理
+      if (data.teaching) throw streamError;
       return degradedFallback(rawAccum);
     }
 
@@ -1473,6 +1475,7 @@ export async function chatReplyStream(
         usage: streamUsage,
         model,
       });
+      if (data.teaching) throw err;
       return degradedFallback(rawAccum);
     }
   }
