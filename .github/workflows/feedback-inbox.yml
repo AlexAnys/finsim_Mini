@@ -1,0 +1,171 @@
+name: Feedback Inbox (encrypted)
+run-name: feedback-inbox ${{ github.event.client_payload.request_id || inputs.request_id || 'manual' }}
+
+# 获准老师在网页「反馈」里提交的内容，供 Claude 每天检查（新反馈自动分诊、实施、测试；上线和对外沟通先问产品负责人）。
+# 只取 INBOX_TEACHERS 里列出的老师（登录邮箱去空格、小写后的 sha256），不出老师名单和姓名邮箱；按（时间, id）分页，
+# 每页 50 条，调用方带上一页的游标继续取，不会因为条数多而漏单。默认不带截图，只有请求点名某一条时才单独返回那张。
+# 在服务器上以只读事务查询，并在服务器上用下面的公开证书加密后才输出：仓库和 Actions 日志是公开的，日志里只有密文，
+# 解密私钥只在项目的私有文件里（与 usage-report 同一把）。不改反馈状态、不改服务器上的任何东西、不部署。
+# 本仓库 GitHub 定时从未触发过，会话令牌也不能 workflow_dispatch（403），但可以发 repository_dispatch，
+# 所以由 Claude 的每日定时任务发 repository_dispatch（type: feedback-inbox）；workflow_dispatch 留给手动。
+# 请求编号（request_id）出现在运行名里，调用方据此认领自己的那一次运行，加密内容里也带同一个编号用于核对。
+
+on:
+  repository_dispatch:
+    types: [feedback-inbox]
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: 请求编号（小写字母、数字、横线）
+        required: false
+      after:
+        description: 游标 <ISO 时间>|<反馈 id>，空 = 近 30 天
+        required: false
+      screenshot_of:
+        description: 只取这一条反馈的截图（反馈 id）
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feedback-inbox
+  cancel-in-progress: false
+
+env:
+  # 获准自动跟进的老师：站内登录账号（去空格、小写）的 sha256，逗号分隔。增删须产品负责人同意。
+  # 顺序即 teacher_no（从 1 开始）；谁是谁只记在项目私有记录里，不写在这里。
+  INBOX_TEACHERS: '7fef0bb79ef0ca2e72d932a0c7141d2bfcc5f35d6008c686eab80e0f91e80e86'
+
+jobs:
+  inbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Validate request
+        env:
+          REQ: ${{ github.event.client_payload.request_id || inputs.request_id }}
+          AFTER: ${{ github.event.client_payload.after || inputs.after }}
+          SHOT: ${{ github.event.client_payload.screenshot_of || inputs.screenshot_of }}
+        run: |
+          set -euo pipefail
+          uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+          [[ "$REQ" =~ ^[a-z0-9-]{6,40}$ ]] || REQ="manual-$GITHUB_RUN_ID"
+          if [[ -n "$AFTER" ]]; then
+            [[ "$AFTER" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z\|($uuid)?$ ]] || { echo 'after must be <ISO time>|<feedback id>' >&2; exit 1; }
+          fi
+          [[ -z "$SHOT" || "$SHOT" =~ ^$uuid$ ]] || { echo 'screenshot_of must be a feedback id' >&2; exit 1; }
+          [[ "$INBOX_TEACHERS" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})*$ ]] || { echo 'INBOX_TEACHERS is empty or malformed: no teacher approved yet' >&2; exit 1; }
+          {
+            echo "INBOX_REQ=$REQ"
+            echo "INBOX_AFTER_TS=${AFTER%%|*}"
+            echo "INBOX_AFTER_ID=${AFTER#*|}"
+            echo "INBOX_SHOT=$SHOT"
+          } >> "$GITHUB_ENV"
+
+      - name: Encrypted feedback of approved teachers
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          command_timeout: 5m
+          envs: INBOX_TEACHERS,INBOX_REQ,INBOX_AFTER_TS,INBOX_AFTER_ID,INBOX_SHOT
+          script: |
+            set -euo pipefail
+            umask 077
+            command -v openssl >/dev/null || { echo "openssl missing on server" >&2; exit 1; }
+            work=$(mktemp -d)
+            trap 'rm -rf "$work"' EXIT
+            cat > "$work/recipient.crt" <<'CERT'
+            -----BEGIN CERTIFICATE-----
+            MIIEHTCCAoWgAwIBAgIUV9rsnrgDf5CtN0mPnXdRMdsWSz0wDQYJKoZIhvcNAQEL
+            BQAwHjEcMBoGA1UEAwwTZmluc2ltLXVzYWdlLXJlcG9ydDAeFw0yNjEyMDgxNTEz
+            MTdaFw0zNjEyMDUxNTEzMTdaMB4xHDAaBgNVBAMME2ZpbnNpbS11c2FnZS1yZXBv
+            cnQwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDU2b0oRXTe9zTfuQEW
+            L3UumTbX6tmwwLezR34JE+dZVfRr4Ni/8nNFZxY7iozmEQjR2kbR8REgx4vzpqT+
+            Aleoq5rtzgtw9uXOfBqjz4lKHzTVhiDkE/8usE+53356K5aTzp4u2btQvSG3oncS
+            Gzms2Qq0tX3Hf90XSgh4R1gCTWryOH4a5Bx8rIH64DaTOpgaQsHlEA8c3Ct94GxC
+            Cdv7cMXvEKolBwjgEy66u9qxGKRPfFXZ2KAr26sO2TcSFpxCBg1t/xx8I5Epf5X4
+            iDvVAxWaIfyQapFQWiY7HiS/2pxSdDDHUV+8StUvjA0AedWhh6o24EMPmPevYWUp
+            CFFaYQg/QWqAgxBhKCwN/w0bOHuJblz5Q6zWcTjCqhh5N1gLc/fC4oPlyGmnjo9C
+            /H2+WsKzDC4Y7WuwPVuSzQvr0fWbeTfBfpzUlqL0+yWKnQgvxGsrznCF9MPMZn/3
+            04bI6UrN9wOiGIaKyvWLp1/X1UVm8gw7Cl1/x2cv2fr+og8CAwEAAaNTMFEwHQYD
+            VR0OBBYEFIBiSVy4yb+KdgQMLIz7ontm7SeKMB8GA1UdIwQYMBaAFIBiSVy4yb+K
+            dgQMLIz7ontm7SeKMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGB
+            AFNWZr+36DT3/3BBzjEtc3yF+Tc7LXgDb4ZYrOgZ5xV8OLAjGBZRTsmFl4Qjq+3u
+            DuCyugDT3hep+bDINDCb1ZKxpvjMhheIxzyVbCr/YKvzV57xAozaTMcUGi8Acd8Y
+            IpKoIC9Yy3YsH63G6JNLQApwqZU5T/uUUelecl8cBc4D3+L+TRGCSk/e4Tw4wl+I
+            ccWWpGY0ARabNo/AhLTiXFOe6inJ+yA4ITp9/ntkhyete5oqovuRkLDY0Irkp7O9
+            KOivD+OIujt2R6KIJRh9492EXyVL/cdP1aSj8rUg12181Y4U/0myhTmQcyRiVpve
+            MHcsVz29oYd6GtZJDxrHejh88GgqhnpW49OOHYVIWOHfgCC75IzPBMJ2k/sbsgQQ
+            o8Y9fq4/Am/fsd/zQNX3EHBGQnJsO3TeGLDNUArS5YD//BZ2+X5GtMbAI/pa3Klu
+            XUr5fph8WErQ906fNTlZUedhoy3N1NLNQPsz2bFD/9fU9bv/0v44vj3wN3xcC5jG
+            VQ==
+            -----END CERTIFICATE-----
+            CERT
+            cat > "$work/query.sql" <<'SQL'
+            -- 只读（会话由 PGOPTIONS 设为只读事务）。只取获准老师（按登录邮箱的 sha256 匹配）提交的反馈，
+            -- 按（时间, id）升序分页，每页 50 条；不出老师名单、姓名、邮箱、页面报错原文、点选元素和截图。
+            -- 截图只在请求指定某一条（screenshot_of）时单独返回，且必须属于获准老师。
+            WITH keys AS (
+              SELECT k, ord FROM unnest(string_to_array(:'teachers', ',')) WITH ORDINALITY AS t(k, ord) WHERE k <> ''
+            ),
+            approved AS (
+              SELECT u.id, keys.ord AS teacher_no
+              FROM "User" u
+              JOIN keys ON keys.k = encode(sha256(convert_to(lower(btrim(u.email)), 'UTF8')), 'hex')
+              WHERE u.role = 'teacher'
+            ),
+            scope AS (
+              SELECT f.*, a.teacher_no FROM "Feedback" f JOIN approved a ON a.id = f."userId"
+            ),
+            remaining AS (
+              SELECT * FROM scope s
+              WHERE (s."createdAt", s.id) > (
+                coalesce(nullif(:'after_ts', '')::timestamp, (now() AT TIME ZONE 'UTC') - interval '30 days'),
+                :'after_id')
+            ),
+            page AS (
+              SELECT * FROM remaining ORDER BY "createdAt", id LIMIT 50
+            )
+            SELECT json_build_object(
+              'format', 2,
+              'request_id', :'req',
+              'generated_at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+              'after_ts', :'after_ts', 'after_id', :'after_id',
+              'teachers_requested', (SELECT count(*) FROM keys),
+              'teachers_found', (SELECT count(*) FROM approved),
+              'remaining_total', (SELECT count(*) FROM remaining),
+              'items', (
+                SELECT coalesce(json_agg(json_build_object(
+                  'id', p.id,
+                  'created_at', to_char(p."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                  'teacher_no', p.teacher_no, 'type', p.type, 'status', p.status, 'content', p.content,
+                  'page_path', regexp_replace(
+                    regexp_replace(split_part(split_part(p."pageUrl", '#', 1), '?', 1), '^[A-Za-z]+://[^/]*', ''),
+                    '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}', ':id', 'g'),
+                  'source_path', p.context->>'sourcePath', 'page_title', p.context->>'pageTitle',
+                  'dialog', p.context->'dialog', 'viewport', p.viewport,
+                  'has_screenshot', p.screenshot IS NOT NULL,
+                  'error_count', CASE WHEN jsonb_typeof(p."recentErrors") = 'array' THEN jsonb_array_length(p."recentErrors") ELSE 0 END
+                ) ORDER BY p."createdAt", p.id), '[]'::json)
+                FROM page p
+              ),
+              'screenshot', (
+                SELECT json_build_object('id', s.id, 'data', s.screenshot) FROM scope s WHERE s.id = nullif(:'shot_id', '')
+              )
+            );
+            SQL
+            # >>> encrypted
+            docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=60000' finsim-postgres \
+              psql -X -q -At -v ON_ERROR_STOP=1 -U finsim -d finsim \
+                -v teachers="${INBOX_TEACHERS:-}" -v req="${INBOX_REQ:-}" -v after_ts="${INBOX_AFTER_TS:-}" \
+                -v after_id="${INBOX_AFTER_ID:-}" -v shot_id="${INBOX_SHOT:-}" \
+                < "$work/query.sql" > "$work/inbox.json"
+            # <<< encrypted
+            test -s "$work/inbox.json"
+            gzip -9 -n "$work/inbox.json"
+            echo "FEEDBACK-INBOX-BEGIN"
+            openssl cms -encrypt -binary -aes256 -in "$work/inbox.json.gz" -outform PEM "$work/recipient.crt"
+            echo "FEEDBACK-INBOX-END"
