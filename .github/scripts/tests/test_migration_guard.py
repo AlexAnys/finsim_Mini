@@ -24,6 +24,7 @@ class RiskTests(unittest.TestCase):
             'ALTER TABLE "A" DROP CONSTRAINT "A_b_fkey";\nDROP INDEX "A_b_idx";\nALTER TABLE "A" ALTER COLUMN "c" DROP DEFAULT;',
             # A unique rule on a table created in the same migration has no existing rows to conflict with.
             'CREATE TABLE "Card" ("id" TEXT NOT NULL);\nCREATE UNIQUE INDEX "Card_id_key" ON "Card"("id");',
+            'CREATE TABLE "public"."Card" ("id" TEXT NOT NULL);\nALTER TABLE "Card" ADD CONSTRAINT "Card_id_key" UNIQUE ("id");',
         ]:
             with self.subTest(sql=sql): self.assertEqual(risks(sql), [])
 
@@ -48,6 +49,10 @@ class RiskTests(unittest.TestCase):
             'ALTER TABLE "Task" ADD COLUMN "a" TEXT, DROP IF EXISTS "b";': "删除表、列或类型",
             'CREATE UNIQUE INDEX "Task_slug_key" ON "Task"("slug");': "新增唯一或检查约束（退回后旧版本的写入可能被拒绝）",
             'ALTER TABLE "Task" ADD CONSTRAINT "score_ok" CHECK ("score" >= 0);': "新增唯一或检查约束（退回后旧版本的写入可能被拒绝）",
+            # IF NOT EXISTS may keep an existing table, so it does not prove the table is new and empty.
+            'CREATE TABLE IF NOT EXISTS "Task" ("id" TEXT);\nALTER TABLE "Task" ADD CONSTRAINT "score_ok" CHECK ("score" >= 0);': "新增唯一或检查约束（退回后旧版本的写入可能被拒绝）",
+            'CREATE TABLE "public"."Card" ("id" TEXT);\nALTER TABLE "public"."Task" ADD CONSTRAINT "score_ok" CHECK ("score" >= 0);': "新增唯一或检查约束（退回后旧版本的写入可能被拒绝）",
+            'ALTER TABLE IF EXISTS "Task" ADD CONSTRAINT "slug_key" UNIQUE ("slug");': "新增唯一或检查约束（退回后旧版本的写入可能被拒绝）",
             # One column with a default must not hide another without one on the same line.
             'ALTER TABLE "Task" ADD COLUMN "flags" JSONB NOT NULL DEFAULT \'{}\', ADD COLUMN "owner" TEXT NOT NULL;': "新增必填列但没有默认值（退回后旧版本写不进去）",
         }

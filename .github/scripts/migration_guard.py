@@ -43,17 +43,26 @@ def clauses(sql: str):
 TIGHTENED = "新增唯一或检查约束（退回后旧版本的写入可能被拒绝）"
 
 
+NAME = r'((?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)'
+
+
+def table_name(name: str) -> str:
+    """"public"."Task" and Task are the same table."""
+    return name.split(".")[-1].strip('"')
+
+
 def tightens_existing_table(sql: str) -> bool:
     """A UNIQUE/CHECK rule on a table that already has rows; one created in the same migration is empty."""
     sql = re.sub(r"--[^\n]*", "", sql)
-    created = set(re.findall(r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([\w.]+)"?', sql, re.I))
-    tables = re.findall(r'CREATE\s+UNIQUE\s+INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?"?([\w.]+)"?', sql, re.I)
+    # Only an unconditional CREATE TABLE proves the table is new; IF NOT EXISTS may leave an existing one in place.
+    created = {table_name(name) for name in re.findall(r'CREATE\s+TABLE\s+(?!IF\b)' + NAME, sql, re.I)}
+    tables = re.findall(r'CREATE\s+UNIQUE\s+INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?' + NAME, sql, re.I)
     for statement in sql.split(";"):
-        match = re.search(r'ALTER\s+TABLE\s+(?:ONLY\s+)?"?([\w.]+)"?.*\bADD\s+(?:CONSTRAINT\s+\S+\s+)?(?:UNIQUE|CHECK)\b',
+        match = re.search(r'ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?' + NAME + r'.*\bADD\s+(?:CONSTRAINT\s+\S+\s+)?(?:UNIQUE|CHECK)\b',
                           " ".join(statement.split()), re.I)
         if match:
             tables.append(match.group(1))
-    return any(table not in created for table in tables)
+    return any(table_name(table) not in created for table in tables)
 
 
 def risks(sql: str) -> list:
