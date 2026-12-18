@@ -189,6 +189,29 @@ describe("getUsageReport", () => {
     expect(report.tasks[0]).toMatchObject({ failed: 3, gradedStudents: 3, failedWithoutScore: 1 });
   });
 
+  it("这段时间以前已有有效成绩、这段时间里重交又失败的人，不算还没成绩", async () => {
+    const sub = (studentId: string, status: string, score: number | null, iso: string) => ({
+      taskType: "simulation", taskId: "task1", taskInstanceId: "ti1", studentId, status, score, maxScore: 100,
+      submittedAt: new Date(iso), releasedAt: null, reviewReason: null,
+    });
+    const inWindow = [sub("s1", "failed", 0, "2026-12-06T01:00:00Z"), sub("s2", "failed", 0, "2026-12-06T01:00:00Z")];
+    const before = [sub("s1", "graded", 80, "2026-11-01T01:00:00Z"), sub("s2", "graded", null, "2026-11-01T01:00:00Z")];
+    prismaMock.submission.findMany.mockImplementation(async (args: { where: { submittedAt: { lt?: Date } } }) =>
+      args.where.submittedAt.lt ? before : inWindow,
+    );
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    const earlierWhere = prismaMock.submission.findMany.mock.calls[1][0].where;
+    expect(earlierWhere).toMatchObject({ studentId: { in: ["s1", "s2"] }, status: "graded", deletedAt: null });
+    expect(earlierWhere.submittedAt.lt.toISOString()).toBe("2026-11-23T00:00:00.000Z");
+    // s1 以前的 80 分仍有效；s2 以前那份没有有效分数，仍算没成绩。以前的成绩不进这段时间的平均分
+    expect(report.tasks[0]).toMatchObject({ failed: 2, failedWithoutScore: 1, gradedStudents: 0, avgPercent: null });
+  });
+
+  it("这段时间没有批改失败时，不去查以前的成绩", async () => {
+    await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    expect(prismaMock.submission.findMany).toHaveBeenCalledTimes(1);
+  });
+
   it("批改失败按原因和北京日期汇总，只出类别和次数，不带出报错原文", async () => {
     const failure = (iso: string, error: string, taskType = "simulation") => ({
       createdAt: new Date(iso), metadata: { taskType, error, actorRole: "system" },

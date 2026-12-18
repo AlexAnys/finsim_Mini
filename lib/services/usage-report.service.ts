@@ -130,21 +130,31 @@ export interface OutcomeSubmission {
   reviewReason: string | null;
 }
 
-/** 按任务类型汇总提交和成绩（不含任何人名或 id） */
-export function summarizeTaskOutcomes(rows: ReadonlyArray<OutcomeSubmission>): TaskOutcomeRow[] {
+// 没有发布实例的单独提交按任务本身分组，不同任务不能混成一个
+const taskKey = (row: Pick<OutcomeSubmission, "taskId" | "taskInstanceId">) =>
+  row.taskInstanceId ? `instance:${row.taskInstanceId}` : `task:${row.taskId}`;
+
+/**
+ * 按任务类型汇总提交和成绩（不含任何人名或 id）。
+ * earlierGraded：这段时间以前已批改的提交，只用来判断「失败后还没成绩」，不计入这段时间的成绩。
+ */
+export function summarizeTaskOutcomes(
+  rows: ReadonlyArray<OutcomeSubmission>,
+  earlierGraded: ReadonlyArray<OutcomeSubmission> = [],
+): TaskOutcomeRow[] {
+  const earlierByTask = new Map<string, OutcomeSubmission[]>();
+  for (const row of earlierGraded) earlierByTask.set(taskKey(row), [...(earlierByTask.get(taskKey(row)) ?? []), row]);
   const byType = new Map<string, OutcomeSubmission[]>();
   for (const row of rows) byType.set(row.taskType, [...(byType.get(row.taskType) ?? []), row]);
   return [...byType.entries()].map(([taskType, list]) => {
     const byTask = new Map<string, OutcomeSubmission[]>();
-    for (const row of list) {
-      // 没有发布实例的单独提交按任务本身分组，不同任务不能混成一个
-      const key = row.taskInstanceId ? `instance:${row.taskInstanceId}` : `task:${row.taskId}`;
-      byTask.set(key, [...(byTask.get(key) ?? []), row]);
-    }
-    const latestByTask = [...byTask.values()].map((subs) => ({ subs, latest: latestGradedPerStudent(subs) }));
+    for (const row of list) byTask.set(taskKey(row), [...(byTask.get(taskKey(row)) ?? []), row]);
+    const latestByTask = [...byTask.entries()].map(([key, subs]) => ({ key, subs, latest: latestGradedPerStudent(subs) }));
     const latest = latestByTask.flatMap((t) => t.latest);
-    const failedWithoutScore = latestByTask.reduce((n, { subs, latest: scored }) => {
-      const withScore = new Set(scored.map((r) => r.studentId));
+    const failedWithoutScore = latestByTask.reduce((n, { key, subs, latest: scored }) => {
+      const withScore = new Set(
+        [...scored, ...latestGradedPerStudent(earlierByTask.get(key) ?? [])].map((r) => r.studentId),
+      );
       const failedStudents = new Set(subs.filter((r) => r.status === "failed").map((r) => r.studentId));
       return n + [...failedStudents].filter((id) => !withScore.has(id)).length;
     }, 0);
@@ -183,6 +193,11 @@ export interface UsageReport {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const OUTCOME_SELECT = {
+  taskType: true, taskId: true, taskInstanceId: true, studentId: true, status: true, score: true, maxScore: true,
+  submittedAt: true, releasedAt: true, reviewReason: true,
+} as const;
+
 /** 北京时间的日期，用来判断是不是不同的两天 */
 function dayOf(d: Date): string {
   return new Date(d.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -219,18 +234,21 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     prisma.aiRun.groupBy({ by: ["feature", "userId"], where: { createdAt: range } }),
     prisma.feedback.findMany({ where: { createdAt: range }, select: { pageUrl: true, userRole: true } }),
     prisma.user.groupBy({ by: ["role"], _count: { _all: true } }),
-    prisma.submission.findMany({
-      where: { submittedAt: range, deletedAt: null },
-      select: {
-        taskType: true, taskId: true, taskInstanceId: true, studentId: true, status: true, score: true, maxScore: true,
-        submittedAt: true, releasedAt: true, reviewReason: true,
-      },
-    }),
+    prisma.submission.findMany({ where: { submittedAt: range, deletedAt: null }, select: OUTCOME_SELECT }),
     prisma.auditLog.findMany({
       where: { action: "ai_grading.failed", createdAt: range },
       select: { createdAt: true, metadata: true },
     }),
   ]);
+
+  // 批改失败的人在这段时间以前可能已经有过有效成绩（例如重交后失败）：只查这些人的旧成绩
+  const failedStudentIds = [...new Set(submissions.filter((r) => r.status === "failed").map((r) => r.studentId))];
+  const earlierGraded = failedStudentIds.length
+    ? await prisma.submission.findMany({
+        where: { studentId: { in: failedStudentIds }, status: "graded", deletedAt: null, submittedAt: { lt: since } },
+        select: OUTCOME_SELECT,
+      })
+    : [];
 
   type Acc = {
     people: Record<string, Set<string>>;
@@ -352,7 +370,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     },
     features,
     ai,
-    tasks: summarizeTaskOutcomes(submissions),
+    tasks: summarizeTaskOutcomes(submissions, earlierGraded),
     gradingFailures: summarizeGradingFailures(gradingFailureRows),
     unknownFeatures: [...unknown.entries()].map(([feature, n]) => ({ feature, events: n })),
   };
