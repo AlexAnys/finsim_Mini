@@ -222,6 +222,9 @@ describe("getUsageReport", () => {
       failure("2026-12-06T02:00:00Z", "AI_TIMEOUT"),
       failure("2026-12-06T03:00:00Z", "Unexpected token } in JSON at position 12"),
       failure("2026-12-06T04:00:00Z", '[{"code":"invalid_type","expected":"number","path":["totalScore"]}]'),
+      // zod 4 把校验问题序列化成 JSON 数组；自定义校验（总分对不上、超范围）和 too_big 都属于输出格式问题
+      failure("2026-12-06T04:30:00Z", JSON.stringify([{ code: "custom", path: ["totalScore"], message: "总分与分项合计不一致" }], null, 2)),
+      failure("2026-12-06T04:40:00Z", JSON.stringify([{ origin: "number", code: "too_big", maximum: 10, path: ["rubricBreakdown", 0, "score"] }], null, 2)),
       failure("2026-12-06T05:00:00Z", "MISSING_SIMULATION_DATA"),
       failure("2026-12-06T06:00:00Z", "AI_PROVIDER_NOT_CONFIGURED: qwen", "subjective"),
       failure("2026-12-06T07:00:00Z", "学生张三的作答很奇怪"),
@@ -231,10 +234,10 @@ describe("getUsageReport", () => {
     const where = prismaMock.auditLog.findMany.mock.calls[0][0].where;
     expect(where.action).toBe("ai_grading.failed");
     expect(where.createdAt.gte.toISOString()).toBe("2026-11-23T00:00:00.000Z");
-    expect(report.gradingFailures.events).toBe(9);
+    expect(report.gradingFailures.events).toBe(11);
     expect(report.gradingFailures.byReason).toEqual([
+      { taskType: "simulation", reason: "format", events: 4 },
       { taskType: "simulation", reason: "evidence", events: 2 },
-      { taskType: "simulation", reason: "format", events: 2 },
       { taskType: "simulation", reason: "missing_data", events: 1 },
       { taskType: "simulation", reason: "other", events: 1 },
       { taskType: "simulation", reason: "timeout", events: 1 },
@@ -242,7 +245,7 @@ describe("getUsageReport", () => {
       { taskType: "unknown", reason: "other", events: 1 },
     ]);
     // 北京时间：12-05T15:00Z 是 12-05 23:00，12-05T17:00Z 已是 12-06 01:00
-    expect(report.gradingFailures.byDay).toEqual([{ day: "2026-12-05", events: 1 }, { day: "2026-12-06", events: 8 }]);
-    expect(JSON.stringify(report.gradingFailures)).not.toMatch(/张三|奇怪|评分引用|qwen|totalScore/);
+    expect(report.gradingFailures.byDay).toEqual([{ day: "2026-12-05", events: 1 }, { day: "2026-12-06", events: 10 }]);
+    expect(JSON.stringify(report.gradingFailures)).not.toMatch(/张三|奇怪|评分引用|qwen|totalScore|合计/);
   });
 });

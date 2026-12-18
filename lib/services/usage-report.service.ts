@@ -86,6 +86,8 @@ export function classifyGradingFailure(error: unknown): GradingFailureReason {
   const msg = typeof error === "string" ? error : "";
   if (msg.includes("AI_EVIDENCE_INVALID")) return "evidence";
   if (/^(MISSING_|SUBMISSION_NOT_FOUND)/.test(msg)) return "missing_data";
+  // zod 4 的校验错误消息是序列化的问题数组（含 custom、too_big、too_small 等），都是 AI 输出不合格
+  if (/^\s*\[\s*\{[\s\S]*"code"\s*:/.test(msg)) return "format";
   if (/AI_TIMEOUT|timeout|timed out|abort|deadline/i.test(msg)) return "timeout";
   if (/json|unexpected (end|token)|zod|invalid_type/i.test(msg)) return "format";
   if (/AI_PROVIDER|RATE_LIMIT|AI_EMPTY_RESPONSE|AI_GENERATE_FAILED|fetch failed|ECONN|socket|network|quota|\b[45]\d\d\b/i.test(msg)) return "provider";
