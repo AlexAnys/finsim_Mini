@@ -93,7 +93,8 @@ export interface SweepStuckJobsResult {
  * Fix 10 · cron sweeper 主入口（被 /api/cron/sweep-stuck-jobs 调用）。
  *
  * 行为：
- * 1) 找 status=queued 且 createdAt < now - 60s 的 job，直接调 runAsyncJob 触发。
+ * 1) 找 status=queued 且 createdAt < now - 60s 的 job，直接调 runAsyncJob 触发
+ *    （批改失败后放回队列的 job 也由这里再批）。
  *    runAsyncJob 用 `updateMany where:{id, status:"queued"}` 原子认领，
  *    多个 cron 实例并发不会重复执行（claim count=0 即放弃）。
  * 2) 找 status=running 且 startedAt < now - 10min 的 job：
@@ -213,13 +214,14 @@ export async function runAsyncJob(jobId: string) {
     return prisma.asyncJob.findUnique({ where: { id: jobId } });
   } catch (err) {
     const message = errorMessage(err);
+    // 批改是后台的事：没到次数上限就放回队列，由每 2 分钟一次的 sweepStuckJobs 再批
+    // （负责人 2026-12-18 卡片「自动重批并放宽核对」）；其他任务失败即止，照旧。
+    const retry = job.type === "submission_grade" && job.attempts < job.maxAttempts;
     await prisma.asyncJob.updateMany({
       where: { id: jobId, status: "running", attempts: job.attempts },
-      data: {
-        status: "failed",
-        error: message,
-        completedAt: new Date(),
-      },
+      data: retry
+        ? { status: "queued", progress: 0, startedAt: null, completedAt: null, error: message }
+        : { status: "failed", error: message, completedAt: new Date() },
     });
     return prisma.asyncJob.findUnique({ where: { id: jobId } });
   }
@@ -252,7 +254,7 @@ async function performAsyncJob(job: AsyncJob): Promise<JsonInput | undefined> {
       if (!submissionId) throw new Error("SUBMISSION_NOT_FOUND");
       await updateAsyncJobProgress(job.id, 20);
       const { gradeSubmission } = await import("@/lib/services/grading.service");
-      await gradeSubmission(submissionId);
+      await gradeSubmission(submissionId, { finalAttempt: job.attempts >= job.maxAttempts });
       const submission = await prisma.submission.findUnique({
         where: { id: submissionId },
         select: { id: true, status: true, score: true, maxScore: true },

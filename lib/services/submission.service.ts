@@ -51,8 +51,7 @@ export function deriveAnalysisStatus(args: {
  * - 不动 transcript / answers / textAnswer / attachments（学生自己提交的内容仍可见）
  * - 总是附 analysisStatus 字段
  *
- * Fix 6 例外：当 status="failed" 时保留 evaluation.feedback 字段（仅 feedback 一个字段），
- * 让学生在 grades 页看到「AI 批改暂未完成…」的中文提示。其余敏感字段照常剥离。
+ * status="failed"（三次自动重批都失败、等老师处理）对学生显示为「submitted」，不带失败提示。
  *
  * 注：当 releasedAt 非 null 时，此函数仍返回原始数据（仅加 analysisStatus="released"），不剥离。
  */
@@ -85,26 +84,17 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
   const stripped: Record<string, unknown> = { ...studentTaskView(submission) };
   stripped.score = null;
   stripped.maxScore = null;
-
-  // Fix 6: status="failed" 时保留 evaluation.feedback（学生需要看到中文失败提示），
-  // 但仍剥离 score 与 rubricBreakdown / conceptTags（避免泄露评分结构）。
-  const isFailed = status === "failed";
+  // 批改失败是后台的事（会自动重批，三次都失败才交老师）：学生看到的和「已提交」一样，
+  // 不给失败提示（负责人 2026-12-18 卡片「自动重批并放宽核对」，取代 Fix 6 的失败文案）
+  if (status === "failed") stripped.status = "submitted";
 
   for (const sub of ["simulationSubmission", "quizSubmission", "subjectiveSubmission"] as const) {
     const detail = stripped[sub] as Record<string, unknown> | null | undefined;
     if (detail && typeof detail === "object") {
-      let preservedEvaluation: Record<string, unknown> | null = null;
-      if (isFailed) {
-        const ev = detail.evaluation as Record<string, unknown> | null | undefined;
-        const feedback = ev && typeof ev === "object" ? ev.feedback : undefined;
-        if (typeof feedback === "string" && feedback.length > 0) {
-          preservedEvaluation = { feedback };
-        }
-      }
       const card = detail.studentCard as Record<string, unknown> | null | undefined;
       stripped[sub] = {
         ...detail,
-        evaluation: preservedEvaluation,
+        evaluation: null,
         conceptTags: [],
         // 作答卡的计算 / 原话核对结果和分数一样，公布前不给学生看
         ...(card && typeof card === "object" ? { studentCard: { ...card, check: null } } : {}),

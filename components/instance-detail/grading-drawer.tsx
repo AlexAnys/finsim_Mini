@@ -314,7 +314,7 @@ export function GradingDrawer({
                   <div className="rounded-lg border border-warn/40 bg-warn-soft p-3 text-[12.5px] text-ink-2" data-testid="review-reason-banner">
                     <p className="font-semibold text-warn">需复核：AI 已先不给分</p>
                     <p className="mt-1">{detail.reviewReason}</p>
-                    <p className="mt-1 text-ink-4">请看左边的对话，确认是学生本人和模拟客户的真实对话后手动评分；保存评分后这份作答就可以公布。</p>
+                    <p className="mt-1 text-ink-4">请看左边的对话核对上面的原因后手动评分（可参考 AI 评分建议）；保存评分后这份作答就可以公布。</p>
                   </div>
                 )}
                 {evaluation && showAiSuggestion && (
