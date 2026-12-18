@@ -134,7 +134,7 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
 
 ## 十一、合并许可与最终审查
 
-- Agent 和负责人在 GitHub 上用的可能是同一个账号，GitHub 分不清是谁按的合并。所以 PR 正文要写一行「合并许可：……」，写明是「负责人某时在某处同意」，还是「第一档自动合并（merge-gate）」。负责人同意的第二档 PR 同时加 `owner-approved` 标签；没有负责人在 PR 之外的明确同意，不得加这个标签。
+- Agent 和负责人在 GitHub 上用的可能是同一个账号，GitHub 分不清是谁按的合并。所以 PR 正文要写一行「合并许可：……」，写明是「负责人某时在某处同意」，还是「第一档自动合并（merge-gate）」。负责人同意的第二档 PR 同时加 `owner-approved` 标签；没有负责人在 PR 之外的明确同意，不得加这个标签。第三档只认负责人本人加的 `tier-3-owner-ok`（见「十二」）。
 - 请求合并前，看 Codex 摘要评论里审的是不是当前这一版（`codex-review-state` 里的 `commit_sha` 与 PR head 一致）。不是，就在 PR 里发 `@codex review`，等结果出来再合并。额度用完时，换另一个独立审查者，并在 PR 里留下证据。
 - 会上线的 PR（变更分类 `shipped=true`）合并前，分支要和最新 main 一致（GitHub 显示 behind 时先更新分支，等两项检查重新通过）。生产只上线和 PR 最后一版文件树完全相同、且这一版试用站通过的内容；落后合并会被 `deploy.yml` 的 `held` 拦下，正式站保持上一版。
 
@@ -143,10 +143,12 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
 负责人 2026-12-16 同意试行两周，统计退回次数后再定。第一档的 PR 在另一个账号的审查者（Codex）审到最终内容、`quality` 和 `staging-deploy` 都通过后，由 GitHub 自动合并并上线，不再等负责人。
 
 - **第一档**：带测试的问题修复、重构、界面打磨、默认关闭的新功能；只加测试、只改说明、撤回也算。PR 标题用类型开头：`fix:`（必须带改了或新增的测试）、`refactor:`/`perf:`、`style:`/`ui:`、`feat:`（必须是默认关闭的试做开关）、`test:`、`docs:`、`Revert "…"`。
-- **第二档，等负责人**：碰到评分、权限与数据、删改数据、账号安全、主流程默认与入口、花钱、门禁本身，或代表新的产品方向；测试变少或被跳过；老师网页反馈触发的改动（加 `teacher-feedback`）；拿不准的（加 `needs-owner`）。
-- **谁判定**：`.github/workflows/merge-gate.yml` 用 main 上的 `.github/scripts/merge_gate.py` 读 PR 改动和 Codex 摘要，在 PR 最新一版写 `merge-gate` 状态，并打 `tier-1` 或 `tier-2` 标签。机器只做保守的路径和逐行检查，宁可多判第二档；看不出来的（产品方向、普通文件里藏着的行为变化）由 Codex 按下方审查规则把关。Codex 审到的内容和最新一版只差追平 main 时不用重审。
+- **第二档，等负责人**：改依赖、构建、部署脚本或 Agent 规则；标题类型不在第一档、fix 没带测试、feat 看不出默认关闭；测试变少或被跳过；老师网页反馈触发的改动（加 `teacher-feedback`）；拿不准的（加 `needs-owner`）。负责人同意后由 Agent 加 `owner-approved`（见「十一」）。
+- **第三档，负责人本人同意**：碰到评分与成绩口径、登录账号与权限、数据库与数据迁移、删改已有数据、主流程（提交、定时任务、入口生成）、花钱（AI 调用与配置）、门禁规则（`.github/`、本文件、`CLAUDE.md`、`agent_docs/validation-routing.md`），或一次改 100 个及以上文件；代表新的产品方向时 Agent 或 Codex 加 `tier-3`。Agent 照常写代码、开 PR；合并要负责人本人在 GitHub 网页或手机上给 PR 加 `tier-3-owner-ok`。门禁只认最新一次推送之后、由 `AlexAnys` 直接加的（标签事件没有 `performed_via_github_app`；经 Claude App 加的带 `claude`，不算）；之后再推送或更新分支，门禁会摘掉它，要负责人重新加。Agent 一律不得加、也不得代加 `tier-3-owner-ok`。第三档从不自动合并，`merge-gate` 成功后由 Agent 带 sha 手动合并。已知缺口：本机命令行用负责人令牌加的标签与本人加的分不开，靠本条纪律约束；长期办法是给写代码的一侧单独的低权限 GitHub 账号。
+- **档位只升不降**：任何人（门禁自己除外）加过的 `tier-1`/`tier-2`/`tier-3` 或 `needs-owner` 都把 PR 至少抬到那一档，事后摘掉也不降；低于判定档位的档位标签不算，门禁换成判定的那一档并在结果里写明。
+- **谁判定**：`.github/workflows/merge-gate.yml` 用 main 上的 `.github/scripts/merge_gate.py` 读 PR 改动和 Codex 摘要，在 PR 最新一版写 `merge-gate` 状态，并打 `tier-1`、`tier-2` 或 `tier-3` 标签。机器只做保守的路径和逐行检查，宁可判高一档；看不出来的（产品方向、普通文件里藏着的行为变化）由 Codex 按下方审查规则把关。Codex 审到的内容和最新一版只差追平 main 时不用重审。
 - **Agent 怎么做**：开非草稿 PR，Codex 会自动审；有问题就修，再发 `@codex review`，直到摘要里没有未解决的问题。`merge-gate` 成功后打开自动合并（`gh pr merge --auto --squash`，或 REST `pulls/{n}/ccr/auto_merge`），检查已经全部通过就直接合并；`merge-gate` 成为必需检查后，第一档 PR 一转可审就可以打开。`merge-gate` 不成功时门禁会关掉自动合并，状态说明写着还差什么。分支落后 main 时先更新分支。Codex 关于档位的意见不能自己标为已解决，改成第二档等负责人。
-- **撤回同意和改门禁自身**：负责人撤回同意时，去掉 `owner-approved`、关掉这个 PR 的自动合并，并发 `repository_dispatch merge-gate {pr}` 重判。改了门禁自身（`.github/workflows/merge-gate*.yml`、`.github/scripts/merge_gate.py`）的 PR 不开自动合并，门禁每次判定都会关掉它；负责人同意后，Agent 先发 `repository_dispatch` 重判，看到 `merge-gate` 成功再带 sha 手动合并。转发器在 PR 自己的版本里运行，这样标签变化即使没被转发也不会放行。
+- **撤回同意和改门禁自身**：负责人撤回同意时，去掉 `owner-approved`（第三档是 `tier-3-owner-ok`）、关掉这个 PR 的自动合并，并发 `repository_dispatch merge-gate {pr}` 重判。改了门禁自身（`.github/workflows/merge-gate*.yml`、`.github/scripts/merge_gate.py`）的 PR 不开自动合并，门禁每次判定都会关掉它（它们属于第三档）；负责人本人加了 `tier-3-owner-ok` 后，Agent 先发 `repository_dispatch` 重判，看到 `merge-gate` 成功再带 sha 手动合并。转发器在 PR 自己的版本里运行，这样标签变化即使没被转发也不会放行。
 - **出错退回**：正式站上线时体检或观察期失败会自动退回上一版。之后合并这个 PR 的 Agent 立刻开 `Revert "…"` PR 把改动从 main 撤掉；上线后才发现的问题也一样。试行期间每次自动退回、被放行检查拦下和事后撤回都记进每晚汇总。
 
 ## Code Review Rules
