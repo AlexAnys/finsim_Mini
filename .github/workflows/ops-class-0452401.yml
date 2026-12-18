@@ -1,9 +1,9 @@
 name: Ops - class 0452401 roster request (temporary, one-off)
 
-# One-off production request from the owner on 2026-12-18: add one student to class 0452401.
-# Runs only on pushes to its own branch and is never merged. The SQL file named in OPS_SQL runs in production;
-# its result contains names and emails, so it is encrypted with .github/certs/ops-evidence.crt and the public
-# log only shows the exit status and line count. The private key stays in the owner's private project files.
+# One-off production request from the owner on 2026-12-18: give one student of class 0452401 a working login.
+# Runs only on pushes to its own branch and is never merged. The request is encrypted to a one-time server key;
+# the result contains names and emails, so it is encrypted with .github/certs/ops-evidence.crt and the public
+# log only shows status counts. The private key stays in the owner's private project files.
 
 on:
   push:
@@ -16,11 +16,9 @@ jobs:
   run:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      OPS_SQL: ops/class-0452401-inspect.sql
     steps:
       - uses: actions/checkout@v4
-      - name: Run the SQL in production and encrypt the result
+      - name: Apply the encrypted account fix in production and check login the way the app does
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -32,23 +30,20 @@ jobs:
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
           o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=60 -o ServerAliveInterval=15)
           work=$(mktemp -d)
-          echo "== server prep: one-time key for the encrypted change request (public key only), app container check"
-          ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'bash -s' <<'EOF'
-          set -eu
-          umask 077
-          d="$HOME/.finsim-ops-0452401"
-          mkdir -p "$d"
-          [ -f "$d/key.pem" ] || openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$d/key.pem" 2>/dev/null
-          openssl pkey -in "$d/key.pem" -pubout
-          echo "finsim containers: $(docker ps --format '{{.Names}}' | grep '^finsim' | tr '\n' ' ')"
-          docker exec finsim-app node -e "require('bcryptjs'); console.log('bcryptjs in app: ok')" || echo "bcryptjs in app: missing"
-          EOF
+          # The request (account id, new email, password) is encrypted to a one-time key that only the server holds.
+          {
+            printf "REQ_B64='%s'\n" "$(tr -d '\n' < ops/class-0452401-request.b64)"
+            printf "GEN_JS=\$(cat <<'JS'\n"
+            cat ops/class-0452401-gen.js
+            printf "JS\n)\n"
+            cat ops/class-0452401-apply.sh
+          } > "$work/remote.sh"
           # >>> encrypted
-          ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'docker exec -i finsim-postgres psql -U finsim -d finsim -v ON_ERROR_STOP=1 -At -F " | "' < "$OPS_SQL" > "$work/out.txt" 2>&1
+          ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'bash -s' < "$work/remote.sh" > "$work/out.txt" 2>&1
           status=$?
           # <<< encrypted
           rm -f ~/.ssh/k
-          echo "== sql=$OPS_SQL exit=$status lines=$(wc -l < "$work/out.txt")"
+          echo "== apply exit=$status login-check-ok=$(grep -c '^login-check: ok' "$work/out.txt") key-removed=$(grep -c '^one-time key removed' "$work/out.txt")"
           echo "OPS-EVIDENCE-BEGIN"
           openssl cms -encrypt -binary -aes256 -in "$work/out.txt" -outform PEM .github/certs/ops-evidence.crt
           echo "OPS-EVIDENCE-END"
