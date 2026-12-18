@@ -32,6 +32,17 @@ jobs:
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
           o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=60 -o ServerAliveInterval=15)
           work=$(mktemp -d)
+          echo "== server prep: one-time key for the encrypted change request (public key only), app container check"
+          ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'bash -s' <<'EOF'
+          set -eu
+          umask 077
+          d="$HOME/.finsim-ops-0452401"
+          mkdir -p "$d"
+          [ -f "$d/key.pem" ] || openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$d/key.pem" 2>/dev/null
+          openssl pkey -in "$d/key.pem" -pubout
+          echo "finsim containers: $(docker ps --format '{{.Names}}' | grep '^finsim' | tr '\n' ' ')"
+          docker exec finsim-app node -e "require('bcryptjs'); console.log('bcryptjs in app: ok')" || echo "bcryptjs in app: missing"
+          EOF
           # >>> encrypted
           ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'docker exec -i finsim-postgres psql -U finsim -d finsim -v ON_ERROR_STOP=1 -At -F " | "' < "$OPS_SQL" > "$work/out.txt" 2>&1
           status=$?
