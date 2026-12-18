@@ -8,7 +8,7 @@
 
 ## CI/CD Pipeline（GitHub Actions）
 
-六个 workflow，位于 `.github/workflows/`：
+九个 workflow，位于 `.github/workflows/`：
 
 | Workflow | 触发条件 | 作用 |
 |----------|---------|------|
@@ -18,6 +18,9 @@
 | `cleanup-staging.yml` | PR closed | 纯文档不连接服务器；其余仅在 staging 属于这个 PR 时 down |
 | `usage-report.yml` | 合并到 main（定时从未触发） | 在服务器上生成功能使用汇总，加密后才输出 |
 | `server-diagnose.yml` | 手动 | 只读诊断：明文只有状态字段，日志和响应头加密后输出 |
+| `feedback-inbox.yml` | repository_dispatch `feedback-inbox` | 只取获准老师的网页反馈，在服务器上加密后才输出 |
+| `merge-gate.yml` | Codex 摘要更新、repository_dispatch `merge-gate`（PR 变化经 `merge-gate-relay.yml` 转来）、fork PR 的转发器跑完（workflow_run） | 第一档自动合并试行：判定档位和 Codex 是否审到最终内容，写 `merge-gate` 状态，见 AGENTS.md「十二」 |
+| `merge-gate-relay.yml` | PR 推送、改标题、加减标签、转可审、开自动合并 | 本仓库分支的 PR 发 repository_dispatch 请 main 上的 merge-gate 重判；fork 的 PR 什么都不做，由 merge-gate 经 workflow_run 接手；不运行 PR 代码 |
 
 仓库、Actions 日志和 artifact 都是公开的。会打出日志、展开后的配置或查询结果的命令，只能放在 `# >>> encrypted` / `# <<< encrypted` 之间，并紧接着用 `openssl cms -encrypt` 加密；staging 失败的截图、视频和 trace 用 `.github/certs/ops-evidence.crt` 加密后才上传。`.github/scripts/tests/test_public_outputs.py` 检查这些规则。解密私钥不在仓库里。
 

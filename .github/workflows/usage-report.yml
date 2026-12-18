@@ -10,6 +10,9 @@ on:
   schedule:
     - cron: '17 0 * * *' # 每天 08:17 新加坡时间
   workflow_dispatch:
+  # 评审前按需取最新一份：gh api -X POST repos/<repo>/dispatches -f event_type=usage-report
+  repository_dispatch:
+    types: [usage-report]
   push:
     branches: [main]
 

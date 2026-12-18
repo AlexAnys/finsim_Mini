@@ -14,6 +14,7 @@ import { logAuditEvent } from "@/lib/services/audit.service";
 import { clampPage, clampTake } from "@/lib/pagination";
 import { checkSpendingCard, parseSpendingCardConfig, spendingRangeIssue } from "@/lib/student-card/spending";
 import { isFeaturePaused } from "./feature-flag.service";
+import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { recordUsage } from "@/lib/services/usage.service";
 import { notifyGradesReleased } from "@/lib/services/notification.service";
 
@@ -203,7 +204,9 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
     if (input.taskType === "simulation") {
       const studentCard = buildStudentCardRecord(task.simulationConfig?.studentCard, input.studentCard, input.transcript, transcriptCheck?.cardReplies ?? []);
       cardSaved = studentCard !== undefined;
-      await tx.simulationSubmission.create({ data: { submissionId: submission.id, transcript: input.transcript, assets: input.assets ?? undefined, studentCard } });
+      // 新教学模式「AI 访谈学生」不显示资产配置：学生看不到、改不了的配置不存、不进评分
+      const interviewer = readPlan(task.simulationConfig?.teachingPlan)?.role === "interviewer" && !(await isFeaturePaused(TEACHING_FEATURE));
+      await tx.simulationSubmission.create({ data: { submissionId: submission.id, transcript: input.transcript, assets: interviewer ? undefined : input.assets ?? undefined, studentCard } });
     } else if (input.taskType === "quiz") {
       await tx.quizSubmission.create({ data: { submissionId: submission.id, answers: quizAnswers,
         startedAt: input.startedAt ? new Date(input.startedAt) : undefined,
@@ -360,6 +363,8 @@ export async function updateSubmissionGrade(
     releasedAt?: Date | null;
     /** 老师手动评分：清掉「需复核」标记 */
     clearReview?: boolean;
+    /** AI 评分自己拿不准：标「需复核」、成绩先不出；null 清掉上次 AI 评分留下的标记；不传就不动 */
+    reviewReason?: string | null;
   }
 ) {
   let newlyReleased = false;
@@ -382,6 +387,7 @@ export async function updateSubmissionGrade(
         gradedAt: data.status === "graded" ? new Date() : undefined,
         ...(data.releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : data.releasedAt }),
         ...(data.clearReview && { reviewReason: null }),
+        ...(data.reviewReason !== undefined && !data.clearReview && { reviewReason: data.reviewReason?.slice(0, 1000) ?? null }),
       },
     });
     newlyReleased = !current.releasedAt && !!submission.releasedAt;

@@ -26,6 +26,7 @@
 - 数据洞察：`lib/services/analytics-v2.service.ts` 的 `normalizeScore`（得分率保留一位小数）和及格/低分线
 - 给 AI 的统计：`lib/services/insight-statistics.ts`、`scope-insights.service.ts`、`scope-drilldown.service.ts`
 - 学生成绩页、课程页、仪表盘：`lib/utils/grades-transforms.ts`
+- 两周功能评审的使用汇总（「这段时间交的作业」）：`lib/services/usage-report.service.ts` 的 `summarizeTaskOutcomes`（每个任务每人取最近一次有效成绩，再合在一起算平均得分率和低于 60% 的人次）
 
 ## 对账
 

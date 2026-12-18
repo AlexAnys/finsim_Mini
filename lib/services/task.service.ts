@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/prisma";
 import { clampTake } from "@/lib/pagination";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { isFeatureEnabled } from "@/lib/services/feature-flag.service";
+import { TEACHING_FEATURE } from "@/lib/learning/plan";
 import { recordUsage } from "@/lib/services/usage.service";
 import type { CreateTaskInput, UpdateTaskInput } from "@/lib/validators/task.schema";
 import { Prisma } from "@prisma/client";
@@ -79,6 +80,22 @@ async function prepareStudentCard(config: SimConfigInput, userId: string) {
   };
 }
 
+/** 新教学模式同理：开关对这位老师打开时才接受 teachingPlan 的新增 / 修改 / 关掉，否则丢掉（已有设置不变）。 */
+async function prepareTeachingPlan<T extends { teachingPlan?: unknown }>(config: T, userId: string) {
+  const { teachingPlan, ...rest } = config;
+  if (teachingPlan === undefined || !(await isFeatureEnabled(TEACHING_FEATURE, userId))) {
+    return { data: rest, planAdded: false };
+  }
+  return {
+    data: { ...rest, teachingPlan: teachingPlan === null ? Prisma.DbNull : (teachingPlan as Prisma.InputJsonValue) },
+    planAdded: teachingPlan !== null,
+  };
+}
+
+function recordPlanEnabled(taskId: string, userId: string) {
+  void recordUsage({ feature: TEACHING_FEATURE, action: "task_enabled", userId, role: "teacher", targetType: "Task", targetId: taskId });
+}
+
 function recordCardEnabled(taskId: string, userId: string) {
   void recordUsage({ feature: "student_card", action: "task_enabled", userId, role: "teacher", targetType: "Task", targetId: taskId });
 }
@@ -107,10 +124,12 @@ export async function createTaskInTransaction(
     if (input.taskType === "simulation" && input.simulationConfig) {
       const safeConfig = sanitizeSimulationConfig(input.simulationConfig);
       const card = await prepareStudentCard(safeConfig, creatorId);
+      const plan = await prepareTeachingPlan(card.data, creatorId);
       await tx.simulationConfig.create({
-        data: { taskId: task.id, ...card.data },
+        data: { taskId: task.id, ...plan.data },
       });
       if (card.cardAdded) recordCardEnabled(task.id, creatorId);
+      if (plan.planAdded) recordPlanEnabled(task.id, creatorId);
     }
     if (input.taskType === "quiz" && input.quizConfig) {
       await tx.quizConfig.create({
@@ -285,12 +304,14 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
     if (patchData.simulationConfig && existing.taskType === "simulation") {
       const safeConfig = sanitizeSimulationConfig(patchData.simulationConfig as SimConfigInput);
       const card = await prepareStudentCard(safeConfig, creatorId);
+      const plan = await prepareTeachingPlan(card.data, creatorId);
       await tx.simulationConfig.upsert({
         where: { taskId },
-        create: { taskId, ...card.data },
-        update: card.data,
+        create: { taskId, ...plan.data },
+        update: plan.data,
       });
       if (card.cardAdded) recordCardEnabled(taskId, creatorId);
+      if (plan.planAdded) recordPlanEnabled(taskId, creatorId);
     }
     if (patchData.quizConfig && existing.taskType === "quiz") {
       await tx.quizConfig.upsert({

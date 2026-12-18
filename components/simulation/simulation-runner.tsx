@@ -77,6 +77,8 @@ interface SimulationTaskConfig {
   maxSubmissions?: number;
   /** 学生作答卡（试做功能 student_card）；没有就是原来的资产配置右栏 */
   studentCard?: SpendingCardConfig | null;
+  /** 新教学模式（试做功能 teaching_mode）；任务没打开时为空，界面不变 */
+  teaching?: { assessment: boolean; interviewer: boolean };
 }
 
 interface SimulationRunnerProps {
@@ -293,6 +295,13 @@ export function SimulationRunner({
   // 学生作答卡：任务配置了卡片就显示；功能被紧急停用时收起（已填内容仍保留并随提交带上）
   const cardConfig = taskConfig.studentCard ?? null;
   const cardPaused = useFeaturePaused("student_card");
+  // 新教学模式：考核时关学习伙伴；AI 访谈学生时不显示客户情绪和资产配置。紧急停用时回到原来的界面
+  const teachingPaused = useFeaturePaused("teaching_mode");
+  const teaching = teachingPaused === true ? undefined : taskConfig.teaching;
+  const assessment = teaching?.assessment === true;
+  const interviewer = teaching?.interviewer === true;
+  // AI 访谈学生时不显示资产配置：学生看不到、改不了的配置不随评估和交卷带上
+  const submitAssets = !interviewer && allocations.length > 0 ? { sections: allocations, snapshots } : undefined;
   const card = useSpendingCardDraft(cardConfig, `${buildDraftKey(userId, isPreview ?? false, taskInstanceId)}:card`);
   // 卡片发出后到客户回应前锁住卡片：客户的表态只对应发出去的那一版
   const [cardSending, setCardSending] = useState(false);
@@ -746,10 +755,7 @@ export function SimulationRunner({
             rubric: scoringCriteria.map(c => ({
               id: c.id, name: c.label, description: c.description ?? undefined, maxPoints: c.maxScore,
             })),
-            assets:
-              allocations.length > 0
-                ? { sections: allocations, snapshots }
-                : undefined,
+            assets: submitAssets,
           }),
         });
         if (!res.ok) {
@@ -779,10 +785,7 @@ export function SimulationRunner({
           requestId: submissionRequestId(userId, taskInstanceId),
           taskVersion,
           transcript: messages,
-          assets:
-            allocations.length > 0
-              ? { sections: allocations, snapshots }
-              : undefined,
+          assets: submitAssets,
           studentCard: cardConfig && card.answer ? card.answer : undefined,
         }),
       });
@@ -825,10 +828,7 @@ export function SimulationRunner({
           requestId: submissionRequestId(userId, taskInstanceId),
           taskVersion,
           transcript: messages,
-          assets:
-            allocations.length > 0
-              ? { sections: allocations, snapshots }
-              : undefined,
+          assets: submitAssets,
           studentCard: cardConfig && card.answer ? card.answer : undefined,
           evaluation,
         }),
@@ -912,7 +912,7 @@ export function SimulationRunner({
           isPreview={isPreview}
           studentCard={isPreview && cardConfig && card.answer ? { config: cardConfig, answer: card.answer } : undefined}
         />
-        <StudyBuddyPanel taskId={taskId} taskInstanceId={taskInstanceId} preview={isPreview} />
+        {!assessment && <StudyBuddyPanel taskId={taskId} taskInstanceId={taskInstanceId} preview={isPreview} />}
       </>
     );
   }
@@ -927,10 +927,10 @@ export function SimulationRunner({
       <RunnerTopbar
         onBack={() => router.back()}
         title={taskName}
-        subtitle={isPreview ? "模拟对话 · 预览模式" : "模拟对话"}
+        subtitle={isPreview ? "模拟对话 · 预览模式" : teaching ? (assessment ? "模拟对话 · 考核" : "模拟对话 · 练习") : "模拟对话"}
         metaSlots={
           <>
-            <MoodMeter activeIndex={moodInfo.bandIndex} label={moodInfo.label} tone={moodInfo.tone} />
+            {interviewer ? <span className="text-[11.5px] text-white/80">AI 访谈</span> : <MoodMeter activeIndex={moodInfo.bandIndex} label={moodInfo.label} tone={moodInfo.tone} />}
             <div
               className="flex items-center gap-3 pl-3 text-[11.5px] text-white/80"
               style={{ borderLeft: "1px solid rgba(255,255,255,0.15)" }}
@@ -982,6 +982,7 @@ export function SimulationRunner({
           disabled={!!evaluation}
           messagesEndRef={messagesEndRef}
           scenario={scenario}
+          interviewer={interviewer}
           className={mobileTab === "chat" ? "flex" : "hidden md:flex"}
           quoteTargets={cardQuoteTargets}
           quoteCanAdd={cardCanAddItem}
@@ -1001,7 +1002,7 @@ export function SimulationRunner({
             onSend={handleSendCard}
             className={mobileTab === "alloc" ? "flex" : "hidden md:flex"}
           />
-        ) : (
+        ) : interviewer ? null : (
         <SimRightPanel
           allocations={allocations}
           maxSubmissions={maxSubmissions}
@@ -1025,7 +1026,7 @@ export function SimulationRunner({
           [
             { id: "info", label: "背景" },
             { id: "chat", label: "对话" },
-            { id: "alloc", label: showCard ? "卡片" : "配置" },
+            ...(interviewer && !showCard ? [] : [{ id: "alloc", label: showCard ? "卡片" : "配置" }] as const),
           ] as const
         ).map((t) => (
           <button
@@ -1045,7 +1046,7 @@ export function SimulationRunner({
           </button>
         ))}
         {/* 手机上学习伙伴和反馈收进底栏，不再悬浮挡住内容（审计 2-3、2-4） */}
-        <button
+        {!assessment && <button
           type="button"
           onClick={() => setBuddyOpen(!buddyOpen)}
           className="flex w-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium"
@@ -1053,7 +1054,7 @@ export function SimulationRunner({
         >
           <Bot className="size-4" />
           提问
-        </button>
+        </button>}
         <button
           type="button"
           onClick={openFeedback}
@@ -1066,13 +1067,13 @@ export function SimulationRunner({
       </div>
 
       {/* Study Buddy floating button（md 以上悬浮；手机由底栏打开） */}
-      <StudyBuddyPanel
+      {!assessment && <StudyBuddyPanel
         taskId={taskId}
         taskInstanceId={taskInstanceId}
         preview={isPreview}
         open={buddyOpen}
         onOpenChange={setBuddyOpen}
-      />
+      />}
     </div>
   );
 }
@@ -1383,6 +1384,7 @@ function SimChat({
   quoteCanAdd = false,
   quoteExclude,
   onQuote,
+  interviewer = false,
 }: {
   messages: TranscriptMessage[];
   isSending: boolean;
@@ -1401,6 +1403,8 @@ function SimChat({
   quoteExclude?: ReadonlySet<string>;
   /** slot 为 -1 表示新加一项 */
   onQuote?: (m: TranscriptMessage, slot: number) => void;
+  /** 新教学模式：AI 访谈学生 */
+  interviewer?: boolean;
 }) {
   // 手机没有实体键盘，不提示 Enter / Shift + Enter（审计 2-3）
   const touchOnly = useMediaQuery("(hover: none) and (pointer: coarse)");
@@ -1597,7 +1601,7 @@ function SimChat({
             </div>
 
             {messages.map((msg) => (
-              <SimMsg key={msg.id} m={msg} quoteTargets={quoteTargets} quoteCanAdd={quoteCanAdd} onQuote={quoteExclude?.has(msg.id) ? undefined : onQuote} />
+              <SimMsg key={msg.id} m={msg} interviewer={interviewer} quoteTargets={quoteTargets} quoteCanAdd={quoteCanAdd} onQuote={quoteExclude?.has(msg.id) ? undefined : onQuote} />
             ))}
 
             {isSending && (
@@ -1722,14 +1726,16 @@ function SimMsg({
   quoteTargets = [],
   quoteCanAdd = false,
   onQuote,
+  interviewer = false,
 }: {
   m: TranscriptMessage;
+  interviewer?: boolean;
   quoteTargets?: string[];
   quoteCanAdd?: boolean;
   onQuote?: (m: TranscriptMessage, slot: number) => void;
 }) {
   const isAI = m.role === "ai";
-  const moodInfo = isAI && m.mood ? MOOD_COLORS[m.mood] : null;
+  const moodInfo = isAI && !interviewer && m.mood ? MOOD_COLORS[m.mood] : null;
   const time = new Date(m.timestamp).toLocaleTimeString("zh-CN", {
     hour: "2-digit",
     minute: "2-digit",
@@ -1746,7 +1752,7 @@ function SimMsg({
             : "var(--fs-ink)",
         }}
       >
-        {isAI ? "客" : "我"}
+        {isAI ? (interviewer ? "访" : "客") : "我"}
       </div>
       <div
         className={`flex max-w-[70%] flex-col ${isAI ? "items-start" : "items-end"}`}
@@ -1758,7 +1764,7 @@ function SimMsg({
             className="text-[11.5px] font-semibold"
             style={{ color: "var(--fs-ink-3)" }}
           >
-            {isAI ? "客户" : "你（理财顾问）"}
+            {isAI ? (interviewer ? "访谈者" : "客户") : interviewer ? "你" : "你（理财顾问）"}
           </span>
           <span
             className="fs-num text-[10.5px]"

@@ -10,6 +10,7 @@
 // - S1 (P1): 迟交扣分归因行 — applied=true 时显示「原始 X → 迟交扣分 −Y(Z%) → 最终 W」
 
 import { AlertCircle, Check, Clock3, FileText, HelpCircle, MessageSquare, TimerOff, X } from "lucide-react";
+import { evidenceSource } from "@/lib/learning/evidence-label";
 import type { GradeRow, GradesTaskType } from "@/lib/utils/grades-transforms";
 import { computePercent, scoreTone } from "@/lib/utils/grades-transforms";
 import { buildLatePenaltyDisplay, type LatePenalty } from "@/lib/utils/late-penalty";
@@ -24,7 +25,7 @@ interface RubricEntry {
   maxScore: number;
   comment?: string;
   // Unit 9: 评分依据 — 学生侧只显示通过校验（unverified !== true）的 evidence
-  evidence?: Array<{ studentText: string; comment: string; unverified?: boolean }>;
+  evidence?: Array<{ sourceId?: string; role?: string; studentText: string; comment: string; unverified?: boolean }>;
 }
 
 interface QuizEntry {
@@ -324,7 +325,7 @@ export function EvaluationPanel({ row }: EvaluationPanelProps) {
                                 {ev.studentText && (
                                   <div>
                                     <span className="rounded bg-yellow-50 px-1 text-ink-2">
-                                      「{ev.studentText}」
+                                      {evidenceSource(ev)}「{ev.studentText}」
                                     </span>
                                   </div>
                                 )}

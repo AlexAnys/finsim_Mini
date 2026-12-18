@@ -7,6 +7,8 @@ import { assetAllocationSchema } from "@/lib/validators/submission.schema";
 import { prisma } from "@/lib/db/prisma";
 import { assertTaskInstanceReadable, assertTaskReadable } from "@/lib/auth/resource-access";
 import { z } from "zod";
+import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
+import { isFeaturePaused } from "@/lib/services/feature-flag.service";
 
 const evaluateSchema = z.object({
   taskId: z.string().uuid().optional(),
@@ -48,7 +50,10 @@ export async function POST(request: NextRequest) {
       taskInstanceId: parsed.data.taskInstanceId,
     });
     const frozenTask = parsed.data.taskInstanceId ? await loadInstanceGradingTask(parsed.data.taskInstanceId) : null;
-    const input = frozenTask?.simulationConfig ? { ...parsed.data, taskName: frozenTask.taskName, requirements: frozenTask.requirements ?? undefined,
+    // 老师预览时也按任务实际的评分方式评：打开了新教学模式就走逐点证据评分
+    const plan = frozenTask?.simulationConfig ? readPlan(frozenTask.simulationConfig.teachingPlan) : null;
+    const teaching = plan && !(await isFeaturePaused(TEACHING_FEATURE)) ? { plan } : undefined;
+    const input = frozenTask?.simulationConfig ? { ...parsed.data, teaching, taskName: frozenTask.taskName, requirements: frozenTask.requirements ?? undefined,
       scenario: frozenTask.simulationConfig.scenario, evaluatorPersona: frozenTask.simulationConfig.evaluatorPersona ?? undefined,
       strictnessLevel: frozenTask.simulationConfig.strictnessLevel, rubric: frozenTask.scoringCriteria.map(c => ({ id: c.id, name: c.name, description: c.description ?? undefined, maxPoints: c.maxPoints })) } : parsed.data;
     const evaluation = await evaluateSimulation(result.session.user.id, input, {

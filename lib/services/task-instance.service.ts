@@ -1,3 +1,5 @@
+import { cardPlanCheck, readPlan, rubricPlanCheck } from "@/lib/learning/plan";
+import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { assertGroupsInClass, studentInstanceFilter } from "@/lib/auth/instance-groups";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
 import { loadInstanceGradingTask, freezeTask } from "./task-version";
@@ -56,6 +58,16 @@ export function assertTaskReadyForPublish(task: PublishableTaskConfig) {
   }
   if ((task.taskType === "simulation" || task.taskType === "subjective") && !hasUsableRubric(task.scoringCriteria)) {
     throw new Error("TASK_RUBRIC_REQUIRED");
+  }
+  // 新教学模式和作答卡一起用时，账本要能凑出达标方案、对话分工要匹配
+  if (task.taskType === "simulation" && task.simulationConfig && typeof task.simulationConfig === "object") {
+    const config = task.simulationConfig as { teachingPlan?: unknown; studentCard?: unknown };
+    const plan = readPlan(config.teachingPlan);
+    const card = parseSpendingCardConfig(config.studentCard);
+    if (plan && card && cardPlanCheck(plan, card).error) throw new Error("INVALID_TEACHING_PLAN");
+    // 新教学模式按「N分｜行为」逐点评分：写了清单就必须写对，否则会悄悄退回整段描述评分
+    const criteria = Array.isArray(task.scoringCriteria) ? (task.scoringCriteria as Parameters<typeof rubricPlanCheck>[0]) : [];
+    if (plan && rubricPlanCheck(criteria)) throw new Error("INVALID_TEACHING_RUBRIC");
   }
 }
 

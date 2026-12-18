@@ -8,6 +8,7 @@ import { SimulationRunner } from "@/components/simulation/simulation-runner";
 import { NotFoundState, ForbiddenState } from "@/components/states";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { parseSpendingCardConfig } from "@/lib/student-card/spending";
+import { readPlan, studentInstructions } from "@/lib/learning/plan";
 
 interface ScoringCriterion {
   id: string;
@@ -151,6 +152,8 @@ export default function SimulationPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const simConfig = (task as any).simulationConfig;
   if (!simConfig) return null;
+  // 新教学模式：任务打开了才有，要求里加上公开的月均账本
+  const plan = readPlan(simConfig.teachingPlan);
 
   return (
     <SimulationRunner
@@ -179,10 +182,13 @@ export default function SimulationPage() {
             defaultValue: 0,
           })),
         })),
-        requirements: task.requirements
-          ? task.requirements.split("\n").filter(Boolean)
-          : undefined,
+        requirements: plan
+          ? studentInstructions(task, simConfig, plan)
+          : task.requirements
+            ? task.requirements.split("\n").filter(Boolean)
+            : undefined,
         studentCard: parseSpendingCardConfig(simConfig.studentCard),
+        teaching: plan ? { assessment: plan.mode === "assessment", interviewer: plan.role === "interviewer" } : undefined,
       }}
     />
   );

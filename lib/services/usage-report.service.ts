@@ -8,6 +8,7 @@ import {
   type FeatureTier,
 } from "@/lib/features/catalog";
 import type { AIFeature } from "@/lib/types";
+import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
 
 /**
  * 功能使用汇总：给管理员「功能使用」页和两周一次的功能评审用。
@@ -17,6 +18,8 @@ import type { AIFeature } from "@/lib/types";
  * - 打开次数：同一人 30 分钟内重复打开只算一次（见 usage-tracking.service）。
  * - AI 调用：按 AI 用途（AiRun.feature）汇总，一个用途可能被几个功能共用，所以单列一张表。
  * - 反馈：按反馈提交时所在页面认出功能，页面里的标签和弹窗归到所在页面的功能。
+ * - 回头用：在两个不同日子（北京时间）都用过这个功能的人数。
+ * - 任务结果：这段时间交的作业按类型汇总，成绩口径全部来自 lib/metrics/scores.ts。
  */
 
 export interface FeatureUsageRow {
@@ -27,6 +30,8 @@ export interface FeatureUsageRow {
   usedWhen: string;
   flag: string | null;
   people: { student: number; teacher: number; admin: number; total: number };
+  /** 在两个不同日子都用过的人数 */
+  returning: number;
   opens: number;
   actions: Record<string, number>;
   actionLabels: Record<string, string>;
@@ -42,21 +47,89 @@ export interface AiUsageRow {
   failed: number;
   people: number;
   costUSD: number;
+  tokens: number;
+  /** 记下了费用的调用次数；为 0 时 costUSD 的 0 表示「没记」而不是「没花」 */
+  costKnownCalls: number;
+}
+
+export interface TaskOutcomeRow {
+  taskType: string;
+  /** 这段时间有人交的任务数 */
+  tasks: number;
+  students: number;
+  submissions: number;
+  graded: number;
+  released: number;
+  needsReview: number;
+  failed: number;
+  /** 有有效成绩的人次：每个任务每人只算最近一次 */
+  gradedStudents: number;
+  avgPercent: number | null;
+  lowScoreStudents: number;
+}
+
+export interface OutcomeSubmission {
+  taskType: string;
+  taskId: string;
+  taskInstanceId: string | null;
+  studentId: string;
+  status: string;
+  score: NumericLike;
+  maxScore: NumericLike;
+  submittedAt: Date | null;
+  releasedAt: Date | null;
+  reviewReason: string | null;
+}
+
+/** 按任务类型汇总提交和成绩（不含任何人名或 id） */
+export function summarizeTaskOutcomes(rows: ReadonlyArray<OutcomeSubmission>): TaskOutcomeRow[] {
+  const byType = new Map<string, OutcomeSubmission[]>();
+  for (const row of rows) byType.set(row.taskType, [...(byType.get(row.taskType) ?? []), row]);
+  return [...byType.entries()].map(([taskType, list]) => {
+    const byTask = new Map<string, OutcomeSubmission[]>();
+    for (const row of list) {
+      // 没有发布实例的单独提交按任务本身分组，不同任务不能混成一个
+      const key = row.taskInstanceId ? `instance:${row.taskInstanceId}` : `task:${row.taskId}`;
+      byTask.set(key, [...(byTask.get(key) ?? []), row]);
+    }
+    const latest = [...byTask.values()].flatMap((subs) => latestGradedPerStudent(subs));
+    return {
+      taskType,
+      tasks: byTask.size,
+      students: new Set(list.map((r) => r.studentId)).size,
+      submissions: list.length,
+      graded: list.filter((r) => r.status === "graded").length,
+      released: list.filter((r) => r.releasedAt).length,
+      needsReview: list.filter((r) => r.reviewReason).length,
+      failed: list.filter((r) => r.status === "failed").length,
+      gradedStudents: latest.length,
+      avgPercent: averagePercent(latest),
+      lowScoreStudents: latest.filter((r) => isLowPercent(scorePercent(r.score, r.maxScore) as number)).length,
+    };
+  });
 }
 
 export interface UsageReport {
   since: string;
   until: string;
   days: number;
-  totals: { people: { student: number; teacher: number; admin: number }; events: number; aiCalls: number; aiCostUSD: number; feedback: number };
+  totals: { people: { student: number; teacher: number; admin: number }; events: number; aiCalls: number; aiCostUSD: number; aiCostKnownCalls: number; feedback: number };
+  /** 注册账号数（全部，不限这段时间） */
+  accounts: { student: number; teacher: number; admin: number };
   features: FeatureUsageRow[];
   ai: AiUsageRow[];
+  tasks: TaskOutcomeRow[];
   /** 记录里有、目录里已经没有的功能（改名或删掉后的旧记录） */
   unknownFeatures: Array<{ feature: string; events: number }>;
 }
 
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 北京时间的日期，用来判断是不是不同的两天 */
+function dayOf(d: Date): string {
+  return new Date(d.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 function pathOf(pageUrl: string): string | null {
   try {
@@ -72,24 +145,39 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
   const since = new Date(until.getTime() - days * DAY_MS);
   const range = { gte: since, lte: until };
 
-  const [events, aiByStatus, aiByUser, feedbacks] = await Promise.all([
+  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions] = await Promise.all([
     prisma.usageEvent.groupBy({
       by: ["feature", "action", "role", "userId"],
       where: { createdAt: range },
       _count: { _all: true },
+      _min: { createdAt: true },
       _max: { createdAt: true },
     }),
     prisma.aiRun.groupBy({
       by: ["feature", "status"],
       where: { createdAt: range },
-      _count: { _all: true },
-      _sum: { costEstUSD: true },
+      _count: { _all: true, costEstUSD: true },
+      _sum: { costEstUSD: true, inputTokens: true, outputTokens: true },
     }),
     prisma.aiRun.groupBy({ by: ["feature", "userId"], where: { createdAt: range } }),
     prisma.feedback.findMany({ where: { createdAt: range }, select: { pageUrl: true, userRole: true } }),
+    prisma.user.groupBy({ by: ["role"], _count: { _all: true } }),
+    prisma.submission.findMany({
+      where: { submittedAt: range, deletedAt: null },
+      select: {
+        taskType: true, taskId: true, taskInstanceId: true, studentId: true, status: true, score: true, maxScore: true,
+        submittedAt: true, releasedAt: true, reviewReason: true,
+      },
+    }),
   ]);
 
-  type Acc = { people: Record<string, Set<string>>; opens: number; actions: Record<string, number>; lastAt: Date | null };
+  type Acc = {
+    people: Record<string, Set<string>>;
+    span: Map<string, { first: Date; last: Date }>;
+    opens: number;
+    actions: Record<string, number>;
+    lastAt: Date | null;
+  };
   const acc = new Map<string, Acc>();
   const activePeople: Record<string, Set<string>> = { student: new Set(), teacher: new Set(), admin: new Set() };
   const unknown = new Map<string, number>();
@@ -101,11 +189,20 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
       unknown.set(row.feature, (unknown.get(row.feature) ?? 0) + count);
       continue;
     }
-    const entry = acc.get(row.feature) ?? { people: {}, opens: 0, actions: {}, lastAt: null };
+    const entry: Acc = acc.get(row.feature) ?? { people: {}, span: new Map(), opens: 0, actions: {}, lastAt: null };
     const role = row.role ?? "unknown";
     if (row.userId) {
       (entry.people[role] ??= new Set()).add(row.userId);
       activePeople[role]?.add(row.userId);
+      const first = row._min?.createdAt;
+      const lastSeen = row._max.createdAt;
+      if (first && lastSeen) {
+        const prev = entry.span.get(row.userId);
+        entry.span.set(row.userId, {
+          first: prev && prev.first < first ? prev.first : first,
+          last: prev && prev.last > lastSeen ? prev.last : lastSeen,
+        });
+      }
     }
     if (row.action === "open") entry.opens += count;
     else entry.actions[row.action] = (entry.actions[row.action] ?? 0) + count;
@@ -134,6 +231,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
       usedWhen: def.usedWhen,
       flag: def.flag ?? null,
       people,
+      returning: [...(entry?.span.values() ?? [])].filter((s) => dayOf(s.first) !== dayOf(s.last)).length,
       opens: entry?.opens ?? 0,
       actions: entry?.actions ?? {},
       actionLabels: { ...(def.actions ?? {}) },
@@ -142,12 +240,14 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     };
   });
 
-  const aiAcc = new Map<string, { calls: number; failed: number; cost: number; people: number }>();
+  const aiAcc = new Map<string, { calls: number; failed: number; cost: number; people: number; tokens: number; costKnown: number }>();
   for (const row of aiByStatus) {
-    const entry = aiAcc.get(row.feature) ?? { calls: 0, failed: 0, cost: 0, people: 0 };
+    const entry = aiAcc.get(row.feature) ?? { calls: 0, failed: 0, cost: 0, people: 0, tokens: 0, costKnown: 0 };
     entry.calls += row._count._all;
     if (row.status === "failed") entry.failed += row._count._all;
     entry.cost += Number(row._sum.costEstUSD ?? 0);
+    entry.tokens += (row._sum.inputTokens ?? 0) + (row._sum.outputTokens ?? 0);
+    entry.costKnown += row._count.costEstUSD ?? 0;
     aiAcc.set(row.feature, entry);
   }
   for (const row of aiByUser) {
@@ -163,6 +263,8 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
       failed: v.failed,
       people: v.people,
       costUSD: Math.round(v.cost * 10_000) / 10_000,
+      tokens: v.tokens,
+      costKnownCalls: v.costKnown,
     }))
     .sort((a, b) => b.calls - a.calls);
 
@@ -179,10 +281,17 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
       events: totalEvents,
       aiCalls: ai.reduce((n, r) => n + r.calls, 0),
       aiCostUSD: Math.round(ai.reduce((n, r) => n + r.costUSD, 0) * 10_000) / 10_000,
+      aiCostKnownCalls: ai.reduce((n, r) => n + r.costKnownCalls, 0),
       feedback: feedbacks.length,
+    },
+    accounts: {
+      student: accountRows.find((r) => r.role === "student")?._count._all ?? 0,
+      teacher: accountRows.find((r) => r.role === "teacher")?._count._all ?? 0,
+      admin: accountRows.find((r) => r.role === "admin")?._count._all ?? 0,
     },
     features,
     ai,
+    tasks: summarizeTaskOutcomes(submissions),
     unknownFeatures: [...unknown.entries()].map(([feature, n]) => ({ feature, events: n })),
   };
 }

@@ -154,6 +154,21 @@ describe("交作业时的作答卡", () => {
     expect(fn(prisma.simulationSubmission.create).mock.calls[0][0].data).toEqual({ submissionId: "sub", transcript, assets: undefined, studentCard: undefined });
   });
 
+  it("新教学模式「AI 访谈学生」：看不到的资产配置不存（紧急停用时界面恢复配置，照常存）", async () => {
+    const assets = { sections: [{ label: "配置", items: [{ label: "股票", value: 0 }] }], snapshots: [] };
+    const interviewerInstance = () => {
+      const inst = instanceWith(undefined);
+      return { ...inst, task: { ...inst.task, simulationConfig: { ...inst.task.simulationConfig, teachingPlan: { mode: "practice", role: "interviewer", privateFacts: "", ledger: [] } } } };
+    };
+    fn(prisma.taskInstance.findUnique).mockResolvedValue(interviewerInstance());
+    await createSubmission("student", { ...input(), assets } as Parameters<typeof createSubmission>[1]);
+    expect(fn(prisma.simulationSubmission.create).mock.calls[0][0].data.assets).toBeUndefined();
+    fn(isFeaturePaused).mockImplementation(async (key: string) => key === "teaching_mode");
+    fn(prisma.taskInstance.findUnique).mockResolvedValue(interviewerInstance());
+    await createSubmission("student", { ...input(), assets, requestId: "22222222-2222-4222-8222-222222222222" } as Parameters<typeof createSubmission>[1]);
+    expect(fn(prisma.simulationSubmission.create).mock.calls[1][0].data.assets).toEqual(assets);
+  });
+
   it("重复提交（同一 requestId）返回旧提交，不重复记使用", async () => {
     fn(prisma.taskInstance.findUnique).mockResolvedValue(instanceWith(cardConfig));
     fn(prisma.submission.findUnique).mockResolvedValue({ id: "old", taskInstanceId: "instance", deletedAt: null });
@@ -217,5 +232,39 @@ describe("出题时的作答卡开关", () => {
     fn(isFeatureEnabled).mockResolvedValue(true);
     await createTaskInTransaction(prisma as never, "teacher-1", taskInput(null));
     expect(fn(prisma.simulationConfig.create).mock.calls[0][0].data.studentCard).toBe(Prisma.DbNull);
+  });
+});
+
+describe("出题时的新教学模式开关", () => {
+  const plan = { mode: "practice", role: "customer", privateFacts: "问到才说", ledger: [] };
+  const taskInput = (teachingPlan: unknown) => ({
+    taskType: "simulation" as const, taskName: "小林", practiceEnabled: false,
+    simulationConfig: { scenario: "s", openingLine: "o", strictnessLevel: "MODERATE" as const, teachingPlan },
+  }) as Parameters<typeof createTaskInTransaction>[2];
+
+  beforeEach(() => {
+    fn(prisma.task.create).mockResolvedValue({ id: "task-1" });
+  });
+
+  it("开关对这位老师打开：保存设置并记「出题时打开」", async () => {
+    fn(isFeatureEnabled).mockImplementation(async (key: string) => key === "teaching_mode");
+    await createTaskInTransaction(prisma as never, "teacher-1", taskInput(plan));
+    expect(fn(prisma.simulationConfig.create).mock.calls[0][0].data.teachingPlan).toEqual(plan);
+    expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ feature: "teaching_mode", action: "task_enabled", targetId: "task-1" }));
+  });
+
+  it("开关没打开：丢掉设置，其余照常保存", async () => {
+    fn(isFeatureEnabled).mockResolvedValue(false);
+    await createTaskInTransaction(prisma as never, "teacher-2", taskInput(plan));
+    const data = fn(prisma.simulationConfig.create).mock.calls[0][0].data;
+    expect(data).not.toHaveProperty("teachingPlan");
+    expect(data.scenario).toBe("s");
+    expect(recordUsage).not.toHaveBeenCalled();
+  });
+
+  it("传 null（关掉）：转成数据库空值", async () => {
+    fn(isFeatureEnabled).mockResolvedValue(true);
+    await createTaskInTransaction(prisma as never, "teacher-1", taskInput(null));
+    expect(fn(prisma.simulationConfig.create).mock.calls[0][0].data.teachingPlan).toBe(Prisma.DbNull);
   });
 });
