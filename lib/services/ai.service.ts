@@ -1609,15 +1609,22 @@ async function generateSocraticHint(
 // ============================================
 
 /**
- * 核对 AI 引用的学生原话时，只忽略空格、标点（百分号除外）、全角半角和情绪标记的差别：
+ * 核对 AI 引用的学生原话时，只忽略空格、标点、全角半角和情绪标记的差别：
  * AI 摘原话时常把逗号写成句号、漏掉空格，这不算编造（负责人 2026-12-18 在卡片上定的规则）。
- * 字词、数字有任何不同仍算对不上。
+ * 字词、数字有任何不同仍算对不上；会改变数字的标点保留：百分号、两个数字之间的（1.5、1/3、3:1）、
+ * 数字前的负号（-5%）。
  */
 export function normalizeEvidenceText(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(/\[MOOD:.*?\]/g, "")
-    .replace(/[\s\p{P}]/gu, (c) => (c === "%" ? c : ""));
+  const chars = [...text.normalize("NFKC").replace(/\[MOOD:.*?\]/g, "")];
+  const isDigit = (c: string | undefined) => !!c && /\p{Nd}/u.test(c);
+  return chars
+    .filter((c, i) => {
+      if (/\s/u.test(c)) return false;
+      if (!/\p{P}/u.test(c) || c === "%") return true;
+      if (isDigit(chars[i - 1]) && isDigit(chars[i + 1])) return true;
+      return c === "-" && isDigit(chars[i + 1]);
+    })
+    .join("");
 }
 
 type EvidenceMatch = "exact" | "loose" | "client" | "joined" | "missing";

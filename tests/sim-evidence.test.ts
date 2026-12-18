@@ -104,6 +104,15 @@ describe("countMismatchedEvidence", () => {
     expect(n).toBe(0);
   });
 
+  it("keeps punctuation that changes a number: 1.5% is not 15%, -5% is not 5% (Codex review)", () => {
+    expect(countMismatchedEvidence([{ evidence: [{ studentText: "预期收益为15%" }] }], ["预期收益为1.5%"])).toBe(1);
+    expect(countMismatchedEvidence([{ evidence: [{ studentText: "收益率为5%" }] }], ["收益率为-5%"])).toBe(1);
+    expect(countMismatchedEvidence([{ evidence: [{ studentText: "比例是13" }] }], ["比例是1/3"])).toBe(1);
+    // 数字两边的句末标点、全角数字照样不算差别
+    expect(countMismatchedEvidence([{ evidence: [{ studentText: "预期收益为１．５％。" }] }], ["预期收益为 1.5%"])).toBe(0);
+    expect(countMismatchedEvidence([{ evidence: [{ studentText: "亏损-5%，可以接受" }] }], ["亏损 -5% 可以接受！"])).toBe(0);
+  });
+
   it("still counts a quote whose words differ, even by one character", () => {
     const n = countMismatchedEvidence(
       [{ evidence: [{ studentText: "我建议您配置60%股票" }] }],
@@ -121,6 +130,7 @@ describe("normalizeEvidenceText / classifyEvidence", () => {
   it("drops spaces, punctuation, mood tags and full-width differences, keeps words, digits and %", () => {
     expect(normalizeEvidenceText("［MOOD:calm］您好，ＡＢＣ 50％！")).toBe("您好ABC50%");
     expect(normalizeEvidenceText("[MOOD:happy] 风险 偏好？")).toBe("风险偏好");
+    expect(normalizeEvidenceText("收益 1.5%，亏损 -5%，比例 1/3。")).toBe("收益1.5%亏损-5%比例1/3");
   });
 
   it("sorts every quote into exact / punctuation-only / customer words / joined lines / not found", () => {
