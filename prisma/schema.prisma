@@ -403,6 +403,8 @@ model SimulationConfig {
   systemPrompt          String?         @db.Text
   /// 学生作答卡设置（lib/student-card/），为空即不启用；随 taskSnapshot 冻结
   studentCard           Json?
+  /// 新教学模式设置（lib/learning/plan.ts），为空即不启用；随 taskSnapshot 冻结
+  teachingPlan          Json?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
 

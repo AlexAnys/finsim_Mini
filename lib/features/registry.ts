@@ -72,6 +72,21 @@ const DEFINITIONS = [
       score_adjust: "老师改分",
     },
   },
+  {
+    key: "teaching_mode",
+    name: "新教学模式（模拟对话）",
+    // 2026-12-16 Yangsen 定：T3 的新提示词按任务可选，先在一个任务试点；默认只给名单里的老师
+    description:
+      "模拟对话任务可选：客户只答所问、不反问学生，按老师写的核定事实和月均账本回答；可设为考核（关提示和学习伙伴）或改由 AI 访谈学生。评分暂不变。",
+    completeUse:
+      "老师发布一个打开新教学模式的任务，至少一名学生完成对话并提交；按任务计。",
+    actions: ["task_enabled", "chat"],
+    clientActions: {},
+    actionLabels: {
+      task_enabled: "出题时打开",
+      chat: "学生对话",
+    },
+  },
 ] as const satisfies readonly FeatureDefinition[];
 
 export type FeatureKey = (typeof DEFINITIONS)[number]["key"];

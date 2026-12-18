@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { spendingCardConfigSchema } from "@/lib/student-card/spending";
+import { teachingPlanSchema } from "@/lib/learning/plan";
 
 // 任务类型
 export const taskTypeEnum = z.enum(["simulation", "quiz", "subjective"]);
@@ -39,6 +40,8 @@ export const simulationConfigSchema = z.object({
   systemPrompt: z.string().optional(),
   /** 学生作答卡（试做功能 student_card）；null = 去掉卡片。没打开开关的老师传了会被服务端忽略。 */
   studentCard: spendingCardConfigSchema.nullable().optional(),
+  /** 新教学模式（试做功能 teaching_mode）；null = 关掉。没打开开关的老师传了会被服务端忽略。 */
+  teachingPlan: teachingPlanSchema.nullable().optional(),
 });
 
 // 测验配置
@@ -148,8 +151,8 @@ export const updateTaskInstanceSchema = z.object({
 //
 // Slice 1 (B1): patch 内 optional 标量字段允许 `null` = clear 语义。
 // service 收到 null 显式从 snapshot 删除该 key；缺字段（undefined）保留旧值。
-// 作答卡不走快照编辑：已发布任务的卡片设置保持发布时的样子。
-const simulationConfigPatchSchema = simulationConfigSchema.omit({ studentCard: true }).partial().extend({
+// 作答卡和新教学模式不走快照编辑：已发布任务的这两项设置保持发布时的样子。
+const simulationConfigPatchSchema = simulationConfigSchema.omit({ studentCard: true, teachingPlan: true }).partial().extend({
   dialogueRequirements: z.string().nullable().optional(),
   studyBuddyContext: z.string().nullable().optional(),
   evaluatorPersona: z.string().nullable().optional(),

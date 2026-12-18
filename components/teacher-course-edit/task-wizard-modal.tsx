@@ -1,5 +1,7 @@
 "use client";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
+import { TeachingPlanEditor } from "@/components/task-wizard/teaching-plan";
+import { cardPlanCheck, teachingPlanSchema, type TeachingPlan } from "@/lib/learning/plan";
 
 /**
  * PR-COURSE-1+2 · C2 任务向导 Modal
@@ -102,6 +104,8 @@ interface QuizQuestion {
 }
 
 interface FormData {
+  /** 新教学模式（试做功能 teaching_mode）；null = 不用 */
+  teachingPlan: TeachingPlan | null;
   taskName: string;
   taskType: TaskType;
   description: string;
@@ -232,6 +236,7 @@ const DEFAULT_SIM_CONSTRAINTS = `不要暴露你是 AI 或模拟角色。
 
 function makeInitialForm(): FormData {
   return {
+    teachingPlan: null,
     taskName: "",
     taskType: "simulation",
     description: "",
@@ -337,6 +342,8 @@ export function TaskWizardModal({
   const [form, setForm] = useState<FormData>(() => makeInitialForm());
   // 学生作答卡（试做功能）：只有开关对这位老师打开时显示
   const studentCardFeature = useFeature("student_card");
+  // 新教学模式（试做功能）：只有开关对这位老师打开时显示
+  const teachingFeature = useFeature("teaching_mode");
   const [studentCardForm, setStudentCardForm] = useState<StudentCardForm>(emptyStudentCardForm);
   const [submitting, setSubmitting] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -932,6 +939,12 @@ export function TaskWizardModal({
       if (!form.openingLine.trim()) errs.openingLine = "请输入开场白";
       const cardError = studentCardFeature ? toSpendingCardConfig(studentCardForm).error : undefined;
       if (cardError) errs.studentCard = cardError;
+      if (teachingFeature && form.teachingPlan) {
+        const plan = teachingPlanSchema.safeParse(form.teachingPlan);
+        const card = studentCardFeature ? toSpendingCardConfig(studentCardForm).config : null;
+        if (!plan.success) errs.teachingPlan = plan.error.issues[0]?.message ?? "请核对账本项目和金额";
+        else if (card && cardPlanCheck(plan.data, card).error) errs.teachingPlan = cardPlanCheck(plan.data, card).error!;
+      }
     } else if (form.taskType === "quiz") {
       if (form.questions.length === 0) errs.questions = "请至少添加一道题目";
       form.questions.forEach((q, i) => {
@@ -1023,6 +1036,7 @@ export function TaskWizardModal({
           ...(studentCardFeature && toSpendingCardConfig(studentCardForm).config
             ? { studentCard: toSpendingCardConfig(studentCardForm).config }
             : {}),
+          ...(teachingFeature && form.teachingPlan ? { teachingPlan: teachingPlanSchema.parse(form.teachingPlan) } : {}),
         };
         const validCriteria = form.scoringCriteria.filter((c) => c.name.trim());
         if (validCriteria.length > 0) {
@@ -1321,6 +1335,14 @@ export function TaskWizardModal({
                 onSimConstraints={(v) => updateForm("simConstraints", v)}
                 onGenerateFromContext={handleGenerateFromContext}
                 contextGenerating={contextGenerating}
+              />
+            )}
+            {step === 2 && form.taskType === "simulation" && teachingFeature && (
+              <TeachingPlanEditor
+                value={form.teachingPlan}
+                onChange={(p) => updateForm("teachingPlan", p)}
+                card={studentCardFeature ? toSpendingCardConfig(studentCardForm).config ?? null : null}
+                error={errors.teachingPlan}
               />
             )}
             {step === 2 && form.taskType === "simulation" && studentCardFeature && (

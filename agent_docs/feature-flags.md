@@ -2,7 +2,7 @@
 
 为老师需求做的新功能，先只对提出的老师打开，用熟、反馈好再开给所有人；不好用就收回。开放范围和紧急停用由管理员在「试做功能」页（`/admin/features`）修改，1 分钟内生效，不需要重新部署。
 
-目前在用的试做功能：学生作答卡，见 [student-card.md](student-card.md)。
+目前在用的试做功能：学生作答卡，见 [student-card.md](student-card.md)；新教学模式（默认只给名单里的老师），见 [teaching-mode.md](teaching-mode.md)。
 
 所有功能（含试做功能）都登记在功能目录里，使用记录和管理员「功能使用」页见 [feature-catalog.md](feature-catalog.md)。试做功能在目录里标为「试做」，key 与这里相同。
 
