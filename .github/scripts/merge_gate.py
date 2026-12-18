@@ -18,6 +18,7 @@ import json
 import re
 import subprocess
 import sys
+import urllib.parse
 
 CONTEXT = "merge-gate"
 CODEX = "chatgpt-codex-connector[bot]"
@@ -28,6 +29,11 @@ NEEDS_OWNER = "needs-owner"         # any agent or reviewer can push a PR to tie
 TEACHER_FEEDBACK = "teacher-feedback"
 CATALOG = "lib/features/catalog.ts"
 REGISTRY = "lib/features/registry.ts"
+
+# Files that decide whether and when this gate runs. A PR changing them is tier 2 like any .github change,
+# and it never merges on its own: the relay that re-judges label changes runs in the PR's own context,
+# so the merging agent dispatches the gate and merges by hand right after the owner approves.
+GATE_SELF = r"^\.github/(workflows/merge-gate[\w.-]*\.ya?ml|scripts/merge_gate\.py)$"
 
 TYPES = {
     "fix": "带测试的问题修复", "refactor": "重构", "perf": "重构", "style": "界面打磨", "ui": "界面打磨",
@@ -144,7 +150,7 @@ def catalog_reasons(patch, catalog_text, off_flags):
 
 
 def classify(title, labels, files, catalog_text=None, registry_text=None):
-    """{'tier': 1|2, 'category': str|None, 'reasons': [...], 'blocking': bool}.
+    """{'tier': 1|2, 'category': str|None, 'reasons': [...], 'blocking': bool, 'gate_self': bool}.
 
     files: the PR files API entries (filename, status, patch, previous_filename); catalog_text and
     registry_text: those two files at the PR head. A feature only counts as off by default when the
@@ -162,11 +168,13 @@ def classify(title, labels, files, catalog_text=None, registry_text=None):
 
     tests_added = False
     flag_evidence = False
+    gate_self = False
     off_flags = off_by_default(registry_text)
     for entry in files:
         paths = [entry.get("filename", "")] + ([entry["previous_filename"]] if entry.get("previous_filename") else [])
         name = paths[0]
         is_test = bool(TEST_FILE.search(name))
+        gate_self = gate_self or any(re.search(GATE_SELF, path) for path in paths)
         for path in paths:
             for pattern, reason, tests_too in RED_PATHS:
                 if (tests_too or not is_test) and re.search(pattern, path):
@@ -212,7 +220,8 @@ def classify(title, labels, files, catalog_text=None, registry_text=None):
     if kind == "feat" and not flag_evidence:
         reasons.append("新功能看不出默认关闭（没有新开关，也没有按开关判断）")
     reasons = list(dict.fromkeys(reasons))
-    return {"tier": 2 if reasons else 1, "category": TYPES.get(kind), "reasons": reasons, "blocking": blocking}
+    return {"tier": 2 if reasons else 1, "category": TYPES.get(kind), "reasons": reasons, "blocking": blocking,
+            "gate_self": gate_self}
 
 
 def codex_state(comments):
@@ -259,13 +268,18 @@ def verdict(result, labels, body, covered, why_not):
         return "pending", f"第二档，等负责人：{result['reasons'][0]}"
     if not covered:
         return "pending", why_not
+    if result.get("gate_self"):
+        return "success", "负责人已同意，Codex 已审到这一版；改了门禁自身，不自动合并，由 Agent 重判后手动合并"
     if result["tier"] == 2:
         return "success", "负责人已同意，Codex 已审到这一版"
     return "success", f"第一档（{result['category']}），Codex 已审到这一版"
 
 
-def keep_auto_merge(state, tier, approved, gate_required):
-    """Auto-merge stays on only when the gate itself would stop a premature merge."""
+def keep_auto_merge(state, tier, approved, gate_required, gate_self=False):
+    """Auto-merge stays on only when the gate itself would stop a premature merge. Never for a PR that
+    changes the gate's own trigger files (GATE_SELF)."""
+    if gate_self:
+        return False
     if state == "success":
         return True
     if tier == 2 and not approved:
@@ -294,6 +308,29 @@ def gh_pages(path, limit=30):
     return items
 
 
+def fork_pr_number(event, repo, pages=None):
+    """For a workflow_run of the relay on a fork's PR: the open PR whose head is that fork branch at
+    that commit, or None. The fork's own relay cannot dispatch (its token is read-only), and the event
+    carries no PR number for forks, so it is looked up here; every value comes from GitHub."""
+    pages = pages or gh_pages
+    run_info = event.get("workflow_run") or {}
+    head_repo = run_info.get("head_repository") or {}
+    owner = (head_repo.get("owner") or {}).get("login")
+    branch, sha = run_info.get("head_branch"), run_info.get("head_sha")
+    if not (owner and branch and sha) or head_repo.get("full_name") == repo:
+        return None
+    query = urllib.parse.urlencode({"state": "open", "head": f"{owner}:{branch}"})
+    for pr in pages(f"repos/{repo}/pulls?{query}"):
+        if (pr.get("head") or {}).get("sha") == sha:
+            return pr["number"]
+    return None
+
+
+def disable_auto_merge(node_id):
+    query = "query=mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}"
+    return run("gh", "api", "graphql", "-f", query, "-f", f"id={node_id}", check=False).returncode == 0
+
+
 def caught_up_with_main(reviewed, head):
     """True only when head's files are exactly the reviewed commit merged with the main commit head
     contains (what update-branch or a clean rebase produces), so head carries no unreviewed edit."""
@@ -311,10 +348,17 @@ def caught_up_with_main(reviewed, head):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--pr", type=int, required=True)
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--pr", type=int)
+    which.add_argument("--find-fork-pr", metavar="EVENT_PATH", help="只输出 fork PR 的编号（workflow_run 事件），找不到就不输出")
     parser.add_argument("--target-url", default="")
     parser.add_argument("--dry-run", action="store_true", help="只打印判定，不写状态、标签，不关自动合并")
     args = parser.parse_args()
+    if args.find_fork_pr:
+        with open(args.find_fork_pr, encoding="utf-8") as handle:
+            number = fork_pr_number(json.load(handle), args.repo)
+        print(number or "")
+        return
     repo, number = args.repo, args.pr
 
     pr = gh_json(f"repos/{repo}/pulls/{number}")
@@ -340,22 +384,32 @@ def main():
     if pr.get("draft") and state == "success":
         description = "草稿：" + description
 
+    # Turn auto-merge off before publishing the status: GitHub merges as soon as the required checks pass,
+    # so a success written first could merge a PR that must not merge on its own (gate_self).
+    protection = gh_json(f"repos/{repo}/branches/{pr['base']['ref']}").get("protection") or {}
+    gate_required = CONTEXT in ((protection.get("required_status_checks") or {}).get("contexts") or [])
+    approved = OWNER_APPROVED in labels and "合并许可" in (pr.get("body") or "")
+    gate_self = result.get("gate_self", False)
+    auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required, gate_self)
+    if auto_merge_off and not args.dry_run:
+        turned_off = disable_auto_merge(pr["node_id"])
+        auto_merge_off = "已关闭这个 PR 的自动合并" if turned_off else "没能关掉这个 PR 的自动合并"
+        if not turned_off and state == "success" and gate_self:
+            state, description = "pending", "改了门禁自身，但没能关掉自动合并，先不放行"
+
     if not args.dry_run:
         run("gh", "api", "-X", "POST", f"repos/{repo}/statuses/{head}", "-f", f"state={state}", "-f", f"context={CONTEXT}",
             "-f", f"description={description[:140]}", "-f", f"target_url={args.target_url}")
+        if gate_self and state == "success" and gh_json(f"repos/{repo}/pulls/{number}").get("auto_merge"):
+            # Someone turned auto-merge on while this ran: turn it off again, or take the success back.
+            if not disable_auto_merge(pr["node_id"]):
+                run("gh", "api", "-X", "POST", f"repos/{repo}/statuses/{head}", "-f", "state=pending", "-f", f"context={CONTEXT}",
+                    "-f", "description=改了门禁自身，但没能关掉自动合并，先不放行", "-f", f"target_url={args.target_url}")
+                state = "pending"
         tier_label, other = TIER_LABELS[result["tier"]], TIER_LABELS[3 - result["tier"]]
         run("gh", "api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", "-f", f"labels[]={tier_label}", check=False)
         if other in labels:
             run("gh", "api", "-X", "DELETE", f"repos/{repo}/issues/{number}/labels/{other}", check=False)
-
-    protection = gh_json(f"repos/{repo}/branches/{pr['base']['ref']}").get("protection") or {}
-    gate_required = CONTEXT in ((protection.get("required_status_checks") or {}).get("contexts") or [])
-    approved = OWNER_APPROVED in labels and "合并许可" in (pr.get("body") or "")
-    auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required)
-    if auto_merge_off and not args.dry_run:
-        turned_off = run("gh", "api", "graphql", "-f", "query=mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}",
-                         "-f", f"id={pr['node_id']}", check=False).returncode == 0
-        auto_merge_off = "已关闭这个 PR 的自动合并" if turned_off else "没能关掉这个 PR 的自动合并"
 
     print(f"## merge-gate PR #{number} @ {head[:7]}\n")
     print(f"- 结果：{state}，{description}")
