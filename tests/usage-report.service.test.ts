@@ -6,7 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const prismaMock = {
   usageEvent: { groupBy: vi.fn() },
-  aiRun: { groupBy: vi.fn() },
+  aiRun: { groupBy: vi.fn(), findMany: vi.fn() },
+  taskInstance: { findMany: vi.fn() },
   feedback: { findMany: vi.fn() },
   user: { groupBy: vi.fn() },
   submission: { findMany: vi.fn() },
@@ -26,6 +27,8 @@ beforeEach(() => {
   prismaMock.user.groupBy.mockResolvedValue([]);
   prismaMock.submission.findMany.mockResolvedValue([]);
   prismaMock.auditLog.findMany.mockResolvedValue([]);
+  prismaMock.aiRun.findMany.mockResolvedValue([]);
+  prismaMock.taskInstance.findMany.mockResolvedValue([]);
 });
 
 describe("getUsageReport", () => {
@@ -247,5 +250,48 @@ describe("getUsageReport", () => {
     // 北京时间：12-05T15:00Z 是 12-05 23:00，12-05T17:00Z 已是 12-06 01:00
     expect(report.gradingFailures.byDay).toEqual([{ day: "2026-12-05", events: 1 }, { day: "2026-12-06", events: 10 }]);
     expect(JSON.stringify(report.gradingFailures)).not.toMatch(/张三|奇怪|评分引用|qwen|totalScore|合计/);
+  });
+
+  it("AI 批改：数第一遍引用对不上而重批的次数和耗时，只出数字", async () => {
+    const run = (status: string, latencyMs: number | null, metadata: Record<string, unknown> | null) => ({ status, latencyMs, metadata });
+    prismaMock.aiRun.findMany.mockResolvedValue([
+      run("succeeded", 20_000, { submissionId: "sub1" }),
+      run("succeeded", 30_000, { submissionId: "sub1", evidenceRetry: true }),
+      run("succeeded", 40_000, { submissionId: "sub2" }),
+      run("failed", 90_000, { submissionId: "sub3", evidenceRetry: true }),
+      run("succeeded", 10_000, { submissionId: "sub4", teachingReview: true }),
+      run("succeeded", null, { submissionId: "sub5" }),
+      run("succeeded", 99_000, { preview: true }),
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    const where = prismaMock.aiRun.findMany.mock.calls[0][0].where;
+    expect(where.feature).toBe("evaluation");
+    expect(where.createdAt.gte.toISOString()).toBe("2026-11-23T00:00:00.000Z");
+    expect(report.gradingRuns).toEqual({
+      // 没有 submissionId 的（老师试批）不算
+      runs: 6, failed: 1, evidenceRetries: 2, teachingReviews: 1,
+      // 有耗时的 5 次：10、20、30、40、90 秒；按排名取（第 3 个、第 5 个）
+      seconds: { median: 30, p90: 90, max: 90 },
+    });
+    expect(JSON.stringify(report.gradingRuns)).not.toMatch(/sub[1-4]/);
+  });
+
+  it("这段时间有人交的任务按公布方式数：老师统一公布、批完自动公布、定时公布", async () => {
+    const ti = (taskType: string, releaseMode: string, autoReleaseAt: Date | null) => ({ taskType, releaseMode, autoReleaseAt });
+    prismaMock.taskInstance.findMany.mockResolvedValue([
+      ti("simulation", "manual", null),
+      ti("simulation", "manual", null),
+      ti("simulation", "auto", null),
+      ti("simulation", "auto", new Date("2026-12-10T00:00:00Z")),
+      ti("quiz", "auto", null),
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    const where = prismaMock.taskInstance.findMany.mock.calls[0][0].where;
+    expect(where.submissions.some.deletedAt).toBeNull();
+    expect(where.submissions.some.submittedAt.gte.toISOString()).toBe("2026-11-23T00:00:00.000Z");
+    expect(report.releaseModes).toEqual([
+      { taskType: "quiz", manual: 0, autoImmediate: 1, autoScheduled: 0 },
+      { taskType: "simulation", manual: 2, autoImmediate: 1, autoScheduled: 1 },
+    ]);
   });
 });

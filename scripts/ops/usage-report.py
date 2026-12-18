@@ -69,6 +69,14 @@ def render(report):
         for r in report['tasks']:
             avg = '—' if r['avgPercent'] is None else f"{r['avgPercent']:.1f}%"
             lines.append(f"| {TASK.get(r['taskType'], r['taskType'])} | {r['tasks']} | {r['students']} | {r['submissions']} | {r['graded']} | {r['released']} | {r['needsReview']} | {r['failed']} | {r.get('failedWithoutScore', '—')} | {r['gradedStudents']} | {avg} | {r['lowScoreStudents']} |")
+    gr = report.get('gradingRuns')
+    if gr and gr['runs']:
+        sec = gr.get('seconds')
+        timing = f"；单次耗时中位 {sec['median']} 秒、九成在 {sec['p90']} 秒内、最长 {sec['max']} 秒（整次批改上限 90 秒）" if sec else ''
+        teaching = f"；新教学模式 {gr['teachingReviews']} 次" if gr.get('teachingReviews') else ''
+        lines += ['', f"模拟对话 AI 批改调用 {gr['runs']} 次（失败 {gr['failed']} 次），其中第一遍引用的学生原话对不上、带提示重批 {gr['evidenceRetries']} 次{teaching}{timing}。"]
+    if report.get('releaseModes'):
+        lines += ['', '公布方式（这段时间有人交的任务）：' + '；'.join(f"{TASK.get(r['taskType'], r['taskType'])} 老师统一公布 {r['manual']} · 批完自动公布 {r['autoImmediate']} · 定时公布 {r['autoScheduled']}" for r in report['releaseModes'])]
     gf = report.get('gradingFailures')
     if gf and gf['events']:
         lines += ['', f"## 批改失败的原因（共 {gf['events']} 次，含后来重新批改成功的）", '', '| 类型 | 原因 | 次数 |', '|---|---|---|']

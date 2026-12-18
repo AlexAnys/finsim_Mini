@@ -21,6 +21,7 @@ import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, typ
  * - 回头用：在两个不同日子（北京时间）都用过这个功能的人数。
  * - 任务结果：这段时间交的作业按类型汇总，成绩口径全部来自 lib/metrics/scores.ts。
  * - 批改失败：按审计日志里的 ai_grading.failed 归类原因、按北京日期数次数；报错原文只在服务器上归类，不出现在汇总里。
+ * - AI 批改调用：次数、失败、第一遍引用对不上而重批的次数、耗时；公布方式：这段时间有人交的任务各用哪种。
  */
 
 export interface FeatureUsageRow {
@@ -119,6 +120,66 @@ export function summarizeGradingFailures(
   };
 }
 
+export interface GradingRunSummary {
+  /** 这段时间交上来的模拟对话作业的 AI 批改调用次数（含第一遍引用对不上后的重批；老师试批不算） */
+  runs: number;
+  failed: number;
+  /** 第一遍引用的学生原话对不上、带着提示重批的次数 */
+  evidenceRetries: number;
+  /** 新教学模式的批改调用（另一套评分，不做逐字引用核对） */
+  teachingReviews: number;
+  /** 单次调用耗时（秒，按排名取中位、九成、最长）；没有记录时为 null */
+  seconds: { median: number; p90: number; max: number } | null;
+}
+
+export function summarizeGradingRuns(
+  rows: ReadonlyArray<{ status: string; latencyMs: number | null; metadata: unknown }>,
+): GradingRunSummary {
+  const flag = (meta: unknown, key: string) =>
+    !!meta && typeof meta === "object" && (meta as Record<string, unknown>)[key] === true;
+  // 只算交上来的作业的批改（带 submissionId）；老师试批之类的调用不算
+  const graded = rows.filter((r) => {
+    const meta = r.metadata && typeof r.metadata === "object" ? (r.metadata as Record<string, unknown>) : {};
+    return typeof meta.submissionId === "string";
+  });
+  const latencies = graded
+    .map((r) => r.latencyMs)
+    .filter((ms): ms is number => typeof ms === "number" && Number.isFinite(ms))
+    .sort((a, b) => a - b);
+  const rank = (p: number) => Math.round(latencies[Math.max(0, Math.ceil(p * latencies.length) - 1)] / 1000);
+  return {
+    runs: graded.length,
+    failed: graded.filter((r) => r.status === "failed").length,
+    evidenceRetries: graded.filter((r) => flag(r.metadata, "evidenceRetry")).length,
+    teachingReviews: graded.filter((r) => flag(r.metadata, "teachingReview")).length,
+    seconds: latencies.length ? { median: rank(0.5), p90: rank(0.9), max: rank(1) } : null,
+  };
+}
+
+export interface ReleaseModeRow {
+  taskType: string;
+  /** 老师统一公布 */
+  manual: number;
+  /** 批完就自动公布 */
+  autoImmediate: number;
+  /** 到设定时间自动公布 */
+  autoScheduled: number;
+}
+
+export function summarizeReleaseModes(
+  rows: ReadonlyArray<{ taskType: string; releaseMode: string; autoReleaseAt: Date | null }>,
+): ReleaseModeRow[] {
+  const byType = new Map<string, ReleaseModeRow>();
+  for (const row of rows) {
+    const entry = byType.get(row.taskType) ?? { taskType: row.taskType, manual: 0, autoImmediate: 0, autoScheduled: 0 };
+    if (row.releaseMode !== "auto") entry.manual++;
+    else if (row.autoReleaseAt) entry.autoScheduled++;
+    else entry.autoImmediate++;
+    byType.set(row.taskType, entry);
+  }
+  return [...byType.values()].sort((a, b) => a.taskType.localeCompare(b.taskType));
+}
+
 export interface OutcomeSubmission {
   taskType: string;
   taskId: string;
@@ -188,6 +249,9 @@ export interface UsageReport {
   ai: AiUsageRow[];
   tasks: TaskOutcomeRow[];
   gradingFailures: GradingFailureSummary;
+  gradingRuns: GradingRunSummary;
+  /** 这段时间有人交的任务（发布实例）按公布方式 */
+  releaseModes: ReleaseModeRow[];
   /** 记录里有、目录里已经没有的功能（改名或删掉后的旧记录） */
   unknownFeatures: Array<{ feature: string; events: number }>;
 }
@@ -219,7 +283,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
   const since = new Date(until.getTime() - days * DAY_MS);
   const range = { gte: since, lte: until };
 
-  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingFailureRows] = await Promise.all([
+  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingFailureRows, gradingRunRows, instanceRows] = await Promise.all([
     prisma.usageEvent.groupBy({
       by: ["feature", "action", "role", "userId"],
       where: { createdAt: range },
@@ -240,6 +304,14 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     prisma.auditLog.findMany({
       where: { action: "ai_grading.failed", createdAt: range },
       select: { createdAt: true, metadata: true },
+    }),
+    prisma.aiRun.findMany({
+      where: { feature: "evaluation", createdAt: range },
+      select: { status: true, latencyMs: true, metadata: true },
+    }),
+    prisma.taskInstance.findMany({
+      where: { submissions: { some: { submittedAt: range, deletedAt: null } } },
+      select: { taskType: true, releaseMode: true, autoReleaseAt: true },
     }),
   ]);
 
@@ -374,6 +446,8 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     ai,
     tasks: summarizeTaskOutcomes(submissions, earlierGraded),
     gradingFailures: summarizeGradingFailures(gradingFailureRows),
+    gradingRuns: summarizeGradingRuns(gradingRunRows),
+    releaseModes: summarizeReleaseModes(instanceRows),
     unknownFeatures: [...unknown.entries()].map(([feature, n]) => ({ feature, events: n })),
   };
 }
