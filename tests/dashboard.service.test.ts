@@ -107,6 +107,20 @@ describe("getStudentDashboard · grades the student can see (audit 4-7, 4-9)", (
     expect(result.tasks.find((t) => t.id === "ti-open")!.studentStatus).toBe("graded");
   });
 
+  it("a failed grading reads as submitted to the student, in the task list and in recent submissions (owner decision 12-18)", async () => {
+    const past = new Date(Date.now() - day);
+    (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "ti-failed", classId: "class-A", status: "published", dueAt: future, attemptsAllowed: null, task: {}, course: { id: "c1" } },
+    ]);
+    (prisma.submission.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "s1", taskInstanceId: "ti-failed", status: "failed", score: 0, maxScore: 50, submittedAt: past, releasedAt: null, taskInstance: { courseId: "c1", course: { deletedAt: null } } },
+    ]);
+
+    const result = await getStudentDashboard("student-1", "class-A");
+    expect(result.tasks.find((t) => t.id === "ti-failed")!.studentStatus).toBe("submitted");
+    expect(result.recentSubmissions[0]).toMatchObject({ id: "s1", status: "submitted", score: null, maxScore: null });
+  });
+
   it("averages every released submission, not only the latest 10, per course and overall", async () => {
     const past = new Date(Date.now() - 30 * day);
     (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);

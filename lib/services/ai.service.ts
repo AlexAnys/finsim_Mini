@@ -1604,7 +1604,55 @@ async function generateSocraticHint(
 // ============================================
 
 /**
- * Unit 9 · 计算 rubric 评估输出中"找不到对应原句"的 evidence 条数。
+ * 核对 AI 引用的学生原话时，只忽略空格、标点（百分号除外）、全角半角和情绪标记的差别：
+ * AI 摘原话时常把逗号写成句号、漏掉空格，这不算编造（负责人 2026-12-18 在卡片上定的规则）。
+ * 字词、数字有任何不同仍算对不上。
+ */
+export function normalizeEvidenceText(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/\[MOOD:.*?\]/g, "")
+    .replace(/[\s\p{P}]/gu, (c) => (c === "%" ? c : ""));
+}
+
+type EvidenceMatch = "exact" | "loose" | "client" | "joined" | "missing";
+export type EvidenceCounts = { checked: number } & Record<EvidenceMatch, number>;
+
+/** exact/loose 算对上；client=其实是客户的话，joined=把几句学生发言拼成一句，missing=都找不到。 */
+function matchEvidence(quote: string, studentTexts: string[], otherTexts: string[]): EvidenceMatch {
+  if (studentTexts.some((text) => text.includes(quote))) return "exact";
+  const q = normalizeEvidenceText(quote);
+  if (!q) return "missing";
+  const students = studentTexts.map(normalizeEvidenceText);
+  if (students.some((text) => text.includes(q))) return "loose";
+  if (otherTexts.some((text) => normalizeEvidenceText(text).includes(q))) return "client";
+  if (students.join("").includes(q)) return "joined";
+  return "missing";
+}
+
+const isVerified = (kind: EvidenceMatch) => kind === "exact" || kind === "loose";
+
+/** 按类别数一遍 AI 引用的学生原话；studentText 为空是 AI 声明无可引用，不参与核对。 */
+export function classifyEvidence(
+  rubricBreakdown: Array<{ evidence?: Array<{ studentText: string }> }>,
+  studentTexts: string[],
+  otherTexts: string[] = [],
+): EvidenceCounts {
+  const counts: EvidenceCounts = { checked: 0, exact: 0, loose: 0, client: 0, joined: 0, missing: 0 };
+  for (const r of rubricBreakdown) {
+    for (const ev of r.evidence ?? []) {
+      if (!ev.studentText) continue;
+      counts.checked++;
+      counts[matchEvidence(ev.studentText, studentTexts, otherTexts)]++;
+    }
+  }
+  return counts;
+}
+
+const mismatchedOf = (c: EvidenceCounts) => c.client + c.joined + c.missing;
+
+/**
+ * Unit 9 · 计算 rubric 评估输出中"找不到对应原句"的 evidence 条数（只差标点空格的算找到）。
  *
  * studentText 为空字符串视为"AI 主动声明无可引用"，不算 mismatch。
  */
@@ -1612,15 +1660,7 @@ export function countMismatchedEvidence(
   rubricBreakdown: Array<{ evidence?: Array<{ studentText: string }> }>,
   transcriptText: string | string[],
 ): number {
-  let n = 0;
-  for (const r of rubricBreakdown) {
-    for (const ev of r.evidence ?? []) {
-      if (ev.studentText && !(Array.isArray(transcriptText) ? transcriptText : [transcriptText]).some((text) => text.includes(ev.studentText))) {
-        n++;
-      }
-    }
-  }
-  return n;
+  return mismatchedOf(classifyEvidence(rubricBreakdown, Array.isArray(transcriptText) ? transcriptText : [transcriptText]));
 }
 
 export async function evaluateSimulation(
@@ -1686,11 +1726,13 @@ export async function evaluateSimulation(
   const systemPrompt = builtEval.systemPrompt;
   const userPrompt = builtEval.userPrompt;
 
-  // Unit 9: 学生原句池（用于 evidence 引用校验）
+  // Unit 9: 学生原句池（用于 evidence 引用校验）；客户的话只用来记下「引成了客户的话」
   const studentTextPool = data.transcript
     .filter((m) => m.role === "student")
     .map((m) => m.text.replace(/\[MOOD:.*?\]/g, "").trim());
-  const joinedStudentText = studentTextPool.join("\n");
+  const otherTextPool = data.transcript
+    .filter((m) => m.role !== "student")
+    .map((m) => m.text.replace(/\[MOOD:.*?\]/g, "").trim());
 
   const evalCallOptions: AiCallOptions = {
     ...options,
@@ -1709,28 +1751,35 @@ export async function evaluateSimulation(
     evalCallOptions,
   );
 
-  // Unit 9: 校验每条 evidence.studentText 是否能在原对话中找到。
-  // 找不到则重试一次；仍无对应原话时拒绝评分。
-  let mismatchedCount = countMismatchedEvidence(result.rubricBreakdown, studentTextPool);
-  if (mismatchedCount > 0) {
-    const retryHint = buildEvidenceRetryHint(mismatchedCount);
-    result = await aiGenerateJSON(
-      "evaluation",
-      userId,
-      systemPrompt,
-      userPrompt + retryHint,
-      evaluationSchema,
-      1,
-      {
-        ...evalCallOptions,
-        metadata: { ...(options.metadata ?? {}), evidenceRetry: true },
-      },
-    );
-    mismatchedCount = countMismatchedEvidence(result.rubricBreakdown, studentTextPool);
-    if (mismatchedCount > 0) {
-      throw new Error("AI_EVIDENCE_INVALID: 评分引用无法在学生作答中找到，请重试批改");
+  // Unit 9: 校验每条 evidence.studentText 是否能在学生发言中找到（只差标点空格的算找到）。
+  // 找不到则重问一次；仍对不上（或重问本身失败）时照样给分，但交老师复核、不自动公布
+  // （负责人 2026-12-18 卡片「自动重批并放宽核对」；此前 09-09 起是整份作废）。
+  const firstPass = classifyEvidence(result.rubricBreakdown, studentTextPool, otherTextPool);
+  let finalCheck = firstPass;
+  let retryFailed = false;
+  if (mismatchedOf(firstPass) > 0) {
+    const retryHint = buildEvidenceRetryHint(mismatchedOf(firstPass));
+    try {
+      result = await aiGenerateJSON(
+        "evaluation",
+        userId,
+        systemPrompt,
+        userPrompt + retryHint,
+        evaluationSchema,
+        1,
+        {
+          ...evalCallOptions,
+          metadata: { ...(options.metadata ?? {}), evidenceRetry: true },
+        },
+      );
+      finalCheck = classifyEvidence(result.rubricBreakdown, studentTextPool, otherTextPool);
+    } catch {
+      // 重问超时或出错：保留第一次的评分，按对不上处理
+      retryFailed = true;
     }
   }
+  const stillMismatched = mismatchedOf(finalCheck);
+  const reviewReasons = stillMismatched > 0 ? [`有 ${stillMismatched} 条引用的学生原话在对话里找不到`] : [];
 
   // Schema has validated every ID and bound. Preserve the task order.
   const maxScore = data.rubric.reduce((sum, r) => sum + r.maxPoints, 0);
@@ -1741,7 +1790,7 @@ export async function evaluateSimulation(
     const evidence = evidenceRaw.slice(0, 3).map((ev) => ({
       studentText: ev.studentText,
       comment: ev.comment,
-      unverified: ev.studentText !== "" && !joinedStudentText.includes(ev.studentText),
+      unverified: ev.studentText !== "" && !isVerified(matchEvidence(ev.studentText, studentTextPool, otherTextPool)),
     }));
     return {
       criterionId: r.id,
@@ -1758,8 +1807,10 @@ export async function evaluateSimulation(
     maxScore,
     feedback: result.feedback,
     rubricBreakdown: breakdown,
-    /** 有内容时成绩先不出、交老师复核；原评分从不填 */
-    reviewReasons: [] as string[],
+    /** 有内容时成绩先不出、交老师复核 */
+    reviewReasons,
+    /** 引用原话核对的分类计数：只给老师和汇总看，查「对不上」是哪一类 */
+    evidenceCheck: { firstPass, retried: mismatchedOf(firstPass) > 0, retryFailed, final: finalCheck },
     conceptTags: Array.isArray(result.conceptTags) ? result.conceptTags.slice(0, 5) : [],
   };
 }

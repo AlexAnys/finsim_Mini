@@ -35,9 +35,10 @@ const statusCopy: Record<AsyncJobSnapshot["status"], { label: string; descriptio
     label: "批改完成，等待公布",
     description: "教师公布后，你可以在「我的成绩」中查看分数和反馈。",
   },
+  // 批改会在后台自动重批，三次都失败才交给老师；学生这边就是「已提交」（负责人 2026-12-18）
   failed: {
-    label: "批改失败，等待教师处理",
-    description: "提交内容已保存，教师端可以看到失败原因并重新触发批改。",
+    label: "已提交，等待成绩公布",
+    description: "你的答案已经保存。老师公布后，你可以在「我的成绩」中查看分数和反馈。",
   },
   canceled: {
     label: "批改已取消",
@@ -90,7 +91,7 @@ export function SubmissionProcessingCard({
 
   const Icon = useMemo(() => {
     if (status === "succeeded") return CheckCircle2;
-    if (status === "failed" || status === "canceled") return AlertCircle;
+    if (status === "canceled") return AlertCircle;
     if (status === "running") return Loader2;
     return Clock3;
   }, [status]);
@@ -104,7 +105,7 @@ export function SubmissionProcessingCard({
               "mx-auto grid size-14 place-items-center rounded-full",
               status === "succeeded"
                 ? "bg-success-soft text-success"
-                : status === "failed" || status === "canceled"
+                : status === "canceled"
                   ? "bg-danger-soft text-danger"
                   : "bg-brand-soft text-brand",
             )}
@@ -128,7 +129,7 @@ export function SubmissionProcessingCard({
                 <div
                   className={cn(
                     "h-full rounded-full transition-all",
-                    status === "failed" || status === "canceled" ? "bg-danger" : "bg-brand",
+                    status === "canceled" ? "bg-danger" : "bg-brand",
                   )}
                   style={{ width: `${progress}%` }}
                 />

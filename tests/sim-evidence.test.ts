@@ -17,9 +17,12 @@ vi.mock("@ai-sdk/openai-compatible", () => ({
 }));
 
 import { generateText } from "ai";
-import { countMismatchedEvidence } from "@/lib/services/ai.service";
+import { classifyEvidence, countMismatchedEvidence, normalizeEvidenceText } from "@/lib/services/ai.service";
 
 const mk = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
+// 新教学模式的评分结果没有这一项，所以从联合类型里取出来
+const evidenceCheckOf = (result: unknown) =>
+  (result as { evidenceCheck: { retried: boolean; retryFailed: boolean; firstPass: Record<string, number>; final: Record<string, number> } }).evidenceCheck;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -84,6 +87,53 @@ describe("countMismatchedEvidence", () => {
     );
     expect(n).toBe(2);
   });
+
+  it("treats a quote that differs only by punctuation or spaces as found (owner decision 12-18)", () => {
+    const n = countMismatchedEvidence(
+      [
+        {
+          evidence: [
+            { studentText: "您好请问您的风险偏好如何" },
+            { studentText: "我建议您配置50%股票。" },
+            { studentText: "收益, 和风险是相关的!" },
+          ],
+        },
+      ],
+      ["您好，请问您的风险偏好如何？", "我建议您配置 50% 股票", "收益，和风险是相关的！"],
+    );
+    expect(n).toBe(0);
+  });
+
+  it("still counts a quote whose words differ, even by one character", () => {
+    const n = countMismatchedEvidence(
+      [{ evidence: [{ studentText: "我建议您配置60%股票" }] }],
+      ["我建议您配置 50% 股票"],
+    );
+    expect(n).toBe(1);
+  });
+
+  it("does not let a quote made only of punctuation pass through the loose match", () => {
+    expect(countMismatchedEvidence([{ evidence: [{ studentText: "……" }] }], ["好的。"])).toBe(1);
+  });
+});
+
+describe("normalizeEvidenceText / classifyEvidence", () => {
+  it("drops spaces, punctuation, mood tags and full-width differences, keeps words, digits and %", () => {
+    expect(normalizeEvidenceText("［MOOD:calm］您好，ＡＢＣ 50％！")).toBe("您好ABC50%");
+    expect(normalizeEvidenceText("[MOOD:happy] 风险 偏好？")).toBe("风险偏好");
+  });
+
+  it("sorts every quote into exact / punctuation-only / customer words / joined lines / not found", () => {
+    const counts = classifyEvidence(
+      [
+        { evidence: [{ studentText: "收益与风险相关" }, { studentText: "收益与风险相关。" }, { studentText: "" }] },
+        { evidence: [{ studentText: "我最多亏一成" }, { studentText: "收益与风险相关您怎么看" }, { studentText: "学生没说过" }] },
+      ],
+      ["收益与风险相关", "您怎么看？"],
+      ["我最多亏一成。"],
+    );
+    expect(counts).toEqual({ checked: 5, exact: 1, loose: 1, client: 1, joined: 1, missing: 1 });
+  });
 });
 
 describe("evaluateSimulation evidence wiring", () => {
@@ -95,11 +145,34 @@ describe("evaluateSimulation evidence wiring", () => {
     const result = await evaluateSimulation("u", input);
     expect(result.rubricBreakdown[0].evidence[0]).toMatchObject({ studentText: "收益与风险相关", unverified: false });
   });
-  it("rejects fabricated evidence after one evidence retry", async () => {
+  it("keeps the score but holds it for teacher review when quotes still don't match after one retry (owner decision 12-18)", async () => {
     mk(generateText).mockResolvedValue(response([{ studentText: "学生没说过", comment: "编造" }]));
     const { evaluateSimulation } = await import("@/lib/services/ai.service");
-    await expect(evaluateSimulation("u", input)).rejects.toThrow("AI_EVIDENCE_INVALID");
+    const result = await evaluateSimulation("u", input);
     expect(generateText).toHaveBeenCalledTimes(2);
+    expect(result.totalScore).toBe(5);
+    expect(result.reviewReasons).toEqual(["有 1 条引用的学生原话在对话里找不到"]);
+    expect(result.rubricBreakdown[0].evidence[0]).toMatchObject({ studentText: "学生没说过", unverified: true });
+    expect(evidenceCheckOf(result)).toMatchObject({ retried: true, retryFailed: false,
+      firstPass: { checked: 1, missing: 1 }, final: { checked: 1, missing: 1 } });
+  });
+  it("accepts a quote that differs only by punctuation without asking again", async () => {
+    mk(generateText).mockResolvedValue(response([{ studentText: "收益，与风险相关。", comment: "标点不同" }]));
+    const { evaluateSimulation } = await import("@/lib/services/ai.service");
+    const result = await evaluateSimulation("u", input);
+    expect(generateText).toHaveBeenCalledTimes(1);
+    expect(result.reviewReasons).toEqual([]);
+    expect(result.rubricBreakdown[0].evidence[0].unverified).toBe(false);
+    expect(evidenceCheckOf(result)).toMatchObject({ retried: false, final: { checked: 1, loose: 1 } });
+  });
+  it("keeps the first score for teacher review when the evidence retry itself fails", async () => {
+    mk(generateText).mockResolvedValueOnce(response([{ studentText: "学生没说过", comment: "编造" }]))
+      .mockRejectedValueOnce(new Error("fetch failed"));
+    const { evaluateSimulation } = await import("@/lib/services/ai.service");
+    const result = await evaluateSimulation("u", input);
+    expect(result.totalScore).toBe(5);
+    expect(result.reviewReasons).toEqual(["有 1 条引用的学生原话在对话里找不到"]);
+    expect(evidenceCheckOf(result)).toMatchObject({ retried: true, retryFailed: true, final: { missing: 1 } });
   });
   it("recovers when the evidence retry replaces a fabricated quote with the actual student sentence", async () => {
     mk(generateText).mockResolvedValueOnce(response([{ studentText: "编造的话", comment: "错误引用" }]))
@@ -111,10 +184,13 @@ describe("evaluateSimulation evidence wiring", () => {
     expect(generateText).toHaveBeenCalledTimes(2);
     expect(mk(generateText).mock.calls[1][0].prompt).toContain("上一轮你引用的 1 条");
   });
-  it("rejects a customer quote misattributed to the student", async () => {
+  it("never counts a customer quote as the student's words: held for review and recorded as customer words", async () => {
     mk(generateText).mockResolvedValue(response([{ studentText: "客户说的话", comment: "不属于学生" }]));
     const { evaluateSimulation } = await import("@/lib/services/ai.service");
-    await expect(evaluateSimulation("u", { ...input, transcript: [...input.transcript, { role: "ai", text: "客户说的话" }] })).rejects.toThrow("AI_EVIDENCE_INVALID");
+    const result = await evaluateSimulation("u", { ...input, transcript: [...input.transcript, { role: "ai", text: "客户说的话" }] });
+    expect(result.reviewReasons).toHaveLength(1);
+    expect(result.rubricBreakdown[0].evidence[0].unverified).toBe(true);
+    expect(evidenceCheckOf(result).final).toMatchObject({ client: 1, missing: 0 });
   });
   it("does not repair truncated grading JSON into a partial success", async () => {
     const full = response([{ studentText: "收益与风险相关", comment: "原话" }]);
