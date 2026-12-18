@@ -13,6 +13,13 @@ from urllib.request import Request, urlopen
 
 AREA = {'teacher': '老师', 'student': '学生', 'shared': '所有人', 'admin': '管理员'}
 TIER = {'core': '核心', 'standard': '普通', 'experiment': '试做'}
+TASK = {'simulation': '模拟对话', 'quiz': '测验', 'subjective': '主观题'}
+
+
+def cost(usd, known):
+    """known 是记下了费用的调用次数；一次都没记时 0 美元只是「没记」。"""
+    return '费用未记录' if known == 0 else f'约 ${usd:.2f}'
+
 
 
 def token(root):
@@ -38,21 +45,29 @@ def render(report):
         f"# 功能使用汇总（近 {report['days']} 天，{report['since'][:10]} 至 {report['until'][:10]}）",
         '',
         f"用过的学生 {t['people']['student']} 人，老师 {t['people']['teacher']} 人，管理员 {t['people']['admin']} 人；"
-        f"AI 调用 {t['aiCalls']} 次（约 ${t['aiCostUSD']:.2f}）；反馈 {t['feedback']} 条。",
+        f"AI 调用 {t['aiCalls']} 次（{cost(t['aiCostUSD'], t.get('aiCostKnownCalls'))}）；反馈 {t['feedback']} 条。",
     ]
+    a = report.get('accounts')
+    if a:
+        lines.append(f"注册账号：学生 {a['student']}，老师 {a['teacher']}，管理员 {a['admin']}。「回头用」= 在两个不同日子（北京时间）都用过的人数。")
     for area, label in AREA.items():
         rows = [f for f in report['features'] if f['area'] == area]
         if not rows:
             continue
-        lines += ['', f'## {label}的功能', '', '| 功能 | 级别 | 学生 | 老师和管理员 | 打开 | 主要动作 | 反馈 | 最近一次 |', '|---|---|---|---|---|---|---|---|']
+        lines += ['', f'## {label}的功能', '', '| 功能 | 级别 | 学生 | 老师和管理员 | 回头用 | 打开 | 主要动作 | 反馈 | 最近一次 |', '|---|---|---|---|---|---|---|---|---|']
         for f in rows:
             actions = ' · '.join(f"{f['actionLabels'].get(a, a)} {n}" for a, n in f['actions'].items()) or '—'
             last = (f['lastAt'] or '—')[:10]
             p = f['people']
-            lines.append(f"| {f['name']} | {TIER.get(f['tier'], f['tier'])} | {p['student']} | {p['teacher'] + p['admin']} | {f['opens']} | {actions} | {f['feedback']} | {last} |")
-    lines += ['', '## AI 用在哪', '', '| 用途 | 用在 | 调用 | 失败 | 人数 | 费用（美元） |', '|---|---|---|---|---|---|']
+            lines.append(f"| {f['name']} | {TIER.get(f['tier'], f['tier'])} | {p['student']} | {p['teacher'] + p['admin']} | {f.get('returning', '—')} | {f['opens']} | {actions} | {f['feedback']} | {last} |")
+    lines += ['', '## AI 用在哪', '', '| 用途 | 用在 | 调用 | 失败 | 人数 | tokens | 费用 |', '|---|---|---|---|---|---|---|']
     for r in report['ai']:
-        lines.append(f"| {r['label']} | {'、'.join(r['usedBy']) or '—'} | {r['calls']} | {r['failed']} | {r['people']} | {r['costUSD']:.2f} |")
+        lines.append(f"| {r['label']} | {'、'.join(r['usedBy']) or '—'} | {r['calls']} | {r['failed']} | {r['people']} | {r.get('tokens', '—')} | {cost(r['costUSD'], r.get('costKnownCalls'))} |")
+    if report.get('tasks'):
+        lines += ['', '## 这段时间交的作业', '', '| 类型 | 有人交的任务 | 交过的学生 | 提交份数 | 已批改 | 已公布 | 待老师复核 | 批改失败 | 有成绩的人次 | 平均得分率 | 低于 60% |', '|---|---|---|---|---|---|---|---|---|---|---|']
+        for r in report['tasks']:
+            avg = '—' if r['avgPercent'] is None else f"{r['avgPercent']:.1f}%"
+            lines.append(f"| {TASK.get(r['taskType'], r['taskType'])} | {r['tasks']} | {r['students']} | {r['submissions']} | {r['graded']} | {r['released']} | {r['needsReview']} | {r['failed']} | {r['gradedStudents']} | {avg} | {r['lowScoreStudents']} |")
     if report['unknownFeatures']:
         lines += ['', '目录外的旧记录：' + '、'.join(f"{u['feature']} {u['events']} 条" for u in report['unknownFeatures'])]
     return '\n'.join(lines)
