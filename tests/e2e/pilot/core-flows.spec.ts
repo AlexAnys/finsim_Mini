@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { test, expect, api, answerDocx, createPublished, gradeRow, mockControl, mockURL, objectiveQuestion } from "./fixtures";
+import { test, expect, api, answerDocx, createPublished, gradeRow, login, mockControl, mockURL, objectiveQuestion } from "./fixtures";
 
 test("teacher UI publishes an attachment task; student upload reaches grading, then release/retract/restore", async ({ pilot }) => {
   const { teacher, student, stranger, db } = pilot;
@@ -123,16 +123,44 @@ test("simulation exchanges a real streamed UI turn and persists/grades the submi
   expect(JSON.stringify(saved.transcript)).toContain("六个月应急资金");
 });
 
-test("provider failure leaves short-answer grading failed and unreleased; teacher retry recovers", async ({ pilot }) => {
+test("provider failure is re-graded automatically, reaches the teacher only after the third failure, and a teacher retry recovers", async ({ pilot, browser }) => {
+  test.setTimeout(240_000);
   const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "fixed" }, quizQuestions: [{ type: "short_answer", prompt: "说明风险与收益的关系。", correctAnswer: "预期收益通常与风险相关。", points: 3, order: 0 }] });
   await api(pilot.teacher.request, "patch", `/api/lms/task-instances/${instance.id}/release-config`, { releaseMode: "auto", autoReleaseAt: null });
   await mockControl({ mode: "error", statusCode: 503 });
   await pilot.student.goto(`/tasks/${instance.id}`);
   await pilot.student.getByPlaceholder("请输入你的答案...").fill("预期收益通常与风险相关，不能把高收益视作保本承诺。");
   await pilot.student.getByRole("button", { name: "提交答卷", exact: true }).click();
+  const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+  await expect.poll(async () => (await pilot.db.submission.findFirst({ where: mine }))?.id, { timeout: 15_000 }).toBeTruthy();
+  const submission = await pilot.db.submission.findFirstOrThrow({ where: mine });
+  const jobState = async () => {
+    const job = await pilot.db.asyncJob.findFirst({ where: { entityId: submission.id, type: "submission_grade" } });
+    return job && `${job.status}:${job.attempts}`;
+  };
+  // A failure before the last attempt goes back to the queue: no failure is written and the student sees none.
+  await expect.poll(jobState, { timeout: 45_000 }).toBe("queued:1");
+  const pending = await gradeRow(pilot, instance.id, "grading");
+  expect(pending.releasedAt).toBeNull();
+  const studentView = await api(pilot.student.request, "get", `/api/submissions/${submission.id}`);
+  expect(studentView.status).not.toBe("failed"); expect(studentView.score).toBeNull();
+  // Stand in for the two-minute cron: it only picks up jobs queued for over a minute.
+  const admin = await login(browser, "admin@finsim.edu.cn");
+  try {
+    for (const attempt of [2, 3]) {
+      await pilot.db.asyncJob.updateMany({ where: { entityId: submission.id, type: "submission_grade", status: "queued" }, data: { createdAt: new Date(Date.now() - 120_000) } });
+      const swept = await admin.request.post("/api/cron/sweep-stuck-jobs", { timeout: 100_000 });
+      expect(swept.ok(), await swept.text()).toBeTruthy();
+      await expect.poll(jobState, { timeout: 45_000 }).toBe(attempt < 3 ? `queued:${attempt}` : `failed:${attempt}`);
+    }
+  } finally {
+    await admin.context().close();
+  }
+  // Only the third failure reaches the teacher; the student still sees a plain submitted answer, not a failure.
   const failed = await gradeRow(pilot, instance.id, "failed");
   expect(failed.releasedAt).toBeNull();
-  expect((await api(pilot.student.request, "get", `/api/submissions/${failed.id}`)).score).toBeNull();
+  const afterFailure = await api(pilot.student.request, "get", `/api/submissions/${failed.id}`);
+  expect(afterFailure.status).toBe("submitted"); expect(afterFailure.score).toBeNull();
   await mockControl({ reset: true });
   await api(pilot.teacher.request, "post", `/api/submissions/${failed.id}/retry-grade`);
   const recovered = await gradeRow(pilot, instance.id);
