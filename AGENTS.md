@@ -146,6 +146,7 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
 - **第二档，等负责人**：碰到评分、权限与数据、删改数据、账号安全、主流程默认与入口、花钱、门禁本身，或代表新的产品方向；测试变少或被跳过；老师网页反馈触发的改动（加 `teacher-feedback`）；拿不准的（加 `needs-owner`）。
 - **谁判定**：`.github/workflows/merge-gate.yml` 用 main 上的 `.github/scripts/merge_gate.py` 读 PR 改动和 Codex 摘要，在 PR 最新一版写 `merge-gate` 状态，并打 `tier-1` 或 `tier-2` 标签。机器只做保守的路径和逐行检查，宁可多判第二档；看不出来的（产品方向、普通文件里藏着的行为变化）由 Codex 按下方审查规则把关。Codex 审到的内容和最新一版只差追平 main 时不用重审。
 - **Agent 怎么做**：开非草稿 PR，Codex 会自动审；有问题就修，再发 `@codex review`，直到摘要里没有未解决的问题。`merge-gate` 成功后打开自动合并（`gh pr merge --auto --squash`，或 REST `pulls/{n}/ccr/auto_merge`），检查已经全部通过就直接合并；`merge-gate` 成为必需检查后，第一档 PR 一转可审就可以打开。`merge-gate` 不成功时门禁会关掉自动合并，状态说明写着还差什么。分支落后 main 时先更新分支。Codex 关于档位的意见不能自己标为已解决，改成第二档等负责人。
+- **撤回同意和改门禁自身**：负责人撤回同意时，去掉 `owner-approved`、关掉这个 PR 的自动合并，并发 `repository_dispatch merge-gate {pr}` 重判。改了门禁自身（`.github/workflows/merge-gate*.yml`、`.github/scripts/merge_gate.py`）的 PR 不开自动合并，门禁每次判定都会关掉它；负责人同意后，Agent 先发 `repository_dispatch` 重判，看到 `merge-gate` 成功再带 sha 手动合并。转发器在 PR 自己的版本里运行，这样标签变化即使没被转发也不会放行。
 - **出错退回**：正式站上线时体检或观察期失败会自动退回上一版。之后合并这个 PR 的 Agent 立刻开 `Revert "…"` PR 把改动从 main 撤掉；上线后才发现的问题也一样。试行期间每次自动退回、被放行检查拦下和事后撤回都记进每晚汇总。
 
 ## Code Review Rules

@@ -1,10 +1,14 @@
 """merge-gate decides which PRs may merge without the owner during the tier-1 trial (2026-12-16)."""
+import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location('merge_gate', ROOT / '.github/scripts/merge_gate.py')
@@ -219,6 +223,85 @@ class VerdictTests(unittest.TestCase):
         self.assertFalse(gate.keep_auto_merge('failure', 2, False, True))
 
 
+class GateSelfTests(unittest.TestCase):
+    BODY = '合并许可：负责人 12-16 在项目聊天同意'
+
+    def test_changing_the_gates_own_files_is_marked(self):
+        for name in ['.github/workflows/merge-gate-relay.yml', '.github/workflows/merge-gate.yml', '.github/scripts/merge_gate.py']:
+            with self.subTest(name=name):
+                result = gate.classify('fix: relay', [], [code(name, 'x'), TEST])
+                self.assertEqual(result['tier'], 2)
+                self.assertTrue(result['gate_self'])
+        renamed = dict(code('.github/workflows/other.yml', 'x'), previous_filename='.github/workflows/merge-gate-relay.yml')
+        self.assertTrue(gate.classify('fix: relay', [], [renamed, TEST])['gate_self'])
+        self.assertFalse(gate.classify('fix: ci', [], [code('.github/workflows/ci.yml', 'x'), TEST])['gate_self'])
+        self.assertFalse(gate.classify('fix: a', [], [code('lib/a.ts', 'x'), TEST])['gate_self'])
+
+    def test_approved_but_never_auto_merged(self):
+        result = gate.classify('fix: relay', ['owner-approved'], [code('.github/workflows/merge-gate-relay.yml', 'x'), TEST])
+        state, description = gate.verdict(result, ['owner-approved'], self.BODY, True, None)
+        self.assertEqual(state, 'success')
+        self.assertIn('不自动合并', description)
+        self.assertLessEqual(len(description), 140)
+        self.assertFalse(gate.keep_auto_merge('success', 2, True, True, True))
+        self.assertFalse(gate.keep_auto_merge('success', 2, True, False, True))
+        self.assertTrue(gate.keep_auto_merge('success', 2, True, True, False))
+
+    def test_rules_say_how_to_revoke_and_merge_by_hand(self):
+        agents = (ROOT / 'AGENTS.md').read_text()
+        self.assertIn('撤回同意', agents)
+        self.assertIn('merge-gate*.yml', agents)
+
+
+class MainOrderTests(unittest.TestCase):
+    """main() must turn auto-merge off before it publishes success for a PR that changes the gate itself."""
+    HEAD = 'f' * 40
+
+    def run_main(self, disable_works):
+        calls, pr = [], {'state': 'open', 'title': 'fix: relay', 'labels': [{'name': 'owner-approved'}],
+                         'body': '合并许可：负责人同意', 'head': {'sha': self.HEAD}, 'base': {'ref': 'main'},
+                         'node_id': 'PR_x', 'auto_merge': {'merge_method': 'squash'}, 'draft': False}
+
+        def fake_run(*args, check=True):
+            calls.append(args)
+            ok = disable_works or 'graphql' not in args
+            if ok and 'graphql' in args:
+                pr['auto_merge'] = None
+            return subprocess.CompletedProcess(args, 0 if ok else 1, '', '')
+
+        def fake_json(path):
+            if '/contents/' in path:
+                raise subprocess.CalledProcessError(1, ['gh'])
+            if path.endswith('/branches/main'):
+                return {'protection': {'required_status_checks': {'contexts': ['quality', 'staging-deploy', 'merge-gate']}}}
+            return dict(pr)
+
+        def fake_pages(path, limit=30):
+            if path.endswith('/files'):
+                return [code('.github/workflows/merge-gate-relay.yml', 'x'), TEST]
+            return [summary(self.HEAD)]
+
+        argv = ['merge_gate.py', '--repo', 'o/r', '--pr', '78']
+        with mock.patch.object(gate, 'run', fake_run), mock.patch.object(gate, 'gh_json', fake_json), \
+                mock.patch.object(gate, 'gh_pages', fake_pages), mock.patch.object(sys, 'argv', argv), \
+                contextlib.redirect_stdout(io.StringIO()):
+            gate.main()
+        disable = [i for i, c in enumerate(calls) if 'graphql' in c]
+        statuses = [(i, next(a for a in c if a.startswith('state='))) for i, c in enumerate(calls) if any('/statuses/' in a for a in c)]
+        return disable, statuses
+
+    def test_turns_auto_merge_off_before_success(self):
+        disable, statuses = self.run_main(disable_works=True)
+        self.assertEqual(len(disable), 1)
+        self.assertEqual([state for _, state in statuses], ['state=success'])
+        self.assertLess(disable[0], statuses[0][0])
+
+    def test_withholds_success_when_auto_merge_stays_on(self):
+        disable, statuses = self.run_main(disable_works=False)
+        self.assertLess(disable[0], statuses[0][0])
+        self.assertEqual([state for _, state in statuses], ['state=pending'])
+
+
 class CaughtUpTests(unittest.TestCase):
     """A review still covers head only when head is exactly the reviewed commit merged with main."""
 
@@ -255,22 +338,73 @@ class CaughtUpTests(unittest.TestCase):
                 os.chdir(old)
 
 
+class ForkPrTests(unittest.TestCase):
+    REPO = 'AlexAnys/finsim_Mini'
+
+    def event(self, full_name='someone/finsim_Mini', owner='someone', branch='fix/a&b', sha='abc123'):
+        return {'workflow_run': {'head_repository': {'full_name': full_name, 'owner': {'login': owner}},
+                                 'head_branch': branch, 'head_sha': sha}}
+
+    def pages(self, prs):
+        asked = []
+        def fake(path):
+            asked.append(path)
+            return prs
+        return fake, asked
+
+    def test_finds_the_open_pr_at_that_commit(self):
+        fake, asked = self.pages([{'number': 90, 'head': {'sha': 'old'}}, {'number': 91, 'head': {'sha': 'abc123'}}])
+        self.assertEqual(gate.fork_pr_number(self.event(), self.REPO, fake), 91)
+        self.assertEqual(asked, ['repos/AlexAnys/finsim_Mini/pulls?state=open&head=someone%3Afix%2Fa%26b'])
+
+    def test_nothing_when_pushed_again_or_closed(self):
+        fake, _ = self.pages([{'number': 91, 'head': {'sha': 'newer'}}])
+        self.assertIsNone(gate.fork_pr_number(self.event(), self.REPO, fake))
+        fake, _ = self.pages([])
+        self.assertIsNone(gate.fork_pr_number(self.event(), self.REPO, fake))
+
+    def test_leaves_own_branches_and_deleted_forks_to_the_relay(self):
+        fake, asked = self.pages([{'number': 91, 'head': {'sha': 'abc123'}}])
+        self.assertIsNone(gate.fork_pr_number(self.event(full_name=self.REPO), self.REPO, fake))
+        self.assertIsNone(gate.fork_pr_number({'workflow_run': {'head_repository': None, 'head_branch': 'x', 'head_sha': 'abc123'}}, self.REPO, fake))
+        self.assertEqual(asked, [])
+
+
 class WorkflowTests(unittest.TestCase):
     TEXT = (ROOT / '.github/workflows/merge-gate.yml').read_text()
+    RELAY = (ROOT / '.github/workflows/merge-gate-relay.yml').read_text()
 
-    def test_runs_trusted_copy_only(self):
-        self.assertIn('pull_request_target:', self.TEXT)
-        self.assertNotRegex(self.TEXT, r'(?m)^  pull_request:')
+    def test_judges_only_with_mains_copy(self):
+        # issue_comment and repository_dispatch run the default branch's workflow; pull_request would run the PR's,
+        # and pull_request_target is blocked by default in public repositories since 2026-12-02.
+        self.assertNotRegex(self.TEXT, r'(?m)^  pull_request(_target)?:')
         self.assertNotIn('refs/pull', self.TEXT)
         self.assertNotIn('head.sha', self.TEXT)
         self.assertIn('ref: main', self.TEXT)
         self.assertIn('persist-credentials: false', self.TEXT)
         self.assertIn('python3 .github/scripts/merge_gate.py', self.TEXT)
 
-    def test_reacts_to_codex_and_auto_merge(self):
-        for needle in ['issue_comment:', 'auto_merge_enabled', 'chatgpt-codex-connector[bot]', 'repository_dispatch:']:
+    def test_reacts_to_codex_and_dispatch(self):
+        for needle in ['issue_comment:', 'repository_dispatch:', 'types: [merge-gate]']:
             self.assertIn(needle, self.TEXT)
         self.assertIn(gate.CODEX, self.TEXT)
+
+    def test_relay_only_forwards_pr_changes(self):
+        self.assertRegex(self.RELAY, r'(?m)^  pull_request:')
+        for kind in ['synchronize', 'labeled', 'unlabeled', 'edited', 'ready_for_review', 'auto_merge_enabled']:
+            self.assertIn(kind, self.RELAY)
+        self.assertNotIn('actions/checkout', self.RELAY)
+        self.assertNotIn('python3', self.RELAY)
+        self.assertIn('event_type=merge-gate', self.RELAY)
+        # Own branches dispatch; a fork's token is read-only, so its PRs are picked up through workflow_run.
+        self.assertIn('if: github.event.pull_request.head.repo.full_name == github.repository', self.RELAY)
+
+    def test_fork_prs_come_back_through_workflow_run(self):
+        self.assertRegex(self.RELAY, r'(?m)^name: Merge Gate Relay$')
+        self.assertIn('workflow_run:\n    workflows: [Merge Gate Relay]\n    types: [completed]', self.TEXT)
+        self.assertIn("github.event.workflow_run.head_repository.full_name != github.repository", self.TEXT)
+        self.assertIn('--find-fork-pr "$GITHUB_EVENT_PATH"', self.TEXT)
+        self.assertIn("needs.find-fork-pr.outputs.pr != ''", self.TEXT)
 
     def test_rules_name_the_labels_and_status(self):
         agents = (ROOT / 'AGENTS.md').read_text()

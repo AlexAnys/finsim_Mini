@@ -4,18 +4,22 @@ name: Merge Gate
 # 结果写成 PR 最新一版上的 merge-gate 状态。只有 merge-gate 成功的 PR 才能自动合并；
 # 不该合并时顺手关掉这个 PR 的自动合并。规则见 AGENTS.md「十二」和 .github/scripts/merge_gate.py。
 #
-# 这里跑的永远是 main 上的这份文件和脚本：pull_request_target、issue_comment、repository_dispatch
-# 都不执行 PR 里的代码，只通过 API 读 PR 的改动，所以 PR 改不了自己的判定。
-# 不要在这里 checkout 或运行 PR 的代码。
+# 这里跑的永远是 main 上的这份文件和脚本：issue_comment、repository_dispatch、workflow_run 都以 main 的
+# 版本运行，只通过 API 读 PR 的改动，所以 PR 改不了自己的判定。不要在这里 checkout 或运行 PR 的代码。
+# PR 本身的变化（推送、改标题、加减标签、开自动合并）先跑 merge-gate-relay.yml：本仓库分支的 PR 由它发
+# repository_dispatch；来自 fork 的 PR 拿不到写权限，改由它跑完后的 workflow_run 在这里重判。
+# 没用 pull_request_target：GitHub 自 2026-12-02 起在公开仓库默认拦下它（运行即 startup_failure）。
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review, converted_to_draft, auto_merge_enabled]
   # Codex 写或更新审查摘要时重新判定。
   issue_comment:
     types: [created, edited]
-  # Agent 可以按需重判：event_type=merge-gate，client_payload={"pr": 编号}
+  # PR 变化（经 merge-gate-relay.yml）或 Agent 按需重判：event_type=merge-gate，client_payload={"pr": 编号}
   repository_dispatch:
     types: [merge-gate]
+  # 来自 fork 的 PR 有变化：转发器跑完后在这里找到 PR 再判。
+  workflow_run:
+    workflows: [Merge Gate Relay]
+    types: [completed]
 
 permissions:
   contents: read
@@ -24,12 +28,45 @@ permissions:
   statuses: write
 
 jobs:
+  find-fork-pr:
+    # 只管 fork 的 PR；本仓库分支的 PR 已由转发器直接发 dispatch，不在这里重复判。
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.find.outputs.pr }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Find the fork's open PR at this commit
+        id: find
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          pr=$(python3 .github/scripts/merge_gate.py --repo "$REPO" --find-fork-pr "$GITHUB_EVENT_PATH")
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          echo "fork PR：${pr:-没有找到（PR 已关闭或又有新推送）}" >> "$GITHUB_STEP_SUMMARY"
+
   evaluate:
-    if: github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]')
+    needs: find-fork-pr
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]') ||
+        github.event_name == 'repository_dispatch' ||
+        (github.event_name == 'workflow_run' && needs.find-fork-pr.outputs.pr != '')
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.client_payload.pr }}
+      group: merge-gate-${{ github.event.issue.number || github.event.client_payload.pr || needs.find-fork-pr.outputs.pr || github.run_id }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number || github.event.client_payload.pr }}
+          PR: ${{ github.event.issue.number || github.event.client_payload.pr || needs.find-fork-pr.outputs.pr }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
