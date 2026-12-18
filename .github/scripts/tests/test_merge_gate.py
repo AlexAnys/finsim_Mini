@@ -264,36 +264,43 @@ GATE_BOT = 'github-actions[bot]'
 
 
 class TierThreeTests(unittest.TestCase):
-    """Rule 1: tier 3 is read from the changed files (and size), erring towards the higher tier."""
+    """Rule 1: only the gate's own decision files are tier 3 by path; the reviewer labels the rest."""
 
-    def test_tier_three_paths(self):
-        for name in ['lib/services/grading.service.ts', 'lib/metrics/scores.ts', 'components/grades/score-badge.tsx',
-                     'lib/auth/guards.ts', 'app/(auth)/login/page.tsx', 'lib/x/permission.ts', 'prisma/schema.prisma',
-                     'prisma/migrations/20261218_x/migration.sql', '.github/workflows/ci.yml', '.github/scripts/merge_gate.py',
-                     '.github/workflows/merge-gate.yml', 'AGENTS.md', '.github/AGENTS.md', 'CLAUDE.md', 'lib/ai/prompts/x.md']:
+    def test_only_the_gates_own_files_are_tier_three(self):
+        for name in ['.github/scripts/merge_gate.py', '.github/workflows/merge-gate.yml', '.github/workflows/merge-gate-relay.yml']:
             with self.subTest(path=name):
                 self.assertEqual(tier('refactor: x', [code(name, 'x'), TEST])['tier'], 3)
 
-    def test_other_owner_items_stay_tier_two(self):
-        for name in ['package.json', 'Dockerfile', 'scripts/ops/deploy-release.sh', '.harness/spec.md', 'tests/e2e/infra/page-sweep.ts']:
+    def test_grading_auth_data_ai_and_rules_are_tier_two(self):
+        for name in ['lib/services/grading.service.ts', 'lib/metrics/scores.ts', 'components/grades/score-badge.tsx',
+                     'lib/services/release.service.ts', 'lib/auth/guards.ts', 'app/(auth)/login/page.tsx', 'lib/x/permission.ts',
+                     'prisma/schema.prisma', 'prisma/migrations/20261218_x/migration.sql', 'lib/ai/prompts/x.md',
+                     'app/api/cron/route.ts', '.github/workflows/ci.yml', '.github/scripts/change_policy.py',
+                     'AGENTS.md', '.github/AGENTS.md', 'CLAUDE.md', 'package.json', 'Dockerfile', '.harness/spec.md']:
             with self.subTest(path=name):
-                self.assertEqual(tier('refactor: x', [code(name, 'x')])['tier'], 2)
+                self.assertEqual(tier('refactor: x', [code(name, 'x'), TEST])['tier'], 2)
 
-    def test_tier_three_lines(self):
-        for line in ['const r = await requireRole(["teacher"]);', 'await prisma.task.deleteMany({ where });']:
+    def test_red_lines_are_tier_two(self):
+        for line in ['const r = await requireRole(["teacher"]);', 'await prisma.task.deleteMany({ where });',
+                     'await aiGenerateText({ feature })']:
             with self.subTest(line=line):
-                self.assertEqual(tier('refactor: x', [code('app/api/tasks/route.ts', line)])['tier'], 3)
+                self.assertEqual(tier('refactor: x', [code('app/api/tasks/route.ts', line)])['tier'], 2)
 
     def test_highest_reason_wins(self):
-        result = tier('chore: x', [code('package.json', 'x'), code('prisma/schema.prisma', 'x')])
+        result = tier('chore: x', [code('package.json', 'x'), code('.github/scripts/merge_gate.py', 'x')])
         self.assertEqual(result['tier'], 3)
 
-    def test_very_large_pr_is_tier_three(self):
+    def test_very_large_pr_is_tier_two(self):
         files = [code(f'components/x{i}.tsx', 'x') for i in range(gate.LARGE_PR)] + [TEST]
-        self.assertEqual(tier('refactor: x', files)['tier'], 3)
+        self.assertEqual(tier('refactor: x', files)['tier'], 2)
         self.assertEqual(tier('refactor: x', files[:5])['tier'], 1)
         # The files API stops at 3000 files; the PR's own count is used when it is larger.
-        self.assertEqual(gate.classify('refactor: x', [], files[:5], None, REGISTRY, changed_files=4000)['tier'], 3)
+        self.assertEqual(gate.classify('refactor: x', [], files[:5], None, REGISTRY, changed_files=4000)['tier'], 2)
+
+    def test_reviewer_label_raises_grading_to_tier_three(self):
+        result = tier('fix: x', [code('lib/services/grading.service.ts', 'x'), TEST])
+        raised = gate.apply_tier_labels(result, ['tier-3'], [event('labeled', 'tier-3', login='AlexAnys', app='claude')])
+        self.assertEqual(raised['tier'], 3)
 
 
 class LabelTests(unittest.TestCase):
@@ -326,47 +333,80 @@ class LabelTests(unittest.TestCase):
         self.assertEqual(gate.TIER_LABELS[3], 'tier-3')
 
 
+HEAD = 'a' * 40
+OLD = 'b' * 40
+
+
+def line(channel='Claude Duet', sha=HEAD, when='2026-12-18 15:20 UTC'):
+    return f'合并许可：{when} 在{channel}同意，版本 {sha}'
+
+
 class OwnerConsentTests(unittest.TestCase):
-    """Rule 3: tier 3 needs the owner's own label, added on GitHub after the latest push, not through an app."""
-    PUSHED = '2026-12-18T09:00:00Z'
+    """Rule 3: tier 3 needs the owner's consent to this version: the owner's own label or a recorded consent line."""
+    RUNS = [{'path': '.github/workflows/ci.yml', 'created_at': '2026-12-18T08:00:00Z', 'head_sha': OLD, 'pull_requests': [{'number': 80}]},
+            {'path': '.github/workflows/ci.yml', 'created_at': '2026-12-18T11:00:00Z', 'head_sha': HEAD, 'pull_requests': [{'number': 80}]},
+            {'path': '.github/workflows/merge-gate-relay.yml', 'created_at': '2026-12-18T09:30:00Z', 'head_sha': 'c' * 40,
+             'pull_requests': [{'number': 80}]},
+            {'path': '.github/workflows/ci.yml', 'created_at': '2026-12-18T09:00:00Z', 'head_sha': 'd' * 40, 'pull_requests': [{'number': 81}]}]
+    never = staticmethod(lambda a, b: False)
+    caught_up = staticmethod(lambda a, b: True)
 
-    def consent(self, *events, labels=('tier-3-owner-ok',), pushed=PUSHED):
-        return gate.owner_consent(list(labels), list(events), pushed)
+    def label(self, *events, labels=('tier-3-owner-ok',)):
+        return gate.label_consent(list(labels), list(events), self.RUNS, 80)
 
-    def test_owner_label_after_push_counts(self):
-        self.assertEqual(self.consent(event('labeled', 'tier-3-owner-ok')), (True, None))
+    def test_well_formed_lines(self):
+        for text in [line(), line('Claude Code 权限确认'), line('GitHub'), line(when='2026-12-18T15:20:00Z'),
+                     f'合并许可：2026-12-18 15:20 UTC 在飞书同意，见 finsim-feedback#12，版本 {HEAD}',
+                     f'说明\n\n合并许可：2026-12-18 15:20 UTC 在 Claude Duet 同意，版本 {HEAD}\n\n🤖']:
+            with self.subTest(text=text):
+                self.assertEqual(gate.consent_lines(text), [HEAD])
 
-    def test_label_through_the_claude_app_does_not_count(self):
-        self.assertFalse(self.consent(event('labeled', 'tier-3-owner-ok', app='claude'))[0])
+    def test_malformed_or_missing_lines_do_not_count(self):
+        for text in ['', '合并许可：负责人 12-16 在项目聊天同意', line(sha=HEAD[:7]), line('微信'), line('SkyDive'),
+                     line(when='12-18 15:20'), f'合并许可：2026-12-18 15:20 UTC 在飞书同意，版本 {HEAD}',
+                     f'合并许可：2026-12-18 15:20 UTC 在飞书同意，见 other-repo#3，版本 {HEAD}', '合并许可：第一档自动合并（merge-gate）',
+                     '> ' + line()]:
+            with self.subTest(text=text):
+                self.assertEqual(gate.consent_lines(text), [])
+                self.assertFalse(gate.tier3_consent(HEAD, text, None, None, self.caught_up)[0])
+        self.assertIn('不是对某一版的同意记录', gate.tier3_consent(HEAD, line(sha=HEAD[:7]), None, None, self.never)[1])
 
-    def test_other_people_and_bots_do_not_count(self):
-        self.assertFalse(self.consent(event('labeled', 'tier-3-owner-ok', login='someone'))[0])
-        self.assertFalse(self.consent(event('labeled', 'tier-3-owner-ok', login=GATE_BOT, user_type='Bot'))[0])
+    def test_line_at_current_head_passes(self):
+        self.assertEqual(gate.tier3_consent(HEAD, line(), None, None, self.never), (True, None, False))
 
-    def test_consent_before_the_latest_push_does_not_count(self):
-        self.assertFalse(self.consent(event('labeled', 'tier-3-owner-ok', at='2026-12-18T08:00:00Z'))[0])
-        self.assertFalse(self.consent(event('labeled', 'tier-3-owner-ok'), pushed=None)[0])
+    def test_older_line_passes_only_when_head_caught_up_with_main(self):
+        self.assertTrue(gate.tier3_consent(HEAD, line(sha=OLD), None, None, self.caught_up)[0])
+        ok, why, _ = gate.tier3_consent(HEAD, line(sha=OLD), None, None, self.never)
+        self.assertFalse(ok)
+        self.assertIn('重新同意', why)
 
-    def test_label_must_still_be_there_and_latest_add_decides(self):
-        self.assertFalse(self.consent(event('labeled', 'tier-3-owner-ok'), labels=())[0])
+    def test_owner_label_names_the_head_it_was_added_on(self):
+        self.assertEqual(self.label(event('labeled', 'tier-3-owner-ok', at='2026-12-18T11:30:00Z')), (HEAD, None, False))
+        # Added before the latest push: consent is for the earlier head (the relay run and PR #81 do not count).
+        self.assertEqual(self.label(event('labeled', 'tier-3-owner-ok', at='2026-12-18T10:00:00Z'))[0], OLD)
+        self.assertIsNone(self.label(event('labeled', 'tier-3-owner-ok', at='2026-12-18T07:00:00Z'))[0])
+        self.assertEqual(self.label(labels=()), (None, None, False))
+
+    def test_label_through_an_app_or_by_others_does_not_count(self):
+        for item in [event('labeled', 'tier-3-owner-ok', app='claude'), event('labeled', 'tier-3-owner-ok', login='someone'),
+                     event('labeled', 'tier-3-owner-ok', login=GATE_BOT, user_type='Bot')]:
+            with self.subTest(item=item):
+                sha, _, bad = self.label(item)
+                self.assertEqual((sha, bad), (None, True))
         owner_then_app = [event('labeled', 'tier-3-owner-ok'), event('unlabeled', 'tier-3-owner-ok', app='claude'),
                           event('labeled', 'tier-3-owner-ok', app='claude', at='2026-12-18T11:00:00Z')]
-        self.assertFalse(self.consent(*owner_then_app)[0])
+        self.assertTrue(self.label(*owner_then_app)[2])
 
-    def test_push_time(self):
-        ci, relay = '.github/workflows/ci.yml', '.github/workflows/merge-gate-relay.yml'
-        runs = [{'path': ci, 'created_at': '2026-12-18T09:00:00Z', 'pull_requests': [{'number': 80}]},
-                {'path': ci, 'created_at': '2026-12-18T09:30:00Z', 'pull_requests': [{'number': 80}]},
-                {'path': relay, 'created_at': '2026-12-18T10:30:00Z', 'pull_requests': [{'number': 80}]},
-                {'path': ci, 'created_at': '2026-12-18T11:00:00Z', 'pull_requests': [{'number': 81}]}]
-        # The same commit pushed again (e.g. after a force push away and back) counts from the latest push.
-        self.assertEqual(gate.head_pushed_at(runs, 80), '2026-12-18T09:30:00Z')
-        self.assertIsNone(gate.head_pushed_at(runs, 82))
+    def test_label_consent_follows_content(self):
+        self.assertEqual(gate.tier3_consent(HEAD, '', HEAD, None, self.never), (True, None, False))
+        self.assertTrue(gate.tier3_consent(HEAD, '', OLD, None, self.caught_up)[0])
+        self.assertEqual(gate.tier3_consent(HEAD, '', OLD, None, self.never)[2], True)   # content changed: label comes off
+        self.assertEqual(gate.tier3_consent(HEAD, line(), OLD, None, self.never), (True, None, False))
 
     def test_verdicts(self):
-        three = {'tier': 3, 'category': '重构', 'reasons': ['改了数据库：prisma/schema.prisma'], 'blocking': False, 'gate_self': False}
-        body = '合并许可：负责人同意'
-        state, description = gate.verdict(three, ['owner-approved'], body, True, None)
+        three = {'tier': 3, 'category': '重构', 'reasons': ['改了门禁自己的判定文件：.github/scripts/merge_gate.py'],
+                 'blocking': False, 'gate_self': True}
+        state, description = gate.verdict(three, ['owner-approved'], '合并许可：负责人同意', True, None)
         self.assertEqual(state, 'pending')
         self.assertIn('第三档', description)
         self.assertEqual(gate.verdict(three, [], '', True, None, owner_ok=True)[0], 'success')
@@ -376,16 +416,17 @@ class OwnerConsentTests(unittest.TestCase):
 
     def test_tier_three_never_auto_merges(self):
         for state in ['success', 'pending']:
-            self.assertFalse(gate.keep_auto_merge(state, 3, True, True))
+            for gate_required in [True, False]:
+                self.assertFalse(gate.keep_auto_merge(state, 3, True, gate_required))
 
 
 class MainOrderTests(unittest.TestCase):
     """main() must turn auto-merge off before it publishes success for a PR that changes the gate itself."""
     HEAD = 'f' * 40
 
-    def run_main(self, disable_works, consent_at='2026-12-18T10:00:00Z'):
-        calls, pr = [], {'state': 'open', 'title': 'fix: relay', 'labels': [{'name': 'tier-3-owner-ok'}],
-                         'body': '合并许可：负责人同意', 'head': {'sha': self.HEAD}, 'base': {'ref': 'main'},
+    def run_main(self, disable_works, consent_at='2026-12-18T10:00:00Z', labels=('tier-3-owner-ok',), body='合并许可：负责人同意'):
+        calls, pr = [], {'state': 'open', 'title': 'fix: relay', 'labels': [{'name': name} for name in labels],
+                         'body': body, 'head': {'sha': self.HEAD, 'ref': 'claude-x'}, 'base': {'ref': 'main'},
                          'node_id': 'PR_x', 'auto_merge': {'merge_method': 'squash'}, 'draft': False}
 
         def fake_run(*args, check=True):
@@ -398,9 +439,12 @@ class MainOrderTests(unittest.TestCase):
         def fake_json(path):
             if '/contents/' in path:
                 raise subprocess.CalledProcessError(1, ['gh'])
-            if '/actions/runs?' in path:
-                return {'workflow_runs': [{'path': '.github/workflows/ci.yml', 'created_at': '2026-12-18T09:00:00Z',
-                                           'pull_requests': [{'number': 78}]}]}
+            if '/actions/workflows/ci.yml/runs?' in path:
+                return {'workflow_runs': [
+                    {'path': '.github/workflows/ci.yml', 'created_at': '2026-12-18T07:00:00Z', 'head_sha': 'e' * 40,
+                     'pull_requests': [{'number': 78}]},
+                    {'path': '.github/workflows/ci.yml', 'created_at': '2026-12-18T09:00:00Z', 'head_sha': self.HEAD,
+                     'pull_requests': [{'number': 78}]}]}
             if path.endswith('/branches/main'):
                 return {'protection': {'required_status_checks': {'contexts': ['quality', 'staging-deploy', 'merge-gate']}}}
             return dict(pr)
@@ -433,7 +477,16 @@ class MainOrderTests(unittest.TestCase):
         self.assertLess(disable[0], statuses[0][0])
         self.assertEqual([state for _, state in statuses], ['state=pending'])
 
-    def test_consent_older_than_the_push_is_taken_off(self):
+    def test_consent_line_at_head_passes_but_never_auto_merges(self):
+        body = f'合并许可：2026-12-18 15:20 UTC 在飞书同意，见 finsim-feedback#12，版本 {self.HEAD}'
+        disable, statuses = self.run_main(disable_works=True, labels=(), body=body)
+        self.assertEqual([state for _, state in statuses], ['state=success'])
+        self.assertLess(disable[0], statuses[0][0])
+        _, statuses = self.run_main(disable_works=True, labels=(), body=body.replace(self.HEAD, 'e' * 40))
+        self.assertEqual([state for _, state in statuses], ['state=pending'])
+
+    def test_consent_for_changed_content_is_taken_off(self):
+        # Added while the head was eeee…; head has new content since (the fake git sees no catch-up with main).
         _, statuses = self.run_main(disable_works=True, consent_at='2026-12-18T08:00:00Z')
         self.assertEqual([state for _, state in statuses], ['state=pending'])
         self.assertTrue(any('DELETE' in c and any(a.endswith('/labels/tier-3-owner-ok') for a in c) for c in self.calls))
@@ -472,6 +525,34 @@ class CaughtUpTests(unittest.TestCase):
                 self.assertFalse(gate.caught_up_with_main(reviewed, git('rev-parse', 'HEAD')))
                 git('reset', '-q', '--hard', 'HEAD~1'); edit('# line 3', '# line 3 extra'); git('commit', '-qam', 'extra')
                 self.assertFalse(gate.caught_up_with_main(reviewed, git('rev-parse', 'HEAD')))
+            finally:
+                os.chdir(old)
+
+
+    def test_owner_consent_survives_catching_up_but_not_a_content_push(self):
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            try:
+                git = lambda *a: subprocess.run(['git', *a], check=True, capture_output=True, text=True).stdout.strip()
+                git('init', '-q', '-b', 'main')
+                git('config', 'user.email', 't@t'); git('config', 'user.name', 't')
+                Path('gate.py').write_text('AUTO = False\n'); Path('app.ts').write_text('a\n')
+                git('add', '.'); git('commit', '-qm', 'base')
+                git('switch', '-qc', 'pr'); Path('gate.py').write_text('AUTO = False\nTIER3 = 1\n'); git('commit', '-qam', 'pr')
+                consented = git('rev-parse', 'HEAD')
+                body = f'合并许可：2026-12-18 15:20 UTC 在 Claude Duet 同意，版本 {consented}'
+                git('switch', '-q', 'main'); Path('app.ts').write_text('b\n'); git('commit', '-qam', 'main moves')
+                git('update-ref', 'refs/remotes/origin/main', 'main')
+                git('switch', '-q', 'pr'); git('merge', '-q', '--no-edit', 'main')
+                merged = git('rev-parse', 'HEAD')
+                self.assertTrue(gate.tier3_consent(merged, body, None, None, gate.caught_up_with_main)[0])
+                git('switch', '-qc', 'rebased', consented); git('rebase', '-q', 'main')
+                self.assertTrue(gate.tier3_consent(git('rev-parse', 'HEAD'), body, None, None, gate.caught_up_with_main)[0])
+                git('switch', '-q', 'pr'); Path('gate.py').write_text('AUTO = True\nTIER3 = 1\n'); git('commit', '-qam', 'loosen')
+                ok, why, _ = gate.tier3_consent(git('rev-parse', 'HEAD'), body, None, None, gate.caught_up_with_main)
+                self.assertFalse(ok)
+                self.assertIn('重新同意', why)
             finally:
                 os.chdir(old)
 

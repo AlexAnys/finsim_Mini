@@ -22,7 +22,7 @@ on:
     types: [completed]
 
 permissions:
-  # actions: read 只用来读 CI 运行时间，判断负责人的第三档同意是不是在最新一次推送之后。
+  # actions: read 只用来读 CI 运行记录，看负责人加 tier-3-owner-ok 时 PR 是哪一版（第三档的同意跟着版本走）。
   actions: read
   contents: read
   issues: write
