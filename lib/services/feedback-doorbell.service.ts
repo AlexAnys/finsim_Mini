@@ -12,8 +12,8 @@ import { createHash } from "node:crypto";
 
 export const FEEDBACK_DOORBELL_REPO = "AlexAnys/finsim_Mini";
 
-/** 门铃议题编号：负责人同意接通、议题建好后填。0 = 未接通。 */
-export const FEEDBACK_DOORBELL_ISSUE = 0;
+/** 门铃议题编号（#84，带 feedback-doorbell 标签、已锁评论）。0 = 未接通。 */
+export const FEEDBACK_DOORBELL_ISSUE = 84;
 
 /**
  * 获准老师：站内登录账号去空格、小写后的 sha256。
