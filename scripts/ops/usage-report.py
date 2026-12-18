@@ -15,6 +15,8 @@ AREA = {'teacher': '老师', 'student': '学生', 'shared': '所有人', 'admin'
 TIER = {'core': '核心', 'standard': '普通', 'experiment': '试做'}
 TASK = {'simulation': '模拟对话', 'quiz': '测验', 'subjective': '主观题'}
 FAILURE = {'evidence': 'AI 引用的学生原话在对话里找不到', 'format': 'AI 输出格式不对', 'timeout': '超时', 'provider': 'AI 服务报错', 'missing_data': '缺少作答数据', 'other': '其他'}
+EVIDENCE = [('exact', '原样找到'), ('loose', '只差标点空格'), ('client', '其实是客户的话'), ('joined', '把几句拼成一句'), ('missing', '都找不到')]
+THINKING = {'enabled': '开深度思考', 'disabled': '不开深度思考'}
 
 
 def cost(usd, known):
@@ -74,15 +76,34 @@ def render(report):
         sec = gr.get('seconds')
         timing = f"；单次耗时中位 {sec['median']} 秒、九成在 {sec['p90']} 秒内、最长 {sec['max']} 秒（整次批改上限 90 秒）" if sec else ''
         teaching = f"；新教学模式 {gr['teachingReviews']} 次" if gr.get('teachingReviews') else ''
-        lines += ['', f"模拟对话 AI 批改调用 {gr['runs']} 次（失败 {gr['failed']} 次），其中第一遍引用的学生原话对不上、带提示重批 {gr['evidenceRetries']} 次{teaching}{timing}。"]
+        models = '；实际用的模型：' + ' · '.join(f"{m['model']} {m['runs']} 次" for m in gr['byModel']) if gr.get('byModel') else ''
+        lines += ['', f"模拟对话 AI 批改调用 {gr['runs']} 次（失败 {gr['failed']} 次），其中第一遍引用的学生原话对不上、带提示重批 {gr['evidenceRetries']} 次{teaching}{timing}{models}。"]
+    gs = report.get('gradingSettings')
+    if gs:
+        d = gs.get('defaults')
+        base = f"默认 {d['model']}、温度 {d['temperature']}、{THINKING.get(d['thinking'], d['thinking'])}、每份最多 {d['timeoutSeconds']} 秒" if d else '默认设置读不到（批改服务没配置）'
+        overrides = '；'.join(
+            f"{o['teachers']} 位老师改成 {o['model'] or '默认模型'}、{'温度没改' if o['temperature'] is None else '温度 ' + str(o['temperature'])}、{THINKING.get(o['thinking'], o['thinking'])}{'、加了补充要求' if o['extraPrompt'] else ''}"
+            for o in gs['teacherOverrides']) or '没有老师改过'
+        lines += ['', f"模拟对话批改设置：{base}；{overrides}。"]
+    gc = report.get('gradingChecks')
+    if gc and gc['graded']:
+        lines += ['', f"模拟对话批完 {gc['graded']} 次，其中交老师复核、先不出分 {gc['heldForReview']} 次。"]
+        if gc['checked']:
+            lines += ['', f"## 引用的学生原话核对（记下核对结果的 {gc['checked']} 次批改；重问 {gc['retried']} 次，其中重问本身出错 {gc['retryFailed']} 次）", '', '| 引用 | 第一遍 | 最后 |', '|---|---|---|']
+            for key, label in EVIDENCE:
+                lines.append(f"| {label} | {gc['firstPass'][key]} | {gc['final'][key]} |")
+            lines.append(f"| 合计 | {gc['firstPass']['checked']} | {gc['final']['checked']} |")
     if report.get('releaseModes'):
         lines += ['', '公布方式（这段时间有人交的任务）：' + '；'.join(f"{TASK.get(r['taskType'], r['taskType'])} 老师统一公布 {r['manual']} · 批完自动公布 {r['autoImmediate']} · 定时公布 {r['autoScheduled']}" for r in report['releaseModes'])]
     gf = report.get('gradingFailures')
-    if gf and gf['events']:
-        lines += ['', f"## 批改失败的原因（共 {gf['events']} 次，含后来重新批改成功的）", '', '| 类型 | 原因 | 次数 |', '|---|---|---|']
+    if gf and (gf['events'] or gf.get('retried')):
+        retried = f"；另有 {gf['retried']} 次失败后自动重批" if gf.get('retried') else ''
+        lines += ['', f"## 批改失败的原因（交给老师 {gf['events']} 次，含后来重新批改成功的{retried}）", '', '| 类型 | 原因 | 交给老师 | 自动重批 |', '|---|---|---|---|']
         for r in gf['byReason']:
-            lines.append(f"| {TASK.get(r['taskType'], r['taskType'])} | {FAILURE.get(r['reason'], r['reason'])} | {r['events']} |")
-        lines += ['', '按天（北京时间）：' + ' · '.join(f"{d['day'][5:]} {d['events']}" for d in gf['byDay'])]
+            lines.append(f"| {TASK.get(r['taskType'], r['taskType'])} | {FAILURE.get(r['reason'], r['reason'])} | {r['events']} | {r.get('retried', '—')} |")
+        if gf['byDay']:
+            lines += ['', '交给老师的按天（北京时间）：' + ' · '.join(f"{d['day'][5:]} {d['events']}" for d in gf['byDay'])]
     if report['unknownFeatures']:
         lines += ['', '目录外的旧记录：' + '、'.join(f"{u['feature']} {u['events']} 条" for u in report['unknownFeatures'])]
     return '\n'.join(lines)

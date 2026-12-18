@@ -12,6 +12,7 @@ const prismaMock = {
   user: { groupBy: vi.fn() },
   submission: { findMany: vi.fn() },
   auditLog: { findMany: vi.fn() },
+  aiToolSetting: { findMany: vi.fn() },
 };
 vi.mock("@/lib/db/prisma", () => ({ prisma: prismaMock }));
 
@@ -29,6 +30,8 @@ beforeEach(() => {
   prismaMock.auditLog.findMany.mockResolvedValue([]);
   prismaMock.aiRun.findMany.mockResolvedValue([]);
   prismaMock.taskInstance.findMany.mockResolvedValue([]);
+  prismaMock.aiToolSetting.findMany.mockResolvedValue([]);
+  for (const key of ["DEEPSEEK_API_KEY", "DEEPSEEK_MODEL", "AI_EVALUATION_MODEL", "AI_EVALUATION_PROVIDER", "AI_PROVIDER"]) delete process.env[key];
 });
 
 describe("getUsageReport", () => {
@@ -217,7 +220,7 @@ describe("getUsageReport", () => {
 
   it("批改失败按原因和北京日期汇总，只出类别和次数，不带出报错原文", async () => {
     const failure = (iso: string, error: string, taskType = "simulation") => ({
-      createdAt: new Date(iso), metadata: { taskType, error, actorRole: "system" },
+      action: "ai_grading.failed", createdAt: new Date(iso), metadata: { taskType, error, actorRole: "system" },
     });
     prismaMock.auditLog.findMany.mockResolvedValue([
       failure("2026-12-05T15:00:00Z", "AI_EVIDENCE_INVALID: 评分引用无法在学生作答中找到，请重试批改"),
@@ -231,21 +234,22 @@ describe("getUsageReport", () => {
       failure("2026-12-06T05:00:00Z", "MISSING_SIMULATION_DATA"),
       failure("2026-12-06T06:00:00Z", "AI_PROVIDER_NOT_CONFIGURED: qwen", "subjective"),
       failure("2026-12-06T07:00:00Z", "学生张三的作答很奇怪"),
-      { createdAt: new Date("2026-12-06T08:00:00Z"), metadata: null },
+      { action: "ai_grading.failed", createdAt: new Date("2026-12-06T08:00:00Z"), metadata: null },
     ]);
     const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
     const where = prismaMock.auditLog.findMany.mock.calls[0][0].where;
-    expect(where.action).toBe("ai_grading.failed");
+    expect(where.action).toEqual({ in: ["ai_grading.failed", "ai_grading.complete"] });
     expect(where.createdAt.gte.toISOString()).toBe("2026-11-23T00:00:00.000Z");
     expect(report.gradingFailures.events).toBe(11);
+    expect(report.gradingFailures.retried).toBe(0);
     expect(report.gradingFailures.byReason).toEqual([
-      { taskType: "simulation", reason: "format", events: 4 },
-      { taskType: "simulation", reason: "evidence", events: 2 },
-      { taskType: "simulation", reason: "missing_data", events: 1 },
-      { taskType: "simulation", reason: "other", events: 1 },
-      { taskType: "simulation", reason: "timeout", events: 1 },
-      { taskType: "subjective", reason: "provider", events: 1 },
-      { taskType: "unknown", reason: "other", events: 1 },
+      { taskType: "simulation", reason: "format", events: 4, retried: 0 },
+      { taskType: "simulation", reason: "evidence", events: 2, retried: 0 },
+      { taskType: "simulation", reason: "missing_data", events: 1, retried: 0 },
+      { taskType: "simulation", reason: "other", events: 1, retried: 0 },
+      { taskType: "simulation", reason: "timeout", events: 1, retried: 0 },
+      { taskType: "subjective", reason: "provider", events: 1, retried: 0 },
+      { taskType: "unknown", reason: "other", events: 1, retried: 0 },
     ]);
     // 北京时间：12-05T15:00Z 是 12-05 23:00，12-05T17:00Z 已是 12-06 01:00
     expect(report.gradingFailures.byDay).toEqual([{ day: "2026-12-05", events: 1 }, { day: "2026-12-06", events: 10 }]);
@@ -253,9 +257,9 @@ describe("getUsageReport", () => {
   });
 
   it("AI 批改：数第一遍引用对不上而重批的次数和耗时，只出数字", async () => {
-    const run = (status: string, latencyMs: number | null, metadata: Record<string, unknown> | null) => ({ status, latencyMs, metadata });
+    const run = (status: string, latencyMs: number | null, metadata: Record<string, unknown> | null, model = "deepseek-v4-pro") => ({ status, latencyMs, metadata, model });
     prismaMock.aiRun.findMany.mockResolvedValue([
-      run("succeeded", 20_000, { submissionId: "sub1" }),
+      run("succeeded", 20_000, { submissionId: "sub1" }, "deepseek-flash"),
       run("succeeded", 30_000, { submissionId: "sub1", evidenceRetry: true }),
       run("succeeded", 40_000, { submissionId: "sub2" }),
       run("failed", 90_000, { submissionId: "sub3", evidenceRetry: true }),
@@ -272,6 +276,8 @@ describe("getUsageReport", () => {
       runs: 6, failed: 1, evidenceRetries: 2, teachingReviews: 1,
       // 有耗时的 5 次：10、20、30、40、90 秒；按排名取（第 3 个、第 5 个）
       seconds: { median: 30, p90: 90, max: 90 },
+      // 实际调用的模型
+      byModel: [{ model: "deepseek-v4-pro", runs: 5 }, { model: "deepseek-flash", runs: 1 }],
     });
     expect(JSON.stringify(report.gradingRuns)).not.toMatch(/sub[1-4]/);
   });
@@ -293,5 +299,67 @@ describe("getUsageReport", () => {
       { taskType: "quiz", manual: 0, autoImmediate: 1, autoScheduled: 0 },
       { taskType: "simulation", manual: 2, autoImmediate: 1, autoScheduled: 1 },
     ]);
+  });
+
+  it("自动重批的那几次单独数，不算进批改失败（负责人 12-18：失败自动重批，三次都失败才交老师）", async () => {
+    const row = (iso: string, error: string, willRetry?: boolean) => ({
+      action: "ai_grading.failed", createdAt: new Date(iso), metadata: { taskType: "simulation", error, ...(willRetry === undefined ? {} : { willRetry }) },
+    });
+    prismaMock.auditLog.findMany.mockResolvedValue([
+      row("2026-12-06T01:00:00Z", "AI_TIMEOUT", true),
+      row("2026-12-06T01:03:00Z", "AI_TIMEOUT", true),
+      row("2026-12-06T01:06:00Z", "AI_TIMEOUT", false),
+      row("2026-12-06T02:00:00Z", "fetch failed", true),
+      row("2026-12-05T02:00:00Z", "AI_EVIDENCE_INVALID: x"),
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    expect(report.gradingFailures).toMatchObject({ events: 2, retried: 3 });
+    expect(report.gradingFailures.byReason).toEqual([
+      { taskType: "simulation", reason: "evidence", events: 1, retried: 0 },
+      { taskType: "simulation", reason: "timeout", events: 1, retried: 2 },
+      { taskType: "simulation", reason: "provider", events: 0, retried: 1 },
+    ]);
+    expect(report.gradingFailures.byDay).toEqual([{ day: "2026-12-05", events: 1 }, { day: "2026-12-06", events: 1 }]);
+  });
+
+  it("模拟对话批改的引用核对：按类别加总，数重问、交老师复核的份数，只出数字", async () => {
+    const counts = (o: Partial<Record<string, number>>) => ({ checked: 0, exact: 0, loose: 0, client: 0, joined: 0, missing: 0, ...o });
+    const done = (metadata: Record<string, unknown>) => ({ action: "ai_grading.complete", createdAt: new Date("2026-12-06T01:00:00Z"), metadata });
+    prismaMock.auditLog.findMany.mockResolvedValue([
+      done({ taskType: "simulation", heldForReview: false, evidenceCheck: { firstPass: counts({ checked: 3, exact: 2, loose: 1 }), retried: false, retryFailed: false, final: counts({ checked: 3, exact: 2, loose: 1 }) } }),
+      done({ taskType: "simulation", heldForReview: true, evidenceCheck: { firstPass: counts({ checked: 3, exact: 1, client: 1, missing: 1 }), retried: true, retryFailed: false, final: counts({ checked: 3, exact: 2, missing: 1 }) } }),
+      done({ taskType: "simulation", heldForReview: true, evidenceCheck: { firstPass: counts({ checked: 2, joined: 2 }), retried: true, retryFailed: true, final: counts({ checked: 2, joined: 2 }) } }),
+      // 修复上线前的批改没有核对记录
+      done({ taskType: "simulation", model: "deepseek-v4-pro" }),
+      done({ taskType: "quiz", heldForReview: false }),
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    expect(report.gradingChecks).toEqual({
+      graded: 4, checked: 3, heldForReview: 2, retried: 2, retryFailed: 1,
+      firstPass: { checked: 8, exact: 3, loose: 1, client: 1, joined: 2, missing: 1 },
+      final: { checked: 8, exact: 4, loose: 1, client: 0, joined: 2, missing: 1 },
+    });
+  });
+
+  it("批改设置：正式站默认用哪个模型和温度，老师改过的设置按组合数人数，不带老师是谁、不带补充要求原文", async () => {
+    process.env.DEEPSEEK_API_KEY = "k";
+    prismaMock.aiToolSetting.findMany.mockResolvedValue([
+      { provider: "deepseek", model: "deepseek-v4-pro", thinking: "disabled", temperature: null, systemPromptSuffix: "" },
+      { provider: "deepseek", model: "deepseek-v4-pro", thinking: "disabled", temperature: null, systemPromptSuffix: null },
+      { provider: "deepseek", model: "deepseek-flash", thinking: "enabled", temperature: 0.9, systemPromptSuffix: "老师王某的私人要求" },
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    expect(prismaMock.aiToolSetting.findMany.mock.calls[0][0].where).toEqual({ toolKey: "simulationGrading" });
+    expect(report.gradingSettings.defaults).toEqual({ provider: "deepseek", model: "deepseek-v4-pro", temperature: 0.3, thinking: "disabled", timeoutSeconds: 90 });
+    expect(report.gradingSettings.teacherOverrides).toEqual([
+      { provider: "deepseek", model: "deepseek-v4-pro", thinking: "disabled", temperature: null, extraPrompt: false, teachers: 2 },
+      { provider: "deepseek", model: "deepseek-flash", thinking: "enabled", temperature: 0.9, extraPrompt: true, teachers: 1 },
+    ]);
+    expect(JSON.stringify(report.gradingSettings)).not.toMatch(/王某|私人/);
+  });
+
+  it("批改服务没配置时，默认设置写 null，不让整份汇总失败", async () => {
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    expect(report.gradingSettings).toEqual({ defaults: null, teacherOverrides: [] });
   });
 });

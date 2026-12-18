@@ -9,6 +9,7 @@ import {
 } from "@/lib/features/catalog";
 import type { AIFeature } from "@/lib/types";
 import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
+import { defaultTemperatureFor, getProviderForFeature, type EvidenceCounts } from "@/lib/services/ai.service";
 
 /**
  * 功能使用汇总：给管理员「功能使用」页和两周一次的功能评审用。
@@ -75,10 +76,12 @@ export interface TaskOutcomeRow {
 export type GradingFailureReason = "evidence" | "format" | "timeout" | "provider" | "missing_data" | "other";
 
 export interface GradingFailureSummary {
-  /** 这段时间记下的批改失败次数，含后来重新批改成功的 */
+  /** 这段时间批改失败、交给老师的次数（自动重批都没成功的；含后来老师重新批改成功的） */
   events: number;
-  byReason: Array<{ taskType: string; reason: GradingFailureReason; events: number }>;
-  /** 按北京日期，看是不是还在发生 */
+  /** 失败后还会自动重批的那几次（负责人 2026-12-18 起：最多批 3 次），不算进 events */
+  retried: number;
+  byReason: Array<{ taskType: string; reason: GradingFailureReason; events: number; retried: number }>;
+  /** 交给老师的失败按北京日期，看是不是还在发生 */
   byDay: Array<{ day: string; events: number }>;
 }
 
@@ -98,21 +101,30 @@ export function classifyGradingFailure(error: unknown): GradingFailureReason {
 export function summarizeGradingFailures(
   rows: ReadonlyArray<{ createdAt: Date; metadata: unknown }>,
 ): GradingFailureSummary {
-  const byReason = new Map<string, { taskType: string; reason: GradingFailureReason; events: number }>();
+  const byReason = new Map<string, { taskType: string; reason: GradingFailureReason; events: number; retried: number }>();
   const byDay = new Map<string, number>();
+  let events = 0;
+  let retried = 0;
   for (const row of rows) {
     const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
     const taskType = typeof meta.taskType === "string" ? meta.taskType : "unknown";
     const reason = classifyGradingFailure(meta.error);
     const key = `${taskType}:${reason}`;
-    const entry = byReason.get(key) ?? { taskType, reason, events: 0 };
-    entry.events++;
+    const entry = byReason.get(key) ?? { taskType, reason, events: 0, retried: 0 };
     byReason.set(key, entry);
+    if (meta.willRetry === true) {
+      entry.retried++;
+      retried++;
+      continue;
+    }
+    entry.events++;
+    events++;
     const day = dayOf(row.createdAt);
     byDay.set(day, (byDay.get(day) ?? 0) + 1);
   }
   return {
-    events: rows.length,
+    events,
+    retried,
     byReason: [...byReason.values()].sort(
       (a, b) => a.taskType.localeCompare(b.taskType) || b.events - a.events || a.reason.localeCompare(b.reason),
     ),
@@ -130,10 +142,12 @@ export interface GradingRunSummary {
   teachingReviews: number;
   /** 单次调用耗时（秒，按排名取中位、九成、最长）；没有记录时为 null */
   seconds: { median: number; p90: number; max: number } | null;
+  /** 实际调用的模型 */
+  byModel: Array<{ model: string; runs: number }>;
 }
 
 export function summarizeGradingRuns(
-  rows: ReadonlyArray<{ status: string; latencyMs: number | null; metadata: unknown }>,
+  rows: ReadonlyArray<{ status: string; latencyMs: number | null; metadata: unknown; model?: string | null }>,
 ): GradingRunSummary {
   const flag = (meta: unknown, key: string) =>
     !!meta && typeof meta === "object" && (meta as Record<string, unknown>)[key] === true;
@@ -153,7 +167,88 @@ export function summarizeGradingRuns(
     evidenceRetries: graded.filter((r) => flag(r.metadata, "evidenceRetry")).length,
     teachingReviews: graded.filter((r) => flag(r.metadata, "teachingReview")).length,
     seconds: latencies.length ? { median: rank(0.5), p90: rank(0.9), max: rank(1) } : null,
+    byModel: countBy(graded.map((r) => r.model || "unknown"))
+      .map(([model, runs]) => ({ model, runs })),
   };
+}
+
+/** 按次数从多到少、同数按名字排 */
+function countBy(keys: string[]): Array<[string, number]> {
+  const map = new Map<string, number>();
+  for (const key of keys) map.set(key, (map.get(key) ?? 0) + 1);
+  return [...map.entries()].sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
+}
+
+export interface GradingCheckSummary {
+  /** 这段时间批完的模拟对话作业（每批完一次算一次） */
+  graded: number;
+  /** 其中记下了引用原话核对的（2026-12-18 修复上线后的批改才有） */
+  checked: number;
+  /** 批完但交老师复核、先不出分的（引用对不上，或对话记录对不上） */
+  heldForReview: number;
+  /** 第一遍有引用对不上、带提示重问过的 */
+  retried: number;
+  /** 重问本身出错或超时、改用第一遍评分的 */
+  retryFailed: number;
+  /** 引用原话按类别的条数：exact 原样找到、loose 只差标点空格、client 其实是客户的话、joined 把几句拼成一句、missing 都找不到 */
+  firstPass: EvidenceCounts;
+  final: EvidenceCounts;
+}
+
+const emptyCounts = (): EvidenceCounts => ({ checked: 0, exact: 0, loose: 0, client: 0, joined: 0, missing: 0 });
+
+export function summarizeGradingChecks(rows: ReadonlyArray<{ metadata: unknown }>): GradingCheckSummary {
+  const out: GradingCheckSummary = { graded: 0, checked: 0, heldForReview: 0, retried: 0, retryFailed: 0, firstPass: emptyCounts(), final: emptyCounts() };
+  const add = (into: EvidenceCounts, from: unknown) => {
+    if (!from || typeof from !== "object") return;
+    for (const key of Object.keys(into) as Array<keyof EvidenceCounts>) {
+      const n = (from as Record<string, unknown>)[key];
+      if (typeof n === "number" && Number.isFinite(n)) into[key] += n;
+    }
+  };
+  for (const row of rows) {
+    const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
+    if (meta.taskType !== "simulation") continue;
+    out.graded++;
+    if (meta.heldForReview === true) out.heldForReview++;
+    const check = meta.evidenceCheck as Record<string, unknown> | undefined;
+    if (!check || typeof check !== "object") continue;
+    out.checked++;
+    if (check.retried === true) out.retried++;
+    if (check.retryFailed === true) out.retryFailed++;
+    add(out.firstPass, check.firstPass);
+    add(out.final, check.final);
+  }
+  return out;
+}
+
+export interface GradingSettingsSummary {
+  /** 正式站没被老师改过时，模拟对话批改用的设置（按服务器上的配置现算）；服务没配置时为 null */
+  defaults: { provider: string; model: string; temperature: number; thinking: "disabled"; timeoutSeconds: number } | null;
+  /** 老师在「AI 工具设置」里改过模拟对话批改的：按设置组合数人数，不带老师是谁、不带补充要求原文 */
+  teacherOverrides: Array<{ provider: string | null; model: string | null; thinking: string; temperature: number | null; extraPrompt: boolean; teachers: number }>;
+}
+
+export function summarizeGradingSettings(
+  rows: ReadonlyArray<{ provider: string | null; model: string | null; thinking: string; temperature: number | null; systemPromptSuffix: string | null }>,
+): GradingSettingsSummary {
+  let defaults: GradingSettingsSummary["defaults"] = null;
+  try {
+    const { provider, model } = getProviderForFeature("evaluation", null);
+    // 批改默认不开深度思考（getProviderOptions：没有老师设置时为 disabled），一份批改最多 90 秒（grading.service）
+    defaults = { provider: provider.name, model, temperature: defaultTemperatureFor("evaluation"), thinking: "disabled", timeoutSeconds: 90 };
+  } catch {
+    defaults = null;
+  }
+  const groups = new Map<string, GradingSettingsSummary["teacherOverrides"][number]>();
+  for (const row of rows) {
+    const entry = { provider: row.provider, model: row.model, thinking: row.thinking, temperature: row.temperature, extraPrompt: !!row.systemPromptSuffix?.trim() };
+    const key = JSON.stringify(entry);
+    const group = groups.get(key) ?? { ...entry, teachers: 0 };
+    group.teachers++;
+    groups.set(key, group);
+  }
+  return { defaults, teacherOverrides: [...groups.values()].sort((a, b) => b.teachers - a.teachers) };
 }
 
 export interface ReleaseModeRow {
@@ -250,6 +345,8 @@ export interface UsageReport {
   tasks: TaskOutcomeRow[];
   gradingFailures: GradingFailureSummary;
   gradingRuns: GradingRunSummary;
+  gradingChecks: GradingCheckSummary;
+  gradingSettings: GradingSettingsSummary;
   /** 这段时间有人交的任务（发布实例）按公布方式 */
   releaseModes: ReleaseModeRow[];
   /** 记录里有、目录里已经没有的功能（改名或删掉后的旧记录） */
@@ -283,7 +380,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
   const since = new Date(until.getTime() - days * DAY_MS);
   const range = { gte: since, lte: until };
 
-  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingFailureRows, gradingRunRows, instanceRows] = await Promise.all([
+  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingAuditRows, gradingRunRows, instanceRows, gradingSettingRows] = await Promise.all([
     prisma.usageEvent.groupBy({
       by: ["feature", "action", "role", "userId"],
       where: { createdAt: range },
@@ -302,16 +399,20 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     prisma.user.groupBy({ by: ["role"], _count: { _all: true } }),
     prisma.submission.findMany({ where: { submittedAt: range, deletedAt: null }, select: OUTCOME_SELECT }),
     prisma.auditLog.findMany({
-      where: { action: "ai_grading.failed", createdAt: range },
-      select: { createdAt: true, metadata: true },
+      where: { action: { in: ["ai_grading.failed", "ai_grading.complete"] }, createdAt: range },
+      select: { action: true, createdAt: true, metadata: true },
     }),
     prisma.aiRun.findMany({
       where: { feature: "evaluation", createdAt: range },
-      select: { status: true, latencyMs: true, metadata: true },
+      select: { status: true, latencyMs: true, metadata: true, model: true },
     }),
     prisma.taskInstance.findMany({
       where: { submissions: { some: { submittedAt: range, deletedAt: null } } },
       select: { taskType: true, releaseMode: true, autoReleaseAt: true },
+    }),
+    prisma.aiToolSetting.findMany({
+      where: { toolKey: "simulationGrading" },
+      select: { provider: true, model: true, thinking: true, temperature: true, systemPromptSuffix: true },
     }),
   ]);
 
@@ -445,8 +546,10 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     features,
     ai,
     tasks: summarizeTaskOutcomes(submissions, earlierGraded),
-    gradingFailures: summarizeGradingFailures(gradingFailureRows),
+    gradingFailures: summarizeGradingFailures(gradingAuditRows.filter((r) => r.action === "ai_grading.failed")),
     gradingRuns: summarizeGradingRuns(gradingRunRows),
+    gradingChecks: summarizeGradingChecks(gradingAuditRows.filter((r) => r.action === "ai_grading.complete")),
+    gradingSettings: summarizeGradingSettings(gradingSettingRows),
     releaseModes: summarizeReleaseModes(instanceRows),
     unknownFeatures: [...unknown.entries()].map(([feature, n]) => ({ feature, events: n })),
   };

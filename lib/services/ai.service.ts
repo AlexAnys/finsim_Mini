@@ -140,6 +140,11 @@ const FEATURE_TEMPERATURES: Record<AIFeature, number> = {
   examCheck: 0.2,
 };
 
+/** 没有老师设置时各用途的默认温度（使用汇总要写明批改用的是多少） */
+export function defaultTemperatureFor(feature: AIFeature): number {
+  return FEATURE_TEMPERATURES[feature];
+}
+
 // Feature -> 环境变量前缀
 export const FEATURE_ENV_MAP: Record<AIFeature, string> = {
   simulation: "AI_SIMULATION",
