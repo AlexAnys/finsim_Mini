@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { categoryKey, spendingLimits, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { parsePoints } from "./points";
 
 /**
  * 新教学模式（取自 T3 交接包 02）：按任务可选的试做功能。
@@ -23,6 +24,11 @@ export const teachingPlanSchema = z
     role: z.enum(["customer", "interviewer"]).default("customer"),
     privateFacts: z.string().trim().max(5000).default(""),
     ledger: z.array(ledgerRow).max(20).default([]),
+    /** 某个评分维度给正分必须引用的证据：学生原话 / 双方访谈记录 / 最终资产配置。不设就是任一学生作答证据。 */
+    proofRules: z
+      .array(z.object({ criterion: z.string().trim().min(1).max(100), require: z.enum(["student", "pair", "assets"]) }))
+      .max(20)
+      .default([]),
   })
   .refine((p) => new Set(p.ledger.map((r) => categoryKey(r.category))).size === p.ledger.length, "账本项目不能重复");
 export type TeachingPlan = z.infer<typeof teachingPlanSchema>;
@@ -61,6 +67,20 @@ export function cardPlanCheck(plan: TeachingPlan, card: SpendingCardConfig): { e
   const worst = caps.slice(-min).reduce((s, x) => s + x, 0);
   if (worst + 0.001 < gap) return { warning: "部分组合无法达到目标。学生可以增减或更换项目，也可按题目要求说明缺口。" };
   return {};
+}
+
+/**
+ * 评分维度说明写成「N分｜行为」逐行清单时，必须写满这个维度的分数、不超过 8 行、行为不重复，
+ * 否则评分时会退回整段描述的老办法，老师以为在逐点给分其实没有。
+ */
+export function rubricPlanCheck(criteria: Array<{ name: string; description?: string | null; maxPoints: number }>): string | undefined {
+  for (const c of criteria) {
+    if (!c.name.trim()) continue;
+    if (parsePoints(c.description, c.maxPoints) === null) {
+      return "「" + c.name.trim() + "」的逐点评分写法不对：每行写成「N分｜行为」，各行分数加起来等于 " + c.maxPoints + " 分，最多 8 行，行为不能重复。";
+    }
+  }
+  return undefined;
 }
 
 /** 打开新教学模式的任务给学生看的要求：题目要求 + 对话要求 + 公开账本（去重）。 */

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { evidenceSource } from "@/lib/learning/evidence-label";
 import {
   Loader2,
   Sparkles,
@@ -95,7 +96,7 @@ interface GradeEvaluation {
     maxScore: number;
     comment?: string;
     // Unit 9: 评分依据
-    evidence?: Array<{ studentText: string; comment: string; unverified?: boolean }>;
+    evidence?: Array<{ sourceId?: string; role?: string; studentText: string; comment: string; unverified?: boolean }>;
   }>;
   // S1 (P1): 迟交扣分明细（grading.service 写入；applied=false / 缺失 → 不展示）
   latePenalty?: LatePenalty;
@@ -469,7 +470,7 @@ export function GradingDrawer({
                                         {ev.studentText ? (
                                           <div>
                                             <span className="rounded bg-yellow-50 px-1 text-ink-2">
-                                              「{ev.studentText}」
+                                              {evidenceSource(ev)}「{ev.studentText}」
                                             </span>
                                             {ev.unverified && (
                                               <span className="ml-1 text-[9.5px] text-warn">

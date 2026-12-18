@@ -1,7 +1,7 @@
 "use client";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
 import { TeachingPlanEditor } from "@/components/task-wizard/teaching-plan";
-import { cardPlanCheck, teachingPlanSchema, type TeachingPlan } from "@/lib/learning/plan";
+import { cardPlanCheck, rubricPlanCheck, teachingPlanSchema, type TeachingPlan } from "@/lib/learning/plan";
 
 /**
  * PR-COURSE-1+2 · C2 任务向导 Modal
@@ -944,6 +944,7 @@ export function TaskWizardModal({
         const card = studentCardFeature ? toSpendingCardConfig(studentCardForm).config : null;
         if (!plan.success) errs.teachingPlan = plan.error.issues[0]?.message ?? "请核对账本项目和金额";
         else if (card && cardPlanCheck(plan.data, card).error) errs.teachingPlan = cardPlanCheck(plan.data, card).error!;
+        else if (rubricPlanCheck(form.scoringCriteria)) errs.teachingPlan = rubricPlanCheck(form.scoringCriteria)!;
       }
     } else if (form.taskType === "quiz") {
       if (form.questions.length === 0) errs.questions = "请至少添加一道题目";
@@ -1342,6 +1343,7 @@ export function TaskWizardModal({
                 value={form.teachingPlan}
                 onChange={(p) => updateForm("teachingPlan", p)}
                 card={studentCardFeature ? toSpendingCardConfig(studentCardForm).config ?? null : null}
+                criteria={form.scoringCriteria}
                 error={errors.teachingPlan}
               />
             )}

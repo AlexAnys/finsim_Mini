@@ -363,6 +363,8 @@ export async function updateSubmissionGrade(
     releasedAt?: Date | null;
     /** 老师手动评分：清掉「需复核」标记 */
     clearReview?: boolean;
+    /** AI 评分自己拿不准：标「需复核」、成绩先不出；null 清掉上次 AI 评分留下的标记；不传就不动 */
+    reviewReason?: string | null;
   }
 ) {
   let newlyReleased = false;
@@ -385,6 +387,7 @@ export async function updateSubmissionGrade(
         gradedAt: data.status === "graded" ? new Date() : undefined,
         ...(data.releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : data.releasedAt }),
         ...(data.clearReview && { reviewReason: null }),
+        ...(data.reviewReason !== undefined && !data.clearReview && { reviewReason: data.reviewReason?.slice(0, 1000) ?? null }),
       },
     });
     newlyReleased = !current.releasedAt && !!submission.releasedAt;

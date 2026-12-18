@@ -1,5 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
+import { buildReviewPacket, buildTeachingReview, collectValidMarks, draftMarksSchema, resolveMarks, TEACHING_REVIEW_TEMPERATURE } from "@/lib/learning/review";
 import { buildTeachingChat, type TeachingContext } from "@/lib/learning/chat";
+import type { TeachingPlan } from "@/lib/learning/plan";
 import { customerAnswer, isInquiry, visiblePrefix } from "@/lib/learning/role";
 import { generateText, streamText } from "ai";
 import { z } from "zod";
@@ -1631,6 +1633,8 @@ export async function evaluateSimulation(
     strictnessLevel: string;
     transcript: Array<{ role: string; text: string }>;
     rubric: Array<{ id: string; name: string; description?: string; maxPoints: number }>;
+    /** 任务打开了新教学模式：按编号证据、逐点清单评分，拿不准的交老师复核（lib/learning/review.ts） */
+    teaching?: { plan: TeachingPlan };
     assets?: {
       sections: Array<{ label: string; items: Array<{ label: string; value: number }> }>;
       /** PR-7C: chronological snapshots of allocation taken via "记录当前配比" button. */
@@ -1643,6 +1647,7 @@ export async function evaluateSimulation(
   },
   options: AiCallOptions = {},
 ) {
+  if (data.teaching) return evaluateTeachingSimulation(userId, { ...data, teaching: data.teaching }, options);
   const evaluationSchema = createRubricEvaluationSchema(data.rubric, { requireEvidence: true });
 
   const conversationText = data.transcript
@@ -1753,6 +1758,51 @@ export async function evaluateSimulation(
     maxScore,
     feedback: result.feedback,
     rubricBreakdown: breakdown,
+    /** 有内容时成绩先不出、交老师复核；原评分从不填 */
+    reviewReasons: [] as string[],
     conceptTags: Array.isArray(result.conceptTags) ? result.conceptTags.slice(0, 5) : [],
   };
+}
+
+/** 新教学模式的评分：先整体评一次，只把不合格的维度重问一次，仍不合格的给 0 分并交老师补评。 */
+async function evaluateTeachingSimulation(
+  userId: string,
+  data: Parameters<typeof evaluateSimulation>[1] & { teaching: { plan: TeachingPlan } },
+  options: AiCallOptions,
+) {
+  const packet = buildReviewPacket({ plan: data.teaching.plan, transcript: data.transcript, rubric: data.rubric, assets: data.assets });
+  const active = packet.criteria.filter((c) => c.maxPoints > 0);
+  const pending = (feedback: string) =>
+    resolveMarks(packet, {
+      feedback,
+      rubricBreakdown: active.map((c) => ({ criterionId: c.id, score: 0, comment: "未自动判分，待教师核对", uncertain: true, sources: [] })),
+    });
+  if (packet.oversized) return pending("对话过长，已交由教师通读原始记录后评阅。");
+  if (!active.length) return resolveMarks(packet, { feedback: "没有需要评分的维度。", rubricBreakdown: [] });
+  const deadlineAt = aiActionDeadline("evaluation", options);
+  const ask = async (criteria: typeof packet.criteria, repair: boolean) => {
+    const prompt = buildTeachingReview({ ...packet, criteria }, data);
+    const limits = criteria.filter((c) => c.maxPoints > 0).map((c) => [c.id, c.maxPoints]);
+    const correction = repair ? "\n上次输出部分超出上限、缺项或证据无效。只重评以下项目。ID及绝对上限 " + JSON.stringify(limits) + "。" : "";
+    return aiGenerateJSON("evaluation", userId, prompt.systemPrompt, prompt.userPrompt + correction, draftMarksSchema, repair ? 0 : 1, {
+      ...options,
+      deadlineAt,
+      promptVersion: prompt.version,
+      temperature: options.temperature ?? TEACHING_REVIEW_TEMPERATURE,
+      metadata: { ...options.metadata, teachingReview: true, partialRepair: repair },
+    });
+  };
+  const first = await ask(packet.criteria, false);
+  const { valid, missing } = collectValidMarks(packet, first);
+  if (!missing.length) return resolveMarks(packet, { ...first, rubricBreakdown: valid });
+  let outstanding = missing;
+  try {
+    const retry = collectValidMarks({ ...packet, criteria: missing }, await ask(missing, true));
+    valid.push(...retry.valid);
+    outstanding = retry.missing;
+  } catch {
+    // 保留已经核对过的分项，没评出来的全部交老师补评
+  }
+  for (const c of outstanding) valid.push({ criterionId: c.id, score: 0, comment: "没有可靠分项，需教师补评", uncertain: true, sources: [] });
+  return resolveMarks(packet, { ...first, feedback: outstanding.length ? "部分证据需要教师核对。" : first.feedback, rubricBreakdown: valid });
 }
