@@ -20,6 +20,7 @@ import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, typ
  * - 反馈：按反馈提交时所在页面认出功能，页面里的标签和弹窗归到所在页面的功能。
  * - 回头用：在两个不同日子（北京时间）都用过这个功能的人数。
  * - 任务结果：这段时间交的作业按类型汇总，成绩口径全部来自 lib/metrics/scores.ts。
+ * - 批改失败：按审计日志里的 ai_grading.failed 归类原因、按北京日期数次数；报错原文只在服务器上归类，不出现在汇总里。
  */
 
 export interface FeatureUsageRow {
@@ -66,6 +67,54 @@ export interface TaskOutcomeRow {
   gradedStudents: number;
   avgPercent: number | null;
   lowScoreStudents: number;
+  /** 交过、批改失败、到现在这个任务还没有有效成绩的人次（每个任务每人算一次） */
+  failedWithoutScore: number;
+}
+
+export type GradingFailureReason = "evidence" | "format" | "timeout" | "provider" | "missing_data" | "other";
+
+export interface GradingFailureSummary {
+  /** 这段时间记下的批改失败次数，含后来重新批改成功的 */
+  events: number;
+  byReason: Array<{ taskType: string; reason: GradingFailureReason; events: number }>;
+  /** 按北京日期，看是不是还在发生 */
+  byDay: Array<{ day: string; events: number }>;
+}
+
+/** 批改失败原因归类：只出类别，报错原文不离开服务器 */
+export function classifyGradingFailure(error: unknown): GradingFailureReason {
+  const msg = typeof error === "string" ? error : "";
+  if (msg.includes("AI_EVIDENCE_INVALID")) return "evidence";
+  if (/^(MISSING_|SUBMISSION_NOT_FOUND)/.test(msg)) return "missing_data";
+  if (/AI_TIMEOUT|timeout|timed out|abort|deadline/i.test(msg)) return "timeout";
+  if (/json|unexpected (end|token)|zod|invalid_type/i.test(msg)) return "format";
+  if (/AI_PROVIDER|RATE_LIMIT|AI_EMPTY_RESPONSE|AI_GENERATE_FAILED|fetch failed|ECONN|socket|network|quota|\b[45]\d\d\b/i.test(msg)) return "provider";
+  return "other";
+}
+
+export function summarizeGradingFailures(
+  rows: ReadonlyArray<{ createdAt: Date; metadata: unknown }>,
+): GradingFailureSummary {
+  const byReason = new Map<string, { taskType: string; reason: GradingFailureReason; events: number }>();
+  const byDay = new Map<string, number>();
+  for (const row of rows) {
+    const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
+    const taskType = typeof meta.taskType === "string" ? meta.taskType : "unknown";
+    const reason = classifyGradingFailure(meta.error);
+    const key = `${taskType}:${reason}`;
+    const entry = byReason.get(key) ?? { taskType, reason, events: 0 };
+    entry.events++;
+    byReason.set(key, entry);
+    const day = dayOf(row.createdAt);
+    byDay.set(day, (byDay.get(day) ?? 0) + 1);
+  }
+  return {
+    events: rows.length,
+    byReason: [...byReason.values()].sort(
+      (a, b) => a.taskType.localeCompare(b.taskType) || b.events - a.events || a.reason.localeCompare(b.reason),
+    ),
+    byDay: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, events]) => ({ day, events })),
+  };
 }
 
 export interface OutcomeSubmission {
@@ -92,7 +141,13 @@ export function summarizeTaskOutcomes(rows: ReadonlyArray<OutcomeSubmission>): T
       const key = row.taskInstanceId ? `instance:${row.taskInstanceId}` : `task:${row.taskId}`;
       byTask.set(key, [...(byTask.get(key) ?? []), row]);
     }
-    const latest = [...byTask.values()].flatMap((subs) => latestGradedPerStudent(subs));
+    const latestByTask = [...byTask.values()].map((subs) => ({ subs, latest: latestGradedPerStudent(subs) }));
+    const latest = latestByTask.flatMap((t) => t.latest);
+    const failedWithoutScore = latestByTask.reduce((n, { subs, latest: scored }) => {
+      const withScore = new Set(scored.map((r) => r.studentId));
+      const failedStudents = new Set(subs.filter((r) => r.status === "failed").map((r) => r.studentId));
+      return n + [...failedStudents].filter((id) => !withScore.has(id)).length;
+    }, 0);
     return {
       taskType,
       tasks: byTask.size,
@@ -105,6 +160,7 @@ export function summarizeTaskOutcomes(rows: ReadonlyArray<OutcomeSubmission>): T
       gradedStudents: latest.length,
       avgPercent: averagePercent(latest),
       lowScoreStudents: latest.filter((r) => isLowPercent(scorePercent(r.score, r.maxScore) as number)).length,
+      failedWithoutScore,
     };
   });
 }
@@ -119,6 +175,7 @@ export interface UsageReport {
   features: FeatureUsageRow[];
   ai: AiUsageRow[];
   tasks: TaskOutcomeRow[];
+  gradingFailures: GradingFailureSummary;
   /** 记录里有、目录里已经没有的功能（改名或删掉后的旧记录） */
   unknownFeatures: Array<{ feature: string; events: number }>;
 }
@@ -145,7 +202,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
   const since = new Date(until.getTime() - days * DAY_MS);
   const range = { gte: since, lte: until };
 
-  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions] = await Promise.all([
+  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingFailureRows] = await Promise.all([
     prisma.usageEvent.groupBy({
       by: ["feature", "action", "role", "userId"],
       where: { createdAt: range },
@@ -168,6 +225,10 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
         taskType: true, taskId: true, taskInstanceId: true, studentId: true, status: true, score: true, maxScore: true,
         submittedAt: true, releasedAt: true, reviewReason: true,
       },
+    }),
+    prisma.auditLog.findMany({
+      where: { action: "ai_grading.failed", createdAt: range },
+      select: { createdAt: true, metadata: true },
     }),
   ]);
 
@@ -292,6 +353,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     features,
     ai,
     tasks: summarizeTaskOutcomes(submissions),
+    gradingFailures: summarizeGradingFailures(gradingFailureRows),
     unknownFeatures: [...unknown.entries()].map(([feature, n]) => ({ feature, events: n })),
   };
 }

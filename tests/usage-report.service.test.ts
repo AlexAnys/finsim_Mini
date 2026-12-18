@@ -10,6 +10,7 @@ const prismaMock = {
   feedback: { findMany: vi.fn() },
   user: { groupBy: vi.fn() },
   submission: { findMany: vi.fn() },
+  auditLog: { findMany: vi.fn() },
 };
 vi.mock("@/lib/db/prisma", () => ({ prisma: prismaMock }));
 
@@ -24,6 +25,7 @@ beforeEach(() => {
   prismaMock.feedback.findMany.mockResolvedValue([]);
   prismaMock.user.groupBy.mockResolvedValue([]);
   prismaMock.submission.findMany.mockResolvedValue([]);
+  prismaMock.auditLog.findMany.mockResolvedValue([]);
 });
 
 describe("getUsageReport", () => {
@@ -151,10 +153,11 @@ describe("getUsageReport", () => {
     expect(where.submittedAt.gte.toISOString()).toBe("2026-11-23T00:00:00.000Z");
     expect(report.tasks.find((t) => t.taskType === "quiz")).toEqual({
       taskType: "quiz", tasks: 2, students: 3, submissions: 4, graded: 3, released: 1, needsReview: 0, failed: 0,
-      gradedStudents: 3, avgPercent: 70, lowScoreStudents: 1,
+      gradedStudents: 3, avgPercent: 70, lowScoreStudents: 1, failedWithoutScore: 0,
     });
     expect(report.tasks.find((t) => t.taskType === "simulation")).toMatchObject({
       tasks: 1, students: 2, submissions: 2, graded: 1, needsReview: 1, failed: 1, gradedStudents: 1, avgPercent: 70,
+      failedWithoutScore: 1,
     });
     expect(JSON.stringify(report.tasks)).not.toMatch(/ti[123]|s[1-4]/);
   });
@@ -167,5 +170,56 @@ describe("getUsageReport", () => {
     prismaMock.submission.findMany.mockResolvedValue([sub("s1", "taskA", 40), sub("s1", "taskB", 90)]);
     const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
     expect(report.tasks[0]).toMatchObject({ tasks: 2, students: 1, gradedStudents: 2, avgPercent: 65, lowScoreStudents: 1 });
+  });
+
+  it("批改失败后还没拿到成绩的人：重新批改成功的不算，同一人同一任务只算一次", async () => {
+    const sub = (studentId: string, status: string, score: number | null, taskInstanceId = "ti1") => ({
+      taskType: "simulation", taskId: "task1", taskInstanceId, studentId, status, score, maxScore: 100,
+      submittedAt: new Date("2026-12-06T01:00:00Z"), releasedAt: null, reviewReason: null,
+    });
+    prismaMock.submission.findMany.mockResolvedValue([
+      sub("s1", "failed", 0),
+      sub("s1", "failed", 0),
+      sub("s2", "failed", 0),
+      sub("s2", "graded", 80),
+      sub("s3", "graded", 90),
+      sub("s1", "graded", 70, "ti2"),
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    expect(report.tasks[0]).toMatchObject({ failed: 3, gradedStudents: 3, failedWithoutScore: 1 });
+  });
+
+  it("批改失败按原因和北京日期汇总，只出类别和次数，不带出报错原文", async () => {
+    const failure = (iso: string, error: string, taskType = "simulation") => ({
+      createdAt: new Date(iso), metadata: { taskType, error, actorRole: "system" },
+    });
+    prismaMock.auditLog.findMany.mockResolvedValue([
+      failure("2026-12-05T15:00:00Z", "AI_EVIDENCE_INVALID: 评分引用无法在学生作答中找到，请重试批改"),
+      failure("2026-12-05T17:00:00Z", "AI_EVIDENCE_INVALID: 评分引用无法在学生作答中找到，请重试批改"),
+      failure("2026-12-06T02:00:00Z", "AI_TIMEOUT"),
+      failure("2026-12-06T03:00:00Z", "Unexpected token } in JSON at position 12"),
+      failure("2026-12-06T04:00:00Z", '[{"code":"invalid_type","expected":"number","path":["totalScore"]}]'),
+      failure("2026-12-06T05:00:00Z", "MISSING_SIMULATION_DATA"),
+      failure("2026-12-06T06:00:00Z", "AI_PROVIDER_NOT_CONFIGURED: qwen", "subjective"),
+      failure("2026-12-06T07:00:00Z", "学生张三的作答很奇怪"),
+      { createdAt: new Date("2026-12-06T08:00:00Z"), metadata: null },
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
+    const where = prismaMock.auditLog.findMany.mock.calls[0][0].where;
+    expect(where.action).toBe("ai_grading.failed");
+    expect(where.createdAt.gte.toISOString()).toBe("2026-11-23T00:00:00.000Z");
+    expect(report.gradingFailures.events).toBe(9);
+    expect(report.gradingFailures.byReason).toEqual([
+      { taskType: "simulation", reason: "evidence", events: 2 },
+      { taskType: "simulation", reason: "format", events: 2 },
+      { taskType: "simulation", reason: "missing_data", events: 1 },
+      { taskType: "simulation", reason: "other", events: 1 },
+      { taskType: "simulation", reason: "timeout", events: 1 },
+      { taskType: "subjective", reason: "provider", events: 1 },
+      { taskType: "unknown", reason: "other", events: 1 },
+    ]);
+    // 北京时间：12-05T15:00Z 是 12-05 23:00，12-05T17:00Z 已是 12-06 01:00
+    expect(report.gradingFailures.byDay).toEqual([{ day: "2026-12-05", events: 1 }, { day: "2026-12-06", events: 8 }]);
+    expect(JSON.stringify(report.gradingFailures)).not.toMatch(/张三|奇怪|评分引用|qwen|totalScore/);
   });
 });

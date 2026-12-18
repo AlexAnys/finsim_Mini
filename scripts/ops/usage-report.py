@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 AREA = {'teacher': '老师', 'student': '学生', 'shared': '所有人', 'admin': '管理员'}
 TIER = {'core': '核心', 'standard': '普通', 'experiment': '试做'}
 TASK = {'simulation': '模拟对话', 'quiz': '测验', 'subjective': '主观题'}
+FAILURE = {'evidence': 'AI 引用的学生原话在对话里找不到', 'format': 'AI 输出格式不对', 'timeout': '超时', 'provider': 'AI 服务报错', 'missing_data': '缺少作答数据', 'other': '其他'}
 
 
 def cost(usd, known):
@@ -64,10 +65,16 @@ def render(report):
     for r in report['ai']:
         lines.append(f"| {r['label']} | {'、'.join(r['usedBy']) or '—'} | {r['calls']} | {r['failed']} | {r['people']} | {r.get('tokens', '—')} | {cost(r['costUSD'], r.get('costKnownCalls'))} |")
     if report.get('tasks'):
-        lines += ['', '## 这段时间交的作业', '', '| 类型 | 有人交的任务 | 交过的学生 | 提交份数 | 已批改 | 已公布 | 待老师复核 | 批改失败 | 有成绩的人次 | 平均得分率 | 低于 60% |', '|---|---|---|---|---|---|---|---|---|---|---|']
+        lines += ['', '## 这段时间交的作业', '', '| 类型 | 有人交的任务 | 交过的学生 | 提交份数 | 已批改 | 已公布 | 待老师复核 | 批改失败 | 失败后还没成绩 | 有成绩的人次 | 平均得分率 | 低于 60% |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
         for r in report['tasks']:
             avg = '—' if r['avgPercent'] is None else f"{r['avgPercent']:.1f}%"
-            lines.append(f"| {TASK.get(r['taskType'], r['taskType'])} | {r['tasks']} | {r['students']} | {r['submissions']} | {r['graded']} | {r['released']} | {r['needsReview']} | {r['failed']} | {r['gradedStudents']} | {avg} | {r['lowScoreStudents']} |")
+            lines.append(f"| {TASK.get(r['taskType'], r['taskType'])} | {r['tasks']} | {r['students']} | {r['submissions']} | {r['graded']} | {r['released']} | {r['needsReview']} | {r['failed']} | {r.get('failedWithoutScore', '—')} | {r['gradedStudents']} | {avg} | {r['lowScoreStudents']} |")
+    gf = report.get('gradingFailures')
+    if gf and gf['events']:
+        lines += ['', f"## 批改失败的原因（共 {gf['events']} 次，含后来重新批改成功的）", '', '| 类型 | 原因 | 次数 |', '|---|---|---|']
+        for r in gf['byReason']:
+            lines.append(f"| {TASK.get(r['taskType'], r['taskType'])} | {FAILURE.get(r['reason'], r['reason'])} | {r['events']} |")
+        lines += ['', '按天（北京时间）：' + ' · '.join(f"{d['day'][5:]} {d['events']}" for d in gf['byDay'])]
     if report['unknownFeatures']:
         lines += ['', '目录外的旧记录：' + '、'.join(f"{u['feature']} {u['events']} 条" for u in report['unknownFeatures'])]
     return '\n'.join(lines)
