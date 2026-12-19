@@ -401,11 +401,12 @@ export function SubmitReviewView({
 
       {/* 底部：返回修改 / 确认交卷 */}
       <footer
-        className="shrink-0 border-t border-line bg-surface px-4 pt-2.5 md:px-6 md:pt-3"
+        className="shrink-0 border-t border-line bg-surface px-4 pt-2.5 md:px-0 md:pt-3"
         style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
         data-testid="review-footer"
       >
-        <div className="mx-auto w-full max-w-[720px]">
+        {/* 与上方卡片同宽（main 内容区 max-w-720 再减左右 px-6） */}
+        <div className="mx-auto w-full max-w-[720px] md:px-6">
           {submitError && (
             <p role="alert" className="mb-2 flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[12.5px] text-danger">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
