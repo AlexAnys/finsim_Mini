@@ -1,7 +1,7 @@
 name: Server health snapshot (temporary, read-only)
 
 # Temporary diagnostics; runs only on pushes to its own branch and is never merged.
-# Prints nothing secret. This repository's Actions logs are public.
+# Prints nothing secret. This repository's Actions logs are public: counts, times and container names only, IPs masked.
 
 on:
   push:
@@ -13,9 +13,11 @@ permissions:
 jobs:
   server:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - name: Which version staging serves after the deploy drill (nothing written on the server)
+      - uses: actions/checkout@v4
+
+      - name: Two-week look at memory, crashes, restarts and page speed (nothing written on the server)
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -25,18 +27,6 @@ jobs:
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
           o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=60 -o ServerAliveInterval=15)
-          ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" '
-            echo "== last staging deploy finished at"; cat /opt/finsim-staging/last-deployed-at
-            ready() { curl -s -m 10 "$1/api/health/ready" | python3 -c "import json,sys; d=json.load(sys.stdin).get(\"data\") or {}; print(\"ready=%s gitSha=%s\" % (d.get(\"ready\"), d.get(\"gitSha\")))"; }
-            echo "== staging app container"; docker inspect finsim-staging-app -f "image={{.Config.Image}} status={{.State.Status}} started={{.State.StartedAt}} restarts={{.RestartCount}}"
-            echo "== staging serves (local)"; ready http://127.0.0.1:3001
-            echo "== production serves (local)"; ready http://127.0.0.1:3000
-            echo "== leftover candidate containers"; docker ps -a --filter name=candidate --format "{{.Names}} {{.Status}}" | grep . || echo none
-            echo "== side ports 3002/3003 listening?"; ss -ltn | awk "{print \$4}" | grep -E ":300[23]$" || echo none
-            echo "== staging release pointers"; basename "$(readlink /opt/finsim-staging/current)"; cat /opt/finsim-staging/last-deployed-sha
-            echo "== build lock file"; ls -l /run/lock/finsim-build.lock 2>&1 | awk "{print \$1, \$6, \$7, \$8, \$9}"
-            echo "== caddy"; docker inspect finsim-caddy -f "status={{.State.Status}} restarts={{.RestartCount}}"
-            echo "== memory"; free -m | head -3'
-          echo "== staging serves (public, from GitHub)"
-          curl -s -m 20 https://staging.finsim.anlanai.cn/api/health/ready | python3 -c "import json,sys; d=json.load(sys.stdin).get('data') or {}; print('ready=%s gitSha=%s' % (d.get('ready'), d.get('gitSha')))"
+          ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'bash -s' < .github/diag/two-week.sh 2>&1 \
+            | sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g'
           rm -f ~/.ssh/k
