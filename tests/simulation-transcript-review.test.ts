@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/prisma", () => ({ prisma: {
   $queryRaw: vi.fn(), $transaction: vi.fn(),
-  submission: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  submission: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(), updateManyAndReturn: vi.fn() },
 } }));
 vi.mock("@/lib/auth/resource-access", () => ({ assertTaskInstanceWritable: vi.fn(async () => {}), assertSubmissionReadable: vi.fn(async () => {}) }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn(async () => {}) }));
@@ -9,6 +9,7 @@ vi.mock("@/lib/services/async-job.service", () => ({ scheduleAsyncJob: vi.fn() }
 vi.mock("@/lib/services/insight-invalidation", () => ({ invalidateSubmissionInsights: vi.fn(async () => {}) }));
 vi.mock("@/lib/services/notification.service", () => ({ notifyGradesReleased: vi.fn(async () => 1) }));
 import { prisma } from "@/lib/db/prisma";
+import { notifyGradesReleased } from "@/lib/services/notification.service";
 import { checkTranscript, signReply, type ReceiptTurn } from "@/lib/simulation/transcript-receipt";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { autoReleaseSubmissions, batchReleaseSubmissions, releaseSubmission } from "@/lib/services/release.service";
@@ -103,11 +104,60 @@ describe("需复核的作答不公布", () => {
 
   it("批量公布：跳过需复核的，写库条件也排除", async () => {
     fn(prisma.submission.findMany).mockResolvedValue([sub({ id: "ok" }), sub({ id: "held", reviewReason: "x" })]);
+    fn(prisma.submission.updateManyAndReturn).mockResolvedValue([{ id: "ok" }]);
     const out = await batchReleaseSubmissions(["ok", "held"], teacher, true);
-    expect(out).toEqual({ released: 1, skipped: 1 });
-    const where = fn(prisma.submission.updateMany).mock.calls[0][0].where;
+    expect(out).toEqual({ released: 1, skipped: 1, releasedIds: ["ok"] });
+    const where = fn(prisma.submission.updateManyAndReturn).mock.calls[0][0].where;
     expect(where.id.in).toEqual(["ok"]);
     expect(where.reviewReason).toBeNull();
+  });
+
+  it("批量公布：已公布、老师撤回过的不在批量里重发；写库条件也带上这两条", async () => {
+    fn(prisma.submission.findMany).mockResolvedValue([
+      sub({ id: "ok" }),
+      sub({ id: "already", releasedAt: new Date() }),
+      sub({ id: "withdrawn", releaseSuppressedAt: new Date() }),
+    ]);
+    fn(prisma.submission.updateManyAndReturn).mockResolvedValue([{ id: "ok" }]);
+    const out = await batchReleaseSubmissions(["ok", "already", "withdrawn"], teacher, true);
+    expect(out).toEqual({ released: 1, skipped: 2, releasedIds: ["ok"] });
+    const where = fn(prisma.submission.updateManyAndReturn).mock.calls[0][0].where;
+    expect(where.id.in).toEqual(["ok"]);
+    expect(where.releasedAt).toBeNull();
+    expect(where.releaseSuppressedAt).toBeNull();
+    expect(where.status).toBe("graded");
+    expect(fn(notifyGradesReleased).mock.calls).toEqual([[["ok"]]]);
+  });
+
+  it("批量公布：读完名单到写库之间被撤回的，写库时没写进去就不算公布、不发通知", async () => {
+    fn(prisma.submission.findMany).mockResolvedValue([sub({ id: "a" }), sub({ id: "b" })]);
+    // 别的标签页先公布再撤回了 b：读的时候还可公布，写的时候条件不满足
+    fn(prisma.submission.updateManyAndReturn).mockResolvedValue([{ id: "a" }]);
+    const out = await batchReleaseSubmissions(["a", "b"], teacher, true);
+    expect(out).toEqual({ released: 1, skipped: 1, releasedIds: ["a"] });
+    expect(fn(notifyGradesReleased).mock.calls).toEqual([[["a"]]]);
+
+    fn(notifyGradesReleased).mockClear();
+    fn(prisma.submission.updateManyAndReturn).mockResolvedValue([]);
+    const none = await batchReleaseSubmissions(["a", "b"], teacher, true);
+    expect(none).toEqual({ released: 0, skipped: 2, releasedIds: [] });
+    expect(notifyGradesReleased).not.toHaveBeenCalled();
+  });
+
+  it("批量撤回照旧：选中的都撤回，不发公布通知", async () => {
+    fn(prisma.submission.findMany).mockResolvedValue([sub({ id: "a", releasedAt: new Date() }), sub({ id: "b" })]);
+    const out = await batchReleaseSubmissions(["a", "b"], teacher, false);
+    expect(out).toEqual({ released: 2, skipped: 0, releasedIds: [] });
+    expect(fn(prisma.submission.updateMany).mock.calls[0][0].data.releasedAt).toBeNull();
+    expect(prisma.submission.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(notifyGradesReleased).not.toHaveBeenCalled();
+  });
+
+  it("单份公布照旧可以重新公布老师撤回过的那份（教师明确选择）", async () => {
+    fn(prisma.submission.findUnique).mockResolvedValue({ ...sub({ releaseSuppressedAt: new Date() }), task: null });
+    fn(prisma.submission.update).mockResolvedValue(sub({ releasedAt: new Date() }));
+    await releaseSubmission("s1", teacher);
+    expect(fn(prisma.submission.update).mock.calls[0][0].data.releasedAt).toBeInstanceOf(Date);
   });
 
   it("自动公布：查询和写库都排除需复核的", async () => {
@@ -115,6 +165,18 @@ describe("需复核的作答不公布", () => {
     await autoReleaseSubmissions(new Date());
     expect(fn(prisma.submission.findMany).mock.calls[0][0].where.reviewReason).toBeNull();
     expect(fn(prisma.submission.updateMany).mock.calls[0][0].where.reviewReason).toBeNull();
+  });
+
+  it("老师手动评分：AI 正在后台批改这份时拒绝写入；不在批改中照常保存", async () => {
+    fn(prisma.submission.findUnique).mockResolvedValue({ ...sub({ status: "grading", taskType: "subjective", taskId: "t" }), releaseSuppressedAt: null });
+    await expect(
+      updateSubmissionGrade("s1", { status: "graded", score: 80, maxScore: 100, clearReview: true, rejectWhileGrading: true }),
+    ).rejects.toThrow("SUBMISSION_GRADING_IN_PROGRESS");
+    expect(prisma.submission.update).not.toHaveBeenCalled();
+    // AI 批改自己写回（不带 rejectWhileGrading）不受影响
+    fn(prisma.submission.update).mockResolvedValue(sub({}));
+    await updateSubmissionGrade("s1", { status: "graded", score: 70, maxScore: 100 });
+    expect(prisma.submission.update).toHaveBeenCalledTimes(1);
   });
 
   it("老师手动评分清掉需复核标记；AI 批改不清", async () => {

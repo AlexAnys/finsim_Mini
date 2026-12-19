@@ -30,7 +30,8 @@ export interface InstanceHeaderData {
   taskType: "simulation" | "quiz" | "subjective" | string;
   status: string;
   dueAt: string;
-  assigned: number;
+  /** 不知道时为 null（按分组布置、名单没取全），不拿全班人数或提交份数顶替 */
+  assigned: number | null;
   totalPoints: number | null;
   course?: { id: string; title: string } | null;
   chapter?: { title: string } | null;
@@ -312,7 +313,7 @@ export function InstanceHeader({
             </span>
             <span className="inline-flex items-center gap-1">
               <Users className="size-3" />
-              指派 {instance.assigned} 人
+              {instance.assigned === null ? "指派人数未知" : `指派 ${instance.assigned} 人`}
             </span>
             {instance.totalPoints != null && (
               <span className="inline-flex items-center gap-1">

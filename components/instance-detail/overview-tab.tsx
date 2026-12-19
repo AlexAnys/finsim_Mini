@@ -22,6 +22,11 @@ export interface OverviewTabProps {
     createdAt: string;
   };
   stats: OverviewStats;
+  /** 还没交的学生数；名单或提交列表不全时为 null（不从全班人数或提交份数推算） */
+  missingCount: number | null;
+  /** 提交列表没加载出来 */
+  loadError?: boolean;
+  onRetryLoad?: () => void;
   onRemind: () => void;
   onStartGrading: () => void;
   onPreviewStudent: () => void;
@@ -31,6 +36,9 @@ export interface OverviewTabProps {
 export function OverviewTab({
   instance,
   stats,
+  missingCount,
+  loadError = false,
+  onRetryLoad,
   onRemind,
   onStartGrading,
   onPreviewStudent,
@@ -39,8 +47,9 @@ export function OverviewTab({
   const funnel = useMemo(() => buildFunnel(stats), [stats]);
 
   const countdown = formatCountdown(instance.dueAt);
-  const unsubmitted = Math.max(stats.assigned - stats.submitted, 0);
-  const awaitingGrading = stats.grading;
+  const unsubmitted = missingCount ?? 0;
+  const awaitingGrading = stats.grading ?? 0;
+  const graded = stats.graded ?? 0;
 
   const publishedLabel = instance.publishedAt
     ? new Date(instance.publishedAt).toLocaleString("zh-CN", {
@@ -79,10 +88,12 @@ export function OverviewTab({
                     {f.label}
                   </div>
                   <div className="mt-1 text-[26px] font-bold tabular-nums tracking-[-0.02em] text-ink md:text-[28px]">
-                    {f.value}
-                    <span className="ml-1 text-sm font-medium text-ink-5">
-                      /{stats.assigned || 0}
-                    </span>
+                    {f.value ?? "—"}
+                    {stats.assigned !== null && (
+                      <span className="ml-1 text-sm font-medium text-ink-5">
+                        /{stats.assigned}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-paper-alt">
                     <div
@@ -139,7 +150,16 @@ export function OverviewTab({
             打开页面先看这里
           </p>
 
-          {unsubmitted === 0 && awaitingGrading === 0 ? (
+          {loadError ? (
+            <div role="alert" className="flex items-center justify-between gap-2 py-2.5 text-xs text-danger">
+              <span>提交列表没加载出来，暂时算不出谁没交、哪些待批改。</span>
+              {onRetryLoad && (
+                <Button variant="outline" size="xs" onClick={onRetryLoad}>
+                  重试
+                </Button>
+              )}
+            </div>
+          ) : unsubmitted === 0 && awaitingGrading === 0 ? (
             <div className="py-4 text-center text-xs text-ink-5">
               暂无需要处理的事项
             </div>
@@ -181,7 +201,7 @@ export function OverviewTab({
                   </Button>
                 </li>
               )}
-              {stats.graded > 0 && (
+              {graded > 0 && (
                 <li className="flex items-center gap-2.5 py-2.5">
                   <span className="grid size-7 shrink-0 place-items-center rounded-md bg-sim-soft text-sim">
                     <Sparkles className="size-[13px]" />
@@ -191,7 +211,7 @@ export function OverviewTab({
                       AI 洞察已就绪
                     </div>
                     <div className="mt-0.5 text-[11px] text-ink-5">
-                      共 {stats.graded} 份已出分
+                      共 {graded} 份已出分
                     </div>
                   </div>
                 </li>

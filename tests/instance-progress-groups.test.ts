@@ -116,6 +116,8 @@ describe("summarizeProgress / describeOpenWork", () => {
     expect(s.open).toBe(6);
     expect(s.submittedStudents).toBe(8);
     expect(s.missing).toEqual([{ id: "u-none", name: "未交同学" }]);
+    const reviewRow = eight.find((r) => r.reviewReason && r.status === "graded")!;
+    expect(s.reviewStudents).toEqual([{ id: reviewRow.studentId, name: reviewRow.studentName }]);
   });
 
   it("does not list missing students when the roster is unknown", () => {

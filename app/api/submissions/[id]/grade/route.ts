@@ -69,6 +69,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       score: parsed.data.score,
       maxScore: parsed.data.maxScore,
       clearReview: true,
+      // AI 正在后台批改这份时不让人工分数插进去（只防在途重复处理，评分口径和权限不变）
+      rejectWhileGrading: true,
       ...(mergedEvaluation !== undefined && { evaluation: mergedEvaluation }),
     });
     await logAuditEvent({

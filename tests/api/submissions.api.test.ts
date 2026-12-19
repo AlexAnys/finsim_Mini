@@ -246,6 +246,19 @@ describe("POST /api/submissions/[id]/grade", () => {
     const res = await gradePOST(req, makeRouteContext({ id: SUB_ID }));
     expect(res.status).toBe(403);
   });
+
+  it("409: AI 正在后台批改这份时，手动评分不写入（保存前要求服务层核对处理状态）", async () => {
+    mk(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1));
+    mk(assertSubmissionReadable).mockResolvedValue(undefined);
+    mk(updateSubmissionGrade).mockRejectedValue(new Error("SUBMISSION_GRADING_IN_PROGRESS"));
+    const req = buildJsonRequest(`/api/submissions/${SUB_ID}/grade`, "POST", { score: 85, maxScore: 100 });
+    const res = await gradePOST(req, makeRouteContext({ id: SUB_ID }));
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.error.code).toBe("SUBMISSION_GRADING_IN_PROGRESS");
+    expect(json.error.message).toContain("AI 正在批改");
+    expect(mk(updateSubmissionGrade).mock.calls[0][1]).toMatchObject({ rejectWhileGrading: true });
+  });
 });
 
 describe("POST /api/submissions/[id]/release", () => {

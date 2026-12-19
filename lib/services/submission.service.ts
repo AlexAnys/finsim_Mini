@@ -355,6 +355,8 @@ export async function updateSubmissionGrade(
     clearReview?: boolean;
     /** AI 评分自己拿不准：标「需复核」、成绩先不出；null 清掉上次 AI 评分留下的标记；不传就不动 */
     reviewReason?: string | null;
+    /** 老师手动评分：后台 AI 正在批改这份时拒绝写入（锁行后核对），不和在途的批改抢着写 */
+    rejectWhileGrading?: boolean;
   }
 ) {
   let newlyReleased = false;
@@ -368,6 +370,7 @@ export async function updateSubmissionGrade(
     const current = await tx.submission.findUnique({ where: { id: submissionId } });
     if (!current || current.deletedAt) throw new Error("SUBMISSION_NOT_FOUND");
     if (lease && current.status === "graded") throw new Error("ASYNC_JOB_LEASE_LOST");
+    if (data.rejectWhileGrading && current.status === "grading") throw new Error("SUBMISSION_GRADING_IN_PROGRESS");
     const submission = await tx.submission.update({
       where: { id: submissionId },
       data: {

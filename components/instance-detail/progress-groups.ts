@@ -89,6 +89,8 @@ export interface ProgressSummary {
   unscored: { queued: number; grading: number; failed: number };
   /** 需复核的原因（去重，按出现次数从多到少） */
   reviewReasons: Array<{ reason: string; count: number }>;
+  /** 需复核的学生（去重，按姓名排序） */
+  reviewStudents: Array<{ id: string; name: string }>;
   /** 还没处理完的份数（未出分 + 需复核 + 可公布） */
   open: number;
   /** 交了的学生数（多次提交算一人） */
@@ -120,12 +122,16 @@ export function summarizeProgress(
     reasonCount.set(reason, (reasonCount.get(reason) ?? 0) + 1);
   }
   const reviewReasons = Array.from(reasonCount, ([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
+  const reviewMap = new Map<string, string>();
+  for (const r of groups.review) reviewMap.set(r.studentId, r.studentName);
+  const reviewStudents = Array.from(reviewMap, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   const submitters = new Set(rows.map((r) => r.studentId));
   const missing = members ? members.filter((m) => !submitters.has(m.id)) : null;
   return {
     counts,
     unscored,
     reviewReasons,
+    reviewStudents,
     open: counts.unscored + counts.review + counts.releasable,
     submittedStudents: submitters.size,
     missing,

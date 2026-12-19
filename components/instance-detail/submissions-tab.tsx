@@ -17,7 +17,8 @@ import {
   type SubmissionSortKey,
 } from "./submissions-utils";
 import { ProgressBoard } from "./progress-board";
-import type { ProgressGroupKey } from "./progress-groups";
+import { buildReleasePlan, type ProgressGroupKey, type ReleasePlan } from "./progress-groups";
+import { ReleaseConfirmDialog } from "./release-confirm-dialog";
 
 /** 提交列表的两种看法：按处理进度分组（默认）/ 原来的全部列表 */
 export type SubmissionsView = "groups" | "list";
@@ -270,6 +271,9 @@ export interface SubmissionsTabProps {
   onViewChange?: (view: SubmissionsView) => void;
   activeGroup?: ProgressGroupKey | null;
   onActiveGroupChange?: (key: ProgressGroupKey) => void;
+  /** 提交列表没加载出来：不显示分组和份数，给重试 */
+  loadError?: boolean;
+  onRetryLoad?: () => void;
 }
 
 export function SubmissionsTab({
@@ -288,6 +292,8 @@ export function SubmissionsTab({
   onViewChange,
   activeGroup: activeGroupProp,
   onActiveGroupChange,
+  loadError = false,
+  onRetryLoad,
 }: SubmissionsTabProps) {
   const [ownView, setOwnView] = useState<SubmissionsView>("groups");
   const view = viewProp ?? ownView;
@@ -364,21 +370,16 @@ export function SubmissionsTab({
     onBulkGrade(bulkGradeIds);
   };
 
-  // PR-SIM-1b · D1 选中行中"已分析未公布"的子集才能公布（service 也会再 filter，UI 提前算节省 round-trip）
-  const releasableSelectedIds = useMemo(() => {
-    if (selected.size === 0) return [] as string[];
-    const ids: string[] = [];
-    for (const r of visibleRows) {
-      if (selected.has(r.id) && r.analysisStatus === "analyzed_unreleased" && !r.reviewReason) {
-        ids.push(r.id);
-      }
-    }
-    return ids;
-  }, [selected, visibleRows]);
+  // 批量公布和「公布本组」同一套规则和确认：只取勾选里现在能公布、没被撤回过的，先确认人数和名单再发
+  const selectionPlan = useMemo(
+    () => buildReleasePlan(selected.size === 0 ? [] : visibleRows.filter((r) => selected.has(r.id))),
+    [selected, visibleRows],
+  );
+  const [listConfirmPlan, setListConfirmPlan] = useState<ReleasePlan | null>(null);
 
   const handleBatchReleaseClick = () => {
-    if (!onBatchRelease || releasableSelectedIds.length === 0) return;
-    onBatchRelease(releasableSelectedIds);
+    if (!onBatchRelease || selectionPlan.ids.length === 0) return;
+    setListConfirmPlan(selectionPlan);
   };
 
   const handleRowRelease = useCallback(
@@ -497,19 +498,43 @@ export function SubmissionsTab({
           <Button
             size="sm"
             variant="outline"
-            disabled={releasableSelectedIds.length === 0 || bulkReleasing}
+            disabled={selectionPlan.ids.length === 0 || bulkReleasing}
             onClick={handleBatchReleaseClick}
           >
             <Send className="size-3" />
             批量公布{" "}
-            {releasableSelectedIds.length > 0
-              ? `(${releasableSelectedIds.length})`
+            {selectionPlan.ids.length > 0
+              ? `(${selectionPlan.ids.length})`
               : ""}
           </Button>
         )}
       </div>
 
-      {view === "groups" ? (
+      <ReleaseConfirmDialog
+        open={listConfirmPlan !== null}
+        onOpenChange={(open) => !open && setListConfirmPlan(null)}
+        plan={listConfirmPlan ?? selectionPlan}
+        title={`公布选中的 ${(listConfirmPlan ?? selectionPlan).ids.length} 份成绩？`}
+        scope="你勾选的提交里能公布的"
+        onConfirm={(ids) => {
+          setListConfirmPlan(null);
+          if (onBatchRelease) void onBatchRelease(ids);
+        }}
+      />
+
+      {loadError ? (
+        <div role="alert" className="flex flex-col items-center gap-2 rounded-xl border border-danger/30 bg-danger-soft px-4 py-8 text-center" data-testid="submissions-load-error">
+          <AlertCircle className="size-5 text-danger" aria-hidden="true" />
+          <p className="text-[13px] font-semibold text-danger">提交列表没加载出来</p>
+          <p className="text-[12px] text-ink-3">现在看不到各组份数和谁没交，重试后再处理。</p>
+          {onRetryLoad && (
+            <Button size="sm" variant="outline" className="bg-surface" onClick={onRetryLoad}>
+              <RotateCcw className="size-3" />
+              重试
+            </Button>
+          )}
+        </div>
+      ) : view === "groups" ? (
         <ProgressBoard
           rows={boardRows}
           filtered={query.trim().length > 0}

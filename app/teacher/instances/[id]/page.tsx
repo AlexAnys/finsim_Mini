@@ -1,7 +1,7 @@
 "use client";
 import { DeletedSubmissions } from "@/components/instance-detail/deleted-submissions";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   Loader2,
@@ -182,6 +182,8 @@ export default function InstanceDetailPage() {
 
   const [instance, setInstance] = useState<InstanceDetail | null>(null);
   const [submissions, setSubmissions] = useState<SubmissionsResponse | null>(null);
+  // 提交列表没加载出来：不显示份数、不推算谁没交，给重试
+  const [submissionsError, setSubmissionsError] = useState(false);
   const [classMembers, setClassMembers] = useState<ClassMember[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +239,9 @@ export default function InstanceDetailPage() {
 
       if (subData) {
         setSubmissions(subData);
+        setSubmissionsError(false);
+      } else {
+        setSubmissionsError(true);
       }
 
       const classId = instJson.data?.class?.id;
@@ -255,11 +260,18 @@ export default function InstanceDetailPage() {
     }
   }, [instanceId]);
 
-  const refreshSubmissions = useCallback(async () => {
+  const hasSubmissionsRef = useRef(false);
+  useEffect(() => {
+    hasSubmissionsRef.current = submissions !== null;
+  }, [submissions]);
+  const refreshSubmissions = useCallback(async (opts?: { quiet?: boolean }) => {
     try {
       setSubmissions(await loadAllSubmissions(instanceId));
+      setSubmissionsError(false);
     } catch {
-      // silent
+      // 还没有数据：按加载失败显示、给重试；已有数据时保留原数据，手动操作后的刷新失败才提示（后台轮询不打扰）
+      if (!hasSubmissionsRef.current) setSubmissionsError(true);
+      else if (!opts?.quiet) toast.error("提交列表刷新失败，显示的可能不是最新状态");
     }
   }, [instanceId]);
 
@@ -361,10 +373,9 @@ export default function InstanceDetailPage() {
     async (submissionIds: string[]) => {
       if (submissionIds.length === 0) return;
       setBulkReleasing(true);
-      let releasedCount = 0;
-      let skippedCount = 0;
+      const releasedIds: string[] = [];
       try {
-        // 接口一次最多 500 份，超过就分批发；中途失败时报已公布的份数
+        // 接口一次最多 500 份，超过就分批发；服务端写库时再核对资格，份数和名单按实际公布的算
         for (let i = 0; i < submissionIds.length; i += RELEASE_BATCH_LIMIT) {
           const res = await fetch("/api/submissions/batch-release", {
             method: "POST",
@@ -374,29 +385,32 @@ export default function InstanceDetailPage() {
           const json = await res.json();
           if (!json.success) {
             toast.error(json.error?.message || "批量公布失败", {
-              description: releasedCount > 0 ? `前面已公布 ${releasedCount} 份，其余没有公布。` : undefined,
+              description: releasedIds.length > 0 ? `前面已公布 ${releasedIds.length} 份，其余没有公布。` : undefined,
             });
             return;
           }
-          releasedCount += json.data?.released ?? 0;
-          skippedCount += json.data?.skipped ?? 0;
+          const ids: unknown = json.data?.releasedIds;
+          if (Array.isArray(ids)) releasedIds.push(...ids.filter((id): id is string => typeof id === "string"));
         }
-        if (skippedCount > 0) {
-          toast.success(
-            `已公布 ${releasedCount} 份 / 跳过 ${skippedCount} 份`,
-            { description: "跳过的提交未达「已分析」状态" }
-          );
-        } else {
-          toast.success(`已公布 ${releasedCount} 份`);
-        }
+        const nameOf = new Map((submissions?.items ?? []).map((it) => [it.id, it.student?.name ?? "学生"]));
+        const names = Array.from(new Set(releasedIds.map((id) => nameOf.get(id) ?? "学生")));
+        const notReleased = submissionIds.length - releasedIds.length;
+        const description = [
+          names.length > 0 ? `公布给：${names.slice(0, 8).join("、")}${names.length > 8 ? ` 等 ${names.length} 人` : ""}` : "",
+          notReleased > 0 ? `${notReleased} 份在你确认前状态变了（被撤回、已公布或重新批改），没有公布` : "",
+        ].filter(Boolean).join("；");
+        if (releasedIds.length === 0) toast.warning("没有公布任何一份", { description });
+        else toast.success(`已公布 ${releasedIds.length} 份`, description ? { description } : undefined);
       } catch {
-        toast.error("网络错误，请稍后重试");
+        toast.error("网络错误，请稍后重试", {
+          description: releasedIds.length > 0 ? `前面已公布 ${releasedIds.length} 份。` : undefined,
+        });
       } finally {
         setBulkReleasing(false);
         await refreshSubmissions();
       }
     },
-    [refreshSubmissions]
+    [refreshSubmissions, submissions]
   );
 
   const fetchPosts = useCallback(async () => {
@@ -428,7 +442,7 @@ export default function InstanceDetailPage() {
     );
     if (!hasInProgress) return;
     const timer = window.setInterval(() => {
-      void refreshSubmissions();
+      void refreshSubmissions({ quiet: true });
     }, 2500);
     return () => window.clearInterval(timer);
   }, [submissions?.items, refreshSubmissions]);
@@ -640,9 +654,11 @@ export default function InstanceDetailPage() {
     (currentId: string) => {
       // PR-FIX-3 UX2: 优先按 bulkQueue 走（教师选定的 selected ids 队列）；
       // 队列耗尽（或非批量场景）才回退到全列表的 next ungraded。
+      // AI 正在后台批改的跳过去，不进入在途的那份（抽屉保存前还会再核对一次）
+      const inFlight = new Set(normalizedRows.filter((r) => r.status === "grading").map((r) => r.id));
       if (bulkQueue.length > 0) {
         const idx = bulkQueue.indexOf(currentId);
-        const nextId = idx >= 0 ? bulkQueue[idx + 1] : bulkQueue[0];
+        const nextId = bulkQueue.slice(idx >= 0 ? idx + 1 : 0).find((id) => !inFlight.has(id));
         if (nextId) {
           setActiveSubmissionId(nextId);
           return;
@@ -657,7 +673,7 @@ export default function InstanceDetailPage() {
       const idx = normalizedRows.findIndex((r) => r.id === currentId);
       const nextRow = normalizedRows
         .slice(idx + 1)
-        .find((r) => r.status !== "graded");
+        .find((r) => r.status !== "graded" && !inFlight.has(r.id));
       if (nextRow) {
         setActiveSubmissionId(nextRow.id);
       } else {
@@ -669,8 +685,14 @@ export default function InstanceDetailPage() {
   );
 
   const handleBulkGrade = useCallback(
-    (ids: string[]) => {
-      if (ids.length === 0) return;
+    (picked: string[]) => {
+      // AI 正在批改的不排进队列（不重复处理在途的那份）
+      const inFlight = new Set(normalizedRows.filter((r) => r.status === "grading").map((r) => r.id));
+      const ids = picked.filter((id) => !inFlight.has(id));
+      if (ids.length === 0) {
+        if (picked.length > 0) toast.message("选中的都在 AI 批改中，批完会自动出分");
+        return;
+      }
       // PR-FIX-3 UX2: 用教师选定的 ids 顺序作为 queue（保留点选顺序）
       setBulkQueue(ids);
       const first = ids[0];
@@ -679,7 +701,7 @@ export default function InstanceDetailPage() {
         description: "保存后会跳到队列中的下一份",
       });
     },
-    [handleOpenGrading]
+    [handleOpenGrading, normalizedRows]
   );
 
   async function handleCreatePost() {
@@ -744,14 +766,16 @@ export default function InstanceDetailPage() {
     const grading = normalizedRows.filter(
       (s) => s.status === "grading" || s.status === "submitted"
     ).length;
-    const assigned = classMembers?.length ?? Math.max(total, 0);
+    // 指派人数：按分组布置时本页拿不到，名单没取全也不知道；不拿全班人数或提交份数顶替
+    const groupScoped = (instance?.groupIds?.length ?? 0) > 0;
+    const assigned = groupScoped ? null : (classMembers?.length ?? null);
     return {
       assigned,
-      submitted: total,
-      grading,
-      graded,
+      submitted: submissionsError ? null : total,
+      grading: submissionsError ? null : grading,
+      graded: submissionsError ? null : graded,
     };
-  }, [normalizedRows, classMembers]);
+  }, [normalizedRows, classMembers, instance?.groupIds, submissionsError]);
 
   // TEACH-B 顶部处理进度：按分组布置时本页拿不到准确名单，不列未交的人
   const groupAssigned = (instance?.groupIds?.length ?? 0) > 0;
@@ -839,6 +863,9 @@ export default function InstanceDetailPage() {
       <div className="bg-surface px-6 pt-4 pb-3 md:px-10">
         <ProgressSummaryPanel
           summary={progressSummary}
+          loadError={submissionsError}
+          onRetryLoad={() => void refreshSubmissions()}
+          dueAt={instance.dueAt}
           groupAssigned={groupAssigned}
           canRemind={instance.status === "published"}
           releaseMode={(instance.releaseMode ?? "manual") as ReleaseMode}
@@ -887,6 +914,9 @@ export default function InstanceDetailPage() {
                 createdAt: instance.createdAt,
               }}
               stats={stats}
+              missingCount={submissionsError ? null : (progressSummary.missing?.length ?? null)}
+              loadError={submissionsError}
+              onRetryLoad={() => void refreshSubmissions()}
               onRemind={handleRemind}
               onStartGrading={handleStartGrading}
               onPreviewStudent={handlePreviewStudent}
@@ -920,6 +950,8 @@ export default function InstanceDetailPage() {
               onViewChange={setSubmissionsView}
               activeGroup={boardGroup}
               onActiveGroupChange={setBoardGroup}
+              loadError={submissionsError}
+              onRetryLoad={() => void refreshSubmissions()}
             />
 
             <DeletedSubmissions instanceId={instanceId} onRestore={() => void fetchData()} />
@@ -1205,7 +1237,7 @@ export default function InstanceDetailPage() {
             | "subjective") ?? "simulation"
         }
         snapshot={instance.taskSnapshot ?? null}
-        gradedCount={stats.graded}
+        gradedCount={stats.graded ?? 0}
         onSaved={() => {
           void handleSnapshotSaved();
         }}

@@ -1,22 +1,13 @@
 "use client";
 
-// 教师任务页提交列表「按处理进度分组」（TEACH-B）：未出分 / 需复核 / 可公布 / 已公布 四列。
-// 桌面四列并排；窄屏用顶部分段切换一次看一列。只有「可公布」列有「公布本组 N 份」，
-// 公布前列出人数和名单，只发当前看得到的可公布提交（服务端仍按原条件再过滤）。
+// 教师任务页提交列表「按处理进度分组」（TEACH-B 方案 B）：① 未出分 ② 需复核 ③ 可公布 ④ 已公布 四列。
+// 桌面四列并排；窄屏用顶部分段切换一次看一列。每列底部是这一组能做的事：
+// 未出分「开始批改」、需复核说明评分前不会进入可公布、可公布列出「只发给本组：名单」和「公布本组 N 份」。
+// 公布前再确认人数和名单，只发当前看得到的可公布提交（服务端写库时还会再核对一次资格）。
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Loader2, RotateCcw, Send, Sparkles } from "lucide-react";
+import { AlertTriangle, Loader2, Lock, RotateCcw, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { scoreDiff, type NormalizedSubmission } from "./submissions-utils";
 import {
   PROGRESS_GROUPS,
@@ -24,18 +15,15 @@ import {
   groupSubmissions,
   isGradableNow,
   type ProgressGroupKey,
+  type ReleasePlan,
 } from "./progress-groups";
+import { ReleaseConfirmDialog } from "./release-confirm-dialog";
 
-const GROUP_TONE: Record<ProgressGroupKey, { bar: string; badge: string }> = {
-  unscored: { bar: "border-t-ink-5", badge: "bg-paper-alt text-ink-3" },
-  review: { bar: "border-t-warn", badge: "bg-warn-soft text-warn" },
-  releasable: { bar: "border-t-brand", badge: "bg-brand-soft text-brand" },
-  released: { bar: "border-t-success", badge: "bg-success-soft text-success-deep" },
-};
+const MAX_ROSTER_NAMES = 6;
 
 const UNSCORED_STATUS: Record<string, { label: string; cls: string }> = {
   submitted: { label: "待批改", cls: "bg-paper-alt text-ink-3" },
-  grading: { label: "AI 批改中", cls: "bg-warn-soft text-warn" },
+  grading: { label: "批改中", cls: "bg-info-soft text-info" },
   failed: { label: "批改失败", cls: "bg-danger-soft text-danger" },
 };
 
@@ -76,10 +64,12 @@ export function ProgressBoard({
 }: ProgressBoardProps) {
   const groups = useMemo(() => groupSubmissions(rows), [rows]);
   const plan = useMemo(() => buildReleasePlan(groups.releasable), [groups.releasable]);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  // 打开确认框时定下名单：确认框开着时列表刷新，也只发确认框里列出的这些
+  const [confirmPlan, setConfirmPlan] = useState<ReleasePlan | null>(null);
   // 窄屏一次看一列：默认第一列有内容的
   const fallback = PROGRESS_GROUPS.find((g) => groups[g.key].length > 0)?.key ?? "unscored";
   const active = activeGroup ?? fallback;
+  const rosterNames = plan.students.map((s) => s.name);
 
   return (
     <div className="space-y-3" data-testid="progress-board">
@@ -107,44 +97,37 @@ export function ProgressBoard({
       </div>
 
       <div className="grid gap-3 lg:grid-cols-4">
-        {PROGRESS_GROUPS.map((g) => {
+        {PROGRESS_GROUPS.map((g, index) => {
           const list = groups[g.key];
-          const tone = GROUP_TONE[g.key];
-          const gradable = g.key === "unscored" ? list.filter(isGradableNow) : g.key === "review" ? list : [];
+          const gradable = g.key === "unscored" ? list.filter(isGradableNow) : [];
+          const highlight = g.key === "releasable" && plan.ids.length > 0;
           return (
             <section
               key={g.key}
               id={`progress-group-${g.key}`}
               aria-labelledby={`progress-group-${g.key}-title`}
               data-testid={`progress-group-${g.key}`}
-              className={`${active === g.key ? "flex" : "hidden"} min-w-0 flex-col overflow-hidden rounded-xl border border-t-[3px] border-line bg-surface lg:flex ${tone.bar}`}
+              className={`${active === g.key ? "flex" : "hidden"} min-w-0 flex-col overflow-hidden rounded-xl bg-surface lg:flex ${
+                highlight ? "border-2 border-brand shadow-fs" : "border border-line"
+              }`}
             >
-              <header className="border-b border-line-2 px-3.5 pb-2.5 pt-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 id={`progress-group-${g.key}-title`} className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink">
-                    {g.label}
-                    <span className={`rounded px-1.5 font-mono text-[11px] tabular-nums ${tone.badge}`}>{list.length}</span>
-                  </h3>
-                  {g.key === "releasable" && onReleaseGroup && plan.ids.length > 0 && (
-                    <Button size="xs" onClick={() => setConfirmOpen(true)} disabled={bulkReleasing}>
-                      {bulkReleasing ? <Loader2 className="size-3 animate-spin" /> : <Send className="size-3" />}
-                      公布本组 {plan.ids.length} 份
-                    </Button>
-                  )}
-                  {(g.key === "unscored" || g.key === "review") && onGradeQueue && gradable.length > 0 && (
-                    <Button size="xs" variant="outline" onClick={() => onGradeQueue(gradable.map((r) => r.id))}>
-                      <Sparkles className="size-3" />
-                      {g.key === "review" ? "逐份复核" : "逐份批改"} {gradable.length}
-                    </Button>
-                  )}
-                </div>
-                <p className="mt-1 text-[11.5px] leading-snug text-ink-5">{g.hint}</p>
+              <header className="flex items-center gap-2 border-b border-line-2 px-3.5 py-2.5" title={g.hint}>
+                <span
+                  className="grid size-5 shrink-0 place-items-center rounded-full border border-line font-mono text-[11px] font-semibold text-ink-3"
+                  aria-hidden="true"
+                >
+                  {index + 1}
+                </span>
+                <h3 id={`progress-group-${g.key}-title`} className="text-[13.5px] font-semibold text-ink">
+                  {g.label}
+                </h3>
+                <span className="text-[12px] tabular-nums text-ink-5">{list.length} 份</span>
               </header>
 
               {list.length === 0 ? (
-                <p className="px-3.5 py-6 text-center text-[12px] text-ink-5">{filtered ? "没有符合搜索的提交" : "暂无"}</p>
+                <p className="flex-1 px-3.5 py-6 text-center text-[12px] text-ink-5">{filtered ? "没有符合搜索的提交" : "暂无"}</p>
               ) : (
-                <ul className="max-h-[560px] divide-y divide-line-2 overflow-y-auto">
+                <ul className="max-h-[520px] flex-1 divide-y divide-line-2 overflow-y-auto">
                   {list.map((row) => (
                     <ProgressCard
                       key={row.id}
@@ -159,37 +142,61 @@ export function ProgressBoard({
                   ))}
                 </ul>
               )}
+
+              {/* 列底：这一组能做的事 */}
+              <footer className="border-t border-line-2 bg-paper-alt px-3.5 py-2.5" data-testid={`progress-group-${g.key}-footer`}>
+                {g.key === "unscored" &&
+                  (onGradeQueue && gradable.length > 0 ? (
+                    <Button size="sm" variant="outline" className="w-full bg-surface" onClick={() => onGradeQueue(gradable.map((r) => r.id))}>
+                      <Sparkles className="size-3" />
+                      开始批改（{gradable.length} 份）
+                    </Button>
+                  ) : (
+                    <p className="text-[11.5px] text-ink-5">{list.length > 0 ? "AI 正在批改的会自动出分，不用重复批改" : "没有待出分的提交"}</p>
+                  ))}
+                {g.key === "review" && (
+                  <p className="flex items-center gap-1.5 text-[11.5px] text-ink-4">
+                    <Lock className="size-3 shrink-0" aria-hidden="true" />
+                    评分前不会进入可公布
+                  </p>
+                )}
+                {g.key === "releasable" &&
+                  (onReleaseGroup && plan.ids.length > 0 ? (
+                    <>
+                      <p className="mb-2 text-[11.5px] leading-snug text-ink-3" data-testid="release-scope">
+                        只发给本组：
+                        {rosterNames.slice(0, MAX_ROSTER_NAMES).join("、")}
+                        {rosterNames.length > MAX_ROSTER_NAMES ? ` 等 ${rosterNames.length} 人` : ""}
+                        {plan.heldBack > 0 ? `（撤回过的 ${plan.heldBack} 份不在其中）` : ""}
+                      </p>
+                      <Button size="sm" className="w-full" onClick={() => setConfirmPlan(plan)} disabled={bulkReleasing}>
+                        {bulkReleasing ? <Loader2 className="size-3 animate-spin" /> : <Send className="size-3" />}
+                        公布本组 {plan.ids.length} 份
+                      </Button>
+                    </>
+                  ) : (
+                    <p className="text-[11.5px] text-ink-5">
+                      {plan.heldBack > 0 ? `撤回过的 ${plan.heldBack} 份要单独公布` : "没有可以公布的提交"}
+                    </p>
+                  ))}
+                {g.key === "released" && <p className="text-[11.5px] text-ink-4">学生已能看到分数与 AI 评语</p>}
+              </footer>
             </section>
           );
         })}
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>公布本组 {plan.ids.length} 份成绩？</AlertDialogTitle>
-            <AlertDialogDescription>
-              只公布「可公布」这一组{filtered ? "里搜索筛选出的" : "的"} {plan.ids.length} 份，共 {plan.students.length} 名学生。
-              未出分、需复核和已公布的提交不会发出{plan.heldBack > 0 ? `；你撤回过的 ${plan.heldBack} 份也不在其中，需要的话单独公布` : ""}。公布后学生能看到分数和评语，并收到站内通知。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <ul className="max-h-48 space-y-1 overflow-y-auto rounded-md border border-line bg-paper-alt px-3 py-2 text-[13px] text-ink-2" aria-label="公布名单" data-testid="release-roster">
-            {plan.students.map((s) => (
-              <li key={s.id}>{s.name}</li>
-            ))}
-          </ul>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (onReleaseGroup && plan.ids.length > 0) void onReleaseGroup(plan.ids);
-              }}
-            >
-              确认公布 {plan.ids.length} 份
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ReleaseConfirmDialog
+        open={confirmPlan !== null}
+        onOpenChange={(open) => !open && setConfirmPlan(null)}
+        plan={confirmPlan ?? plan}
+        title={`公布本组 ${(confirmPlan ?? plan).ids.length} 份成绩？`}
+        scope={filtered ? "「可公布」这一组里搜索筛选出的" : "「可公布」这一组的"}
+        onConfirm={(ids) => {
+          setConfirmPlan(null);
+          if (onReleaseGroup) void onReleaseGroup(ids);
+        }}
+      />
     </div>
   );
 }
@@ -220,7 +227,7 @@ function ProgressCard({
           <div className="truncate text-[13px] font-semibold text-ink">{row.studentName}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-5">
             <span className="tabular-nums">{formatTime(row.submittedAt)}</span>
-            {group === "unscored" && status && <span className={`rounded px-1.5 py-px font-medium ${status.cls}`}>{status.label}</span>}
+            {group === "review" && row.aiScore != null && <span>· AI 初判 {row.aiScore}</span>}
             {group === "releasable" && row.releaseSuppressed && (
               <span className="rounded bg-paper-alt px-1.5 py-px font-medium text-ink-4" title="你撤回过公布，不会随本组一起公布">
                 撤回过
@@ -228,86 +235,96 @@ function ProgressCard({
             )}
           </div>
         </div>
-        <div className="shrink-0 text-right tabular-nums">
-          {row.score == null ? (
-            <span className="text-[12px] text-ink-5">{group === "review" && row.aiScore != null ? `AI ${row.aiScore}` : "—"}</span>
-          ) : (
-            <span className="text-[15px] font-bold text-ink">
-              {row.score}
-              <span className="ml-0.5 text-[11px] font-medium text-ink-5">/{row.maxScore ?? 100}</span>
-            </span>
-          )}
-          {diff != null && diff !== 0 && (
-            <div className={`text-[10.5px] ${Math.abs(diff) > 5 ? "text-warn" : "text-ink-5"}`}>
-              比 AI {diff > 0 ? "+" : ""}
-              {diff}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {group === "review" && row.reviewReason && (
-        <p className="mt-1.5 flex items-start gap-1 text-[11.5px] leading-snug text-warn" title={row.reviewReason}>
-          <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
-          <span className="line-clamp-2">{row.reviewReason}</span>
-        </p>
-      )}
-
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {group === "unscored" && row.status === "grading" && <span className="text-[11.5px] text-ink-5">AI 正在批改，完成后自动出分</span>}
-        {group === "unscored" && row.status === "submitted" && (
-          <Button size="xs" onClick={() => onOpenGrading(row.id)}>
-            批改
-          </Button>
-        )}
-        {group === "unscored" && row.status === "failed" && (
-          <>
-            {onRetryGrade && (
+        {group === "unscored" ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {row.status === "submitted" && (
+              <Button size="xs" variant="outline" onClick={() => onOpenGrading(row.id)}>
+                批改
+              </Button>
+            )}
+            {row.status === "grading" && status && (
+              <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${status.cls}`}>
+                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                {status.label}
+              </span>
+            )}
+            {row.status === "failed" && onRetryGrade && (
               <Button size="xs" variant="outline" onClick={() => onRetryGrade(row.id)} disabled={retrying}>
                 {retrying ? <Loader2 className="size-3 animate-spin" /> : <RotateCcw className="size-3" />}
                 重试
               </Button>
             )}
-            <Button size="xs" variant="ghost" onClick={() => onOpenGrading(row.id)}>
-              手动批改
-            </Button>
-          </>
-        )}
-        {group === "review" && (
-          <Button size="xs" variant="outline" onClick={() => onOpenGrading(row.id)} className="border-warn/40 text-warn">
-            复核
-          </Button>
-        )}
-        {group === "releasable" && (
-          <>
-            {onRelease && (
-              <Button size="xs" variant="outline" onClick={() => onRelease(row.id, true)} disabled={releasing}>
-                公布
-              </Button>
+          </div>
+        ) : group === "review" ? null : (
+          <div className="shrink-0 text-right tabular-nums">
+            {row.score == null ? (
+              <span className="text-[12px] text-ink-5">—</span>
+            ) : (
+              <span className="text-[15px] font-bold text-ink">
+                {row.score}
+                <span className="ml-0.5 text-[11px] font-medium text-ink-5">/{row.maxScore ?? 100}</span>
+              </span>
             )}
-            <Button size="xs" variant="ghost" onClick={() => onOpenGrading(row.id)}>
-              复评
-            </Button>
-          </>
-        )}
-        {group === "released" && (
-          <>
-            {onRelease && (
-              <button
-                type="button"
-                onClick={() => onRelease(row.id, false)}
-                disabled={releasing}
-                className="text-[11.5px] text-ink-4 hover:text-danger disabled:opacity-50"
-              >
-                撤回公布
-              </button>
+            {row.aiScore != null && (
+              <div className={`text-[10.5px] ${diff != null && Math.abs(diff) > 5 ? "text-warn" : "text-ink-5"}`}>
+                AI {row.aiScore} · 分差 {diff == null ? 0 : `${diff > 0 ? "+" : ""}${diff}`}
+              </div>
             )}
-            <Button size="xs" variant="ghost" onClick={() => onOpenGrading(row.id)}>
-              复评
-            </Button>
-          </>
+          </div>
         )}
       </div>
+
+      {group === "unscored" && row.status === "failed" && (
+        <div className="mt-1.5 flex items-center gap-2 text-[11.5px]">
+          <span className={`rounded px-1.5 py-px font-medium ${UNSCORED_STATUS.failed.cls}`}>批改失败</span>
+          <button type="button" onClick={() => onOpenGrading(row.id)} className="text-ink-3 underline-offset-2 hover:text-brand hover:underline">
+            手动批改
+          </button>
+        </div>
+      )}
+      {group === "unscored" && row.status === "grading" && (
+        <p className="mt-1 text-[11px] text-ink-5">AI 正在批改，完成后自动出分</p>
+      )}
+
+      {group === "review" && (
+        <>
+          {row.reviewReason && (
+            <p
+              className="mt-1.5 flex items-start gap-1 rounded-md bg-warn-soft px-2 py-1.5 text-[11.5px] leading-snug text-warn"
+              title={row.reviewReason}
+            >
+              <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+              <span className="line-clamp-3">{row.reviewReason}</span>
+            </p>
+          )}
+          <Button size="xs" variant="outline" onClick={() => onOpenGrading(row.id)} className="mt-1.5 w-full border-warn/40 text-warn">
+            核对对话并评分
+          </Button>
+        </>
+      )}
+
+      {(group === "releasable" || group === "released") && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {group === "releasable" && onRelease && (
+            <Button size="xs" variant="outline" onClick={() => onRelease(row.id, true)} disabled={releasing}>
+              公布
+            </Button>
+          )}
+          {group === "released" && onRelease && (
+            <button
+              type="button"
+              onClick={() => onRelease(row.id, false)}
+              disabled={releasing}
+              className="text-[11.5px] text-ink-4 hover:text-danger disabled:opacity-50"
+            >
+              撤回公布
+            </button>
+          )}
+          <Button size="xs" variant="ghost" onClick={() => onOpenGrading(row.id)}>
+            复评
+          </Button>
+        </div>
+      )}
     </li>
   );
 }
