@@ -2,7 +2,7 @@
 // 只读已经下发给学生的数据；没公布的成绩只返回状态，不带分数、评语和证据。
 
 import { evidenceSource } from "@/lib/learning/evidence-label";
-import { computePercent, type GradeRow } from "@/lib/utils/grades-transforms";
+import { computePercent, joinSubmissions, type GradeRow, type RawSubmissionLite } from "@/lib/utils/grades-transforms";
 
 export interface FeedbackEvidence {
   /** 来源前缀（新教学模式带对话编号），可能为空 */
@@ -153,5 +153,38 @@ export function buildGradeFeedback(row: GradeRow): GradeFeedback {
     weakestTopic,
     hasTranscript: row.taskType === "simulation" && (row.transcript?.length ?? 0) > 0,
     messageCount: row.taskType === "simulation" ? row.transcript?.length ?? 0 : 0,
+  };
+}
+
+/**
+ * 「较上次同类」标记：列表和抽屉同一口径——已公布、有分数、有评价才显示，否则不显示。
+ * trendMap 是 buildTrendMap 算出的每份提交的得分率变化。
+ */
+export function gradeTrendDelta(
+  row: Pick<GradeRow, "id" | "analysisStatus" | "score" | "evaluation">,
+  trendMap: Record<string, number | null>,
+): number | null {
+  if (row.analysisStatus !== "released" || row.score === null || !row.evaluation) return null;
+  return trendMap[row.id] ?? null;
+}
+
+/**
+ * 打开抽屉时核对到的这一份最新状态（学生端读单份提交的接口返回）：只换成绩相关的字段
+ * （状态、分数、评价、批改和公布时间），课程、任务名、评分维度名仍用列表里那份，列表摘要随之刷新。
+ * 老师撤回后接口不再下发分数和评价，这里也就跟着清掉。
+ */
+export function refreshGradeRow(row: GradeRow, fresh: RawSubmissionLite): GradeRow {
+  const [next] = joinSubmissions([fresh], []);
+  if (!next || next.id !== row.id) return row;
+  return {
+    ...row,
+    status: next.status,
+    score: next.score,
+    maxScore: next.maxScore,
+    evaluation: next.evaluation,
+    gradedAt: next.gradedAt,
+    releasedAt: next.releasedAt,
+    analysisStatus: next.analysisStatus,
+    transcript: next.transcript ?? row.transcript,
   };
 }

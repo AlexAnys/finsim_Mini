@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildGradeFeedback, isGradeReleased, locateEvidence } from "@/lib/utils/grade-feedback";
+import { buildGradeFeedback, gradeTrendDelta, isGradeReleased, locateEvidence, refreshGradeRow } from "@/lib/utils/grade-feedback";
 import type { GradeRow } from "@/lib/utils/grades-transforms";
 
 // GRADE-A 手机成绩抽屉首屏的数据：只用已下发的真实批改结果；没公布的不带分数、评语、证据；没核对过的原话不显示、不猜出处。
@@ -124,5 +124,49 @@ describe("buildGradeFeedback", () => {
     if (!view.released) throw new Error("expected released");
     expect(view.messageCount).toBe(0);
     expect(view.hasTranscript).toBe(false);
+  });
+});
+
+describe("gradeTrendDelta（列表和抽屉同一口径）", () => {
+  const trendMap = { s1: 6, s2: -4 };
+  it("shows the change only for a released grade with a score and an evaluation", () => {
+    expect(gradeTrendDelta(row(), trendMap)).toBe(6);
+    expect(gradeTrendDelta(row({ evaluation: null }), trendMap)).toBeNull();
+    expect(gradeTrendDelta(row({ score: null }), trendMap)).toBeNull();
+    expect(gradeTrendDelta(row({ analysisStatus: "analyzed_unreleased" }), trendMap)).toBeNull();
+    expect(gradeTrendDelta(row({ id: "s3" }), trendMap)).toBeNull();
+  });
+});
+
+describe("refreshGradeRow（打开抽屉时核对到的最新状态）", () => {
+  const base = row({ courseName: "个人理财规划", courseId: "c-1", instanceTitle: "第三周作业", taskName: "应急资金" });
+  it("clears the score and evaluation once the teacher has withdrawn the grade, keeping the course and title", () => {
+    const fresh = {
+      id: "s1", taskId: "t1", taskInstanceId: "ti1", taskType: "simulation", status: "graded",
+      score: null, maxScore: null, submittedAt: base.submittedAt, gradedAt: base.gradedAt, releasedAt: null,
+      analysisStatus: "analyzed_unreleased" as const,
+      simulationSubmission: { evaluation: null },
+      task: { taskName: "快照里的旧名字" },
+    };
+    const next = refreshGradeRow(base, fresh);
+    expect(next).toMatchObject({ score: null, maxScore: null, evaluation: null, releasedAt: null, analysisStatus: "analyzed_unreleased" });
+    expect(next).toMatchObject({ courseName: "个人理财规划", courseId: "c-1", instanceTitle: "第三周作业", taskName: "应急资金" });
+    expect(isGradeReleased(next)).toBe(false);
+    expect(buildGradeFeedback(next)).toEqual({ released: false, state: "waiting_release" });
+  });
+
+  it("takes a re-graded score and evaluation from the latest state", () => {
+    const fresh = {
+      id: "s1", taskId: "t1", taskInstanceId: "ti1", taskType: "simulation", status: "graded",
+      score: "64", maxScore: "100", submittedAt: base.submittedAt, gradedAt: "2026-12-19T08:00:00.000Z", releasedAt: "2026-12-19T08:01:00.000Z",
+      analysisStatus: "released" as const,
+      simulationSubmission: { evaluation: { feedback: "复评后的评语" } },
+    };
+    const next = refreshGradeRow(base, fresh);
+    expect(next).toMatchObject({ score: 64, maxScore: 100, evaluation: { feedback: "复评后的评语" }, gradedAt: "2026-12-19T08:00:00.000Z" });
+  });
+
+  it("ignores a response for another submission", () => {
+    expect(refreshGradeRow(base, { id: "other", taskId: "t", taskInstanceId: "ti", taskType: "quiz", status: "graded", score: 1, maxScore: 2, submittedAt: base.submittedAt, gradedAt: null })).toBe(base);
   });
 });

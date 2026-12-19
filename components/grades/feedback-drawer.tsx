@@ -4,9 +4,11 @@
 // 首屏按图稿：题型/课程、任务名、批改时间；分数与得分率（较上次同类）；AI 评语；最值得先练这一项（含评分依据原话）；
 // 其余评分维度。底部「展开全部维度与 N 条对话」「回到列表」。
 // 未公布的成绩只显示状态，不显示分数、评语和证据（数据本来也没下发）。没有核对过的原话就不显示依据，不编。
+// 每次打开（含重新打开）先只显示抽屉框架，用学生端读单份提交的接口核对这一份的最新状态，核对完才显示分数和评语：
+// 列表是进页面时拉的，之后老师撤回或改了分，不能拿旧数据给学生看。核对不了就不显示详情，给「重试」。
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ChevronDown, ChevronUp, Clock3, FileText, HelpCircle, MessageSquare, Target, X } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronUp, Clock3, FileText, HelpCircle, Loader2, MessageSquare, Target, X } from "lucide-react";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { EvaluationDetails, LatePenaltyNote } from "@/components/grades/evaluation-panel";
@@ -46,11 +48,16 @@ export interface FeedbackDrawerProps {
   onClose: () => void;
   /** 和上一次已公布的同类型成绩比，得分率差几个百分点（列表里的同一个数）；没有可比的为 null */
   trendDelta?: number | null;
+  /**
+   * 核对这一份的最新状态并刷新列表里那一行。返回 false 表示这次核对已被更新的一次取代（结果不用）；
+   * 核对失败就抛错。
+   */
+  verify: (id: string) => Promise<boolean>;
   /** 关闭后焦点回到哪里由页面决定（回到点开的那一行） */
   onCloseAutoFocus?: (event: Event) => void;
 }
 
-export function FeedbackDrawer({ row, open, onClose, trendDelta = null, onCloseAutoFocus }: FeedbackDrawerProps) {
+export function FeedbackDrawer({ row, open, onClose, trendDelta = null, onCloseAutoFocus, verify }: FeedbackDrawerProps) {
   return (
     <Sheet open={open && !!row} onOpenChange={(next) => { if (!next) onClose(); }}>
       <SheetContent
@@ -61,16 +68,40 @@ export function FeedbackDrawer({ row, open, onClose, trendDelta = null, onCloseA
         data-testid="grade-feedback-drawer"
         className="max-h-[92dvh] gap-0 rounded-t-[18px] border-line bg-paper p-0 data-[state=closed]:duration-150 data-[state=open]:duration-200 lg:hidden"
       >
-        {row && <DrawerBody key={row.id} row={row} trendDelta={trendDelta} />}
+        {row && <DrawerBody key={row.id} row={row} trendDelta={trendDelta} verify={verify} />}
       </SheetContent>
     </Sheet>
   );
 }
 
-function DrawerBody({ row, trendDelta }: { row: GradeRow; trendDelta: number | null }) {
-  const view = useMemo(() => buildGradeFeedback(row), [row]);
+function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: number | null; verify: (id: string) => Promise<boolean> }) {
+  // 抽屉每次打开都重新挂载：先核对，核对完才显示详情；关掉或换一条后，迟到的结果不再用
+  const [check, setCheck] = useState<"checking" | "ok" | "failed">("checking");
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    verify(row.id).then(
+      (applied) => {
+        if (!cancelled && applied) setCheck("ok");
+      },
+      () => {
+        if (!cancelled) setCheck("failed");
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [row.id, checkAttempt, verify]);
+  const retryCheck = () => {
+    setCheck("checking");
+    setCheckAttempt((n) => n + 1);
+  };
+
+  const built = useMemo(() => buildGradeFeedback(row), [row]);
+  const view = check === "ok" ? built : null;
+  const released = view?.released === true;
   // 迟交扣分：分数下面说明扣了多少，否则维度合计和最终分对不上（只在已公布时）
-  const latePenalty = useMemo(() => (view.released ? buildLatePenaltyDisplay(row.evaluation) : null), [view.released, row.evaluation]);
+  const latePenalty = useMemo(() => (released ? buildLatePenaltyDisplay(row.evaluation) : null), [released, row.evaluation]);
   const [expanded, setExpanded] = useState(false);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -101,7 +132,7 @@ function DrawerBody({ row, trendDelta }: { row: GradeRow; trendDelta: number | n
       setJumpTo(detailsId);
     }
   };
-  const expandLabel = !view.released
+  const expandLabel = !view?.released
     ? ""
     : expanded
       ? "收起"
@@ -130,7 +161,7 @@ function DrawerBody({ row, trendDelta }: { row: GradeRow; trendDelta: number | n
             <SheetTitle className="mt-1.5 break-words text-[16px] font-bold leading-snug tracking-tight text-ink">
               {row.instanceTitle || row.taskName}
             </SheetTitle>
-            {view.released && gradedAt && <p className="mt-0.5 text-[11.5px] text-ink-4">{gradedAt} 批改</p>}
+            {released && gradedAt && <p className="mt-0.5 text-[11.5px] text-ink-4">{gradedAt} 批改</p>}
           </div>
           <SheetClose
             className="grid size-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-3 hover:bg-paper-alt"
@@ -140,7 +171,24 @@ function DrawerBody({ row, trendDelta }: { row: GradeRow; trendDelta: number | n
           </SheetClose>
         </div>
 
-        {view.released ? (
+        {view === null ? (
+          check === "failed" ? (
+            <div className="mt-4 rounded-lg border border-line bg-surface px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-3" role="status" data-testid="drawer-check-failed">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden="true" />
+                <span>暂时核对不了这条成绩的最新状态，先不显示分数和评语。</span>
+              </div>
+              <Button variant="outline" size="sm" className="mt-2.5" onClick={retryCheck}>
+                重试
+              </Button>
+            </div>
+          ) : (
+            <div className="mt-4 flex items-center gap-2 text-[12.5px] text-ink-4" role="status" data-testid="drawer-checking">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              正在核对这条成绩的最新状态…
+            </div>
+          )
+        ) : view.released ? (
           <>
             <ScoreBlock
               score={view.score}
@@ -231,8 +279,8 @@ function DrawerBody({ row, trendDelta }: { row: GradeRow; trendDelta: number | n
         )}
       </div>
 
-      <div className={`grid shrink-0 gap-2 border-t border-line bg-paper px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 ${view.released ? "grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : "grid-cols-1"}`}>
-        {view.released && (
+      <div className={`grid shrink-0 gap-2 border-t border-line bg-paper px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 ${released ? "grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : "grid-cols-1"}`}>
+        {released && (
           <Button variant="outline" size="lg" className="min-w-0 px-3" onClick={toggleFull} aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}>
             {expanded ? <ChevronUp className="size-4" aria-hidden="true" /> : <ChevronDown className="size-4" aria-hidden="true" />}
             <span className="truncate">{expandLabel}</span>

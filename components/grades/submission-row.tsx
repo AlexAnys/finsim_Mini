@@ -168,6 +168,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
         {showTrend && trendLabel && (
           <span
             className={`font-mono text-[11.5px] font-semibold ${trendUp ? "text-success" : "text-danger"}`}
+            data-testid="grade-row-trend"
           >
             {trendLabel}
           </span>

@@ -239,3 +239,157 @@ test("a link to one grade opens its drawer on a phone (also after a failed load 
   const panelBox = (await panel.boundingBox())!;
   expect(panelBox.x).toBeGreaterThan(rowBox.x + rowBox.width - 1);
 });
+
+test("a grade withdrawn after the list loaded is checked again on every open: no stale score or comment, the list summary refreshes, a late older answer is ignored, and an unverifiable state shows nothing", async ({ pilot }) => {
+  test.setTimeout(3 * 60_000);
+  const { student, teacher } = pilot;
+  const { current } = await seed(pilot);
+  const withdraw = async (released: boolean) => {
+    const res = await teacher.request.post(`/api/submissions/${current.id}/release`, { data: { released } });
+    expect(res.ok()).toBe(true);
+  };
+  await student.setViewportSize({ width: 390, height: 844 });
+  await student.goto("/grades");
+  const row = student.locator(`[data-grade-row="${current.id}"]`);
+  await expect(row).toContainText("/ 100", { timeout: 30_000 });
+  const drawer = drawerOf(student);
+  const single = (url: URL) => url.pathname === `/api/submissions/${current.id}`;
+  const STALE = /78\s*\/\s*100|得分率|AI 评语|评分依据 ·|整体思路清楚/;
+
+  // The list was loaded while released; the teacher withdraws without the student reloading.
+  await withdraw(false);
+  let letThrough!: () => void;
+  const held = new Promise<void>((resolve) => (letThrough = resolve));
+  await student.route(single, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await row.click();
+  // While checking: only the frame, no cached score, comment or evidence.
+  await expect(drawer.getByTestId("drawer-checking")).toContainText("正在核对这条成绩的最新状态");
+  await expect(drawer.getByTestId("drawer-score")).toHaveCount(0);
+  await expect(drawer).not.toContainText(STALE);
+  letThrough();
+  await expect(drawer.getByTestId("drawer-unreleased")).toContainText("等老师公布后");
+  await expect(drawer).not.toContainText(STALE);
+  await student.unroute(single);
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(drawer).toHaveCount(0);
+  // The list summary follows: no score on the row any more.
+  await expect(row).toContainText("已分析 · 等待教师公布");
+  await expect(row).not.toContainText("/ 100");
+
+  // Released again: the next open checks again and shows it.
+  await withdraw(true);
+  await row.click();
+  await expect(drawer.getByTestId("drawer-score")).toContainText("78");
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(drawer).toHaveCount(0);
+
+  // A late answer from an earlier open must not bring the old grade back: open (its check fetches "released" and is held),
+  // close, the teacher withdraws, reopen (checked: withdrawn), then let the old answer arrive.
+  let calls = 0;
+  let fetched!: () => void;
+  const firstFetched = new Promise<void>((resolve) => (fetched = resolve));
+  let letStale!: () => void;
+  const staleGate = new Promise<void>((resolve) => (letStale = resolve));
+  await student.route(single, async (route) => {
+    if (++calls > 1) return route.continue();
+    const response = await route.fetch();
+    fetched();
+    await staleGate;
+    await route.fulfill({ response }).catch(() => undefined);
+  });
+  await row.click();
+  await firstFetched;
+  await expect(drawer.getByTestId("drawer-checking")).toBeVisible();
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(drawer).toHaveCount(0);
+  await withdraw(false);
+  await row.click();
+  await expect(drawer.getByTestId("drawer-unreleased")).toBeVisible();
+  letStale();
+  await student.waitForTimeout(1_000);
+  await expect(drawer.getByTestId("drawer-unreleased")).toBeVisible();
+  await expect(drawer).not.toContainText(STALE);
+  await student.unroute(single);
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(row).toContainText("已分析 · 等待教师公布");
+
+  // The check fails: still no details, only a way to retry; the retry shows the real state.
+  await withdraw(true);
+  let failOnce = true;
+  await student.route(single, async (route) => {
+    if (!failOnce) return route.continue();
+    failOnce = false;
+    await route.abort("connectionreset");
+  });
+  await row.click();
+  await expect(drawer.getByTestId("drawer-check-failed")).toContainText("暂时核对不了这条成绩的最新状态");
+  await expect(drawer).not.toContainText(STALE);
+  await drawer.getByRole("button", { name: "重试" }).click();
+  await expect(drawer.getByTestId("drawer-score")).toContainText("78");
+  await student.unroute(single);
+});
+
+test("switching between phone and desktop keeps the address and the selected grade in step, so the drawer never reopens the previous grade", async ({ pilot }) => {
+  test.setTimeout(3 * 60_000);
+  const { student } = pilot;
+  const { previous, current } = await seed(pilot);
+  await student.setViewportSize({ width: 390, height: 844 });
+  await student.goto("/grades");
+  await student.locator(`[data-grade-row="${current.id}"]`).click({ timeout: 30_000 });
+  const drawer = drawerOf(student);
+  await expect(drawer.getByTestId("drawer-score")).toContainText("78");
+  await expect(student).toHaveURL(new RegExp(`[?&]focus=${current.id}`));
+
+  // Desktop: no drawer; choose the other grade there.
+  await student.setViewportSize({ width: 1440, height: 900 });
+  await expect(drawer).toHaveCount(0);
+  await student.locator(`[data-grade-row="${previous.id}"]`).click();
+  await expect(student.locator(`[data-grade-row="${previous.id}"]`)).toHaveAttribute("aria-pressed", "true");
+  await expect(student).toHaveURL(new RegExp(`[?&]focus=${previous.id}`));
+
+  // Back on the phone: the drawer holds the grade chosen last, not the one opened before.
+  await student.setViewportSize({ width: 390, height: 844 });
+  await expect(drawer.getByTestId("drawer-score")).toContainText("71");
+  await expect(drawer.getByTestId("drawer-score")).not.toContainText("78");
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(student).toHaveURL(/\/grades$/);
+});
+
+test("a released grade with a score but no evaluation shows no trend, in the list and in the drawer alike", async ({ pilot }) => {
+  test.setTimeout(3 * 60_000);
+  const { student, db } = pilot;
+  const { current } = await seed(pilot);
+  const bare = await db.submission.create({
+    data: {
+      taskId: current.taskId,
+      taskInstanceId: current.taskInstanceId,
+      studentId: pilot.studentId,
+      taskType: "simulation",
+      status: "graded",
+      score: 85,
+      maxScore: 100,
+      submittedAt: new Date(Date.now() - 20 * 60_000),
+      gradedAt: new Date(Date.now() - 18 * 60_000),
+      releasedAt: new Date(Date.now() - 15 * 60_000),
+      simulationSubmission: { create: { transcript: dialogue(Date.now() - 40 * 60_000) } },
+    },
+  });
+  await student.setViewportSize({ width: 390, height: 844 });
+  await student.goto("/grades");
+  const bareRow = student.locator(`[data-grade-row="${bare.id}"]`);
+  await expect(bareRow).toContainText("/ 100", { timeout: 30_000 });
+  // The list's rule: no evaluation, no trend (the row with an evaluation keeps its +7).
+  await expect(bareRow.getByTestId("grade-row-trend")).toHaveCount(0);
+  await expect(student.locator(`[data-grade-row="${current.id}"]`).getByTestId("grade-row-trend")).toHaveText("+7");
+  await bareRow.click();
+  const drawer = drawerOf(student);
+  await expect(drawer.getByTestId("drawer-score")).toContainText("85");
+  await expect(drawer.getByTestId("drawer-trend")).toHaveCount(0);
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await student.locator(`[data-grade-row="${current.id}"]`).click();
+  await expect(drawer.getByTestId("drawer-trend")).toHaveText("较上次模拟 +7");
+});

@@ -40,6 +40,7 @@ import {
   type TaskInstanceLite,
 } from "@/lib/utils/grades-transforms";
 import { fetchAllMySubmissions } from "@/lib/utils/my-submissions";
+import { gradeTrendDelta, refreshGradeRow } from "@/lib/utils/grade-feedback";
 
 interface DashboardTask extends TaskInstanceLite {
   id: string;
@@ -83,10 +84,14 @@ export default function StudentGradesPage() {
   // 抽屉开着时地址带 ?focus=<id>：浏览器返回键关抽屉，直接打开这个地址也会拉起抽屉
   const pushedFocusRef = useRef(false);
   const returnRef = useRef<{ id: string; scrollY: number | null } | null>(null);
+  // 打开抽屉时核对单份最新状态：每份记一个序号，只认最后一次发出的核对结果（迟到的旧结果不刷新列表）
+  const verifySeqRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
+      // 重新整页拉取后，之前在路上的单份核对结果作废
+      verifySeqRef.current.clear();
       try {
         // 并行拉两个端点：全部 submissions（翻完所有页）+ dashboard summary（用于 task→course 映射）
         const dashPromise = fetch("/api/lms/dashboard/summary");
@@ -190,16 +195,33 @@ export default function StudentGradesPage() {
   useEffect(() => {
     if (drawerOpen) {
       if (!returnRef.current && drawerRow) returnRef.current = { id: drawerRow.id, scrollY: null };
-    } else {
-      // 不管是「返回列表」还是浏览器返回键关的，下次点开重新记
+    } else if (!new URL(window.location.href).searchParams.get("focus")) {
+      // 「返回列表」或浏览器返回键关的：下次点开重新记。只是切到宽屏（地址里还带着 focus）时还在压进去的那条历史上，不清
       pushedFocusRef.current = false;
     }
   }, [drawerOpen, drawerRow]);
 
+  // 用学生端读单份提交的接口核对最新状态，刷新列表里这一行（撤回后分数、评语随之清掉）
+  const verifyRow = useCallback(async (id: string): Promise<boolean> => {
+    const seq = (verifySeqRef.current.get(id) ?? 0) + 1;
+    verifySeqRef.current.set(id, seq);
+    const res = await fetch(`/api/submissions/${encodeURIComponent(id)}`, { cache: "no-store" });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success || !json.data) throw new Error(json?.error?.message || "核对失败");
+    if (verifySeqRef.current.get(id) !== seq) return false;
+    const fresh = json.data as RawSubmissionLite;
+    setRows((prev) => prev.map((r) => (r.id === id ? refreshGradeRow(r, fresh) : r)));
+    return true;
+  }, []);
+
   const handleSelect = useCallback(
     (id: string) => {
       setSelectedId(id);
-      if (!useDrawer) return;
+      if (!useDrawer) {
+        // 宽屏改选时地址里若还带着之前的 focus，跟着换成这一条：切回手机时抽屉打开的就是现在选中的这份
+        if (new URL(window.location.href).searchParams.get("focus")) window.history.replaceState(null, "", gradesUrl(id));
+        return;
+      }
       returnRef.current = { id, scrollY: window.scrollY };
       if (new URL(window.location.href).searchParams.get("focus")) {
         window.history.replaceState(null, "", gradesUrl(id));
@@ -290,11 +312,8 @@ export default function StudentGradesPage() {
               </div>
             ) : (
               visibleRows.map((sub) => {
-                // PR-SIM-1c 守护：isReleased && sub.evaluation 才允许渲染 trend / 评估详情入口
-                const isReleased =
-                  sub.analysisStatus === "released" && sub.score !== null;
-                const trendDelta =
-                  isReleased && sub.evaluation ? trendMap[sub.id] ?? null : null;
+                // PR-SIM-1c 守护：已公布、有分数、有评价才显示趋势（抽屉用同一口径）
+                const trendDelta = gradeTrendDelta(sub, trendMap);
                 const isFocus = sub.id === focusId;
                 return (
                   <div key={sub.id} ref={isFocus ? focusRowRef : undefined}>
@@ -319,8 +338,9 @@ export default function StudentGradesPage() {
         row={drawerRow}
         open={drawerOpen}
         onClose={handleCloseDrawer}
-        trendDelta={drawerRow ? trendMap[drawerRow.id] ?? null : null}
+        trendDelta={drawerRow ? gradeTrendDelta(drawerRow, trendMap) : null}
         onCloseAutoFocus={handleDrawerClosed}
+        verify={verifyRow}
       />
     </div>
   );
