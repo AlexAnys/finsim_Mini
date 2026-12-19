@@ -117,6 +117,11 @@ export interface SentSubmission {
   fingerprint: string;
   messageCount: number;
   sentAt: number;
+  /**
+   * 这个编号是旧版页面留下的、发出时服务器上还查不到：服务器按编号可能收下的是旧版那份内容，
+   * 所以回执丢了也不能拿本机指纹当证据，一直要拿服务器上这个编号实际存下的内容核对，核对完才去掉。
+   */
+  verifyServerContent?: boolean;
 }
 
 const sentKey = (userId: string, instanceId: string) => `finsim_sim_sent_${userId}_${instanceId}`;
@@ -127,7 +132,13 @@ export function readSentSubmission(userId: string, instanceId: string): SentSubm
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<SentSubmission>;
     if (typeof v.requestId !== "string" || typeof v.fingerprint !== "string" || typeof v.messageCount !== "number" || typeof v.sentAt !== "number") return null;
-    return v as SentSubmission;
+    return {
+      requestId: v.requestId,
+      fingerprint: v.fingerprint,
+      messageCount: v.messageCount,
+      sentAt: v.sentAt,
+      ...(v.verifyServerContent === true ? { verifyServerContent: true } : {}),
+    };
   } catch {
     return null;
   }
@@ -247,8 +258,10 @@ export function reconcileSentSubmission(args: {
   /** 旧版页面留下的提交编号（本机没有版本记录时才看） */
   legacyRequestId?: string | null;
 }): SentReconcile {
-  const { sent, currentFingerprint, submissions, now, legacyRequestId } = args;
-  if (!sent) {
+  const { sent, currentFingerprint, submissions, now } = args;
+  // 旧编号（本机没有版本记录，或记录标着还要核对服务器内容）：只认服务器上这个编号实际存下的内容，不拿本机指纹当证据
+  if (!sent || sent.verifyServerContent) {
+    const legacyRequestId = sent ? sent.requestId : args.legacyRequestId;
     if (!legacyRequestId) return { kind: "none" };
     const hit = submissions.find((s) => s.requestId === legacyRequestId);
     if (!hit) return { kind: "legacy_unconfirmed" };

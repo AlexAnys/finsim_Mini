@@ -182,6 +182,22 @@ describe("旧版页面留下的待确认交卷（只有提交编号、没有版�
     });
   });
 
+  it("沿用旧编号交过、还没核对清楚（记录带着核对标记）：回执丢了也只认服务器上这个编号实际存下的内容，不拿本机指纹当证据", () => {
+    const edited = submissionFingerprint({ transcript: [...transcript, msg("3", "student", "补充"), msg("4", "ai", "嗯")], assets, card: localCard });
+    // 本机记录写的是补答后的 5 条，服务器按这个编号存的是旧版 3 条：不是同一版，改动保留
+    const flagged: SentSubmission = { requestId: "legacy-1", fingerprint: edited, messageCount: 5, sentAt: 1_000_000, verifyServerContent: true };
+    expect(reconcileSentSubmission({ sent: flagged, currentFingerprint: edited, submissions: [serverRow()], now: 9_999_999 })).toEqual({
+      kind: "other_version_accepted",
+      submittedAt: "2026-12-19T09:50:00.000Z",
+      messageCount: 3,
+    });
+    // 没改过的草稿：服务器存的就是这一版，照常找回
+    const same: SentSubmission = { ...flagged, fingerprint: fp, messageCount: 3 };
+    expect(reconcileSentSubmission({ sent: same, currentFingerprint: fp, submissions: [serverRow()], now: 9_999_999 })).toEqual({ kind: "same_version_accepted" });
+    // 服务器上还查不到：不管过了多久都不当作没交上去，仍沿用这个编号、交后再核对
+    expect(reconcileSentSubmission({ sent: flagged, currentFingerprint: edited, submissions: [], now: 9_999_999 })).toEqual({ kind: "legacy_unconfirmed" });
+  });
+
   it("本机有版本记录时不看旧编号", () => {
     const sent: SentSubmission = { requestId: "req-new", fingerprint: fp, messageCount: 3, sentAt: 1_000_000 };
     expect(reconcileSentSubmission({ sent, legacyRequestId: "legacy-1", currentFingerprint: fp, submissions: [serverRow()], now: 9_999_999 })).toEqual({ kind: "none" });

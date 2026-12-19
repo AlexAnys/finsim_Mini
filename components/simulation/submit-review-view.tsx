@@ -224,7 +224,13 @@ export function SubmitReviewView({
               {acceptedEarlier.unverified
                 ? `服务器 ${formatTime(acceptedEarlier.submittedAt)} 收下了你的一份提交，算 1 次，但暂时核对不了收下的是不是现在这一版，所以现在的内容先留在草稿里。`
                 : `你 ${formatTime(acceptedEarlier.submittedAt)} 交的那一版${acceptedEarlier.messageCount != null ? `（${acceptedEarlier.messageCount} 条消息）` : ""}已经交上去了，算 1 次。之后改的内容还在草稿里，没有交。`}
-              {blockedByAttempts ? "提交次数已用完，老师收到的是那一版。" : "要交现在这版，确认后算新的一次。"}
+              {acceptedEarlier.unverified
+                ? blockedByAttempts
+                  ? "刷新页面会再核对一次，不会多算次数。"
+                  : "再点「确认交卷」会先核对收下的是哪一版，沿用原来的提交编号，不会多算次数。"
+                : blockedByAttempts
+                  ? "提交次数已用完，老师收到的是那一版。"
+                  : "要交现在这版，确认后算新的一次。"}
             </section>
           )}
 

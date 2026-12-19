@@ -936,8 +936,8 @@ export function SimulationRunner({
       }
       if (result.kind === "other_version_accepted") {
         acceptEarlierVersion(result);
-      } else if (sent && sent.fingerprint !== fingerprint) {
-        // 之前那次没交上去、内容又改过：旧编号作废，下次确认用新编号
+      } else if (result.kind === "none" && sent && sent.fingerprint !== fingerprint) {
+        // 之前那次没交上去、内容又改过：旧编号作废，下次确认用新编号（旧编号还没核对清楚时不动，留给确认时再核对）
         finishSubmissionRequest(userId, taskInstanceId);
         clearSentSubmission(userId, taskInstanceId);
       }
@@ -1036,9 +1036,11 @@ export function SimulationRunner({
       const sentMessageCount = realMessages.length;
       const sent = readSentSubmission(userId, taskInstanceId);
       const legacyId = pendingLegacyRequestId(sent);
-      // 旧版页面留下的编号：服务器上还查不到它，就沿用它交（服务器按编号只认一份），收到回执后核对收下的是哪一版
+      // 旧版页面留下的编号（或上次沿用它交、还没核对清楚）：服务器按编号只认一份，可能是旧版那份内容。
+      // 沿用它交，收到回执后拿服务器上实际存下的内容核对；这个要求记在本机，刷新或回执又丢了也还在
+      const legacyFlow = !!legacyId || sent?.verifyServerContent === true;
       let verifyAfterReceipt = false;
-      if ((sent && sent.fingerprint !== fingerprint) || legacyId) {
+      if ((sent && sent.fingerprint !== fingerprint) || legacyFlow) {
         const own = await fetchOwnSubmissions();
         if (!own) throw new Error("暂时核对不了上一次交卷，请稍后再试");
         const result = reconcileSentSubmission({
@@ -1057,7 +1059,7 @@ export function SimulationRunner({
           setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
           return;
         }
-        if (result.kind === "legacy_unconfirmed") {
+        if (legacyFlow && (result.kind === "legacy_unconfirmed" || result.kind === "same_version_accepted")) {
           verifyAfterReceipt = true;
         } else if (sent && result.kind === "none") {
           // 上一次没交上去：换新编号交这一版
@@ -1071,6 +1073,7 @@ export function SimulationRunner({
         fingerprint,
         messageCount: sentMessageCount,
         sentAt: Date.now(),
+        ...(verifyAfterReceipt ? { verifyServerContent: true } : {}),
       });
       const res = await fetch("/api/submissions", {
         method: "POST",
@@ -1100,13 +1103,15 @@ export function SimulationRunner({
         const own = await fetchOwnSubmissions();
         const row = own?.items.find((it) => it.requestId === requestId) ?? null;
         const serverFingerprint = row ? rowFingerprint(row) : null;
+        if (serverFingerprint === null) {
+          // 核对不了：草稿、提交编号和「待核对」记录都留着，下次进预览或再点确认时先核对（沿用同一编号，不会多算）
+          setAcceptedEarlier({ submittedAt: row?.submittedAt ?? receiptAt, messageCount: null, unverified: true });
+          toast.info("服务器收下了一份提交（算 1 次），但暂时核对不了是不是现在这一版，现在的内容留在草稿里");
+          return;
+        }
         if (serverFingerprint !== fingerprint) {
           acceptedMatchesSent = false;
-          accepted = {
-            submittedAt: row?.submittedAt ?? receiptAt,
-            messageCount: row ? submittedMessageCount(row) : null,
-            ...(serverFingerprint === null ? { unverified: true } : {}),
-          };
+          accepted = { submittedAt: row?.submittedAt ?? receiptAt, messageCount: submittedMessageCount(row) };
         }
       }
       // 回执到之前草稿又变了（理论上已锁住，兜底）：收下的那一版算数，之后的内容不能丢
@@ -1114,11 +1119,7 @@ export function SimulationRunner({
       if (!acceptedMatchesSent || !draftUnchanged) {
         acceptEarlierVersion(accepted);
         setRecheckNonce((n) => n + 1);
-        toast.info(
-          accepted.unverified
-            ? "服务器收下了一份提交（算 1 次），但核对不了是不是现在这一版，现在的内容留在草稿里"
-            : `服务器收下的是${accepted.messageCount != null ? ` ${accepted.messageCount} 条消息的` : "之前的"}那一版（算 1 次），之后的内容还在草稿里`,
-        );
+        toast.info(`服务器收下的是${accepted.messageCount != null ? ` ${accepted.messageCount} 条消息的` : "之前的"}那一版（算 1 次），之后的内容还在草稿里`);
         return;
       }
 

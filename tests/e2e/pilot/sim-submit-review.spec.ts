@@ -435,6 +435,81 @@ test("when the old request id cannot be found yet, handing in reuses it and then
   expect(latest.simulationSubmission!.transcript as unknown[]).toHaveLength(5);
 });
 
+test("a reused old request id stays marked for checking until the server's own copy is compared: if the old version landed and the new receipt was lost, a reload keeps the edits and counts nothing extra; an unedited draft is still recovered", async ({ pilot }) => {
+  const { student, db } = pilot;
+  for (const way of ["edited", "unchanged"] as const) {
+    const instance = await createPublished(pilot, simulation);
+    await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 3 } });
+    const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+    await student.goto(`/sim/${instance.id}`);
+    await say(student, "我建议先留出六个月应急资金。");
+    await student.getByRole("button", { name: "交卷", exact: true }).click();
+    // 旧版页面发出的 3 条那份已经落库，但本机只剩旧编号
+    await confirmButLoseReceipt(student);
+    const legacyId = await dropVersionRecord(student, instance.id);
+    expect(legacyId, way).toBeTruthy();
+    if (way === "edited") {
+      await student.getByRole("button", { name: "返回修改" }).last().click();
+      await say(student, "补充一句：期限越长，可以多配一些权益类资产。");
+    }
+
+    // 读自己的提交时服务器还没列出旧编号那份；沿用旧编号再交，服务器只认原来那份，这次的回执又丢了
+    const hideCount = way === "edited" ? 2 : 1;
+    let hidden = 0;
+    let posts = 0;
+    const own = (url: URL) => url.pathname === "/api/submissions";
+    await student.route(own, async (route) => {
+      if (route.request().method() === "POST") {
+        posts++;
+        await route.fetch();
+        return route.abort("connectionreset");
+      }
+      if (hidden >= hideCount) return route.continue();
+      hidden++;
+      const response = await route.fetch();
+      const json = await response.json();
+      json.data.items = json.data.items.filter((it: { requestId?: string }) => it.requestId !== legacyId);
+      json.data.total = json.data.items.length;
+      await route.fulfill({ response, json });
+    });
+    if (way === "edited") await student.getByRole("button", { name: "交卷", exact: true }).click();
+    await expect(student.getByTestId("review-messages")).toContainText(way === "edited" ? "5" : "3");
+    const confirm = student.getByRole("button", { name: "确认交卷", exact: true });
+    await confirm.click();
+    await expect.poll(() => posts, { message: way }).toBe(1);
+    await expect(confirm).toBeEnabled();
+    await expect(student.getByRole("alert").filter({ hasText: "交卷没有成功" })).toContainText("网络中断，没收到服务器回执");
+    await student.unroute(own);
+    expect(hidden, way).toBe(hideCount);
+    expect(await db.submission.count({ where: mine })).toBe(1);
+    // 「还要核对服务器内容」记在本机，刷新后还在
+    const marked = await student.evaluate((id) => Object.entries(localStorage).find(([k]) => k.startsWith("finsim_sim_sent_") && k.includes(id))?.[1] ?? "", instance.id);
+    expect(marked, way).toContain('"verifyServerContent":true');
+
+    await student.reload();
+    if (way === "edited") {
+      // 服务器上这个编号存的是 3 条那份：不误报找回，5 条的草稿留着，不多算
+      await expect(student.getByTestId("review-accepted-earlier")).toContainText("（3 条消息）已经交上去了，算 1 次");
+      await expect(student.getByTestId("review-messages")).toContainText("5");
+      await expect(student.getByRole("button", { name: "查看成绩" })).toHaveCount(0);
+      expect(await db.submission.count({ where: mine })).toBe(1);
+      expect(await draftText(student, instance.id)).toContain("期限越长");
+      const kept = await db.submission.findFirstOrThrow({ where: mine, include: { simulationSubmission: true } });
+      expect(kept.simulationSubmission!.transcript as unknown[]).toHaveLength(3);
+      // 学生自己确认才交 5 条这版，算第 2 次
+      await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+      await expect(student.getByRole("button", { name: "返回任务" }).last()).toBeVisible();
+      expect(await db.submission.count({ where: mine })).toBe(2);
+    } else {
+      // 没改过：服务器存的就是这一版，找回原回执，不多算
+      await expect(student.getByRole("button", { name: "查看成绩" })).toBeVisible();
+      expect(await db.submission.count({ where: mine })).toBe(1);
+      expect(await requestKeyLeft(student, instance.id)).toBe(false);
+      expect(await localKeys(student, instance.id)).toEqual([]);
+    }
+  }
+});
+
 test("on a 390×844 phone a 4-turn, 9-message dialogue shows the last question, the allocation values and the adjust entry on one screen; long content scrolls clear of the footer", async ({ pilot }) => {
   const { student } = pilot;
   const instance = await createPublished(pilot, {
