@@ -392,12 +392,18 @@ export default function InstanceDetailPage() {
           const ids: unknown = json.data?.releasedIds;
           if (Array.isArray(ids)) releasedIds.push(...ids.filter((id): id is string => typeof id === "string"));
         }
-        const nameOf = new Map((submissions?.items ?? []).map((it) => [it.id, it.student?.name ?? "学生"]));
-        const names = Array.from(new Set(releasedIds.map((id) => nameOf.get(id) ?? "学生")));
+        // 人数按实际公布的答卷对应的学生账号去重（同名的不同学生分开算，同一学生多份算一人）
+        const studentOf = new Map((submissions?.items ?? []).map((it) => [it.id, { id: it.student?.id ?? it.studentId, name: it.student?.name ?? "学生" }]));
+        const students = new Map<string, string>();
+        for (const id of releasedIds) {
+          const s = studentOf.get(id);
+          students.set(s?.id ?? `submission:${id}`, s?.name ?? "学生");
+        }
+        const names = Array.from(students.values());
         const notReleased = submissionIds.length - releasedIds.length;
         const description = [
-          names.length > 0 ? `公布给：${names.slice(0, 8).join("、")}${names.length > 8 ? ` 等 ${names.length} 人` : ""}` : "",
-          notReleased > 0 ? `${notReleased} 份在你确认前状态变了（被撤回、已公布或重新批改），没有公布` : "",
+          names.length > 0 ? `公布给 ${names.length} 名学生：${names.slice(0, 8).join("、")}${names.length > 8 ? " 等" : ""}` : "",
+          notReleased > 0 ? `${notReleased} 份在你确认前状态变了（被撤回、已公布、重新进入批改或转为需复核），没有公布` : "",
         ].filter(Boolean).join("；");
         if (releasedIds.length === 0) toast.warning("没有公布任何一份", { description });
         else toast.success(`已公布 ${releasedIds.length} 份`, description ? { description } : undefined);

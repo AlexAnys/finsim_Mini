@@ -2,7 +2,7 @@
 
 // 批量公布的确认框（TEACH-B）：「公布本组」和全部列表里的「批量公布」共用。
 // 列出人数和名单，只发名单里的这些；确认时服务端还会再核对一次资格，
-// 期间被撤回、已公布或重新批改的不会发出，人数和通知按实际公布的算。
+// 期间被撤回、已公布、重新进入批改或转为需复核的不会发出（老师复评后仍可公布的按最新成绩发出），人数和通知按实际公布的算。
 
 import {
   AlertDialog,
@@ -36,7 +36,7 @@ export function ReleaseConfirmDialog({ open, onOpenChange, plan, title, scope, o
           <AlertDialogDescription>
             {`只公布${scope} ${plan.ids.length} 份，共 ${plan.students.length} 名学生。未出分、需复核、已公布的不会发出`}
             {plan.heldBack > 0 ? `；你撤回过的 ${plan.heldBack} 份也不在其中，需要的话单独公布` : ""}
-            {"。确认时会再核对一次，这期间被撤回、已公布或重新批改的不会发出。公布后学生能看到分数和评语，并收到站内通知。"}
+            {"。确认时会再核对一次：这期间被撤回、已公布、重新进入批改或转为需复核的不会发出；老师复评后仍可公布的，按复评后的最新成绩发出。公布后学生能看到分数和评语，并收到站内通知。"}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul

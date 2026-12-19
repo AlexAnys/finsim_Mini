@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page, Request } from "@playwright/test";
-import { test, expect, createPublished, type Pilot } from "./fixtures";
+import { test, expect, createPublished, login, mockControl, type Pilot } from "./fixtures";
 
 // TEACH-B: the teacher's task page groups hand-ins by what is left to do (未出分 / 需复核 / 可公布 / 已公布).
 // Releasing a group sends exactly the releasable submission ids in view: never ones held for review, never ones
@@ -267,6 +267,130 @@ test("a release dialog opened on an old roster does not re-release work withdraw
   await teacher.getByRole("button", { name: "按进度分组" }).click();
   await col("releasable").locator(`[data-submission-id="${b.id}"]`).getByRole("button", { name: "公布", exact: true }).click();
   await expect.poll(async () => (await db.submission.findUniqueOrThrow({ where: { id: b.id } })).releasedAt).not.toBeNull();
+});
+
+test("the roster and the success message count students by account: same-name students apart, one student's two hand-ins once; during the dialog, work the teacher re-graded goes out with its latest score, while work back in grading or now held for review stays back", async ({ pilot }) => {
+  test.setTimeout(4 * 60_000);
+  const { db, teacher } = pilot;
+  const owner = await db.user.findUniqueOrThrow({ where: { email: "teacher1@finsim.edu.cn" } });
+  const tag = `${pilot.prefix}-names`;
+  const cls = await db.class.create({ data: { name: tag, createdBy: owner.id } });
+  const instance = await essay(pilot);
+  try {
+    await db.taskInstance.update({ where: { id: instance.id }, data: { classId: cls.id } });
+    const names = ["王同名", "王同名", "李两份", "赵复评", "钱重批", "孙转复核"];
+    await db.user.createMany({
+      data: names.map((name, i) => ({ id: randomUUID(), email: `${tag}-${i}@example.test`, name, passwordHash: owner.passwordHash, role: "student" as const, classId: cls.id })),
+    });
+    const [w1, w2, li, zhao, qian, sun] = await db.user.findMany({ where: { classId: cls.id }, orderBy: { email: "asc" }, select: { id: true, name: true } });
+    const a = await graded(pilot, instance, w1.id);
+    const b = await graded(pilot, instance, w2.id);
+    const l1 = await graded(pilot, instance, li.id);
+    const l2 = await graded(pilot, instance, li.id);
+    const re = await graded(pilot, instance, zhao.id, { score: 40, subjectiveSubmission: { create: { textAnswer: "复评的那份", evaluation: { feedback: "原来的评语" } } } });
+    const back = await graded(pilot, instance, qian.id);
+    const toReview = await graded(pilot, instance, sun.id);
+    const notices = (userId: string) => db.notification.count({ where: { userId, type: "grade_released" } });
+    const ids = [w1, w2, li, zhao, qian, sun].map((u) => u.id);
+    const before = await Promise.all(ids.map(notices));
+
+    await teacher.setViewportSize({ width: 1440, height: 900 });
+    await teacher.goto(`/teacher/instances/${instance.id}?tab=submissions`);
+    await teacher.getByTestId("progress-group-releasable").getByRole("button", { name: "公布本组 7 份" }).click({ timeout: 30_000 });
+    const dialog = teacher.getByRole("alertdialog");
+    await expect(dialog).toContainText("共 6 名学生");
+    await expect(dialog.getByTestId("release-roster").locator("li")).toHaveCount(6);
+    await expect(dialog).toContainText("重新进入批改或转为需复核的不会发出");
+    await expect(dialog).toContainText("老师复评后仍可公布的，按复评后的最新成绩发出");
+
+    // Meanwhile, in other tabs: the teacher re-grades one (still releasable), one goes back to the AI, one is held for review.
+    const regrade = await teacher.request.post(`/api/submissions/${re.id}/grade`, { data: { score: 60, maxScore: 70, feedback: "复评后的评语", expectedStatus: "graded" } });
+    expect(regrade.status()).toBe(200);
+    await db.submission.update({ where: { id: back.id }, data: { status: "grading" } });
+    await db.submission.update({ where: { id: toReview.id }, data: { score: null, reviewReason: "引用核对不上" } });
+
+    await dialog.getByRole("button", { name: "确认公布 7 份" }).click();
+    const toast = teacher.locator("[data-sonner-toast]").filter({ hasText: "已公布 5 份" }).first();
+    await expect(toast).toBeVisible({ timeout: 15_000 });
+    // 4 students by account: the two 王同名 are two people, 李两份's two hand-ins are one person.
+    await expect(toast).toContainText("公布给 4 名学生");
+    await expect(toast).toContainText("2 份在你确认前状态变了");
+
+    const rows = new Map((await db.submission.findMany({ where: { taskInstanceId: instance.id } })).map((r) => [r.id, r]));
+    for (const id of [a.id, b.id, l1.id, l2.id, re.id]) expect(rows.get(id)!.releasedAt).not.toBeNull();
+    expect(Number(rows.get(re.id)!.score)).toBe(60);
+    expect(rows.get(back.id)!.releasedAt).toBeNull();
+    expect(rows.get(toReview.id)!.releasedAt).toBeNull();
+    // Notices follow the existing rule (one per released hand-in) and only for what actually went out.
+    const after = await Promise.all(ids.map(notices));
+    expect(after.map((n, i) => n - before[i])).toEqual([1, 1, 2, 1, 0, 0]);
+    // The student sees the re-graded score and comment.
+    const seen = await db.submission.findUniqueOrThrow({ where: { id: re.id }, include: { subjectiveSubmission: true } });
+    expect((seen.subjectiveSubmission?.evaluation as { feedback?: string } | null)?.feedback).toBe("复评后的评语");
+  } finally {
+    await db.notification.deleteMany({ where: { user: { email: { startsWith: tag } } } });
+    await db.submission.deleteMany({ where: { taskInstanceId: instance.id } });
+    await db.taskInstance.update({ where: { id: instance.id }, data: { classId: pilot.classId } });
+    await db.user.deleteMany({ where: { email: { startsWith: tag } } });
+    await db.class.delete({ where: { id: cls.id } });
+  }
+});
+
+test("with a real grading job in flight, a stale grading-page save is refused while a teacher's explicit takeover still completes and the late AI result does not overwrite it", async ({ pilot, browser }) => {
+  test.setTimeout(3 * 60_000);
+  const { db, teacher, student } = pilot;
+  const instance = await essay(pilot);
+  // Slow the AI down so the grading job is genuinely running when the teacher acts (the staging smoke-03 timing).
+  await mockControl({ delayMs: 10_000 });
+  const submitted = await student.request.post("/api/submissions", {
+    data: { requestId: randomUUID(), taskType: "subjective", taskId: instance.taskId, taskInstanceId: instance.id, textAnswer: "预算先留三个月应急金，再按比例分配消费和储蓄。", attachments: [] },
+  });
+  expect([200, 201]).toContain(submitted.status());
+  const id: string = (await submitted.json()).data.id;
+  await expect.poll(async () => (await db.submission.findUniqueOrThrow({ where: { id } })).status, { timeout: 30_000 }).toBe("grading");
+
+  // A grading-page save made on the state it saw before the AI picked the work up is refused and writes nothing.
+  const stale = await teacher.request.post(`/api/submissions/${id}/grade`, { data: { score: 50, maxScore: 70, expectedStatus: "submitted" } });
+  expect(stale.status()).toBe(409);
+  expect((await stale.json()).error.code).toBe("SUBMISSION_GRADING_IN_PROGRESS");
+  expect(await db.submission.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "grading", score: null });
+
+  // The teacher's explicit takeover (no page state sent, as smoke-03 does) completes as it did before.
+  const takeover = await teacher.request.post(`/api/submissions/${id}/grade`, { data: { score: 55, maxScore: 70, feedback: "老师接管评分" } });
+  expect(takeover.status()).toBe(200);
+  const byTeacher = await db.submission.findUniqueOrThrow({ where: { id }, include: { subjectiveSubmission: true } });
+  expect(byTeacher.status).toBe("graded");
+  expect(Number(byTeacher.score)).toBe(55);
+
+  // The AI answer arrives later and its write is refused (existing rule): the job goes back to the queue, and when the
+  // retry runs it finds the work already graded and stops without writing. The teacher's grade is untouched throughout.
+  const job = () => db.asyncJob.findFirstOrThrow({ where: { entityId: id, type: "submission_grade" } });
+  const unchanged = async () => {
+    const now = await db.submission.findUniqueOrThrow({ where: { id }, include: { subjectiveSubmission: true } });
+    expect(now.status).toBe("graded");
+    expect(Number(now.score)).toBe(55);
+    expect(now.gradedAt?.getTime()).toBe(byTeacher.gradedAt?.getTime());
+    expect((now.subjectiveSubmission?.evaluation as { feedback?: string } | null)?.feedback).toBe("老师接管评分");
+  };
+  await expect.poll(async () => (await job()).status, { timeout: 60_000 }).toBe("queued");
+  await unchanged();
+  await mockControl({ reset: true });
+  // Stand in for the two-minute cron, as core-flows does.
+  await db.asyncJob.updateMany({ where: { entityId: id, type: "submission_grade", status: "queued" }, data: { createdAt: new Date(Date.now() - 120_000) } });
+  const admin = await login(browser, "admin@finsim.edu.cn");
+  try {
+    const swept = await admin.request.post("/api/cron/sweep-stuck-jobs", { timeout: 100_000 });
+    expect(swept.ok(), await swept.text()).toBeTruthy();
+  } finally {
+    await admin.context().close();
+  }
+  await expect.poll(async () => (await job()).status, { timeout: 45_000 }).toBe("succeeded");
+  await unchanged();
+
+  // Released, the student sees the teacher's score.
+  expect((await teacher.request.post(`/api/submissions/${id}/release`, { data: { released: true } })).status()).toBe(200);
+  const seen = await (await student.request.get(`/api/submissions/${id}`)).json();
+  expect(Number(seen.data.score)).toBe(55);
 });
 
 test("skipping from a single grading never lands on work the AI is grading; saving re-checks the state and the server refuses a manual grade while grading runs", async ({ pilot }) => {
