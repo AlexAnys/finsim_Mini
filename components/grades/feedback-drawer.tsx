@@ -9,9 +9,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronDown, ChevronUp, Clock3, FileText, HelpCircle, MessageSquare, Target, X } from "lucide-react";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { EvaluationDetails } from "@/components/grades/evaluation-panel";
+import { EvaluationDetails, LatePenaltyNote } from "@/components/grades/evaluation-panel";
 import { buildGradeFeedback, type FeedbackDimension, type FeedbackEvidence } from "@/lib/utils/grade-feedback";
 import { scoreTone, type GradeRow, type GradesTaskType } from "@/lib/utils/grades-transforms";
+import { buildLatePenaltyDisplay } from "@/lib/utils/late-penalty";
 
 const TYPE_TONE: Record<GradesTaskType, { label: string; short: string; chip: string; icon: React.ComponentType<{ className?: string }> }> = {
   simulation: { label: "模拟对话", short: "模拟", chip: "bg-sim-soft text-sim border-sim/20", icon: MessageSquare },
@@ -68,6 +69,8 @@ export function FeedbackDrawer({ row, open, onClose, trendDelta = null, onCloseA
 
 function DrawerBody({ row, trendDelta }: { row: GradeRow; trendDelta: number | null }) {
   const view = useMemo(() => buildGradeFeedback(row), [row]);
+  // 迟交扣分：分数下面说明扣了多少，否则维度合计和最终分对不上（只在已公布时）
+  const latePenalty = useMemo(() => (view.released ? buildLatePenaltyDisplay(row.evaluation) : null), [view.released, row.evaluation]);
   const [expanded, setExpanded] = useState(false);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -145,6 +148,7 @@ function DrawerBody({ row, trendDelta }: { row: GradeRow; trendDelta: number | n
               percent={view.percent}
               trend={trendDelta != null && trendDelta !== 0 ? { delta: trendDelta, label: tone.short } : null}
             />
+            {latePenalty && <LatePenaltyNote penalty={latePenalty} className="mt-3" />}
 
             {view.feedback && (
               <section

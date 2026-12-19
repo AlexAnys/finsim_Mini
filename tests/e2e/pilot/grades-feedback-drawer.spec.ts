@@ -191,6 +191,41 @@ test("a link to one grade opens its drawer on a phone (also after a failed load 
   await expect(student).toHaveURL(/\/grades$/);
   await expect(student.locator(`[data-grade-row="${current.id}"]`)).toBeVisible();
 
+  // A late hand-in: the drawer explains the deduction under the score, so the dimensions (before the deduction)
+  // and the final score add up, as the desktop panel does.
+  const late = await pilot.db.submission.create({
+    data: {
+      taskId: current.taskId,
+      taskInstanceId: current.taskInstanceId,
+      studentId: pilot.studentId,
+      taskType: "simulation",
+      status: "graded",
+      score: 68,
+      maxScore: 100,
+      submittedAt: new Date(Date.now() - 20 * 60_000),
+      gradedAt: new Date(Date.now() - 18 * 60_000),
+      releasedAt: new Date(Date.now() - 15 * 60_000),
+      simulationSubmission: {
+        create: {
+          transcript: dialogue(Date.now() - 40 * 60_000),
+          evaluation: {
+            feedback: "迟交的这份",
+            rubricBreakdown: [],
+            latePenalty: { applied: true, rate: 0.2, originalScore: 85, penaltyAmount: 17, adjustedScore: 68, label: "迟交 1 天，扣 20%" },
+          },
+        },
+      },
+    },
+  });
+  await student.goto(`/grades?focus=${late.id}`);
+  const lateNote = drawerOf(student).getByTestId("late-penalty");
+  await expect(lateNote).toBeVisible({ timeout: 30_000 });
+  await expect(lateNote).toContainText("迟交 1 天，扣 20%");
+  await expect(lateNote).toContainText(/原始得分 85\s*→\s*迟交扣分 −17（20%）\s*→\s*最终得分 68/);
+  await expect(drawerOf(student).getByTestId("drawer-score")).toContainText("68");
+  await drawerOf(student).getByRole("button", { name: "回到列表" }).click();
+  await expect(drawerOf(student)).toHaveCount(0);
+
   // Desktop: no drawer; the selected grade shows in the right-hand column next to the list.
   await student.setViewportSize({ width: 1440, height: 900 });
   await student.goto("/grades");

@@ -13,7 +13,7 @@ import { AlertCircle, Check, Clock3, FileText, HelpCircle, MessageSquare, TimerO
 import { evidenceSource } from "@/lib/learning/evidence-label";
 import type { GradeRow, GradesTaskType } from "@/lib/utils/grades-transforms";
 import { computePercent, scoreTone } from "@/lib/utils/grades-transforms";
-import { buildLatePenaltyDisplay, type LatePenalty } from "@/lib/utils/late-penalty";
+import { buildLatePenaltyDisplay, type LatePenalty, type LatePenaltyDisplay } from "@/lib/utils/late-penalty";
 import { cn } from "@/lib/utils";
 
 interface EvaluationPanelProps {
@@ -214,30 +214,7 @@ export function EvaluationPanel({ row, className }: EvaluationPanelProps) {
         )}
 
         {/* S1 (P1): 迟交扣分归因 — 解释「维度之和（原始分）」与「最终分」的差额来源 */}
-        {isReleased && latePenalty && (
-          <div className="mt-3 rounded-lg border border-warn/30 bg-warn-soft/60 px-3.5 py-2.5 text-[12px] text-ink-3">
-            <div className="mb-1 flex items-center gap-1.5 font-semibold text-warn">
-              <TimerOff className="size-3.5" aria-hidden="true" />
-              {latePenalty.label}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
-              <span>
-                原始得分 <b className="text-ink">{latePenalty.originalScore}</b>
-              </span>
-              <span className="text-ink-5">→</span>
-              <span className="text-danger">
-                迟交扣分 −{latePenalty.penaltyAmount}（{latePenalty.ratePercent}%）
-              </span>
-              <span className="text-ink-5">→</span>
-              <span>
-                最终得分 <b className="text-ink">{latePenalty.adjustedScore}</b>
-              </span>
-            </div>
-            <div className="mt-1 text-[10.5px] leading-relaxed text-ink-5">
-              下方各维度明细为扣分前原始分，其合计 = 原始得分；最终得分已扣减迟交罚分。
-            </div>
-          </div>
-        )}
+        {isReleased && latePenalty && <LatePenaltyNote penalty={latePenalty} className="mt-3" />}
       </div>
 
       {/* Body */}
@@ -508,6 +485,34 @@ export function EvaluationDetails({
             暂无评分明细
           </div>
         )}
+    </div>
+  );
+}
+
+/** 迟交扣分归因：解释「维度之和（原始分）」与「最终分」的差额（桌面右栏和手机反馈抽屉共用） */
+export function LatePenaltyNote({ penalty, className }: { penalty: LatePenaltyDisplay; className?: string }) {
+  return (
+    <div data-testid="late-penalty" className={cn("rounded-lg border border-warn/30 bg-warn-soft/60 px-3.5 py-2.5 text-[12px] text-ink-3", className)}>
+      <div className="mb-1 flex items-center gap-1.5 font-semibold text-warn">
+        <TimerOff className="size-3.5" aria-hidden="true" />
+        {penalty.label}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+        <span>
+          原始得分 <b className="text-ink">{penalty.originalScore}</b>
+        </span>
+        <span className="text-ink-5">→</span>
+        <span className="text-danger">
+          迟交扣分 −{penalty.penaltyAmount}（{penalty.ratePercent}%）
+        </span>
+        <span className="text-ink-5">→</span>
+        <span>
+          最终得分 <b className="text-ink">{penalty.adjustedScore}</b>
+        </span>
+      </div>
+      <div className="mt-1 text-[10.5px] leading-relaxed text-ink-5">
+        下方各维度明细为扣分前原始分，其合计 = 原始得分；最终得分已扣减迟交罚分。
+      </div>
     </div>
   );
 }
