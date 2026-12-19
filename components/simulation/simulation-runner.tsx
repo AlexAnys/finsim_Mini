@@ -920,10 +920,20 @@ export function SimulationRunner({
     return row?.submittedAt ? { submittedAt: row.submittedAt, messageCount: submittedMessageCount(row) } : null;
   }
 
-  // 服务器收到的是之前那一版：那一版算数；改过的内容留在草稿里，旧编号作废，要交得学生自己再确认一次
-  function acceptEarlierVersion(result: Extract<SentReconcile, { kind: "other_version_accepted" }> | AcceptedEarlier) {
-    finishSubmissionRequest(userId, taskInstanceId);
-    clearSentSubmission(userId, taskInstanceId);
+  // 作废一个提交编号：本机存着的编号和版本记录还是它的才清。同一账号的另一个标签页可能已经换了新编号、
+  // 记下了新的一版（它的回执也可能丢了，要靠这些记录不多算地找回），那些不动
+  function retireRequest(requestId: string | null | undefined) {
+    if (!requestId) return;
+    if (peekSubmissionRequestId(userId, taskInstanceId) === requestId) finishSubmissionRequest(userId, taskInstanceId);
+    if (readSentSubmission(userId, taskInstanceId)?.requestId === requestId) clearSentSubmission(userId, taskInstanceId);
+  }
+
+  // 服务器按 requestId 收到的是之前那一版：那一版算数；改过的内容留在草稿里，这个编号作废，要交得学生自己再确认一次
+  function acceptEarlierVersion(
+    result: Extract<SentReconcile, { kind: "other_version_accepted" }> | AcceptedEarlier,
+    requestId: string | null | undefined,
+  ) {
+    retireRequest(requestId);
     setAcceptedEarlier({
       submittedAt: result.submittedAt,
       messageCount: result.messageCount,
@@ -950,12 +960,13 @@ export function SimulationRunner({
       }
       const sent = readSentSubmission(userId, taskInstanceId);
       const fingerprint = currentFingerprint();
+      const legacyRequestId = pendingLegacyRequestId(sent);
       const result = reconcileSentSubmission({
         sent,
         currentFingerprint: fingerprint,
         submissions: own.items,
         now: Date.now(),
-        legacyRequestId: pendingLegacyRequestId(sent),
+        legacyRequestId,
       });
       if (result.kind === "same_version_accepted") {
         // 这一版服务器已经收到了，只是回执没到：用原编号取回原回执，不算新的一次
@@ -968,11 +979,10 @@ export function SimulationRunner({
         return;
       }
       if (result.kind === "other_version_accepted") {
-        acceptEarlierVersion(result);
+        acceptEarlierVersion(result, sent?.requestId ?? legacyRequestId);
       } else if (result.kind === "none" && sent && sent.fingerprint !== fingerprint) {
         // 之前那次没交上去、内容又改过：旧编号作废，下次确认用新编号（旧编号还没核对清楚时不动，留给确认时再核对）
-        finishSubmissionRequest(userId, taskInstanceId);
-        clearSentSubmission(userId, taskInstanceId);
+        retireRequest(sent.requestId);
       }
       setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
     })();
@@ -1088,7 +1098,7 @@ export function SimulationRunner({
           return;
         }
         if (result.kind === "other_version_accepted") {
-          acceptEarlierVersion(result);
+          acceptEarlierVersion(result, sent?.requestId ?? legacyId);
           setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
           return;
         }
@@ -1096,8 +1106,7 @@ export function SimulationRunner({
           verifyAfterReceipt = true;
         } else if (sent && result.kind === "none") {
           // 上一次没交上去：换新编号交这一版
-          finishSubmissionRequest(userId, taskInstanceId);
-          clearSentSubmission(userId, taskInstanceId);
+          retireRequest(sent.requestId);
         }
       }
       const requestId = submissionRequestId(userId, taskInstanceId);
@@ -1137,8 +1146,10 @@ export function SimulationRunner({
         const row = own?.items.find((it) => it.requestId === requestId) ?? null;
         const serverFingerprint = row ? rowFingerprint(row) : null;
         if (serverFingerprint === null) {
-          // 核对不了：草稿、提交编号和「待核对」记录都留着，下次进预览或再点确认时先核对（沿用同一编号，不会多算）
+          // 核对不了：草稿、提交编号和「待核对」记录都留着，「重新核对」或再点确认时先核对（沿用同一编号，不会多算）。
+          // 自动找回也到此为止，不再停在「正在找回」；次数这次没读到
           setAcceptedEarlier({ submittedAt: row?.submittedAt ?? receiptAt, messageCount: null, unverified: true });
+          setReviewCheck({ state: "unavailable" });
           toast.info("服务器收下了一份提交（算 1 次），但暂时核对不了是不是现在这一版，现在的内容留在草稿里");
           return;
         }
@@ -1150,7 +1161,7 @@ export function SimulationRunner({
       // 回执到之前草稿又变了（理论上已锁住，兜底）：收下的那一版算数，之后的内容不能丢
       const draftUnchanged = latestFingerprintRef.current() === fingerprint;
       if (!acceptedMatchesSent || !draftUnchanged) {
-        acceptEarlierVersion(accepted);
+        acceptEarlierVersion(accepted, requestId);
         setRecheckNonce((n) => n + 1);
         toast.info(`服务器收下的是${accepted.messageCount != null ? ` ${accepted.messageCount} 条消息的` : "之前的"}那一版（算 1 次），之后的内容还在草稿里`);
         return;
@@ -1165,8 +1176,7 @@ export function SimulationRunner({
         card.clear();
       }
       // 提交编号和版本记录也一样：还是这次请求的才清，别的标签页后来写的不动
-      if (peekSubmissionRequestId(userId, taskInstanceId) === requestId) finishSubmissionRequest(userId, taskInstanceId);
-      if (readSentSubmission(userId, taskInstanceId)?.requestId === requestId) clearSentSubmission(userId, taskInstanceId);
+      retireRequest(requestId);
       // PR-SIM-1c · D1 防作弊：不再立即 router.back()，展示"已提交·分析中"页面让学生看到状态确认
       popReviewEntry();
       setSubmitted(true);

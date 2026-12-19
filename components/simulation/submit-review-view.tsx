@@ -226,11 +226,22 @@ export function SubmitReviewView({
                 : `你 ${formatTime(acceptedEarlier.submittedAt)} 交的那一版${acceptedEarlier.messageCount != null ? `（${acceptedEarlier.messageCount} 条消息）` : ""}已经交上去了，算 1 次。之后改的内容还在草稿里，没有交。`}
               {acceptedEarlier.unverified
                 ? blockedByAttempts
-                  ? "刷新页面会再核对一次，不会多算次数。"
-                  : "再点「确认交卷」会先核对收下的是哪一版，沿用原来的提交编号，不会多算次数。"
+                  ? "点「重新核对」会再核对一次，不会多算次数。"
+                  : "点「重新核对」或「确认交卷」都会先核对收下的是哪一版，沿用原来的提交编号，不会多算次数。"
                 : blockedByAttempts
                   ? "提交次数已用完，老师收到的是那一版。"
                   : "要交现在这版，确认后算新的一次。"}
+              {acceptedEarlier.unverified && (
+                <button
+                  type="button"
+                  onClick={onRecheck}
+                  disabled={submitting || blockedByCheck}
+                  className="mt-2 flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[12px] font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw className={`size-3.5 ${blockedByCheck ? "animate-spin" : ""}`} aria-hidden="true" />
+                  重新核对
+                </button>
+              )}
             </section>
           )}
 
