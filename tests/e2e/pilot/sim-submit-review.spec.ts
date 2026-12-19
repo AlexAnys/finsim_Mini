@@ -795,6 +795,83 @@ test("a tab whose reused old request id turns out to hold the older version neve
   }
 });
 
+test("two tabs confirming the same draft at the same moment: deciding to hand in a new copy goes one tab at a time, so only one request id is created; the other tab sees it is being handed in there, counts nothing extra and can then retrieve that receipt, in either order", async ({ pilot }) => {
+  test.setTimeout(4 * 60_000);
+  const { student, db } = pilot;
+  for (const first of ["student", "other"] as const) {
+    const instance = await createPublished(pilot, simulation);
+    await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 2 } });
+    const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+    await student.goto(`/sim/${instance.id}`);
+    await say(student, "我建议先留出六个月应急资金。");
+    const other = await student.context().newPage();
+    await other.goto(`/sim/${instance.id}`);
+    await expect(other.getByText("我建议先留出六个月应急资金。", { exact: true })).toBeVisible();
+    const tabs = { student, other };
+    for (const page of [student, other]) {
+      await page.getByRole("button", { name: "交卷", exact: true }).click();
+      await expect(page.getByTestId("review-attempts")).toContainText("确认后算第 1 次提交，最多 2 次");
+    }
+
+    // 先点确认的标签页：确认前读到的列表还是空的，这份回应先卡住；它的交卷回执也晚到
+    const second = first === "student" ? "other" : "student";
+    const posts = { student: [] as string[], other: [] as string[] };
+    let holdList = true;
+    let releaseList!: () => void;
+    const listGate = new Promise<void>((resolve) => (releaseList = resolve));
+    let listHeld!: () => void;
+    const listWaiting = new Promise<void>((resolve) => (listHeld = resolve));
+    let releaseReceipt!: () => void;
+    const receiptGate = new Promise<void>((resolve) => (releaseReceipt = resolve));
+    for (const name of ["student", "other"] as const) {
+      await tabs[name].route(own, async (route) => {
+        if (route.request().method() === "POST") {
+          posts[name].push(postedId(route));
+          const response = await route.fetch();
+          if (name === first) await receiptGate;
+          return route.fulfill({ response }).catch(() => undefined);
+        }
+        if (name === first && holdList) {
+          holdList = false;
+          const response = await route.fetch();
+          listHeld();
+          await listGate;
+          return route.fulfill({ response }).catch(() => undefined);
+        }
+        return route.continue().catch(() => undefined);
+      });
+    }
+    await tabs[first].getByRole("button", { name: "确认交卷", exact: true }).click();
+    await listWaiting;
+    // 另一个标签页几乎同时确认同一份草稿
+    await tabs[second].getByRole("button", { name: "确认交卷", exact: true }).click();
+    await tabs[second].waitForTimeout(1500);
+    releaseList();
+    await expect.poll(() => posts[first].length, { message: first }).toBe(1);
+    const r1 = posts[first][0];
+
+    // 后点的标签页：看到这一版正在另一个页面交，不再新建编号、不发请求
+    await tabs[second].waitForTimeout(1500);
+    expect(posts[second], first).toEqual([]);
+    expect(await db.submission.count({ where: mine })).toBe(1);
+    await expect(tabs[second].getByTestId("review-elsewhere")).toBeVisible();
+    await expect(tabs[second].getByRole("button", { name: "确认交卷", exact: true })).toBeDisabled();
+
+    // 先点的标签页收到回执；后点的标签页重新核对后只能找回那份回执
+    releaseReceipt();
+    await expect(tabs[first].getByRole("button", { name: "查看成绩" })).toBeVisible();
+    await tabs[second].getByTestId("review-elsewhere").getByRole("button", { name: "重新核对" }).click();
+    await tabs[second].getByRole("button", { name: "找回交卷结果" }).click();
+    await expect(tabs[second].getByRole("button", { name: "查看成绩" })).toBeVisible();
+    expect(posts[second], first).toEqual([r1]);
+    expect(await db.submission.count({ where: mine })).toBe(1);
+    const ids = (await db.submission.findMany({ where: mine, select: { id: true } })).map((s) => s.id);
+    expect(await db.asyncJob.count({ where: { type: "submission_grade", entityId: { in: ids } } })).toBe(1);
+    await student.unroute(own);
+    await other.close();
+  }
+});
+
 test("an automatic recovery whose hand-in request is cut off offers 找回交卷结果, and when the server's copy of a reused old request id cannot be read after the hand-in the page does not hang on 正在找回: it says so, keeps the draft and the id, and 重新核对 recovers the receipt without counting again", async ({ pilot }) => {
   test.setTimeout(3 * 60_000);
   const { student, db } = pilot;

@@ -8,7 +8,7 @@ const lockPrefix = (instanceId: string) => `finsim-sim-open:${instanceId}:`;
 const CLAIM_WAIT_MS = 1500;
 
 interface LockManagerLike {
-  request(name: string, options: { signal?: AbortSignal }, callback: () => Promise<void>): Promise<unknown>;
+  request(name: string, options: { signal?: AbortSignal }, callback: () => Promise<unknown>): Promise<unknown>;
   query(): Promise<{ held?: Array<{ name?: string }>; pending?: Array<{ name?: string }> }>;
 }
 
@@ -85,5 +85,33 @@ export async function openTabIds(instanceId: string): Promise<Set<string> | null
     return ids;
   } catch {
     return null;
+  }
+}
+
+/** 等另一个标签页做完交卷判断最多等多久；超过就请学生稍后再点（编号和记录都不动） */
+const HAND_IN_WAIT_MS = 20_000;
+
+/**
+ * 同一账号同一任务的「确认交卷」判断在各标签页之间排队：拿到锁才读本机记录、核对服务器、定下编号并记下，
+ * 记下后才放锁（发请求在锁外）。这样两个标签页同时确认同一份草稿时，后一个一定能看到前一个刚记下的编号，
+ * 不会各自新建一个。浏览器不支持 Web Locks 时照常进行，不排队。
+ */
+export async function withHandInLock<T>(instanceId: string, run: () => Promise<T>): Promise<T> {
+  const locks = lockManager();
+  if (!locks) return run();
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), HAND_IN_WAIT_MS);
+  let started = false;
+  try {
+    return (await locks.request(`finsim-sim-hand-in:${instanceId}`, { signal: giveUp.signal }, async () => {
+      started = true;
+      clearTimeout(timer);
+      return run();
+    })) as T;
+  } catch (err) {
+    if (!started) throw new Error("另一个页面正在交这份作业，请稍后再点确认");
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }

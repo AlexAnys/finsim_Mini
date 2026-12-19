@@ -58,7 +58,7 @@ import {
   type ReviewCheck,
   type SubmitPlan,
 } from "@/lib/simulation/submit-review";
-import { currentTabId, holdTabPresence, openTabIds } from "@/lib/simulation/tab-presence";
+import { currentTabId, holdTabPresence, openTabIds, withHandInLock } from "@/lib/simulation/tab-presence";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1122,55 +1122,64 @@ export function SimulationRunner({
       const fingerprint = currentFingerprint();
       const sentMessageCount = realMessages.length;
       const tab = await thisTab();
-      let target = opts.target ?? null;
-      if (!target) {
+      type Target = { requestId: string; verifyServerContent: boolean; adopt: string[] };
+      // 记下这次用的编号和这一版：回执丢了、刷新了都还在；接手已关掉的标签页留下的同一编号时，记录归到这个标签页
+      const record = (t: Target): Target => {
+        writeSentSubmission(userId, taskInstanceId, tab, {
+          requestId: t.requestId,
+          fingerprint,
+          messageCount: sentMessageCount,
+          sentAt: Date.now(),
+          ...(t.verifyServerContent ? { verifyServerContent: true } : {}),
+        });
+        for (const o of t.adopt) removeSentSubmission(userId, taskInstanceId, o, t.requestId);
+        return t;
+      };
+      let target: Target | null;
+      if (opts.target) {
+        target = record(opts.target);
+      } else {
+        // 学生确认交卷：同一账号各标签页排队做这一步判断，定下编号并记下后才放行下一个标签页（请求在锁外发）。
         // 本机的待核对情况在请求服务器之前读好；等回应期间别的标签页找回、清掉或改写了记录，都不改这次用的编号
-        const pending = await readPending();
-        if (pending.mine && !pending.mine.verifyServerContent && pending.mine.fingerprint === fingerprint) {
-          // 这一版用这个编号发过、回执没到：原编号再发，服务器只认一份
-          target = { requestId: pending.mine.requestId, verifyServerContent: false, adopt: [] };
-        } else {
+        target = await withHandInLock(taskInstanceId, async (): Promise<Target | null> => {
+          const pending = await readPending();
+          if (pending.mine && !pending.mine.verifyServerContent && pending.mine.fingerprint === fingerprint) {
+            // 这一版用这个编号发过、回执没到：原编号再发，服务器只认一份
+            return record({ requestId: pending.mine.requestId, verifyServerContent: false, adopt: [] });
+          }
           const own = await fetchOwnSubmissions();
           if (!own) {
             // 核对不了：有没核对清楚的待交记录就不交，编号和记录都留着，稍后再点仍按原编号核对
             if (hasUnsettled(pending, fingerprint)) throw new Error("暂时核对不了上一次交卷，请稍后再试");
-          } else {
-            const plan = planSubmit({ fingerprint, pending, submissions: own.items, now: Date.now() });
-            applyRetire(plan, pending);
-            if (plan.earlier) setAcceptedEarlier(plan.earlier);
-            const action = plan.action;
-            if (action.kind === "in_flight" || action.kind === "elsewhere") {
-              setReviewCheck({ state: action.kind });
-              return;
-            }
-            if (action.kind === "new") {
-              if (plan.earlier) {
-                // 服务器收下的是之前那一版：先告诉学生，要交现在这版得再确认一次（算新的一次）
-                setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
-                return;
-              }
-            } else {
-              target = {
-                requestId: action.requestId,
-                verifyServerContent: action.kind === "resend" && action.verifyServerContent,
-                adopt: pending.orphans.filter((o) => o.sent.requestId === action.requestId).map((o) => o.tab),
-              };
-            }
+            return record({ requestId: crypto.randomUUID(), verifyServerContent: false, adopt: [] });
           }
-        }
+          const plan = planSubmit({ fingerprint, pending, submissions: own.items, now: Date.now() });
+          applyRetire(plan, pending);
+          if (plan.earlier) setAcceptedEarlier(plan.earlier);
+          const action = plan.action;
+          if (action.kind === "in_flight" || action.kind === "elsewhere") {
+            setReviewCheck({ state: action.kind });
+            return null;
+          }
+          if (action.kind === "new") {
+            if (plan.earlier) {
+              // 服务器收下的是之前那一版：先告诉学生，要交现在这版得再确认一次（算新的一次）
+              setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
+              return null;
+            }
+            // 只有学生确认交和服务器上不同的一版时才新建编号（算新的一次）
+            return record({ requestId: crypto.randomUUID(), verifyServerContent: false, adopt: [] });
+          }
+          return record({
+            requestId: action.requestId,
+            verifyServerContent: action.kind === "resend" && action.verifyServerContent,
+            adopt: pending.orphans.filter((o) => o.sent.requestId === action.requestId).map((o) => o.tab),
+          });
+        });
+        if (!target) return;
       }
-      // 只有学生确认交和服务器上不同的一版时才新建编号（算新的一次）
-      const requestId = target?.requestId ?? crypto.randomUUID();
-      const verifyAfterReceipt = target?.verifyServerContent === true;
-      writeSentSubmission(userId, taskInstanceId, tab, {
-        requestId,
-        fingerprint,
-        messageCount: sentMessageCount,
-        sentAt: Date.now(),
-        ...(verifyAfterReceipt ? { verifyServerContent: true } : {}),
-      });
-      // 接手已关掉的标签页留下的同一编号：记录归到这个标签页，原来那条去掉
-      for (const t of target?.adopt ?? []) removeSentSubmission(userId, taskInstanceId, t, requestId);
+      const requestId = target.requestId;
+      const verifyAfterReceipt = target.verifyServerContent;
       const res = await fetch("/api/submissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
