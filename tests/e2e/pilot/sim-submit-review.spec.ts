@@ -795,12 +795,18 @@ test("a tab whose reused old request id turns out to hold the older version neve
   }
 });
 
-test("two tabs confirming the same draft at the same moment: deciding to hand in a new copy goes one tab at a time, so only one request id is created; the other tab sees it is being handed in there, counts nothing extra and can then retrieve that receipt, in either order", async ({ pilot }) => {
-  test.setTimeout(4 * 60_000);
+test("two tabs confirming the same draft at the same moment: deciding to hand in a new copy goes one tab at a time, so only one request id is created; the other tab sees it is being handed in there, counts nothing extra and can then retrieve that receipt, in either order and with one or two attempts", async ({ pilot }) => {
+  test.setTimeout(6 * 60_000);
   const { student, db } = pilot;
-  for (const first of ["student", "other"] as const) {
+  for (const { first, limit } of [
+    { first: "student", limit: 2 },
+    { first: "other", limit: 2 },
+    { first: "student", limit: 1 },
+    { first: "other", limit: 1 },
+  ] as const) {
+    const label = `${first}/${limit}`;
     const instance = await createPublished(pilot, simulation);
-    await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 2 } });
+    await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: limit } });
     const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
     await student.goto(`/sim/${instance.id}`);
     await say(student, "我建议先留出六个月应急资金。");
@@ -810,7 +816,7 @@ test("two tabs confirming the same draft at the same moment: deciding to hand in
     const tabs = { student, other };
     for (const page of [student, other]) {
       await page.getByRole("button", { name: "交卷", exact: true }).click();
-      await expect(page.getByTestId("review-attempts")).toContainText("确认后算第 1 次提交，最多 2 次");
+      await expect(page.getByTestId("review-attempts")).toContainText(`确认后算第 1 次提交，最多 ${limit} 次`);
     }
 
     // 先点确认的标签页：确认前读到的列表还是空的，这份回应先卡住；它的交卷回执也晚到
@@ -847,12 +853,12 @@ test("two tabs confirming the same draft at the same moment: deciding to hand in
     await tabs[second].getByRole("button", { name: "确认交卷", exact: true }).click();
     await tabs[second].waitForTimeout(1500);
     releaseList();
-    await expect.poll(() => posts[first].length, { message: first }).toBe(1);
+    await expect.poll(() => posts[first].length, { message: label }).toBe(1);
     const r1 = posts[first][0];
 
     // 后点的标签页：看到这一版正在另一个页面交，不再新建编号、不发请求
     await tabs[second].waitForTimeout(1500);
-    expect(posts[second], first).toEqual([]);
+    expect(posts[second], label).toEqual([]);
     expect(await db.submission.count({ where: mine })).toBe(1);
     await expect(tabs[second].getByTestId("review-elsewhere")).toBeVisible();
     await expect(tabs[second].getByRole("button", { name: "确认交卷", exact: true })).toBeDisabled();
@@ -863,7 +869,7 @@ test("two tabs confirming the same draft at the same moment: deciding to hand in
     await tabs[second].getByTestId("review-elsewhere").getByRole("button", { name: "重新核对" }).click();
     await tabs[second].getByRole("button", { name: "找回交卷结果" }).click();
     await expect(tabs[second].getByRole("button", { name: "查看成绩" })).toBeVisible();
-    expect(posts[second], first).toEqual([r1]);
+    expect(posts[second], label).toEqual([r1]);
     expect(await db.submission.count({ where: mine })).toBe(1);
     const ids = (await db.submission.findMany({ where: mine, select: { id: true } })).map((s) => s.id);
     expect(await db.asyncJob.count({ where: { type: "submission_grade", entityId: { in: ids } } })).toBe(1);
