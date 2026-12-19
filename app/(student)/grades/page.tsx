@@ -40,7 +40,7 @@ import {
   type TaskInstanceLite,
 } from "@/lib/utils/grades-transforms";
 import { fetchAllMySubmissions } from "@/lib/utils/my-submissions";
-import { gradeTrendDelta, refreshGradeRow } from "@/lib/utils/grade-feedback";
+import { applyGradeChecks, gradeTrendDelta, refreshGradeRow, type GradeCheckState } from "@/lib/utils/grade-feedback";
 
 interface DashboardTask extends TaskInstanceLite {
   id: string;
@@ -62,6 +62,13 @@ function useDrawerLayout() {
 }
 
 // 改地址时传 null：Next 会补上自己的历史记录数据并同步 useSearchParams（传带 __NA 的旧 state 会被当成它自己的调用，地址变了页面不知道）
+function withoutCheck(checks: Record<string, GradeCheckState>, id: string) {
+  if (!(id in checks)) return checks;
+  const next = { ...checks };
+  delete next[id];
+  return next;
+}
+
 function gradesUrl(focus: string | null) {
   const url = new URL(window.location.href);
   if (focus) url.searchParams.set("focus", focus);
@@ -84,8 +91,11 @@ export default function StudentGradesPage() {
   // 抽屉开着时地址带 ?focus=<id>：浏览器返回键关抽屉，直接打开这个地址也会拉起抽屉
   const pushedFocusRef = useRef(false);
   const returnRef = useRef<{ id: string; scrollY: number | null } | null>(null);
-  // 打开抽屉时核对单份最新状态：每份记一个序号，只认最后一次发出的核对结果（迟到的旧结果不刷新列表）
+  // 打开抽屉时核对单份最新状态：每次核对取一个全页递增的序号，每份只认最后一次发出的那次（迟到的旧结果不改列表）
   const verifySeqRef = useRef(new Map<string, number>());
+  const verifyCounterRef = useRef(0);
+  // 核对中或没核对成的那几份（按答卷 ID）：列表、桌面详情和摘要都按「待核实」处理，不显示加载时的旧成绩
+  const [checks, setChecks] = useState<Record<string, GradeCheckState>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -126,6 +136,7 @@ export default function StudentGradesPage() {
         const joined = joinSubmissions(rawItems, dashboardTasks);
         if (!cancelled) {
           setRows(joined);
+          setChecks({});
           setLoading(false);
         }
       } catch {
@@ -153,6 +164,10 @@ export default function StudentGradesPage() {
     selectedId ??
     (focusId && rows.some((r) => r.id === focusId) ? focusId : null);
 
+  // 页面上所有地方（列表、桌面详情、抽屉、均分、各题型、较上次）都从这里取：待核实的那几份没有分数和评价
+  const shownRows = useMemo(() => applyGradeChecks(rows, checks), [rows, checks]);
+  const uncheckedCount = useMemo(() => rows.filter((r) => checks[r.id]).length, [rows, checks]);
+
   // focus 行进入视图（仅 URL focus 初次匹配且用户未点击时滚动）
   useEffect(() => {
     if (!focusId) return;
@@ -164,13 +179,13 @@ export default function StudentGradesPage() {
     return () => cancelAnimationFrame(f);
   }, [focusId, selectedId, rows]);
 
-  const header = useMemo(() => buildHeaderStats(rows), [rows]);
-  const byType = useMemo(() => buildByTypeStats(rows), [rows]);
-  const counts = useMemo(() => buildTabCounts(rows), [rows]);
-  const visibleRows = useMemo(() => filterByTab(rows, tab), [rows, tab]);
-  const trendMap = useMemo(() => buildTrendMap(rows), [rows]);
+  const header = useMemo(() => buildHeaderStats(shownRows), [shownRows]);
+  const byType = useMemo(() => buildByTypeStats(shownRows), [shownRows]);
+  const counts = useMemo(() => buildTabCounts(shownRows), [shownRows]);
+  const visibleRows = useMemo(() => filterByTab(shownRows, tab), [shownRows, tab]);
+  const trendMap = useMemo(() => buildTrendMap(shownRows), [shownRows]);
   // PR-SIM-1c 守护：仅"已公布"提交参与平均分聚合（filterReleased 实现见 grades-transforms）
-  const releasedSubmissions = useMemo(() => filterReleased(rows), [rows]);
+  const releasedSubmissions = useMemo(() => filterReleased(shownRows), [shownRows]);
   void releasedSubmissions; // header/byType 内部已用 — 此处显式标记 D1 防作弊语义
   // 兜底：若 join 阶段未派生，运行时再走一次 deriveAnalysisStatus（与 service 同步）
   const ensureStatus = (sub: GradeRow): SubmissionAnalysisStatus =>
@@ -190,7 +205,7 @@ export default function StudentGradesPage() {
   }, [visibleRows, effectiveSelectedId]);
 
   // 手机上：地址里的 focus 就是抽屉里那一份（找不到就不开）
-  const drawerRow = useDrawer && focusId ? rows.find((r) => r.id === focusId) ?? null : null;
+  const drawerRow = useDrawer && focusId ? shownRows.find((r) => r.id === focusId) ?? null : null;
   const drawerOpen = drawerRow !== null;
   useEffect(() => {
     if (drawerOpen) {
@@ -201,18 +216,41 @@ export default function StudentGradesPage() {
     }
   }, [drawerOpen, drawerRow]);
 
-  // 用学生端读单份提交的接口核对最新状态，刷新列表里这一行（撤回后分数、评语随之清掉）
+  // 用学生端读单份提交的接口核对最新状态，刷新列表里这一行（撤回后分数、评语随之清掉）。
+  // 一发起，这一份在列表、桌面详情和摘要里就先按「待核实」处理；没核对成（503、离线等）继续待核实，
+  // 只有这一份最后一次发出的核对成功了，才按服务器上的实际状态更新。
   const verifyRow = useCallback(async (id: string): Promise<boolean> => {
-    const seq = (verifySeqRef.current.get(id) ?? 0) + 1;
+    const seq = ++verifyCounterRef.current;
     verifySeqRef.current.set(id, seq);
-    const res = await fetch(`/api/submissions/${encodeURIComponent(id)}`, { cache: "no-store" });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.success || !json.data) throw new Error(json?.error?.message || "核对失败");
+    setChecks((prev) => (prev[id] === "checking" ? prev : { ...prev, [id]: "checking" }));
+    let fresh: RawSubmissionLite | null = null;
+    let failure = "核对失败";
+    try {
+      const res = await fetch(`/api/submissions/${encodeURIComponent(id)}`, { cache: "no-store" });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.data) fresh = json.data as RawSubmissionLite;
+      else failure = json?.error?.message || failure;
+    } catch {
+      failure = "网络连接不上";
+    }
     if (verifySeqRef.current.get(id) !== seq) return false;
-    const fresh = json.data as RawSubmissionLite;
-    setRows((prev) => prev.map((r) => (r.id === id ? refreshGradeRow(r, fresh) : r)));
+    if (!fresh) {
+      setChecks((prev) => ({ ...prev, [id]: "failed" }));
+      throw new Error(failure);
+    }
+    const latest = fresh;
+    setRows((prev) => prev.map((r) => (r.id === id ? refreshGradeRow(r, latest) : r)));
+    setChecks((prev) => withoutCheck(prev, id));
     return true;
   }, []);
+
+  // 桌面详情里「重试」：结果已经反映在列表和详情上，这里不用再处理
+  const recheckRow = useCallback(
+    (id: string) => {
+      verifyRow(id).catch(() => undefined);
+    },
+    [verifyRow],
+  );
 
   const handleSelect = useCallback(
     (id: string) => {
@@ -290,9 +328,10 @@ export default function StudentGradesPage() {
           <h1 className="mt-1 text-[26px] font-bold leading-tight tracking-tight text-ink">
             我的成绩
           </h1>
-          <p className="mt-1 text-[13px] text-ink-4">
+          <p className="mt-1 text-[13px] text-ink-4" data-testid="grades-summary">
             {header.totalCount} 次提交 · 已公布 {header.releasedCount} 次
             {header.releasedCount > 0 ? ` · 平均 ${header.avgPercent}%` : ""}
+            {uncheckedCount > 0 ? ` · ${uncheckedCount} 条待核实` : ""}
           </p>
         </div>
       </header>
@@ -322,6 +361,7 @@ export default function StudentGradesPage() {
                       selected={selectedRow?.id === sub.id}
                       onSelect={handleSelect}
                       trendDelta={trendDelta}
+                      check={checks[sub.id] ?? null}
                     />
                   </div>
                 );
@@ -331,7 +371,12 @@ export default function StudentGradesPage() {
         </div>
 
         {/* 详情面板：桌面右栏；手机用底部抽屉 */}
-        <EvaluationPanel row={selectedRow} className="max-lg:hidden" />
+        <EvaluationPanel
+          row={selectedRow}
+          check={selectedRow ? checks[selectedRow.id] ?? null : null}
+          onRetryCheck={recheckRow}
+          className="max-lg:hidden"
+        />
       </div>
 
       <FeedbackDrawer

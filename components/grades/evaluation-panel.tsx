@@ -9,17 +9,22 @@
 // - PR-15 bug 6c: 移动端响应式 (px / 分数 flex 方向)
 // - S1 (P1): 迟交扣分归因行 — applied=true 时显示「原始 X → 迟交扣分 −Y(Z%) → 最终 W」
 
-import { AlertCircle, Check, Clock3, FileText, HelpCircle, MessageSquare, TimerOff, X } from "lucide-react";
+import { AlertCircle, Check, Clock3, FileText, HelpCircle, Loader2, MessageSquare, TimerOff, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { evidenceSource } from "@/lib/learning/evidence-label";
 import type { GradeRow, GradesTaskType } from "@/lib/utils/grades-transforms";
 import { computePercent, scoreTone } from "@/lib/utils/grades-transforms";
 import { buildLatePenaltyDisplay, type LatePenalty, type LatePenaltyDisplay } from "@/lib/utils/late-penalty";
 import { cn } from "@/lib/utils";
+import type { GradeCheckState } from "@/lib/utils/grade-feedback";
 
 interface EvaluationPanelProps {
   row: GradeRow | null;
   /** 追加到外层（手机上用抽屉时把右栏藏起来） */
   className?: string;
+  /** 这一份正在核对或没核对成（在手机抽屉里打开过）：不显示分数、评语和依据，只说明在核对，失败时给「重试」 */
+  check?: GradeCheckState | null;
+  onRetryCheck?: (id: string) => void;
 }
 
 interface RubricEntry {
@@ -116,7 +121,7 @@ function formatTranscriptTime(iso: string | undefined): string {
   return d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 }
 
-export function EvaluationPanel({ row, className }: EvaluationPanelProps) {
+export function EvaluationPanel({ row, className, check = null, onRetryCheck }: EvaluationPanelProps) {
   if (!row) {
     return (
       <div className={cn("flex h-full min-h-[360px] items-center justify-center rounded-[14px] border border-line bg-paper p-6 text-sm text-ink-4 shadow-fs", className)}>
@@ -131,7 +136,7 @@ export function EvaluationPanel({ row, className }: EvaluationPanelProps) {
   const tone = TYPE_TONE[taskType];
   const TypeIcon = tone.icon;
 
-  const isReleased = row.analysisStatus === "released" && row.score !== null;
+  const isReleased = check === null && row.analysisStatus === "released" && row.score !== null;
   const percent = computePercent(row.score, row.maxScore);
   const toneKey = scoreTone(percent);
   const scoreColor = SCORE_TONE_CLASS[toneKey];
@@ -142,7 +147,7 @@ export function EvaluationPanel({ row, className }: EvaluationPanelProps) {
   const latePenalty = isReleased ? buildLatePenaltyDisplay(evaluation) : null;
 
   return (
-    <div className={cn("flex flex-col overflow-hidden rounded-[14px] border border-line bg-paper shadow-fs", className)}>
+    <div className={cn("flex flex-col overflow-hidden rounded-[14px] border border-line bg-paper shadow-fs", className)} data-testid="grade-detail">
       {/* Header */}
       <div className="border-b border-line px-3 pb-4 pt-5 sm:px-5">
         <span
@@ -160,7 +165,24 @@ export function EvaluationPanel({ row, className }: EvaluationPanelProps) {
         </div>
 
         {/* 分数显示区 / 防作弊 chip */}
-        {isReleased ? (
+        {check === "failed" ? (
+          <div className="mt-3.5 rounded-lg border border-line bg-surface px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-3" role="status" data-testid="panel-check-failed">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden="true" />
+              <span>待核实：暂时核对不了这条成绩的最新状态，先不显示分数和评语。</span>
+            </div>
+            {onRetryCheck && (
+              <Button variant="outline" size="sm" className="mt-2.5" onClick={() => onRetryCheck(row.id)}>
+                重试
+              </Button>
+            )}
+          </div>
+        ) : check === "checking" ? (
+          <div className="mt-3.5 flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-3 text-[12.5px] text-ink-3" role="status" data-testid="panel-checking">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            <span>待核实：正在核对这条成绩的最新状态…</span>
+          </div>
+        ) : isReleased ? (
           <div className="mt-4 flex flex-col items-stretch gap-2 border-t border-dashed border-line pt-3.5 sm:flex-row sm:items-end sm:gap-3.5">
             <div>
               <div className="text-[10.5px] uppercase tracking-[0.05em] text-ink-5">

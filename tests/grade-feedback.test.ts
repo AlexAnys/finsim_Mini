@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { buildGradeFeedback, gradeTrendDelta, isGradeReleased, locateEvidence, refreshGradeRow } from "@/lib/utils/grade-feedback";
-import type { GradeRow } from "@/lib/utils/grades-transforms";
+import { applyGradeChecks, buildGradeFeedback, gradeTrendDelta, isGradeReleased, locateEvidence, maskUncheckedRow, refreshGradeRow } from "@/lib/utils/grade-feedback";
+import { buildByTypeStats, buildHeaderStats, buildTabCounts, buildTrendMap, type GradeRow } from "@/lib/utils/grades-transforms";
 
 // GRADE-A 手机成绩抽屉首屏的数据：只用已下发的真实批改结果；没公布的不带分数、评语、证据；没核对过的原话不显示、不猜出处。
 
@@ -168,5 +168,43 @@ describe("refreshGradeRow（打开抽屉时核对到的最新状态）", () => {
 
   it("ignores a response for another submission", () => {
     expect(refreshGradeRow(base, { id: "other", taskId: "t", taskInstanceId: "ti", taskType: "quiz", status: "graded", score: 1, maxScore: 2, submittedAt: base.submittedAt, gradedAt: null })).toBe(base);
+  });
+});
+
+describe("applyGradeChecks（核对中或没核对成的那一份，列表、桌面详情、摘要都按待核实处理）", () => {
+  const older = row({ id: "s0", score: 71, submittedAt: "2026-12-15T01:20:00.000Z" });
+  const current = row({ id: "s1", score: 78, submittedAt: "2026-12-16T01:20:00.000Z" });
+  const later = row({ id: "s2", score: 84, submittedAt: "2026-12-17T01:20:00.000Z" });
+  const rows = [later, current, older];
+
+  it("drops the score, evaluation and times of a grade being checked, keeping course, title and the student's own dialogue", () => {
+    const masked = maskUncheckedRow(current);
+    expect(masked).toMatchObject({ score: null, evaluation: null, gradedAt: null, releasedAt: null, analysisStatus: "pending" });
+    expect(masked).toMatchObject({ courseName: current.courseName, instanceTitle: current.instanceTitle, taskName: current.taskName, transcript: current.transcript });
+    expect(isGradeReleased(masked)).toBe(false);
+    expect(buildGradeFeedback(masked)).toEqual({ released: false, state: "grading" });
+  });
+
+  it("keeps the old grade out of the averages, the by-type summary and the trend, and out of the next grade's comparison", () => {
+    for (const state of ["checking", "failed"] as const) {
+      const shown = applyGradeChecks(rows, { s1: state });
+      expect(shown.find((r) => r.id === "s1")).toMatchObject({ score: null, evaluation: null });
+      expect(buildHeaderStats(shown)).toMatchObject({ totalCount: 3, releasedCount: 2, avgPercent: 78 });
+      const sim = buildByTypeStats(shown).find((b) => b.type === "simulation");
+      expect(sim).toMatchObject({ releasedCount: 2, recentPercents: [71, 84] });
+      const trend = buildTrendMap(shown);
+      expect(trend.s1).toBeNull();
+      // 84 和 71 比（+13），不和待核实的 78 比（+6）：否则从变化量能反推出旧分数
+      expect(trend.s2).toBe(13);
+      // 筛选标签的条数不变，行还在原来的位置
+      expect(buildTabCounts(shown)).toEqual(buildTabCounts(rows));
+      expect(shown.map((r) => r.id)).toEqual(["s2", "s1", "s0"]);
+    }
+  });
+
+  it("returns the very same rows when nothing is waiting to be checked, and once the check settles the real state is shown again", () => {
+    expect(applyGradeChecks(rows, {})).toBe(rows);
+    expect(buildTrendMap(applyGradeChecks(rows, {})).s2).toBe(6);
+    expect(applyGradeChecks(rows, { other: "failed" })).toEqual(rows);
   });
 });

@@ -332,6 +332,128 @@ test("a grade withdrawn after the list loaded is checked again on every open: no
   await student.unroute(single);
 });
 
+test("while a withdrawn grade is being checked, and after the check gets a 503 or finds the phone offline, the list row, the desktop detail and the summary show it as 待核实 with no old score, trend, comment or evidence; the latest check that succeeds shows the real state", async ({ pilot }) => {
+  test.setTimeout(4 * 60_000);
+  const { student, teacher } = pilot;
+  const { current } = await seed(pilot);
+  const release = async (released: boolean) => {
+    const res = await teacher.request.post(`/api/submissions/${current.id}/release`, { data: { released } });
+    expect(res.ok()).toBe(true);
+  };
+  const phone = () => student.setViewportSize({ width: 390, height: 844 });
+  const desktop = () => student.setViewportSize({ width: 1440, height: 900 });
+  const row = student.locator(`[data-grade-row="${current.id}"]`);
+  const drawer = drawerOf(student);
+  const detail = student.getByTestId("grade-detail");
+  const summary = student.getByTestId("grades-summary");
+  const single = (url: URL) => url.pathname === `/api/submissions/${current.id}`;
+  const OLD = /78\s*\/\s*100|本次得分|得分率|AI 评语|评分依据 ·|整体思路清楚|只给了结论|\d 批改/;
+  const releasedIn = async () => Number((await summary.textContent())?.match(/已公布 (\d+) 次/)?.[1]);
+  const expectUnchecked = async (released: number) => {
+    await expect(row.getByTestId("grade-row-unchecked")).toHaveText("待核实");
+    await expect(row).not.toContainText("/ 100");
+    await expect(row.getByTestId("grade-row-trend")).toHaveCount(0);
+    await expect(summary).toContainText(`已公布 ${released} 次`);
+    await expect(summary).toContainText("1 条待核实");
+  };
+  const expectWithdrawn = async (released: number) => {
+    await expect(row).toContainText("已分析 · 等待教师公布");
+    await expect(row.getByTestId("grade-row-unchecked")).toHaveCount(0);
+    await expect(row).not.toContainText("/ 100");
+    await expect(summary).toContainText(`已公布 ${released} 次`);
+    await expect(summary).not.toContainText("待核实");
+  };
+
+  await phone();
+  await student.goto("/grades");
+  await expect(row).toContainText("/ 100", { timeout: 30_000 });
+  await expect(row.getByTestId("grade-row-trend")).toHaveText("+7");
+  const releasedAtLoad = await releasedIn();
+  expect(releasedAtLoad).toBeGreaterThanOrEqual(2);
+  await student.getByRole("button", { name: /^模拟\s*\d*$/ }).click();
+
+  // 1) The teacher withdraws after the list loaded; the student's check is held and then answered with a 503.
+  await release(false);
+  let answer!: () => void;
+  const gate = new Promise<void>((resolve) => (answer = resolve));
+  await student.route(single, async (route) => {
+    await gate;
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ success: false, error: { code: "SERVICE_UNAVAILABLE", message: "服务暂不可用" } }) });
+  });
+  await row.click();
+  // While checking: the drawer shows only the frame, and under the overlay the row and the summary already say 待核实.
+  await expect(drawer.getByTestId("drawer-checking")).toContainText("待核实");
+  await expectUnchecked(releasedAtLoad - 1);
+  answer();
+  await expect(drawer.getByTestId("drawer-check-failed")).toContainText("暂时核对不了这条成绩的最新状态");
+  await expect(drawer).not.toContainText(OLD);
+  await expectUnchecked(releasedAtLoad - 1);
+  // Closed: the list keeps 待核实, the filter stays on 模拟.
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(drawer).toHaveCount(0);
+  await expectUnchecked(releasedAtLoad - 1);
+  await expect(student.getByRole("button", { name: /^模拟\s*\d*$/ })).toHaveAttribute("aria-pressed", "true");
+  // Desktop: the same grade is selected, its detail shows 待核实 with 重试, never the old comment, evidence or dialogue.
+  await desktop();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(detail.getByTestId("panel-check-failed")).toContainText("待核实");
+  await expect(detail).not.toContainText(OLD);
+  await expect(detail).not.toContainText(EVIDENCE);
+  await expectUnchecked(releasedAtLoad - 1);
+  // Recovery: 重试 on the desktop gets the real state (withdrawn) and every place follows it.
+  await student.unroute(single);
+  await detail.getByRole("button", { name: "重试" }).click();
+  await expect(detail).toContainText("等待教师公布后即可查看分数与评语");
+  await expect(detail).not.toContainText(OLD);
+  await expectWithdrawn(releasedAtLoad - 1);
+
+  // 2) Fresh list while released, then the teacher withdraws and the phone goes offline before the student opens it.
+  await release(true);
+  await phone();
+  await student.goto("/grades");
+  await expect(row).toContainText("/ 100", { timeout: 30_000 });
+  await expect(row.getByTestId("grade-row-trend")).toHaveText("+7");
+  await release(false);
+  await student.context().setOffline(true);
+  await row.click();
+  await expect(drawer.getByTestId("drawer-check-failed")).toContainText("暂时核对不了这条成绩的最新状态");
+  await expect(drawer).not.toContainText(OLD);
+  await expectUnchecked(releasedAtLoad - 1);
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(drawer).toHaveCount(0);
+  await expectUnchecked(releasedAtLoad - 1);
+  await desktop();
+  await expect(detail.getByTestId("panel-check-failed")).toBeVisible();
+  await expect(detail).not.toContainText(OLD);
+  await expect(detail).not.toContainText(EVIDENCE);
+  // Back on the phone, still offline: reopening checks again and fails again; nothing old leaks.
+  await phone();
+  await row.click();
+  await expect(drawer.getByTestId("drawer-check-failed")).toBeVisible();
+  await expectUnchecked(releasedAtLoad - 1);
+  // Online again: 重试 in the drawer gets the real state (withdrawn); after closing the list and the summary follow it.
+  await student.context().setOffline(false);
+  await drawer.getByRole("button", { name: "重试" }).click();
+  await expect(drawer.getByTestId("drawer-unreleased")).toContainText("等老师公布后");
+  await expect(drawer).not.toContainText(OLD);
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(drawer).toHaveCount(0);
+  await expectWithdrawn(releasedAtLoad - 1);
+
+  // 3) Released again: the next successful check brings the score and the trend back everywhere.
+  await release(true);
+  await row.click();
+  await expect(drawer.getByTestId("drawer-score")).toContainText("78");
+  await expect(drawer.getByTestId("drawer-trend")).toHaveText("较上次模拟 +7");
+  await drawer.getByRole("button", { name: "回到列表" }).click();
+  await expect(row).toContainText("/ 100");
+  await expect(row.getByTestId("grade-row-trend")).toHaveText("+7");
+  await expect(summary).toContainText(`已公布 ${releasedAtLoad} 次`);
+  await expect(summary).not.toContainText("待核实");
+  await desktop();
+  await expect(detail).toContainText("整体思路清楚");
+});
+
 test("switching between phone and desktop keeps the address and the selected grade in step, so the drawer never reopens the previous grade", async ({ pilot }) => {
   test.setTimeout(3 * 60_000);
   const { student } = pilot;

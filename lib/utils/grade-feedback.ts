@@ -188,3 +188,21 @@ export function refreshGradeRow(row: GradeRow, fresh: RawSubmissionLite): GradeR
     transcript: next.transcript ?? row.transcript,
   };
 }
+
+/** 打开抽屉时那一份的核对状态：发起后、最新有效响应到达前是 checking；没核对成（503、离线等）是 failed。 */
+export type GradeCheckState = "checking" | "failed";
+
+/**
+ * 核对中或没核对成的那一份：列表、桌面详情和摘要（均分、各题型、较上次）都不能再用页面加载时的旧成绩，
+ * 一律按「还没有可看的成绩」处理——去掉分数、评价、批改和公布时间；课程、任务名、学生自己的对话保留。
+ * 也不拿它当别的成绩「较上次」的比较对象，免得从相邻那条的变化量反推出旧分数。
+ */
+export function maskUncheckedRow(row: GradeRow): GradeRow {
+  return { ...row, score: null, evaluation: null, gradedAt: null, releasedAt: null, analysisStatus: "pending" };
+}
+
+/** 按答卷 ID 把核对中或没核对成的那几份换成 maskUncheckedRow 的样子，其余原样（没有待核实的直接返回原数组）。 */
+export function applyGradeChecks(rows: GradeRow[], checks: Readonly<Record<string, GradeCheckState>>): GradeRow[] {
+  if (Object.keys(checks).length === 0) return rows;
+  return rows.map((r) => (checks[r.id] ? maskUncheckedRow(r) : r));
+}

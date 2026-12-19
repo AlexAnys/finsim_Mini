@@ -6,8 +6,9 @@
 // 未公布的成绩只显示状态，不显示分数、评语和证据（数据本来也没下发）。没有核对过的原话就不显示依据，不编。
 // 每次打开（含重新打开）先只显示抽屉框架，用学生端读单份提交的接口核对这一份的最新状态，核对完才显示分数和评语：
 // 列表是进页面时拉的，之后老师撤回或改了分，不能拿旧数据给学生看。核对不了就不显示详情，给「重试」。
+// 核对一发起，页面就把这一份在列表、桌面详情和摘要里也标成「待核实」（见 grades/page.tsx 的 verifyRow）。
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronDown, ChevronUp, Clock3, FileText, HelpCircle, Loader2, MessageSquare, Target, X } from "lucide-react";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -75,10 +76,11 @@ export function FeedbackDrawer({ row, open, onClose, trendDelta = null, onCloseA
 }
 
 function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: number | null; verify: (id: string) => Promise<boolean> }) {
-  // 抽屉每次打开都重新挂载：先核对，核对完才显示详情；关掉或换一条后，迟到的结果不再用
+  // 抽屉每次打开都重新挂载：先核对，核对完才显示详情；关掉或换一条后，迟到的结果不再用。
+  // 在绘制前发起：遮罩下的列表这一帧就已经是「待核实」，不会先闪出旧分数
   const [check, setCheck] = useState<"checking" | "ok" | "failed">("checking");
   const [checkAttempt, setCheckAttempt] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let cancelled = false;
     verify(row.id).then(
       (applied) => {
@@ -176,7 +178,7 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
             <div className="mt-4 rounded-lg border border-line bg-surface px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-3" role="status" data-testid="drawer-check-failed">
               <div className="flex items-start gap-2">
                 <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden="true" />
-                <span>暂时核对不了这条成绩的最新状态，先不显示分数和评语。</span>
+                <span>待核实：暂时核对不了这条成绩的最新状态，先不显示分数和评语。</span>
               </div>
               <Button variant="outline" size="sm" className="mt-2.5" onClick={retryCheck}>
                 重试
@@ -185,7 +187,7 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
           ) : (
             <div className="mt-4 flex items-center gap-2 text-[12.5px] text-ink-4" role="status" data-testid="drawer-checking">
               <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              正在核对这条成绩的最新状态…
+              待核实：正在核对这条成绩的最新状态…
             </div>
           )
         ) : view.released ? (
