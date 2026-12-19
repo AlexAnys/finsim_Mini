@@ -510,6 +510,60 @@ test("a reused old request id stays marked for checking until the server's own c
   }
 });
 
+test("a receipt that arrives in one tab does not wipe a newer draft another tab saved meanwhile; only the matching version is cleared and nothing extra is counted", async ({ pilot }) => {
+  const { student, db } = pilot;
+  const instance = await createPublished(pilot, simulation);
+  const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+  await student.goto(`/sim/${instance.id}`);
+  await say(student, "我建议先留出六个月应急资金。");
+  await student.getByRole("button", { name: "交卷", exact: true }).click();
+  await expect(student.getByTestId("review-messages")).toContainText("3");
+
+  // A 标签页交卷：服务器收下 3 条，回执晚到
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let saved!: () => void;
+  const savedOnServer = new Promise<void>((resolve) => (saved = resolve));
+  await student.route("**/api/submissions", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    saved();
+    await gate;
+    await route.fulfill({ response });
+  });
+  await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+  await savedOnServer;
+
+  // B 标签页（同一账号）在这期间补答，存下 5 条的草稿
+  const other = await student.context().newPage();
+  await other.goto(`/sim/${instance.id}`);
+  await say(other, "补充一句：期限越长，可以多配一些权益类资产。");
+  await expect.poll(() => draftText(other, instance.id)).toContain("期限越长");
+
+  // A 收到回执：A 交的那版算数，但 B 存下的新草稿不清
+  release();
+  await expect(student.getByRole("button", { name: "返回任务" }).last()).toBeVisible();
+  await student.unroute("**/api/submissions");
+  await student.waitForTimeout(500);
+  expect(await draftText(student, instance.id)).toContain("期限越长");
+  expect(await db.submission.count({ where: mine })).toBe(1);
+  const first = await db.submission.findFirstOrThrow({ where: mine, include: { simulationSubmission: true } });
+  expect(first.simulationSubmission!.transcript as unknown[]).toHaveLength(3);
+
+  // B 刷新后草稿还是 5 条；学生自己确认才交这一版，算第 2 次
+  await other.reload();
+  await expect(other.getByText("补充一句：期限越长，可以多配一些权益类资产。", { exact: true })).toBeVisible();
+  await other.getByRole("button", { name: "交卷", exact: true }).click();
+  await expect(other.getByTestId("review-messages")).toContainText("5");
+  expect(await db.submission.count({ where: mine })).toBe(1);
+  await other.getByRole("button", { name: "确认交卷", exact: true }).click();
+  await expect(other.getByRole("button", { name: "返回任务" }).last()).toBeVisible();
+  expect(await db.submission.count({ where: mine })).toBe(2);
+  await other.waitForTimeout(500);
+  expect(await localKeys(other, instance.id)).toEqual([]);
+  await other.close();
+});
+
 test("on a 390×844 phone a 4-turn, 9-message dialogue shows the last question, the allocation values and the adjust entry on one screen; long content scrolls clear of the footer", async ({ pilot }) => {
   const { student } = pilot;
   const instance = await createPublished(pilot, {

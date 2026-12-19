@@ -77,7 +77,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { checkQuote, emptySpendingItem, interviewTurns, SPENDING_QUOTE_MAX, spendingLimits, spendingRangeIssue, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { checkQuote, emptySpendingAnswer, emptySpendingItem, interviewTurns, SPENDING_QUOTE_MAX, spendingCardAnswerSchema, spendingLimits, spendingRangeIssue, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 // ---------- Types ----------
 
@@ -390,6 +390,39 @@ export function SimulationRunner({
   useEffect(() => {
     latestFingerprintRef.current = currentFingerprint;
   });
+
+  /**
+   * 本机存着的草稿（同一账号的其他标签页共用这一份，可能写进了更新的补答）按交卷口径算指纹。
+   * 读法和页面打开时恢复草稿一致；没有存草稿就是 null。
+   */
+  function persistedDraftFingerprint(): string | null {
+    const key = buildDraftKey(userId, isPreview ?? false, taskInstanceId);
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const saved = JSON.parse(raw) as { messages?: unknown; allocations?: unknown; snapshots?: unknown };
+      const msgs = Array.isArray(saved.messages) ? (saved.messages as TranscriptMessage[]) : [];
+      const allocs = !allocationSections
+        ? []
+        : Array.isArray(saved.allocations)
+          ? (saved.allocations as AssetAllocation["sections"])
+          : allocationSections.map((sec) => ({ label: sec.label, items: sec.items.map((item) => ({ label: item.label, value: item.defaultValue ?? 0 })) }));
+      const snaps = Array.isArray(saved.snapshots) ? (saved.snapshots as AllocationSnapshot[]) : [];
+      let savedCard: unknown = undefined;
+      if (cardConfig) {
+        const cardRaw = localStorage.getItem(`${key}:card`);
+        const parsed = cardRaw ? spendingCardAnswerSchema.safeParse(JSON.parse(cardRaw)) : null;
+        savedCard = parsed?.success && parsed.data.items.length > 0 ? parsed.data : emptySpendingAnswer(cardConfig);
+      }
+      return submissionFingerprint({
+        transcript: msgs.filter((m) => typeof m?.text === "string" && m.text.trim().length > 0),
+        assets: !interviewer && allocs.length > 0 ? { sections: allocs, snapshots: snaps } : undefined,
+        card: savedCard,
+      });
+    } catch {
+      return null;
+    }
+  }
 
   // Auto-send opening line
   useEffect(() => {
@@ -1124,15 +1157,22 @@ export function SimulationRunner({
       }
 
       submittedRef.current = true;
-      localStorage.removeItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
-      card.clear();
-      finishSubmissionRequest(userId, taskInstanceId);
-      clearSentSubmission(userId, taskInstanceId);
+      // 本机存着的草稿可能已被同一账号的另一个标签页改成更新的版本：和交上去的这一版对得上才清，对不上就留着（不自动再交）
+      const persisted = persistedDraftFingerprint();
+      const newerDraftElsewhere = persisted !== null && persisted !== fingerprint;
+      if (!newerDraftElsewhere) {
+        localStorage.removeItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
+        card.clear();
+      }
+      // 提交编号和版本记录也一样：还是这次请求的才清，别的标签页后来写的不动
+      if (peekSubmissionRequestId(userId, taskInstanceId) === requestId) finishSubmissionRequest(userId, taskInstanceId);
+      if (readSentSubmission(userId, taskInstanceId)?.requestId === requestId) clearSentSubmission(userId, taskInstanceId);
       // PR-SIM-1c · D1 防作弊：不再立即 router.back()，展示"已提交·分析中"页面让学生看到状态确认
       popReviewEntry();
       setSubmitted(true);
       setGradingJob(data.data?.gradingJob ?? null);
       toast.success(opts.recovering ? "已找回刚才的交卷回执，没有多算次数" : "提交成功，AI 分析中");
+      if (newerDraftElsewhere) toast.info("另一个页面里改过的内容没有交，还留在草稿里");
     } catch (err) {
       // 失败不清草稿：本机草稿、提交编号和这一版的指纹都保留，再交同一版只会取回原回执
       const msg =
