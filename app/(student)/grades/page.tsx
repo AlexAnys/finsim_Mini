@@ -72,6 +72,8 @@ export default function StudentGradesPage() {
   const [rows, setRows] = useState<GradeRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 加载失败后点「重试」再拉一次（打开成绩链接时也一样：拉到了就直接拉起那一份的抽屉）
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const searchParams = useSearchParams();
   const focusId = searchParams.get("focus");
   const [tab, setTab] = useState<GradesTabKey>("all");
@@ -132,6 +134,12 @@ export default function StudentGradesPage() {
     return () => {
       cancelled = true;
     };
+  }, [loadAttempt]);
+
+  const retryLoad = useCallback(() => {
+    setError(null);
+    setLoading(true);
+    setLoadAttempt((n) => n + 1);
   }, []);
 
   // Unit 3: dashboard "结果" 按钮可带 ?focus=<submissionId>，让对应行高亮 + 滚动到视图内
@@ -237,7 +245,14 @@ export default function StudentGradesPage() {
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-20">
         <AlertCircle className="size-8 text-danger" />
-        <p className="text-sm text-danger">{error}</p>
+        <p className="text-sm text-danger">成绩没加载出来：{error}</p>
+        <button
+          type="button"
+          onClick={retryLoad}
+          className="mt-1 h-9 rounded-lg border border-line bg-surface px-4 text-[13px] font-medium text-ink-2 hover:bg-paper-alt"
+        >
+          重试
+        </button>
       </div>
     );
   }

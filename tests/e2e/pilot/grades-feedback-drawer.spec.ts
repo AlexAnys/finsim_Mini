@@ -152,7 +152,8 @@ test("on a phone a grade opens a feedback drawer whose first screen holds the sc
   const hiddenDrawer = drawerOf(student);
   await expect(hiddenDrawer.getByTestId("drawer-unreleased")).toContainText("等老师公布后");
   await expect(hiddenDrawer.getByTestId("drawer-score")).toHaveCount(0);
-  await expect(hiddenDrawer).not.toContainText("93");
+  // (the score as it would show, not the bare digits: the random test prefix in the title can contain "93")
+  await expect(hiddenDrawer).not.toContainText(/93\s*\/\s*100|得分率|AI 评语|评分依据 ·/);
   await expect(student.locator("body")).not.toContainText("不该提前看到");
   const apiText = await (await student.request.get(`/api/submissions/${hidden.id}`)).text();
   expect(apiText).not.toContain("不该提前看到");
@@ -161,16 +162,29 @@ test("on a phone a grade opens a feedback drawer whose first screen holds the sc
   expect(data.simulationSubmission.evaluation).toBeNull();
 });
 
-test("a link to one grade opens its drawer on a phone, while a desktop keeps the list and the detail side by side", async ({ pilot }) => {
+test("a link to one grade opens its drawer on a phone (also after a failed load and 重试), while a desktop keeps the list and the detail side by side", async ({ pilot }) => {
   test.setTimeout(3 * 60_000);
   const { student } = pilot;
   const { current } = await seed(pilot);
 
-  // Direct link (from a notification): the drawer opens straight away; closing leaves the plain list.
+  // Direct link (from a notification) while the list fails to load once: a plain error with 重试, no drawer and no
+  // guessed data; after 重试 the list loads and the linked grade's drawer opens. Closing leaves the plain list.
   await student.setViewportSize({ width: 390, height: 844 });
+  let failures = 0;
+  await student.route(/\/api\/submissions\?/, async (route) => {
+    if (failures++ === 0) {
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ success: false, error: { code: "INTERNAL", message: "服务器开小差了" } }) });
+    } else {
+      await route.continue();
+    }
+  });
   await student.goto(`/grades?focus=${current.id}`);
+  await expect(student.getByText("成绩没加载出来：服务器开小差了")).toBeVisible({ timeout: 30_000 });
   const drawer = drawerOf(student);
+  await expect(drawer).toHaveCount(0);
+  await student.getByRole("button", { name: "重试" }).click();
   await expect(drawer).toBeVisible({ timeout: 30_000 });
+  await student.unroute(/\/api\/submissions\?/);
   await expect(drawer.getByTestId("drawer-score")).toContainText("78");
   await drawer.getByRole("button", { name: "关闭" }).click();
   await expect(drawer).toHaveCount(0);
