@@ -300,7 +300,7 @@ export function SubmitReviewView({
                       disabled={submitting}
                       data-testid="review-unanswered"
                       aria-label={`还没回复，去回复${other}`}
-                      className="-mr-1.5 inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-ink-2 hover:bg-surface/60"
+                      className="-mr-1.5 inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-ink-2 hover:bg-surface/60 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       去回复
                       <ChevronRight className="size-3.5" aria-hidden="true" />
