@@ -16,6 +16,8 @@ const manualGradeSchema = z.object({
   maxScore: z.number().min(0),
   feedback: z.string().optional(),
   rubricBreakdown: z.array(rubricBreakdownSchema).optional(),
+  // 批改界面看到的处理状态：带上时服务层锁行核对，变了就 409；不带照原规则写
+  expectedStatus: z.enum(["submitted", "grading", "graded", "failed"]).optional(),
 }).refine(data => data.maxScore > 0 && data.score <= data.maxScore, { message: "分数必须在 0 到满分之间" });
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -69,6 +71,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       score: parsed.data.score,
       maxScore: parsed.data.maxScore,
       clearReview: true,
+      // 批改界面带上它看到的状态：AI 正在批改或状态刚变就不写（只防在途重复处理，评分口径和权限不变）
+      ...(parsed.data.expectedStatus !== undefined && { expectedStatus: parsed.data.expectedStatus }),
       ...(mergedEvaluation !== undefined && { evaluation: mergedEvaluation }),
     });
     await logAuditEvent({

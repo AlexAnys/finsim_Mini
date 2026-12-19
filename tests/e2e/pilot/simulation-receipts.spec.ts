@@ -67,7 +67,7 @@ test("an edited customer reply is held for teacher review: no score, not releasa
   expect(blocked.status()).toBe(400);
   expect(await blocked.text()).toContain("SUBMISSION_NEEDS_REVIEW");
   const batch = await api(teacher.request, "post", "/api/submissions/batch-release", { submissionIds: [row.id], released: true });
-  expect(batch).toEqual({ released: 0, skipped: 1 });
+  expect(batch).toEqual({ released: 0, skipped: 1, releasedIds: [] });
   expect(await (await student.request.get(`/api/submissions/${row.id}`)).text()).not.toContain("与系统记录不符");
 
   // 老师看过对话、手动评分后可以公布
