@@ -7,7 +7,7 @@
 // - D1 防作弊：保留 PR-SIM-1c 的 analysisStatus 派生（pending / analyzed_unreleased / released），
 //   仅 released 行展示分数 / feedback / rubric；其它两态走 chip + 等待文案。
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, Loader2 } from "lucide-react";
 
@@ -25,6 +25,7 @@ import { GradesHero } from "@/components/grades/grades-hero";
 import { GradesTabs } from "@/components/grades/grades-tabs";
 import { SubmissionRow } from "@/components/grades/submission-row";
 import { EvaluationPanel } from "@/components/grades/evaluation-panel";
+import { FeedbackDrawer } from "@/components/grades/feedback-drawer";
 import {
   buildByTypeStats,
   buildHeaderStats,
@@ -48,6 +49,25 @@ interface DashboardSummary {
   tasks?: DashboardTask[];
 }
 
+// 双栏从 lg 开始；更窄（手机、竖屏平板）点成绩从底部拉起反馈抽屉（GRADE-A）
+const DRAWER_QUERY = "(max-width: 1023.98px)";
+function subscribeDrawerQuery(onChange: () => void) {
+  const m = window.matchMedia(DRAWER_QUERY);
+  m.addEventListener("change", onChange);
+  return () => m.removeEventListener("change", onChange);
+}
+function useDrawerLayout() {
+  return useSyncExternalStore(subscribeDrawerQuery, () => window.matchMedia(DRAWER_QUERY).matches, () => false);
+}
+
+// 改地址时传 null：Next 会补上自己的历史记录数据并同步 useSearchParams（传带 __NA 的旧 state 会被当成它自己的调用，地址变了页面不知道）
+function gradesUrl(focus: string | null) {
+  const url = new URL(window.location.href);
+  if (focus) url.searchParams.set("focus", focus);
+  else url.searchParams.delete("focus");
+  return url.pathname + url.search + url.hash;
+}
+
 export default function StudentGradesPage() {
   const [rows, setRows] = useState<GradeRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -57,6 +77,10 @@ export default function StudentGradesPage() {
   const [tab, setTab] = useState<GradesTabKey>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const focusRowRef = useRef<HTMLDivElement | null>(null);
+  const useDrawer = useDrawerLayout();
+  // 抽屉开着时地址带 ?focus=<id>：浏览器返回键关抽屉，直接打开这个地址也会拉起抽屉
+  const pushedFocusRef = useRef(false);
+  const returnRef = useRef<{ id: string; scrollY: number | null } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,6 +176,54 @@ export default function StudentGradesPage() {
     return visibleRows[0];
   }, [visibleRows, effectiveSelectedId]);
 
+  // 手机上：地址里的 focus 就是抽屉里那一份（找不到就不开）
+  const drawerRow = useDrawer && focusId ? rows.find((r) => r.id === focusId) ?? null : null;
+  const drawerOpen = drawerRow !== null;
+  useEffect(() => {
+    if (drawerOpen) {
+      if (!returnRef.current && drawerRow) returnRef.current = { id: drawerRow.id, scrollY: null };
+    } else {
+      // 不管是「返回列表」还是浏览器返回键关的，下次点开重新记
+      pushedFocusRef.current = false;
+    }
+  }, [drawerOpen, drawerRow]);
+
+  const handleSelect = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      if (!useDrawer) return;
+      returnRef.current = { id, scrollY: window.scrollY };
+      if (new URL(window.location.href).searchParams.get("focus")) {
+        window.history.replaceState(null, "", gradesUrl(id));
+      } else {
+        window.history.pushState(null, "", gradesUrl(id));
+        pushedFocusRef.current = true;
+      }
+    },
+    [useDrawer],
+  );
+
+  const handleCloseDrawer = useCallback(() => {
+    if (pushedFocusRef.current) {
+      pushedFocusRef.current = false;
+      window.history.back();
+    } else {
+      window.history.replaceState(null, "", gradesUrl(null));
+    }
+  }, []);
+
+  // 抽屉关掉后：筛选标签本来就没变；滚动回到点开前的位置，焦点回到那一行
+  const handleDrawerClosed = useCallback((event: Event) => {
+    event.preventDefault();
+    const back = returnRef.current;
+    returnRef.current = null;
+    if (!back) return;
+    const el = document.querySelector<HTMLElement>(`[data-grade-row="${CSS.escape(back.id)}"]`);
+    if (back.scrollY !== null) window.scrollTo({ top: back.scrollY });
+    else el?.scrollIntoView({ block: "center" });
+    el?.focus({ preventScroll: true });
+  }, []);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -214,7 +286,7 @@ export default function StudentGradesPage() {
                     <SubmissionRow
                       row={sub}
                       selected={selectedRow?.id === sub.id}
-                      onSelect={setSelectedId}
+                      onSelect={handleSelect}
                       trendDelta={trendDelta}
                     />
                   </div>
@@ -224,9 +296,17 @@ export default function StudentGradesPage() {
           </div>
         </div>
 
-        {/* 详情面板 */}
-        <EvaluationPanel row={selectedRow} />
+        {/* 详情面板：桌面右栏；手机用底部抽屉 */}
+        <EvaluationPanel row={selectedRow} className="max-lg:hidden" />
       </div>
+
+      <FeedbackDrawer
+        row={drawerRow}
+        open={drawerOpen}
+        onClose={handleCloseDrawer}
+        trendDelta={drawerRow ? trendMap[drawerRow.id] ?? null : null}
+        onCloseAutoFocus={handleDrawerClosed}
+      />
     </div>
   );
 }
