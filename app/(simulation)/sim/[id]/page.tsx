@@ -166,6 +166,7 @@ export default function SimulationPage() {
       taskId={task.id}
       taskInstanceId={instance.id}
       taskVersion={instance.contentVersion}
+      attemptsAllowed={instance.attemptsAllowed}
       taskConfig={{
         scenario: simConfig.scenario,
         openingLine: simConfig.openingLine,

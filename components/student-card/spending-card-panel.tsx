@@ -219,7 +219,7 @@ export function SpendingCardPanel({
           发给{clientName}确认
         </button>
         <span className="text-[11.5px]" style={{ color: "var(--fs-ink-4)" }}>
-          {sendsLeft > 0 ? `${clientName}会在对话里表态，还可以发 ${sendsLeft} 次` : "发送次数已用完，可以直接结束对话"}
+          {sendsLeft > 0 ? `${clientName}会在对话里表态，还可以发 ${sendsLeft} 次` : "发送次数已用完，可以直接交卷"}
         </span>
       </div>
     </aside>
