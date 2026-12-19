@@ -1,6 +1,6 @@
 name: Merge Gate
 
-# 第一档自动合并试行（负责人 2026-12-16 同意）：判定 PR 是第一档还是第二档、Codex 是否审到了最终内容，
+# 第一档自动合并试行（负责人 2026-12-16 同意）：判定 PR 是第一、二还是第三档、Codex 是否审到了最终内容，
 # 结果写成 PR 最新一版上的 merge-gate 状态。只有 merge-gate 成功的 PR 才能自动合并；
 # 不该合并时顺手关掉这个 PR 的自动合并。规则见 AGENTS.md「十二」和 .github/scripts/merge_gate.py。
 #
@@ -22,6 +22,8 @@ on:
     types: [completed]
 
 permissions:
+  # actions: read 只用来读 CI 运行记录，看负责人加 tier-3-owner-ok 时 PR 是哪一版（第三档的同意跟着版本走）。
+  actions: read
   contents: read
   issues: write
   pull-requests: write

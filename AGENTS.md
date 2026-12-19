@@ -135,6 +135,12 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
 ## 十一、合并许可与最终审查
 
 - Agent 和负责人在 GitHub 上用的可能是同一个账号，GitHub 分不清是谁按的合并。所以 PR 正文要写一行「合并许可：……」，写明是「负责人某时在某处同意」，还是「第一档自动合并（merge-gate）」。负责人同意的第二档 PR 同时加 `owner-approved` 标签；没有负责人在 PR 之外的明确同意，不得加这个标签。
+- **第三档的同意（负责人 2026-12-18 定）**：不必在 GitHub 上点，下面任一渠道里他本人的回答都算：Claude Code 的权限确认；Claude Duet 里他的消息或任务卡；飞书里 Hermes 单独问他的那条（按他的 open_id 认人）；GitHub 本身。
+  - 问他的那条要写清是哪个 PR、改了什么、哪一版（sha）；只有他对这一条的回答才算，泛泛的「好的」不算。替他操作电脑的 Agent（如 SkyDive）不能代答同意。
+  - 收到同意的 Agent 在 PR 正文写一行（门禁按这个格式认，时间用 UTC，版本写 40 位完整 sha）：`合并许可：2026-12-18 15:20 UTC 在 <渠道> 同意，版本 <sha>`。渠道写 `Claude Code 权限确认`、`Claude Duet`、`飞书` 或 `GitHub`；飞书写成 `在飞书同意，见 finsim-feedback#<号>，版本 <sha>`。负责人在 GitHub 上也可以自己给 PR 加 `tier-3-owner-ok`，门禁把加标签时的那一版当作同意的版本；Agent 一律不得加、也不得代加这个标签。
+  - 同意跟着内容走：之后只是追平 main（更新分支或干净的 rebase），同意仍然有效；改了 PR 自身内容的推送要重新同意。门禁判断的办法和 Codex 审查一样：最新一版的文件，必须正好等于同意的那一版与它所含 main 合并后的结果。撤回同意就删掉那一行（或摘掉标签），再发 dispatch 重判。
+  - 飞书的同意先落在私有仓库：Hermes 的令牌（细粒度 PAT）只能写私有仓库 `AlexAnys/finsim-feedback` 的 issue，写本仓库 PR 会被拒（403，2026-12-18 核实）。所以 Hermes 先在 finsim-feedback 对应 issue 下评论记下 PR、版本、时间和飞书消息 id，再由 Claude 读到后写进 PR 正文。这个令牌以负责人的 GitHub 账号身份写评论，作者显示为 `AlexAnys`，和他本人打字分不开，所以评论必须写明「Hermes 记录，飞书消息 id …」。公开 PR 里只写「在飞书同意，见 finsim-feedback#号」，不抄他的任何原话。
+  - **缺口（如实写明）**：GitHub 不强制这些。正文那一行谁都能写，门禁只能核对格式和版本，核对不了是不是他本人说的；本机命令行用负责人令牌加的标签也和他本人加的分不开。整套靠 Agent 如实记录：没拿到对那一版的明确同意，不得写这一行。长期办法是给写代码的一侧单独一个低权限 GitHub 账号。
 - 请求合并前，看 Codex 摘要评论里审的是不是当前这一版（`codex-review-state` 里的 `commit_sha` 与 PR head 一致）。不是，就在 PR 里发 `@codex review`，等结果出来再合并。额度用完时，换另一个独立审查者，并在 PR 里留下证据。
 - 会上线的 PR（变更分类 `shipped=true`）合并前，分支要和最新 main 一致（GitHub 显示 behind 时先更新分支，等两项检查重新通过）。生产只上线和 PR 最后一版文件树完全相同、且这一版试用站通过的内容；落后合并会被 `deploy.yml` 的 `held` 拦下，正式站保持上一版。
 
@@ -143,10 +149,12 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
 负责人 2026-12-16 同意试行两周，统计退回次数后再定。第一档的 PR 在另一个账号的审查者（Codex）审到最终内容、`quality` 和 `staging-deploy` 都通过后，由 GitHub 自动合并并上线，不再等负责人。
 
 - **第一档**：带测试的问题修复、重构、界面打磨、默认关闭的新功能；只加测试、只改说明、撤回也算。PR 标题用类型开头：`fix:`（必须带改了或新增的测试）、`refactor:`/`perf:`、`style:`/`ui:`、`feat:`（必须是默认关闭的试做开关）、`test:`、`docs:`、`Revert "…"`。
-- **第二档，等负责人**：碰到评分、权限与数据、删改数据、账号安全、主流程默认与入口、花钱、门禁本身，或代表新的产品方向；测试变少或被跳过；老师网页反馈触发的改动（加 `teacher-feedback`）；拿不准的（加 `needs-owner`）。
-- **谁判定**：`.github/workflows/merge-gate.yml` 用 main 上的 `.github/scripts/merge_gate.py` 读 PR 改动和 Codex 摘要，在 PR 最新一版写 `merge-gate` 状态，并打 `tier-1` 或 `tier-2` 标签。机器只做保守的路径和逐行检查，宁可多判第二档；看不出来的（产品方向、普通文件里藏着的行为变化）由 Codex 按下方审查规则把关。Codex 审到的内容和最新一版只差追平 main 时不用重审。
+- **第二档，等负责人**：碰到评分、权限与数据、删改数据、账号安全、主流程、花钱、门禁规则（`.github/`、本文件、`CLAUDE.md` 等）；改依赖、构建、部署脚本或 Agent 规则；标题类型不在第一档、fix 没带测试、feat 看不出默认关闭；测试变少或被跳过；一次改 100 个及以上文件；老师网页反馈触发的改动（加 `teacher-feedback`）；拿不准的（加 `needs-owner`）。负责人同意后由 Agent 加 `owner-approved`（见「十一」）。
+- **第三档，要负责人对这一版同意**（负责人 2026-12-18 定）：只有两类，① 改「谁能合并、什么能自动上线」的规则；② 改线上的成绩口径或成绩公布方式。门禁只看文件，分不清放宽还是收紧，所以按路径直接判第三档的只有门禁自己的判定文件（`.github/scripts/merge_gate.py`、`.github/workflows/merge-gate*.yml`）；其余由独立审查者（Codex 或另一个 Claude）读懂改动后，属于 ①② 的加 `tier-3`。默认关闭的试验功能合并不用问他，打开开关时再问；修补、收紧、统计汇总，独立审查加测试就够，不加 `tier-3`（仍按文件判第一或第二档）。同意的渠道和记录格式见「十一」。第三档从不自动合并，门禁每次判定都关掉它的自动合并；`merge-gate` 成功后由 Agent 带 sha 手动合并（`gh pr merge --squash --match-head-commit <sha>`）。
+- **档位只升不降**：任何人（门禁自己除外）加过的 `tier-1`/`tier-2`/`tier-3` 或 `needs-owner` 都把 PR 至少抬到那一档，事后摘掉也不降；低于判定档位的档位标签不算，门禁换成判定的那一档并在结果里写明。
+- **谁判定**：`.github/workflows/merge-gate.yml` 用 main 上的 `.github/scripts/merge_gate.py` 读 PR 改动和 Codex 摘要，在 PR 最新一版写 `merge-gate` 状态，并打 `tier-1`、`tier-2` 或 `tier-3` 标签。机器只做保守的路径和逐行检查，宁可判高一档；看不出来的（产品方向、普通文件里藏着的行为变化）由 Codex 按下方审查规则把关。Codex 审到的内容和最新一版只差追平 main 时不用重审。
 - **Agent 怎么做**：开非草稿 PR，Codex 会自动审；有问题就修，再发 `@codex review`，直到摘要里没有未解决的问题。`merge-gate` 成功后打开自动合并（`gh pr merge --auto --squash`，或 REST `pulls/{n}/ccr/auto_merge`），检查已经全部通过就直接合并；`merge-gate` 成为必需检查后，第一档 PR 一转可审就可以打开。`merge-gate` 不成功时门禁会关掉自动合并，状态说明写着还差什么。分支落后 main 时先更新分支。Codex 关于档位的意见不能自己标为已解决，改成第二档等负责人。
-- **撤回同意和改门禁自身**：负责人撤回同意时，去掉 `owner-approved`、关掉这个 PR 的自动合并，并发 `repository_dispatch merge-gate {pr}` 重判。改了门禁自身（`.github/workflows/merge-gate*.yml`、`.github/scripts/merge_gate.py`）的 PR 不开自动合并，门禁每次判定都会关掉它；负责人同意后，Agent 先发 `repository_dispatch` 重判，看到 `merge-gate` 成功再带 sha 手动合并。转发器在 PR 自己的版本里运行，这样标签变化即使没被转发也不会放行。
+- **撤回同意和改门禁自身**：负责人撤回同意时，去掉 `owner-approved`（第三档删掉正文的「合并许可」行或摘掉 `tier-3-owner-ok`）、关掉这个 PR 的自动合并，并发 `repository_dispatch merge-gate {pr}` 重判。改了门禁自身（`.github/workflows/merge-gate*.yml`、`.github/scripts/merge_gate.py`）的 PR 不开自动合并，门禁每次判定都会关掉它（它们属于第三档）；负责人同意并按「十一」记下后，Agent 先发 `repository_dispatch` 重判，看到 `merge-gate` 成功再带 sha 手动合并。转发器在 PR 自己的版本里运行，这样标签变化即使没被转发也不会放行。
 - **出错退回**：正式站上线时体检或观察期失败会自动退回上一版。之后合并这个 PR 的 Agent 立刻开 `Revert "…"` PR 把改动从 main 撤掉；上线后才发现的问题也一样。试行期间每次自动退回、被放行检查拦下和事后撤回都记进每晚汇总。
 
 ## Code Review Rules

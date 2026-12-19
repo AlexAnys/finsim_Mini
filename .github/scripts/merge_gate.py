@@ -3,9 +3,13 @@
 
 Tier 1 merges on its own once Codex, a separate account, has reviewed the final change and the
 required quality + staging-deploy checks pass: bug fixes with tests, refactors, interface polish and
-new features that stay off by default (plus test-only changes, docs and reverts). Everything that
-touches grading, permissions or data, account security, the main flow's defaults or entries,
-spending, or the gate itself is tier 2 and waits for the owner.
+new features that stay off by default (plus test-only changes, docs and reverts). Tier 2 waits for the
+owner's approval recorded by an agent (owner-approved). Tier 3 needs the owner's consent to that version and
+never merges on its own: changes to who may merge or what ships on its own, and to live grading criteria or
+how grades are published. Only the gate's own decision files are tier 3 by path; the reviewer adds the tier-3
+label for the rest, since paths cannot tell loosening from tightening. Tier labels only ever raise the tier.
+Consent is a "合并许可：… 版本 <sha>" line in the PR body or the owner's own tier-3-owner-ok label, and it
+carries over when the branch only catches up with main (caught_up_with_main), not after a content push.
 
 The rules here are deliberately simple path and line checks that err towards tier 2. What they
 cannot see (product direction, a behaviour change hidden in an ordinary file) is left to the
@@ -23,16 +27,31 @@ import urllib.parse
 CONTEXT = "merge-gate"
 CODEX = "chatgpt-codex-connector[bot]"
 STATE_MARK = "codex-review-state:v1"
-TIER_LABELS = {1: "tier-1", 2: "tier-2"}
+TIER_LABELS = {1: "tier-1", 2: "tier-2", 3: "tier-3"}
 OWNER_APPROVED = "owner-approved"   # added only after the owner's explicit approval, quoted in the PR body
 NEEDS_OWNER = "needs-owner"         # any agent or reviewer can push a PR to tier 2
+# Tier 3 consent, either way names a version; it still holds when head only caught up with main since then.
+# 1. The owner adds this label himself on github.com or the mobile app (no performed_via_github_app; the Claude
+#    app's adds carry "claude"); the version is the head at that time. Agents never add it. A local CLI on the
+#    owner's token is not told apart.
+# 2. The agent that got his consent in another channel records CONSENT_LINE in the PR body. GitHub cannot tell
+#    who wrote it: this rests on agents recording honestly (AGENTS.md「十一」).
+OWNER_TIER3 = "tier-3-owner-ok"
+CHANNELS = ("Claude Code", "Claude Duet", "飞书", "GitHub")
+FEISHU_REF = re.compile(r"^finsim-feedback#\d+$")   # 飞书 consent is first recorded on that private issue
+CONSENT_LINE = re.compile(r"^[ \t]*合并许可：\s*\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?\s*(?:UTC|Z)\s*在\s*(?P<channel>[^，,\n]+?)"
+                          r"\s*同意(?:[，,]\s*见\s*(?P<ref>[^，,\s]+))?[，,]\s*版本\s*(?P<sha>[0-9a-f]{40})\s*$", re.M)
+OWNER = "AlexAnys"
+GATE_BOT = "github-actions[bot]"    # the gate's own tier labels never raise the tier
+LARGE_PR = 100
+CI_WORKFLOW = ".github/workflows/ci.yml"
 TEACHER_FEEDBACK = "teacher-feedback"
 CATALOG = "lib/features/catalog.ts"
 REGISTRY = "lib/features/registry.ts"
 
-# Files that decide whether and when this gate runs. A PR changing them is tier 2 like any .github change,
-# and it never merges on its own: the relay that re-judges label changes runs in the PR's own context,
-# so the merging agent dispatches the gate and merges by hand right after the owner approves.
+# Files that decide whether and when this gate runs, and how it judges: the only tier 3 by path. Such a PR never
+# merges on its own: the relay that re-judges label changes runs in the PR's own context, so the merging agent
+# dispatches the gate and merges by hand right after the owner consents.
 GATE_SELF = r"^\.github/(workflows/merge-gate[\w.-]*\.ya?ml|scripts/merge_gate\.py)$"
 
 TYPES = {
@@ -40,30 +59,33 @@ TYPES = {
     "feat": "默认关闭的新功能", "test": "补测试", "docs": "说明文字", "revert": "撤回",
 }
 
-# (pattern on the path, reason, also for test files). Old paths of renamed files are checked too.
+# (pattern on the path, reason, also for test files, tier). Old paths of renamed files are checked too.
+# Everything but the gate's own files is tier 2 here: the reviewer raises loosened merge rules or changed live
+# grading to tier 3 with the tier-3 label.
 RED_PATHS = [
-    (r"^\.github/|(^|/)AGENTS\.md$|^CLAUDE\.md$|^\.claude/|^\.harness/|^\.codex/", "改了门禁或 Agent 规则", True),
-    (r"^agent_docs/(validation-routing|deployment)\.md$", "改了门禁或 Agent 规则", True),
-    (r"(^|/)Dockerfile|^\.dockerignore$|^docker-compose|^scripts/ops/", "改了部署或服务器脚本", True),
+    (GATE_SELF, "改了门禁自己的判定文件", True, 3),
+    (r"^\.github/|(^|/)AGENTS\.md$|^CLAUDE\.md$|^agent_docs/validation-routing\.md$", "改了门禁规则", True, 2),
+    (r"^\.claude/|^\.harness/|^\.codex/|^agent_docs/deployment\.md$", "改了 Agent 规则或部署说明", True, 2),
+    (r"(^|/)Dockerfile|^\.dockerignore$|^docker-compose|^scripts/ops/", "改了部署或服务器脚本", True, 2),
     (r"^package(-lock)?\.json$|^next\.config\.|^tsconfig\.json$|^(vitest|playwright|eslint)\.config\.|^tests/e2e/infra/",
-     "改了依赖、构建或测试配置", True),
-    (r"^prisma/|\.sql$", "改了数据库", True),
-    (r"^lib/auth/|^app/api/auth/|^app/\(auth\)/|^app/api/users/|^middleware\.ts$", "碰到登录、账号或权限", False),
-    (r"(access|permission|guard|password|session|secret)[^/]*$", "碰到登录、账号或权限", False),
+     "改了依赖、构建或测试配置", True, 2),
+    (r"^prisma/|\.sql$", "改了数据库或数据迁移", True, 2),
+    (r"^lib/auth/|^app/api/auth/|^app/\(auth\)/|^app/api/users/|^middleware\.ts$", "碰到登录、账号或权限", False, 2),
+    (r"(access|permission|guard|password|session|secret)[^/]*$", "碰到登录、账号或权限", False, 2),
     (r"^lib/services/(grading|ai-grade-validation|release|submission|quiz-attempt|quiz-adaptive)\b",
-     "碰到评分、提交或成绩公布", False),
-    (r"^lib/(metrics|student-card|simulation)/|(grading|grade|score|rubric|evaluat)[^/]*$", "碰到评分或成绩口径", False),
-    (r"^lib/ai/|^lib/services/ai[-.]|^\.env", "碰到 AI 调用或配置（花钱）", True),
-    (r"^app/api/cron/|^lib/features/entries\.ts$", "碰到定时任务或入口生成", False),
+     "碰到评分、提交或成绩公布", False, 2),
+    (r"^lib/(metrics|student-card|simulation)/|(grading|grade|score|rubric|evaluat)[^/]*$", "碰到评分或成绩口径", False, 2),
+    (r"^lib/ai/|^lib/services/ai[-.]|^\.env", "碰到 AI 调用或配置（花钱）", True, 2),
+    (r"^app/api/cron/|^lib/features/entries\.ts$", "碰到定时任务或入口生成（主流程）", False, 2),
 ]
 
-# (pattern on an added or removed line of a non-test file, reason)
+# (pattern on an added or removed line of a non-test file, reason, tier)
 RED_LINES = [
-    (r"\b(requireRole|requireAuth|assert\w*Access|canAccess\w*)\(", "改了权限检查"),
+    (r"\b(requireRole|requireAuth|assert\w*Access|canAccess\w*)\(", "改了权限检查", 2),
     (r"\b(prisma|tx)\.\w+\.(delete|deleteMany|updateMany)\(|\$executeRaw|\$queryRawUnsafe|\bTRUNCATE\b|\bDROP\s+TABLE\b",
-     "删改已有数据"),
+     "删改已有数据", 2),
     (r"\b(aiGenerateText|aiGenerateJSON|chatReply|chatReplyStream|evaluateSimulation|generateText|generateObject|streamText)\(",
-     "新增或改动 AI 调用（花钱）"),
+     "新增或改动 AI 调用（花钱）", 2),
 ]
 
 TEST_FILE = re.compile(r"(^|/)tests?/|\.(test|spec)\.(t|j)sx?$")
@@ -149,15 +171,19 @@ def catalog_reasons(patch, catalog_text, off_flags):
     return reasons, flagged
 
 
-def classify(title, labels, files, catalog_text=None, registry_text=None):
-    """{'tier': 1|2, 'category': str|None, 'reasons': [...], 'blocking': bool, 'gate_self': bool}.
+def classify(title, labels, files, catalog_text=None, registry_text=None, changed_files=None):
+    """{'tier': 1|2|3, 'category': str|None, 'reasons': [...], 'blocking': bool, 'gate_self': bool}.
 
     files: the PR files API entries (filename, status, patch, previous_filename); catalog_text and
     registry_text: those two files at the PR head. A feature only counts as off by default when the
     flag it uses is off by default in registry_text.
-    blocking marks fewer or skipped tests: shown as a failure rather than a wait.
+    blocking marks fewer or skipped tests: shown as a failure rather than a wait. changed_files: the PR's own
+    file count, used when the files API stopped short. The tier is the highest tier of any reason.
     """
-    reasons, blocking = [], False
+    reasons, blocking, top = [], False, 1
+    if max(len(files), changed_files or 0) >= LARGE_PR:
+        reasons.append(f"一次改了 {max(len(files), changed_files or 0)} 个文件（{LARGE_PR} 个及以上）")
+        top = 2
     kind, why = title_type(title)
     if why:
         reasons.append(why)
@@ -176,9 +202,10 @@ def classify(title, labels, files, catalog_text=None, registry_text=None):
         is_test = bool(TEST_FILE.search(name))
         gate_self = gate_self or any(re.search(GATE_SELF, path) for path in paths)
         for path in paths:
-            for pattern, reason, tests_too in RED_PATHS:
+            for pattern, reason, tests_too, level in RED_PATHS:
                 if (tests_too or not is_test) and re.search(pattern, path):
                     reasons.append(f"{reason}：{path}")
+                    top = max(top, level)
         patch = entry.get("patch")
         if patch is None and entry.get("status") != "removed" and not is_test:
             reasons.append(f"看不到逐行改动（文件太大或是二进制）：{name}")
@@ -197,9 +224,10 @@ def classify(title, labels, files, catalog_text=None, registry_text=None):
             if added:
                 tests_added = True
             continue
-        for pattern, reason in RED_LINES:
+        for pattern, reason, level in RED_LINES:
             if any(re.search(pattern, t) for _, t in added + removed):
                 reasons.append(f"{reason}：{name}")
+                top = max(top, level)
         if name == REGISTRY:
             if any(re.search(r'defaultRollout:\s*"all"', t) for _, t in added):
                 reasons.append("新功能默认对所有人打开")
@@ -220,8 +248,87 @@ def classify(title, labels, files, catalog_text=None, registry_text=None):
     if kind == "feat" and not flag_evidence:
         reasons.append("新功能看不出默认关闭（没有新开关，也没有按开关判断）")
     reasons = list(dict.fromkeys(reasons))
-    return {"tier": 2 if reasons else 1, "category": TYPES.get(kind), "reasons": reasons, "blocking": blocking,
+    return {"tier": max(top, 2) if reasons else 1, "category": TYPES.get(kind), "reasons": reasons, "blocking": blocking,
             "gate_self": gate_self}
+
+
+def apply_tier_labels(result, labels, timeline):
+    """Tier labels and needs-owner only raise the tier: anyone but the gate who ever added one keeps the PR at
+    least at that tier, even after the label is removed. A current tier label below the result is ignored and
+    flagged (the gate then replaces it)."""
+    tiers = {name: level for level, name in TIER_LABELS.items()} | {NEEDS_OWNER: 2}
+    result, floor = dict(result, reasons=list(result["reasons"])), 1
+    for item in timeline:
+        name = (item.get("label") or {}).get("name")
+        if item.get("event") == "labeled" and name in tiers and (item.get("actor") or {}).get("login") != GATE_BOT:
+            if tiers[name] > result["tier"] and tiers[name] > floor:
+                floor = tiers[name]
+                reason = f"有人标了 {name}，按第{'一二三'[floor - 1]}档处理"
+    if floor > result["tier"]:
+        result["tier"] = floor
+        result["reasons"].append(reason)
+    added_by = {}
+    for item in sorted(timeline, key=lambda item: item.get("created_at") or ""):
+        if item.get("event") == "labeled":
+            added_by[(item.get("label") or {}).get("name")] = (item.get("actor") or {}).get("login")
+    for name in labels:
+        if name in TIER_LABELS.values() and tiers[name] < result["tier"] and added_by.get(name) != GATE_BOT:
+            result["reasons"].append(f"标签 {name} 低于判定档位，已忽略")
+    return result
+
+
+def head_at(runs, number, when):
+    """The head this PR had at `when`: the commit of the latest CI run on this PR created by then (CI runs on
+    opened, synchronize and reopened, so every head gets one). None when unknown. GitHub creates the runs, so
+    their times cannot be backdated."""
+    before = [item for item in runs if item.get("path") == CI_WORKFLOW and (item.get("created_at") or "") <= when
+              and any(pr.get("number") == number for pr in item.get("pull_requests") or [])]
+    return max(before, key=lambda item: item["created_at"], default={}).get("head_sha")
+
+
+def label_consent(labels, timeline, runs, number):
+    """(sha, why_not, bad). The version the owner consented to by adding OWNER_TIER3 himself (latest add, not
+    through an app): the head at that time. bad: the label is not his, so the gate takes it off."""
+    if OWNER_TIER3 not in labels:
+        return None, None, False
+    adds = [item for item in timeline if item.get("event") == "labeled" and (item.get("label") or {}).get("name") == OWNER_TIER3]
+    last = max(adds, key=lambda item: item.get("created_at") or "", default={})
+    actor = last.get("actor") or {}
+    if actor.get("login") != OWNER or actor.get("type") != "User" or last.get("performed_via_github_app"):
+        return None, f"{OWNER_TIER3} 不是负责人本人在网页或手机上加的，不算", True
+    sha = head_at(runs, number, last.get("created_at") or "")
+    return sha, (None if sha else f"看不出负责人加 {OWNER_TIER3} 时是哪一版"), False
+
+
+def consent_lines(body):
+    """Consented versions recorded in the PR body as well-formed CONSENT_LINEs, e.g.
+    合并许可：2026-12-18 15:20 UTC 在飞书同意，见 finsim-feedback#12，版本 <40-char sha>
+    The channel must be one of CHANNELS; 飞书 consent must point at its finsim-feedback issue."""
+    shas = []
+    for match in CONSENT_LINE.finditer(body or ""):
+        channel, ref = match.group("channel"), match.group("ref")
+        if not channel.startswith(CHANNELS) or (ref and not FEISHU_REF.match(ref)):
+            continue
+        if channel.startswith("飞书") and not ref:
+            continue
+        shas.append(match.group("sha"))
+    return shas
+
+
+def tier3_consent(head, body, label_sha, label_why, same_change):
+    """(ok, why_not, label_stale). Consent holds when a consented version is head or head only caught up
+    with main since then (same_change); a push that changed the PR's own content needs fresh consent."""
+    shas = consent_lines(body) + ([label_sha] if label_sha else [])
+    if any(sha == head or same_change(sha, head) for sha in shas):
+        return True, None, False
+    label_stale = bool(label_sha)
+    if shas:
+        return False, "负责人同意的那一版之后内容有改动，要负责人重新同意", label_stale
+    if label_why:
+        return False, label_why, False
+    if "合并许可" in (body or ""):
+        return False, "正文的合并许可不是对某一版的同意记录（格式见 AGENTS.md「十一」）", False
+    return False, "等负责人同意（正文记「合并许可：… 版本 <sha>」或本人加 tier-3-owner-ok）", False
 
 
 def codex_state(comments):
@@ -259,15 +366,20 @@ def review_status(state, head, same_change):
     return True, None
 
 
-def verdict(result, labels, body, covered, why_not):
-    """(state, description) for the merge-gate commit status."""
+def verdict(result, labels, body, covered, why_not, owner_ok=False, consent_why=None):
+    """(state, description) for the merge-gate commit status. owner_ok: tier3_consent() for tier 3."""
     approved = OWNER_APPROVED in labels and "合并许可" in (body or "")
+    if result["tier"] == 3 and not owner_ok:
+        prefix = "第三档，不能自动合并" if result["blocking"] else f"第三档，{consent_why or '等负责人同意'}"
+        return ("failure" if result["blocking"] else "pending"), f"{prefix}：{result['reasons'][0]}"
     if result["tier"] == 2 and not approved:
         if result["blocking"]:
             return "failure", f"第二档，不能自动合并：{result['reasons'][0]}"
         return "pending", f"第二档，等负责人：{result['reasons'][0]}"
     if not covered:
         return "pending", why_not
+    if result["tier"] == 3:
+        return "success", "第三档，负责人已同意这一版，Codex 已审到；不自动合并，由 Agent 带 sha 手动合并"
     if result.get("gate_self"):
         return "success", "负责人已同意，Codex 已审到这一版；改了门禁自身，不自动合并，由 Agent 重判后手动合并"
     if result["tier"] == 2:
@@ -276,9 +388,9 @@ def verdict(result, labels, body, covered, why_not):
 
 
 def keep_auto_merge(state, tier, approved, gate_required, gate_self=False):
-    """Auto-merge stays on only when the gate itself would stop a premature merge. Never for a PR that
-    changes the gate's own trigger files (GATE_SELF)."""
-    if gate_self:
+    """Auto-merge stays on only when the gate itself would stop a premature merge. Never for tier 3 or a PR
+    that changes the gate's own trigger files (GATE_SELF)."""
+    if gate_self or tier == 3:
         return False
     if state == "success":
         return True
@@ -333,7 +445,9 @@ def disable_auto_merge(node_id):
 
 def caught_up_with_main(reviewed, head):
     """True only when head's files are exactly the reviewed commit merged with the main commit head
-    contains (what update-branch or a clean rebase produces), so head carries no unreviewed edit."""
+    contains (what update-branch or a clean rebase produces), so head carries no unreviewed edit. Used for
+    Codex's review and for the owner's tier-3 consent alike. Comparing the files of a three-way merge rather
+    than diff text: patch ids ignore where an edit sits, and raw diffs change whenever main moves a line."""
     if run("git", "cat-file", "-e", f"{reviewed}^{{commit}}", check=False).returncode != 0:
         run("git", "fetch", "--quiet", "--no-tags", "origin", reviewed, check=False)
     base = run("git", "merge-base", "origin/main", head, check=False).stdout.strip()
@@ -375,45 +489,57 @@ def main():
             texts[path] = base64.b64decode(content).decode("utf-8", "replace")
         except subprocess.CalledProcessError:
             texts[path] = None
-    result = classify(pr.get("title", ""), labels, files, texts[CATALOG], texts[REGISTRY])
+    result = classify(pr.get("title", ""), labels, files, texts[CATALOG], texts[REGISTRY], pr.get("changed_files"))
+    timeline = gh_pages(f"repos/{repo}/issues/{number}/timeline")
+    result = apply_tier_labels(result, labels, timeline)
 
     run("git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:refs/remotes/pr/{number}", check=False)
+    owner_ok, consent_why, label_stale, label_bad = False, None, False, False
+    if result["tier"] == 3 or OWNER_TIER3 in labels:
+        branch = urllib.parse.quote(pr["head"].get("ref") or "", safe="")
+        runs = gh_json(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&branch={branch}&per_page=100"
+                       ).get("workflow_runs", [])
+        label_sha, label_why, label_bad = label_consent(labels, timeline, runs, number)
+        owner_ok, consent_why, label_stale = tier3_consent(head, pr.get("body"), label_sha, label_why, caught_up_with_main)
     comments = gh_pages(f"repos/{repo}/issues/{number}/comments")
     covered, why_not = review_status(codex_state(comments), head, caught_up_with_main)
-    state, description = verdict(result, labels, pr.get("body"), covered, why_not)
+    state, description = verdict(result, labels, pr.get("body"), covered, why_not, owner_ok, consent_why)
     if pr.get("draft") and state == "success":
         description = "草稿：" + description
 
     # Turn auto-merge off before publishing the status: GitHub merges as soon as the required checks pass,
-    # so a success written first could merge a PR that must not merge on its own (gate_self).
+    # so a success written first could merge a PR that must not merge on its own (tier 3, gate_self).
     protection = gh_json(f"repos/{repo}/branches/{pr['base']['ref']}").get("protection") or {}
     gate_required = CONTEXT in ((protection.get("required_status_checks") or {}).get("contexts") or [])
     approved = OWNER_APPROVED in labels and "合并许可" in (pr.get("body") or "")
-    gate_self = result.get("gate_self", False)
-    auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required, gate_self)
+    never_auto = result.get("gate_self", False) or result["tier"] == 3   # never merges on its own
+    auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required, never_auto)
     if auto_merge_off and not args.dry_run:
         turned_off = disable_auto_merge(pr["node_id"])
         auto_merge_off = "已关闭这个 PR 的自动合并" if turned_off else "没能关掉这个 PR 的自动合并"
-        if not turned_off and state == "success" and gate_self:
-            state, description = "pending", "改了门禁自身，但没能关掉自动合并，先不放行"
+        if not turned_off and state == "success" and never_auto:
+            state, description = "pending", "不自动合并的 PR 没能关掉自动合并，先不放行"
 
     if not args.dry_run:
         run("gh", "api", "-X", "POST", f"repos/{repo}/statuses/{head}", "-f", f"state={state}", "-f", f"context={CONTEXT}",
             "-f", f"description={description[:140]}", "-f", f"target_url={args.target_url}")
-        if gate_self and state == "success" and gh_json(f"repos/{repo}/pulls/{number}").get("auto_merge"):
+        if never_auto and state == "success" and gh_json(f"repos/{repo}/pulls/{number}").get("auto_merge"):
             # Someone turned auto-merge on while this ran: turn it off again, or take the success back.
             if not disable_auto_merge(pr["node_id"]):
                 run("gh", "api", "-X", "POST", f"repos/{repo}/statuses/{head}", "-f", "state=pending", "-f", f"context={CONTEXT}",
-                    "-f", "description=改了门禁自身，但没能关掉自动合并，先不放行", "-f", f"target_url={args.target_url}")
+                    "-f", "description=不自动合并的 PR 没能关掉自动合并，先不放行", "-f", f"target_url={args.target_url}")
                 state = "pending"
-        tier_label, other = TIER_LABELS[result["tier"]], TIER_LABELS[3 - result["tier"]]
+        tier_label = TIER_LABELS[result["tier"]]
         run("gh", "api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", "-f", f"labels[]={tier_label}", check=False)
-        if other in labels:
-            run("gh", "api", "-X", "DELETE", f"repos/{repo}/issues/{number}/labels/{other}", check=False)
+        stale = [name for name in TIER_LABELS.values() if name in labels and name != tier_label]
+        if OWNER_TIER3 in labels and (label_bad or label_stale):
+            stale.append(OWNER_TIER3)   # not the owner's own, or content changed since: he adds it again
+        for name in stale:
+            run("gh", "api", "-X", "DELETE", f"repos/{repo}/issues/{number}/labels/{name}", check=False)
 
     print(f"## merge-gate PR #{number} @ {head[:7]}\n")
     print(f"- 结果：{state}，{description}")
-    print(f"- 档位：第{'一' if result['tier'] == 1 else '二'}档" + (f"（{result['category']}）" if result["category"] else ""))
+    print(f"- 档位：第{'一二三'[result['tier'] - 1]}档" + (f"（{result['category']}）" if result["category"] else ""))
     for reason in result["reasons"]:
         print(f"  - {reason}")
     note = f"；{auto_merge_off}" if isinstance(auto_merge_off, str) else ("；应关闭自动合并" if auto_merge_off else "")
