@@ -247,17 +247,30 @@ describe("POST /api/submissions/[id]/grade", () => {
     expect(res.status).toBe(403);
   });
 
-  it("409: AI 正在后台批改这份时，手动评分不写入（保存前要求服务层核对处理状态）", async () => {
+  it("409: 批改界面带上看到的状态，AI 正在批改或状态刚变时不写入", async () => {
     mk(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1));
     mk(assertSubmissionReadable).mockResolvedValue(undefined);
-    mk(updateSubmissionGrade).mockRejectedValue(new Error("SUBMISSION_GRADING_IN_PROGRESS"));
-    const req = buildJsonRequest(`/api/submissions/${SUB_ID}/grade`, "POST", { score: 85, maxScore: 100 });
-    const res = await gradePOST(req, makeRouteContext({ id: SUB_ID }));
+    mk(updateSubmissionGrade).mockRejectedValueOnce(new Error("SUBMISSION_GRADING_IN_PROGRESS"));
+    let res = await gradePOST(buildJsonRequest(`/api/submissions/${SUB_ID}/grade`, "POST", { score: 85, maxScore: 100, expectedStatus: "submitted" }), makeRouteContext({ id: SUB_ID }));
     expect(res.status).toBe(409);
-    const json = await res.json();
+    let json = await res.json();
     expect(json.error.code).toBe("SUBMISSION_GRADING_IN_PROGRESS");
     expect(json.error.message).toContain("AI 正在批改");
-    expect(mk(updateSubmissionGrade).mock.calls[0][1]).toMatchObject({ rejectWhileGrading: true });
+    expect(mk(updateSubmissionGrade).mock.calls[0][1]).toMatchObject({ expectedStatus: "submitted" });
+    mk(updateSubmissionGrade).mockRejectedValueOnce(new Error("SUBMISSION_STATUS_CHANGED"));
+    res = await gradePOST(buildJsonRequest(`/api/submissions/${SUB_ID}/grade`, "POST", { score: 85, maxScore: 100, expectedStatus: "submitted" }), makeRouteContext({ id: SUB_ID }));
+    expect(res.status).toBe(409);
+    json = await res.json();
+    expect(json.error.code).toBe("SUBMISSION_STATUS_CHANGED");
+  });
+
+  it("不带看到的状态：照原规则交给服务层直接写，不加核对", async () => {
+    mk(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1));
+    mk(assertSubmissionReadable).mockResolvedValue(undefined);
+    mk(updateSubmissionGrade).mockResolvedValue({ id: SUB_ID } as never);
+    const res = await gradePOST(buildJsonRequest(`/api/submissions/${SUB_ID}/grade`, "POST", { score: 85, maxScore: 100 }), makeRouteContext({ id: SUB_ID }));
+    expect(res.status).toBe(200);
+    expect(mk(updateSubmissionGrade).mock.calls[0][1]).not.toHaveProperty("expectedStatus");
   });
 });
 

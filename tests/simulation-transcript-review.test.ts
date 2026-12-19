@@ -167,16 +167,28 @@ describe("需复核的作答不公布", () => {
     expect(fn(prisma.submission.updateMany).mock.calls[0][0].where.reviewReason).toBeNull();
   });
 
-  it("老师手动评分：AI 正在后台批改这份时拒绝写入；不在批改中照常保存", async () => {
+  it("批改界面带上看到的状态：AI 正在批改或状态变了都不写；状态一致照常保存", async () => {
     fn(prisma.submission.findUnique).mockResolvedValue({ ...sub({ status: "grading", taskType: "subjective", taskId: "t" }), releaseSuppressedAt: null });
     await expect(
-      updateSubmissionGrade("s1", { status: "graded", score: 80, maxScore: 100, clearReview: true, rejectWhileGrading: true }),
+      updateSubmissionGrade("s1", { status: "graded", score: 80, maxScore: 100, clearReview: true, expectedStatus: "submitted" }),
     ).rejects.toThrow("SUBMISSION_GRADING_IN_PROGRESS");
+    fn(prisma.submission.findUnique).mockResolvedValue({ ...sub({ status: "graded", taskType: "subjective", taskId: "t" }), releaseSuppressedAt: null });
+    await expect(
+      updateSubmissionGrade("s1", { status: "graded", score: 80, maxScore: 100, clearReview: true, expectedStatus: "submitted" }),
+    ).rejects.toThrow("SUBMISSION_STATUS_CHANGED");
     expect(prisma.submission.update).not.toHaveBeenCalled();
-    // AI 批改自己写回（不带 rejectWhileGrading）不受影响
+    fn(prisma.submission.findUnique).mockResolvedValue({ ...sub({ status: "submitted", taskType: "subjective", taskId: "t" }), releaseSuppressedAt: null });
     fn(prisma.submission.update).mockResolvedValue(sub({}));
-    await updateSubmissionGrade("s1", { status: "graded", score: 70, maxScore: 100 });
+    await updateSubmissionGrade("s1", { status: "graded", score: 80, maxScore: 100, clearReview: true, expectedStatus: "submitted" });
     expect(prisma.submission.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("不带看到的状态（接口老调用方式、AI 批改写回）照原规则写，批改中也一样", async () => {
+    fn(prisma.submission.findUnique).mockResolvedValue({ ...sub({ status: "grading", taskType: "subjective", taskId: "t" }), releaseSuppressedAt: null });
+    fn(prisma.submission.update).mockResolvedValue(sub({}));
+    await updateSubmissionGrade("s1", { status: "graded", score: 85, maxScore: 100, clearReview: true });
+    await updateSubmissionGrade("s1", { status: "graded", score: 70, maxScore: 100 });
+    expect(prisma.submission.update).toHaveBeenCalledTimes(2);
   });
 
   it("老师手动评分清掉需复核标记；AI 批改不清", async () => {

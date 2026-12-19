@@ -302,11 +302,22 @@ test("skipping from a single grading never lands on work the AI is grading; savi
   const thirdAfter = await db.submission.findUniqueOrThrow({ where: { id: third.id } });
   expect(thirdAfter).toMatchObject({ status: "grading", score: null });
 
-  // The server refuses a manual grade on work the AI is grading, whatever the page shows.
-  const res = await teacher.request.post(`/api/submissions/${running.id}/grade`, { data: { score: 60, maxScore: 70 } });
+  // The check happens on the server under the row lock, against the state the grading page saw.
+  const res = await teacher.request.post(`/api/submissions/${running.id}/grade`, { data: { score: 60, maxScore: 70, expectedStatus: "submitted" } });
   expect(res.status()).toBe(409);
   expect((await res.json()).error.code).toBe("SUBMISSION_GRADING_IN_PROGRESS");
   expect(await db.submission.findUniqueOrThrow({ where: { id: running.id } })).toMatchObject({ status: "grading", score: null });
+  // Work that finished grading after the page loaded is not overwritten from the old form either.
+  await db.submission.update({ where: { id: first.id }, data: { status: "graded", score: 40, gradedAt: new Date() } });
+  const stale = await teacher.request.post(`/api/submissions/${first.id}/grade`, { data: { score: 60, maxScore: 70, expectedStatus: "submitted" } });
+  expect(stale.status()).toBe(409);
+  expect((await stale.json()).error.code).toBe("SUBMISSION_STATUS_CHANGED");
+  expect(Number((await db.submission.findUniqueOrThrow({ where: { id: first.id } })).score)).toBe(40);
+  // Callers that send no state keep the existing rule (the staging smoke grades by hand right after submitting):
+  // the teacher's grade is saved even while grading runs, and a late AI result is then dropped.
+  const legacy = await teacher.request.post(`/api/submissions/${running.id}/grade`, { data: { score: 61, maxScore: 70 } });
+  expect(legacy.status()).toBe(200);
+  expect(await db.submission.findUniqueOrThrow({ where: { id: running.id } })).toMatchObject({ status: "graded" });
 
   // Narrow screen, on a graded one (the most buttons): the drawer's buttons wrap instead of being cut off.
   await drawer.press("Escape");

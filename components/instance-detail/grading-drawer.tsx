@@ -250,23 +250,7 @@ export function GradingDrawer({
     setError(null);
     setNotice(null);
     try {
-      // 保存前再核对一次处理状态：打开后 AI 开始批改或刚批完，都不拿旧表单覆盖
-      const latestRes = await fetch(`/api/submissions/${detail.id}`);
-      const latest = await latestRes.json().catch(() => null);
-      if (!latest?.success) {
-        setError(latest?.error?.message || "暂时核对不了这份的状态，请稍后再保存");
-        return;
-      }
-      const latestStatus = (latest.data as SubmissionDetail).status;
-      if (latestStatus === "grading") {
-        setDetail({ ...detail, status: "grading" });
-        return;
-      }
-      if (latestStatus !== detail.status) {
-        setNotice("这份的处理状态刚变了（可能 AI 刚批改完），已重新载入，请核对后再保存。");
-        setReloadKey((k) => k + 1);
-        return;
-      }
+      // 带上打开时看到的处理状态，服务端锁行后核对：打开后 AI 开始批改或刚批完，都不拿旧表单覆盖
       const res = await fetch(`/api/submissions/${detail.id}/grade`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -274,12 +258,18 @@ export function GradingDrawer({
           score: totalScore,
           maxScore: totalMax,
           feedback: feedback.trim() || undefined,
+          expectedStatus: detail.status,
         }),
       });
       const json = await res.json();
       if (!json.success) {
         if (json.error?.code === "SUBMISSION_GRADING_IN_PROGRESS") {
           setDetail({ ...detail, status: "grading" });
+          return;
+        }
+        if (json.error?.code === "SUBMISSION_STATUS_CHANGED") {
+          setNotice("这份的处理状态刚变了（可能 AI 刚批改完），已重新载入，请核对后再保存。");
+          setReloadKey((k) => k + 1);
           return;
         }
         setError(json.error?.message || "保存失败");

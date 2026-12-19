@@ -355,8 +355,11 @@ export async function updateSubmissionGrade(
     clearReview?: boolean;
     /** AI 评分自己拿不准：标「需复核」、成绩先不出；null 清掉上次 AI 评分留下的标记；不传就不动 */
     reviewReason?: string | null;
-    /** 老师手动评分：后台 AI 正在批改这份时拒绝写入（锁行后核对），不和在途的批改抢着写 */
-    rejectWhileGrading?: boolean;
+    /**
+     * 老师在批改界面看到的处理状态（界面保存时带上）：锁行后核对，AI 正在批改就拒绝，状态变了也不写，
+     * 不拿旧表单覆盖在途或刚批完的结果。不传就照原来的规则直接写（老师的分数为准，晚到的 AI 结果作废）。
+     */
+    expectedStatus?: "submitted" | "grading" | "graded" | "failed";
   }
 ) {
   let newlyReleased = false;
@@ -370,7 +373,10 @@ export async function updateSubmissionGrade(
     const current = await tx.submission.findUnique({ where: { id: submissionId } });
     if (!current || current.deletedAt) throw new Error("SUBMISSION_NOT_FOUND");
     if (lease && current.status === "graded") throw new Error("ASYNC_JOB_LEASE_LOST");
-    if (data.rejectWhileGrading && current.status === "grading") throw new Error("SUBMISSION_GRADING_IN_PROGRESS");
+    if (data.expectedStatus !== undefined) {
+      if (current.status === "grading") throw new Error("SUBMISSION_GRADING_IN_PROGRESS");
+      if (current.status !== data.expectedStatus) throw new Error("SUBMISSION_STATUS_CHANGED");
+    }
     const submission = await tx.submission.update({
       where: { id: submissionId },
       data: {

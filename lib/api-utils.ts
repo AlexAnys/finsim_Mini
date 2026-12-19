@@ -191,6 +191,8 @@ export function handleServiceError(err: unknown) {
         return error("SUBMISSION_NOT_GRADED", "提交尚未完成评估，无法公布", 400);
       case "SUBMISSION_GRADING_IN_PROGRESS":
         return error("SUBMISSION_GRADING_IN_PROGRESS", "AI 正在批改这份提交，等批改完成后再评分", 409);
+      case "SUBMISSION_STATUS_CHANGED":
+        return error("SUBMISSION_STATUS_CHANGED", "这份提交的处理状态刚变了，请重新载入核对后再保存", 409);
       case "SUBMISSION_NEEDS_REVIEW":
         return error("SUBMISSION_NEEDS_REVIEW", "这份作答的对话记录需要老师先复核评分，复核后才能公布", 400);
       case "SUBMISSION_RETRY_NOT_ALLOWED":
