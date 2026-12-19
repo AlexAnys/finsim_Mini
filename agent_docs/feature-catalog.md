@@ -37,6 +37,7 @@
 - 接口：`GET /api/admin/usage?days=14`（管理员，不含姓名）、`GET /api/admin/usage/<key>?days=14`（管理员，到人）。
 - 服务器上（给功能评审的 Agent）：`python3 /opt/finsim/current/scripts/ops/usage-report.py /opt/finsim production 14` 打印 Markdown 汇总（只有人数和次数，没有姓名、邮箱、id；含每个功能的「回头用」人数、注册账号数、AI tokens 与是否记了费用、这段时间交的作业按类型的批改/公布/复核/平均得分率/失败后还没成绩、批改失败按原因和北京日期的次数；失败原因只在服务器上按审计日志 `ai_grading.failed` 归类，报错原文不出汇总；模拟对话 AI 批改调用次数、第一遍引用对不上而重批的次数、耗时和实际用的模型；批改失败交给老师的和失败后自动重批的分开数；模拟对话批完几次、几次交老师复核，引用的学生原话按「原样找到/只差标点空格/其实是客户的话/拼句/都找不到」的条数（审计日志 `ai_grading.complete` 的 evidenceCheck）；批改默认用的模型和温度、老师在 AI 工具设置里改过的组合与人数（不带老师是谁和补充要求原文）；这段时间有人交的任务按公布方式计数）；`--json` 打印原始数据。它用本机 CRON_TOKEN 调 `/api/cron/usage-report`。仓库公开，Actions 日志所有人可见：不要明文打印，评审取数由专门的 workflow 加密后再进日志：`.github/workflows/usage-report.yml` 每次合并到 main（以及每天 08:17 新加坡时间的定时，本仓库定时目前不触发）在服务器上生成 14 天和 30 天的汇总及 14 天原始数据，也可用 repository_dispatch `usage-report` 按需生成，用文件里的公开证书加密后输出，日志里只有密文；解密私钥不在仓库里，在评审方手中。改 usage-report.py 的参数或输出时同步改这个 workflow。
 - 获准老师在网页「反馈」里写的原文（不在上面的汇总里）：`.github/workflows/feedback-inbox.yml` 由 Claude 的定时任务（白天每小时查「很急」的，每晚统一处理其余的）发 `repository_dispatch`（type `feedback-inbox`）触发，只取 `INBOX_TEACHERS` 列出的老师（登录邮箱 sha256，增删须产品负责人同意），按时间分页、默认不带截图和老师名单，在服务器上以只读事务查询并加密后才进日志。反馈的 `urgent`（提交时选「很急，影响使用」）也在结果里。改 `Feedback` 或 `User` 的字段名时同步改这里的查询。
+- 反馈门铃：获准老师提交后，`lib/services/feedback-doorbell.service.ts` 在响应之后用只有 Issues 读写的钥匙（`FEEDBACK_DOORBELL_GH_TOKEN`，只下发正式站）改公开门铃议题的时间（不带内容），`.github/workflows/feedback-doorbell.yml` 据此叫醒 Claude 去走上面的加密通道取件。获准老师名单要和 `INBOX_TEACHERS` 一致（有测试核对）；钥匙或议题没配时什么都不做。
 
 ## 口径提醒
 
