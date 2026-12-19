@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, useCallback } from "react";
-import { Search, Download, Sparkles, AlertCircle, Send, RotateCcw } from "lucide-react";
+import { Search, Download, Sparkles, AlertCircle, Send, RotateCcw, Columns3, List } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,6 +16,11 @@ import {
   type SubmissionFilterKey,
   type SubmissionSortKey,
 } from "./submissions-utils";
+import { ProgressBoard } from "./progress-board";
+import type { ProgressGroupKey } from "./progress-groups";
+
+/** 提交列表的两种看法：按处理进度分组（默认）/ 原来的全部列表 */
+export type SubmissionsView = "groups" | "list";
 
 const VIRTUALIZE_THRESHOLD = 50;
 const ROW_HEIGHT = 64;
@@ -195,8 +200,10 @@ function SubmissionRow({
           size="xs"
           variant={row.status === "graded" ? "outline" : "default"}
           onClick={() => onOpenGrading(row.id)}
+          disabled={row.status === "grading"}
+          title={row.status === "grading" ? "AI 正在批改，完成后再复评" : undefined}
         >
-          {row.status === "graded" ? "复评" : "批改"}
+          {row.status === "graded" ? "复评" : row.status === "grading" ? "批改中" : "批改"}
         </Button>
         {row.status === "failed" && (
           <Button
@@ -258,6 +265,11 @@ export interface SubmissionsTabProps {
   releasingId?: string | null;
   retryingId?: string | null;
   bulkReleasing?: boolean;
+  /** TEACH-B：分组/列表切换由页面持有，顶部摘要可以直接跳到某一组 */
+  view?: SubmissionsView;
+  onViewChange?: (view: SubmissionsView) => void;
+  activeGroup?: ProgressGroupKey | null;
+  onActiveGroupChange?: (key: ProgressGroupKey) => void;
 }
 
 export function SubmissionsTab({
@@ -272,7 +284,23 @@ export function SubmissionsTab({
   releasingId = null,
   retryingId = null,
   bulkReleasing = false,
+  view: viewProp,
+  onViewChange,
+  activeGroup: activeGroupProp,
+  onActiveGroupChange,
 }: SubmissionsTabProps) {
+  const [ownView, setOwnView] = useState<SubmissionsView>("groups");
+  const view = viewProp ?? ownView;
+  const setView = (next: SubmissionsView) => {
+    setOwnView(next);
+    onViewChange?.(next);
+  };
+  const [ownGroup, setOwnGroup] = useState<ProgressGroupKey | null>(null);
+  const activeGroup = activeGroupProp === undefined ? ownGroup : activeGroupProp;
+  const setActiveGroup = (key: ProgressGroupKey) => {
+    setOwnGroup(key);
+    onActiveGroupChange?.(key);
+  };
   const [filter, setFilter] = useState<SubmissionFilterKey>("all");
   const [sort, setSort] = useState<SubmissionSortKey>("time-desc");
   const [query, setQuery] = useState("");
@@ -283,6 +311,9 @@ export function SubmissionsTab({
   const visibleRows = useMemo(() => {
     return sortSubmissions(filterSubmissions(rows, filter, query), sort);
   }, [rows, filter, query, sort]);
+
+  // 分组看法只用搜索和排序（状态筛选就是分组本身）
+  const boardRows = useMemo(() => sortSubmissions(filterSubmissions(rows, "all", query), sort), [rows, query, sort]);
 
   const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
@@ -296,8 +327,9 @@ export function SubmissionsTab({
   // PR-FIX-3 UX3: checkbox 显示"全选未批改" + checked 状态基于 eligible rows（非 graded）
   // 之前 bug: every() 含 graded 行 → 永远 false（toggleSelectAll 又只选 ungraded） →
   // checkbox 永远不显示"已勾选"状态，UX 不一致。
+  // AI 正在批改的不进批量批改，避免重复批改
   const eligibleRows = useMemo(
-    () => visibleRows.filter((r) => r.status !== "graded"),
+    () => visibleRows.filter((r) => r.status !== "graded" && r.status !== "grading"),
     [visibleRows],
   );
   const allEligibleSelected =
@@ -325,9 +357,11 @@ export function SubmissionsTab({
     overscan: 8,
   });
 
+  const gradingIds = useMemo(() => new Set(rows.filter((r) => r.status === "grading").map((r) => r.id)), [rows]);
+  const bulkGradeIds = useMemo(() => Array.from(selected).filter((id) => !gradingIds.has(id)), [selected, gradingIds]);
   const handleBulkGrade = () => {
-    if (!onBulkGrade || selected.size === 0) return;
-    onBulkGrade(Array.from(selected));
+    if (!onBulkGrade || bulkGradeIds.length === 0) return;
+    onBulkGrade(bulkGradeIds);
   };
 
   // PR-SIM-1b · D1 选中行中"已分析未公布"的子集才能公布（service 也会再 filter，UI 提前算节省 round-trip）
@@ -368,7 +402,7 @@ export function SubmissionsTab({
       id="tabpanel-submissions"
       role="tabpanel"
       aria-labelledby="tab-submissions"
-      className="space-y-3"
+      className="scroll-mt-20 space-y-3"
     >
       {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2">
@@ -383,32 +417,54 @@ export function SubmissionsTab({
           />
         </div>
 
-        <div className="flex gap-1 rounded-md bg-paper-alt p-0.5">
-          {filterTabs.map((t) => {
-            const active = filter === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setFilter(t.key)}
-                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11.5px] font-medium ${
-                  active
-                    ? "bg-surface text-ink shadow-sm"
-                    : "text-ink-4 hover:text-ink-2"
-                }`}
-              >
-                {t.label}
-                <span
-                  className={`tabular-nums rounded px-1 text-[10px] ${
-                    active ? "bg-paper-alt text-ink-5" : "text-ink-5"
+        <div className="flex gap-1 rounded-md bg-paper-alt p-0.5" role="group" aria-label="提交列表看法">
+          {([
+            { key: "groups", label: "按进度分组", icon: Columns3 },
+            { key: "list", label: "全部列表", icon: List },
+          ] as const).map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              aria-pressed={view === v.key}
+              onClick={() => setView(v.key)}
+              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11.5px] font-medium ${
+                view === v.key ? "bg-surface text-ink shadow-sm" : "text-ink-4 hover:text-ink-2"
+              }`}
+            >
+              <v.icon className="size-3" aria-hidden="true" />
+              {v.label}
+            </button>
+          ))}
+        </div>
+
+        {view === "list" && (
+          <div className="flex gap-1 rounded-md bg-paper-alt p-0.5">
+            {filterTabs.map((t) => {
+              const active = filter === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setFilter(t.key)}
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11.5px] font-medium ${
+                    active
+                      ? "bg-surface text-ink shadow-sm"
+                      : "text-ink-4 hover:text-ink-2"
                   }`}
                 >
-                  {counts[t.key]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  {t.label}
+                  <span
+                    className={`tabular-nums rounded px-1 text-[10px] ${
+                      active ? "bg-paper-alt text-ink-5" : "text-ink-5"
+                    }`}
+                  >
+                    {counts[t.key]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="flex-1" />
 
@@ -427,17 +483,17 @@ export function SubmissionsTab({
           <Download className="size-3" />
           导出
         </Button>
-        {onBulkGrade && (
+        {view === "list" && onBulkGrade && (
           <Button
             size="sm"
-            disabled={selected.size === 0}
+            disabled={bulkGradeIds.length === 0}
             onClick={handleBulkGrade}
           >
             <Sparkles className="size-3" />
-            批量批改 {selected.size > 0 ? `(${selected.size})` : ""}
+            批量批改 {bulkGradeIds.length > 0 ? `(${bulkGradeIds.length})` : ""}
           </Button>
         )}
-        {onBatchRelease && (
+        {view === "list" && onBatchRelease && (
           <Button
             size="sm"
             variant="outline"
@@ -453,120 +509,136 @@ export function SubmissionsTab({
         )}
       </div>
 
-      {/* Table */}
-      <div className="overflow-hidden rounded-xl border border-line bg-surface">
-        <div className="overflow-x-auto">
-          <div className={TABLE_MIN_WIDTH}>
-            {/* Header row */}
-            <div
-              className={`grid ${TABLE_GRID_COLS} items-center gap-3 border-b border-line bg-paper-alt px-4 py-2 text-[10.5px] font-semibold uppercase tracking-[0.8px] text-ink-5`}
-            >
-              <div className="flex items-center justify-center">
-                <Checkbox
-                  checked={allEligibleSelected}
-                  onCheckedChange={toggleSelectAll}
-                  aria-label="全选未批改"
-                  disabled={eligibleRows.length === 0}
-                />
-              </div>
-              <div>学生 / 用时</div>
-              <div>状态</div>
-              <div>分析</div>
-              <div className="text-right">教师分</div>
-              <div className="text-right">AI 初判</div>
-              <div>分差</div>
-              <div>提交时间</div>
-              <div className="text-right">操作</div>
-            </div>
-
-            {loading ? (
-              <div className="py-10 text-center text-sm text-ink-4">加载中...</div>
-            ) : visibleRows.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 py-10 text-center">
-                <AlertCircle className="size-7 text-ink-5" />
-                <p className="text-sm text-ink-4">
-                  {rows.length === 0 ? "暂无提交记录" : "无匹配的记录"}
-                </p>
-              </div>
-            ) : useVirtual ? (
+      {view === "groups" ? (
+        <ProgressBoard
+          rows={boardRows}
+          filtered={query.trim().length > 0}
+          activeGroup={activeGroup}
+          onActiveGroupChange={setActiveGroup}
+          onOpenGrading={onOpenGrading}
+          onGradeQueue={onBulkGrade}
+          onRetryGrade={onRetryGrade ? handleRowRetryGrade : undefined}
+          onRelease={onRelease ? handleRowRelease : undefined}
+          onReleaseGroup={onBatchRelease}
+          releasingId={releasingId}
+          retryingId={retryingId}
+          bulkReleasing={bulkReleasing}
+        />
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-line bg-surface">
+          <div className="overflow-x-auto">
+            <div className={TABLE_MIN_WIDTH}>
+              {/* Header row */}
               <div
-                ref={scrollerRef}
-                className="max-h-[640px] overflow-y-auto"
-                style={{ contain: "strict" }}
+                className={`grid ${TABLE_GRID_COLS} items-center gap-3 border-b border-line bg-paper-alt px-4 py-2 text-[10.5px] font-semibold uppercase tracking-[0.8px] text-ink-5`}
               >
-                <div
-                  style={{
-                    height: `${virtualizer.getTotalSize()}px`,
-                    position: "relative",
-                    width: "100%",
-                  }}
-                >
-                  {virtualizer.getVirtualItems().map((vi) => {
-                    const row = visibleRows[vi.index];
-                    return (
-                      <div
-                        key={row.id}
-                        style={{
-                          position: "absolute",
-                          top: 0,
-                          left: 0,
-                          width: "100%",
-                          transform: `translateY(${vi.start}px)`,
-                        }}
-                      >
-                        <SubmissionRow
-                          row={row}
-                          index={vi.index}
-                          selected={selected.has(row.id)}
-                          onToggleSelect={toggleSelect}
-                          onOpenGrading={onOpenGrading}
-                          onRelease={handleRowRelease}
-                          onRetryGrade={handleRowRetryGrade}
-                          releasingId={releasingId}
-                          retryingId={retryingId}
-                          height={ROW_HEIGHT}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div>
-                {visibleRows.map((row, idx) => (
-                  <SubmissionRow
-                    key={row.id}
-                    row={row}
-                    index={idx}
-                    selected={selected.has(row.id)}
-                    onToggleSelect={toggleSelect}
-                    onOpenGrading={onOpenGrading}
-                    onRelease={handleRowRelease}
-                    onRetryGrade={handleRowRetryGrade}
-                    releasingId={releasingId}
-                    retryingId={retryingId}
+                <div className="flex items-center justify-center">
+                  <Checkbox
+                    checked={allEligibleSelected}
+                    onCheckedChange={toggleSelectAll}
+                    aria-label="全选未批改"
+                    disabled={eligibleRows.length === 0}
                   />
-                ))}
+                </div>
+                <div>学生 / 用时</div>
+                <div>状态</div>
+                <div>分析</div>
+                <div className="text-right">教师分</div>
+                <div className="text-right">AI 初判</div>
+                <div>分差</div>
+                <div>提交时间</div>
+                <div className="text-right">操作</div>
               </div>
+
+              {loading ? (
+                <div className="py-10 text-center text-sm text-ink-4">加载中...</div>
+              ) : visibleRows.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-10 text-center">
+                  <AlertCircle className="size-7 text-ink-5" />
+                  <p className="text-sm text-ink-4">
+                    {rows.length === 0 ? "暂无提交记录" : "无匹配的记录"}
+                  </p>
+                </div>
+              ) : useVirtual ? (
+                <div
+                  ref={scrollerRef}
+                  className="max-h-[640px] overflow-y-auto"
+                  style={{ contain: "strict" }}
+                >
+                  <div
+                    style={{
+                      height: `${virtualizer.getTotalSize()}px`,
+                      position: "relative",
+                      width: "100%",
+                    }}
+                  >
+                    {virtualizer.getVirtualItems().map((vi) => {
+                      const row = visibleRows[vi.index];
+                      return (
+                        <div
+                          key={row.id}
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            width: "100%",
+                            transform: `translateY(${vi.start}px)`,
+                          }}
+                        >
+                          <SubmissionRow
+                            row={row}
+                            index={vi.index}
+                            selected={selected.has(row.id)}
+                            onToggleSelect={toggleSelect}
+                            onOpenGrading={onOpenGrading}
+                            onRelease={handleRowRelease}
+                            onRetryGrade={handleRowRetryGrade}
+                            releasingId={releasingId}
+                            retryingId={retryingId}
+                            height={ROW_HEIGHT}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  {visibleRows.map((row, idx) => (
+                    <SubmissionRow
+                      key={row.id}
+                      row={row}
+                      index={idx}
+                      selected={selected.has(row.id)}
+                      onToggleSelect={toggleSelect}
+                      onOpenGrading={onOpenGrading}
+                      onRelease={handleRowRelease}
+                      onRetryGrade={handleRowRetryGrade}
+                      releasingId={releasingId}
+                      retryingId={retryingId}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div className="flex items-center justify-between border-t border-line bg-paper-alt px-4 py-2 text-[11.5px] text-ink-5">
+            <span>
+              显示 {visibleRows.length} 条 · 共 {rows.length} 份
+              {useVirtual && (
+                <span className="ml-2 text-[10px] text-brand">虚拟化</span>
+              )}
+            </span>
+            {selected.size > 0 && (
+              <span className="text-ink-3">
+                已选 <b className="text-ink">{selected.size}</b> 项
+              </span>
             )}
           </div>
         </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between border-t border-line bg-paper-alt px-4 py-2 text-[11.5px] text-ink-5">
-          <span>
-            显示 {visibleRows.length} 条 · 共 {rows.length} 份
-            {useVirtual && (
-              <span className="ml-2 text-[10px] text-brand">虚拟化</span>
-            )}
-          </span>
-          {selected.size > 0 && (
-            <span className="text-ink-3">
-              已选 <b className="text-ink">{selected.size}</b> 项
-            </span>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

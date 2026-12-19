@@ -36,7 +36,14 @@ import {
   type InstanceTabKey,
 } from "@/components/instance-detail/tabs-nav";
 import { OverviewTab } from "@/components/instance-detail/overview-tab";
-import { SubmissionsTab } from "@/components/instance-detail/submissions-tab";
+import { SubmissionsTab, type SubmissionsView } from "@/components/instance-detail/submissions-tab";
+import { ProgressSummaryPanel } from "@/components/instance-detail/progress-summary";
+import {
+  RELEASE_BATCH_LIMIT,
+  groupSubmissions,
+  summarizeProgress,
+  type ProgressGroupKey,
+} from "@/components/instance-detail/progress-groups";
 import { GradingDrawer } from "@/components/instance-detail/grading-drawer";
 import { InsightsTab } from "@/components/instance-detail/insights-tab";
 import { AnalyticsTab } from "@/components/instance-detail/analytics-tab";
@@ -82,6 +89,8 @@ interface InstanceDetail {
   // PR-SIM-1b · D1 公布模式（top-level scalar，schema 已就位）
   releaseMode?: ReleaseMode | null;
   autoReleaseAt?: string | null;
+  /** 按分组布置时非空 */
+  groupIds?: string[];
   task: {
     id: string;
     taskName: string;
@@ -126,6 +135,7 @@ interface DiscussionPost {
 
 interface ClassMember {
   id: string;
+  name: string;
 }
 
 const subStatusLabels: Record<string, string> = {
@@ -191,6 +201,9 @@ export default function InstanceDetailPage() {
   const [releasingSubmissionId, setReleasingSubmissionId] = useState<string | null>(null);
   const [retryingSubmissionId, setRetryingSubmissionId] = useState<string | null>(null);
   const [bulkReleasing, setBulkReleasing] = useState(false);
+  // TEACH-B 提交列表默认按处理进度分组；窄屏当前看哪一组
+  const [submissionsView, setSubmissionsView] = useState<SubmissionsView>("groups");
+  const [boardGroup, setBoardGroup] = useState<ProgressGroupKey | null>(null);
 
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -348,19 +361,26 @@ export default function InstanceDetailPage() {
     async (submissionIds: string[]) => {
       if (submissionIds.length === 0) return;
       setBulkReleasing(true);
+      let releasedCount = 0;
+      let skippedCount = 0;
       try {
-        const res = await fetch("/api/submissions/batch-release", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ submissionIds, released: true }),
-        });
-        const json = await res.json();
-        if (!json.success) {
-          toast.error(json.error?.message || "批量公布失败");
-          return;
+        // 接口一次最多 500 份，超过就分批发；中途失败时报已公布的份数
+        for (let i = 0; i < submissionIds.length; i += RELEASE_BATCH_LIMIT) {
+          const res = await fetch("/api/submissions/batch-release", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ submissionIds: submissionIds.slice(i, i + RELEASE_BATCH_LIMIT), released: true }),
+          });
+          const json = await res.json();
+          if (!json.success) {
+            toast.error(json.error?.message || "批量公布失败", {
+              description: releasedCount > 0 ? `前面已公布 ${releasedCount} 份，其余没有公布。` : undefined,
+            });
+            return;
+          }
+          releasedCount += json.data?.released ?? 0;
+          skippedCount += json.data?.skipped ?? 0;
         }
-        const releasedCount = json.data?.released ?? 0;
-        const skippedCount = json.data?.skipped ?? 0;
         if (skippedCount > 0) {
           toast.success(
             `已公布 ${releasedCount} 份 / 跳过 ${skippedCount} 份`,
@@ -369,11 +389,11 @@ export default function InstanceDetailPage() {
         } else {
           toast.success(`已公布 ${releasedCount} 份`);
         }
-        await refreshSubmissions();
       } catch {
         toast.error("网络错误，请稍后重试");
       } finally {
         setBulkReleasing(false);
+        await refreshSubmissions();
       }
     },
     [refreshSubmissions]
@@ -733,6 +753,31 @@ export default function InstanceDetailPage() {
     };
   }, [normalizedRows, classMembers]);
 
+  // TEACH-B 顶部处理进度：按分组布置时本页拿不到准确名单，不列未交的人
+  const groupAssigned = (instance?.groupIds?.length ?? 0) > 0;
+  const progressSummary = useMemo(
+    () => summarizeProgress(normalizedRows, groupAssigned ? null : classMembers),
+    [normalizedRows, classMembers, groupAssigned],
+  );
+
+  const handleViewGroup = useCallback((key: ProgressGroupKey) => {
+    setTab("submissions");
+    setSubmissionsView("groups");
+    setBoardGroup(key);
+    if (typeof window !== "undefined") {
+      requestAnimationFrame(() => {
+        // 滚到列表顶部（搜索栏和分组都在眼前），窄屏由分段切换显示这一组
+        document.getElementById("tabpanel-submissions")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  }, []);
+
+  const handleReviewAll = useCallback(() => {
+    handleViewGroup("review");
+    const ids = groupSubmissions(normalizedRows).review.map((r) => r.id);
+    handleBulkGrade(ids);
+  }, [handleViewGroup, handleBulkGrade, normalizedRows]);
+
   // 发布时冻结的题目和评分标准优先，与批改用的满分一致
   const totalPoints = useMemo(
     () => (instance ? taskTotalPoints(resolveTaskForRunner({ taskSnapshot: instance.taskSnapshot, task: instance.task }).task) : null),
@@ -791,13 +836,25 @@ export default function InstanceDetailPage() {
         onTitleSave={handleTitleSave}
       />
 
-      <div className="bg-surface px-6 pt-4 pb-2 md:px-10">
-        <ReleaseConfigCard
+      <div className="bg-surface px-6 pt-4 pb-3 md:px-10">
+        <ProgressSummaryPanel
+          summary={progressSummary}
+          groupAssigned={groupAssigned}
+          canRemind={instance.status === "published"}
           releaseMode={(instance.releaseMode ?? "manual") as ReleaseMode}
           autoReleaseAt={instance.autoReleaseAt ?? null}
-          defaultAutoReleaseAt={instance.dueAt}
-          saving={releaseConfigSaving}
-          onSave={handleSaveReleaseConfig}
+          onViewGroup={handleViewGroup}
+          onReview={handleReviewAll}
+          onRemind={handleRemind}
+          releaseSettings={
+            <ReleaseConfigCard
+              releaseMode={(instance.releaseMode ?? "manual") as ReleaseMode}
+              autoReleaseAt={instance.autoReleaseAt ?? null}
+              defaultAutoReleaseAt={instance.dueAt}
+              saving={releaseConfigSaving}
+              onSave={handleSaveReleaseConfig}
+            />
+          }
         />
       </div>
 
@@ -859,6 +916,10 @@ export default function InstanceDetailPage() {
               releasingId={releasingSubmissionId}
               retryingId={retryingSubmissionId}
               bulkReleasing={bulkReleasing}
+              view={submissionsView}
+              onViewChange={setSubmissionsView}
+              activeGroup={boardGroup}
+              onActiveGroupChange={setBoardGroup}
             />
 
             <DeletedSubmissions instanceId={instanceId} onRestore={() => void fetchData()} />

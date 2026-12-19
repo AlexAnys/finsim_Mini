@@ -50,6 +50,8 @@ export interface NormalizedSubmission {
   analysisStatus: SubmissionAnalysisStatus;
   /** 对话记录和系统记录对不上：AI 先不给分，老师复核评分后才能公布 */
   reviewReason?: string | null;
+  /** 老师撤回过公布：自动公布和「公布本组」都不再带上它，只能单独公布 */
+  releaseSuppressed?: boolean;
 }
 
 interface RawSubmission {
@@ -72,6 +74,7 @@ interface RawSubmission {
   releasedAt?: string | null;
   analysisStatus?: SubmissionAnalysisStatus;
   reviewReason?: string | null;
+  releaseSuppressedAt?: string | null;
 }
 
 /**
@@ -117,6 +120,7 @@ export function normalizeSubmission(s: RawSubmission): NormalizedSubmission {
     releasedAt,
     analysisStatus,
     reviewReason: s.reviewReason ?? null,
+    releaseSuppressed: !!s.releaseSuppressedAt && !releasedAt,
   };
 }
 
