@@ -34,9 +34,9 @@ export function ReleaseConfirmDialog({ open, onOpenChange, plan, title, scope, o
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>
-            只公布{scope} {plan.ids.length} 份，共 {plan.students.length} 名学生。未出分、需复核、已公布的不会发出
-            {plan.heldBack > 0 ? `；你撤回过的 ${plan.heldBack} 份也不在其中，需要的话单独公布` : ""}。
-            确认时会再核对一次，这期间被撤回、已公布或重新批改的不会发出。公布后学生能看到分数和评语，并收到站内通知。
+            {`只公布${scope} ${plan.ids.length} 份，共 ${plan.students.length} 名学生。未出分、需复核、已公布的不会发出`}
+            {plan.heldBack > 0 ? `；你撤回过的 ${plan.heldBack} 份也不在其中，需要的话单独公布` : ""}
+            {"。确认时会再核对一次，这期间被撤回、已公布或重新批改的不会发出。公布后学生能看到分数和评语，并收到站内通知。"}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul
