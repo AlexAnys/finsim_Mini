@@ -1,6 +1,9 @@
 // 模拟对话「交卷预览」页用到的摘要：只读学生当前的草稿，不改任何内容、不发请求。
 // 轮次 = 学生发出的消息数（和对话页顶栏的「N 轮」同一口径）。
 
+import { spendingCardAnswerSchema } from "@/lib/student-card/spending";
+import { assetAllocationSchema } from "@/lib/validators/submission.schema";
+
 export interface ReviewMessage {
   id: string;
   role: "student" | "ai";
@@ -138,16 +141,42 @@ export function clearSentSubmission(userId: string, instanceId: string) {
   localStorage.removeItem(sentKey(userId, instanceId));
 }
 
-/** 只看真正会交上去的内容：非空消息的角色和文字、配置、作答卡 */
+/** 键按字母排好再转成字符串：本机和服务器存回来的同一份数据，键的先后不同也算一样 */
+function stableJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableJson);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value as Record<string, unknown>)
+        .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+        .sort()
+        .map((k) => [k, stableJson((value as Record<string, unknown>)[k])]),
+    );
+  }
+  return value;
+}
+
+/** 按服务器收卷时同样的规则整理一遍（多余的字段去掉、缺的补默认值）；整理不了就原样比 */
+function asSubmitted(schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } }, value: unknown): unknown {
+  if (value == null) return null;
+  const parsed = schema.safeParse(value);
+  return parsed.success ? parsed.data : value;
+}
+
+/**
+ * 只看真正会交上去的内容：非空消息的角色和文字、配置、作答卡。
+ * 本机草稿和服务器存下的那份用同一口径：都按收卷规则整理配置和作答卡再比，键的先后不算。
+ */
 export function submissionFingerprint(input: {
   transcript: ReadonlyArray<{ role: string; text: string }>;
   assets?: unknown;
   card?: unknown;
 }): string {
   const body = JSON.stringify({
-    t: input.transcript.filter((m) => m.text.trim().length > 0).map((m) => [m.role, m.text]),
-    a: input.assets ?? null,
-    c: input.card ?? null,
+    t: input.transcript
+      .filter((m) => typeof m?.text === "string" && m.text.trim().length > 0)
+      .map((m) => [m.role, m.text]),
+    a: stableJson(asSubmitted(assetAllocationSchema, input.assets)),
+    c: stableJson(asSubmitted(spendingCardAnswerSchema, input.card)),
   });
   // FNV-1a 32 位，加上长度，足够分辨「同一版」和「改过」
   let h = 0x811c9dc5;
@@ -167,15 +196,36 @@ export type SentReconcile =
   /** 服务器已收到这一版，而且内容没改过：沿用原编号再发一次只会取回原回执，不多算 */
   | { kind: "same_version_accepted" }
   /** 服务器收到的是之前那一版，之后又改过：改动保留，原编号作废，这一版要交得再确认一次（算新的一次） */
-  | { kind: "other_version_accepted"; submittedAt: string; messageCount: number }
+  | { kind: "other_version_accepted"; submittedAt: string; messageCount: number | null }
   /** 刚发出、服务器还没查到，内容又变了：先等一会儿再交，免得两次都算 */
-  | { kind: "in_flight" };
+  | { kind: "in_flight" }
+  /**
+   * 旧版页面留下的提交编号（没有版本记录），服务器上还查不到：核实不了它有没有在路上。
+   * 下次确认沿用这个编号（服务器按编号只认一份，不会多算），收到回执后再拿服务器上的内容核对是哪一版。
+   */
+  | { kind: "legacy_unconfirmed" };
 
 /** 学生自己这个任务的一份提交（GET /api/submissions 的 items 里用得到的字段） */
 export interface OwnSubmissionRow {
   requestId?: string | null;
   submittedAt?: string | null;
-  simulationSubmission?: { transcript?: unknown } | null;
+  simulationSubmission?: { transcript?: unknown; assets?: unknown; studentCard?: unknown } | null;
+}
+
+/**
+ * 服务器上这份提交的内容指纹（和本机 submissionFingerprint 同一口径）；读不到对话记录就是 null（核实不了）。
+ * 服务器存作答卡时外面包了一层（模板、核对结果等），学生交的内容在 answer 里。
+ */
+export function rowFingerprint(row: OwnSubmissionRow | null | undefined): string | null {
+  const sim = row?.simulationSubmission;
+  if (!sim || !Array.isArray(sim.transcript)) return null;
+  const stored = sim.studentCard;
+  const card = stored && typeof stored === "object" && "answer" in stored ? (stored as { answer?: unknown }).answer : stored;
+  return submissionFingerprint({
+    transcript: sim.transcript as Array<{ role: string; text: string }>,
+    assets: sim.assets ?? null,
+    card: card ?? null,
+  });
 }
 
 /** 服务器上这份提交实际有几条消息（读不到就是 null） */
@@ -194,9 +244,22 @@ export function reconcileSentSubmission(args: {
   currentFingerprint: string;
   submissions: ReadonlyArray<OwnSubmissionRow>;
   now: number;
+  /** 旧版页面留下的提交编号（本机没有版本记录时才看） */
+  legacyRequestId?: string | null;
 }): SentReconcile {
-  const { sent, currentFingerprint, submissions, now } = args;
-  if (!sent) return { kind: "none" };
+  const { sent, currentFingerprint, submissions, now, legacyRequestId } = args;
+  if (!sent) {
+    if (!legacyRequestId) return { kind: "none" };
+    const hit = submissions.find((s) => s.requestId === legacyRequestId);
+    if (!hit) return { kind: "legacy_unconfirmed" };
+    // 服务器收下的内容和现在的草稿一模一样才算同一版；对不上或核实不了，都当作交的是之前那一版，改动保留
+    if (rowFingerprint(hit) === currentFingerprint) return { kind: "same_version_accepted" };
+    return {
+      kind: "other_version_accepted",
+      submittedAt: hit.submittedAt ?? new Date(now).toISOString(),
+      messageCount: submittedMessageCount(hit),
+    };
+  }
   const hit = submissions.find((s) => s.requestId === sent.requestId);
   if (hit) {
     if (currentFingerprint === sent.fingerprint) return { kind: "same_version_accepted" };

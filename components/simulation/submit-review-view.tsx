@@ -34,6 +34,15 @@ interface AllocationSection {
   items: Array<{ label: string; value: number }>;
 }
 
+/** 服务器收下的是之前那一版（或核对不了是哪一版）：那一份算数，现在的内容留在草稿里 */
+export interface AcceptedEarlier {
+  submittedAt: string;
+  /** 那一版有几条消息（不知道就是 null） */
+  messageCount: number | null;
+  /** 核对不了服务器收下的是不是现在这一版 */
+  unverified?: boolean;
+}
+
 export interface SubmitReviewViewProps {
   taskName: string;
   messages: ReviewMessage[];
@@ -57,7 +66,7 @@ export interface SubmitReviewViewProps {
   check: ReviewCheck | null;
   attempts: AttemptStatus | null;
   /** 服务器收到的是之前那一版（之后又改过） */
-  acceptedEarlier: { submittedAt: string; messageCount: number } | null;
+  acceptedEarlier: AcceptedEarlier | null;
   /** 对方的回复还在路上：这时交上去的会和看到的不一致 */
   busy: boolean;
   submitting: boolean;
@@ -177,6 +186,7 @@ export function SubmitReviewView({
       <RunnerTopbar
         onBack={onBack}
         backLabel="返回修改"
+        backDisabled={submitting}
         title="交卷预览"
         subtitle={isPreview ? "预览模式 · 确认后只生成评估，不会产生提交" : "确认前可随时返回修改，不消耗提交次数"}
         menu={menu}
@@ -211,7 +221,9 @@ export function SubmitReviewView({
               data-testid="review-accepted-earlier"
               className="rounded-xl border border-line bg-brand-soft px-3.5 py-2.5 text-[12.5px] leading-relaxed text-ink-2"
             >
-              你 {formatTime(acceptedEarlier.submittedAt)} 交的那一版（{acceptedEarlier.messageCount} 条消息）已经交上去了，算 1 次。之后改的内容还在草稿里，没有交。
+              {acceptedEarlier.unverified
+                ? `服务器 ${formatTime(acceptedEarlier.submittedAt)} 收下了你的一份提交，算 1 次，但暂时核对不了收下的是不是现在这一版，所以现在的内容先留在草稿里。`
+                : `你 ${formatTime(acceptedEarlier.submittedAt)} 交的那一版${acceptedEarlier.messageCount != null ? `（${acceptedEarlier.messageCount} 条消息）` : ""}已经交上去了，算 1 次。之后改的内容还在草稿里，没有交。`}
               {blockedByAttempts ? "提交次数已用完，老师收到的是那一版。" : "要交现在这版，确认后算新的一次。"}
             </section>
           )}
@@ -285,6 +297,7 @@ export function SubmitReviewView({
                     <button
                       type="button"
                       onClick={onReply}
+                      disabled={submitting}
                       data-testid="review-unanswered"
                       aria-label={`还没回复，去回复${other}`}
                       className="-mr-1.5 inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-ink-2 hover:bg-surface/60"
@@ -310,7 +323,7 @@ export function SubmitReviewView({
               <CardHeader
                 icon={<WalletCards className="size-4" aria-hidden="true" />}
                 title="当前卡片"
-                right={<AdjustButton onClick={onAdjust} label="调整卡片" />}
+                right={<AdjustButton onClick={onAdjust} label="调整卡片" disabled={submitting} />}
               />
               <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                 <span className="rounded-md bg-brand-soft px-2 py-0.5 font-semibold text-brand">{card.answer.items.length} 项消费</span>
@@ -346,7 +359,7 @@ export function SubmitReviewView({
               <CardHeader
                 icon={<PieChart className="size-4" aria-hidden="true" />}
                 title={allocations.length === 1 ? allocations[0].label : "当前配置"}
-                right={<AdjustButton onClick={onAdjust} label="调整配置" />}
+                right={<AdjustButton onClick={onAdjust} label="调整配置" disabled={submitting} />}
               />
               <div className="space-y-3">
                 {allocations.map((section, si) => {
@@ -480,12 +493,13 @@ export function SubmitReviewView({
   );
 }
 
-function AdjustButton({ onClick, label }: { onClick: () => void; label: string }) {
+function AdjustButton({ onClick, label, disabled }: { onClick: () => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="-mr-1.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12.5px] font-semibold text-ink-2 hover:bg-paper-alt"
+      disabled={disabled}
+      className="-mr-1.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12.5px] font-semibold text-ink-2 hover:bg-paper-alt disabled:cursor-not-allowed disabled:opacity-50"
     >
       <Pencil className="size-3.5" aria-hidden="true" />
       {label}

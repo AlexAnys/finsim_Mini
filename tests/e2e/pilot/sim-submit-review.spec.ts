@@ -33,6 +33,21 @@ async function confirmButLoseReceipt(page: Page) {
   expect(posts).toBe(1);
 }
 
+/** 回到旧版页面留下的样子：只剩提交编号，没有这一版的记录 */
+async function dropVersionRecord(page: Page, instanceId: string) {
+  return page.evaluate((id) => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("finsim_sim_sent_") && k.includes(id)) localStorage.removeItem(k);
+    const key = Object.keys(localStorage).find((k) => k.startsWith("finsim_submission_request_") && k.includes(id));
+    return key ? localStorage.getItem(key) : null;
+  }, instanceId);
+}
+
+const requestKeyLeft = (page: Page, instanceId: string) =>
+  page.evaluate((id) => Object.keys(localStorage).some((k) => k.startsWith("finsim_submission_request_") && k.includes(id)), instanceId);
+
+const draftText = (page: Page, instanceId: string) =>
+  page.evaluate((id) => Object.entries(localStorage).find(([k]) => k.startsWith("finsim_sim_draft_") && k.includes(id))?.[1] ?? "", instanceId);
+
 const localKeys = (page: Page, instanceId: string) =>
   page.evaluate(
     (id) => Object.keys(localStorage).filter((k) => k.includes(id) && (k.startsWith("finsim_sim_draft_") || k.startsWith("finsim_sim_sent_"))),
@@ -239,14 +254,26 @@ test("while a reply is still on its way the review page can be reached with brow
 
 test("after handing in, one click on 返回任务 leaves the simulation, whether it was entered from the task center, reloaded on the review page, or opened directly", async ({ pilot }) => {
   const { student } = pilot;
-  for (const way of ["from-tasks", "reload-on-review"] as const) {
+  for (const way of ["from-tasks", "reload-on-review", "two-rounds-reload-back", "two-rounds-then-reload"] as const) {
     const instance = await createPublished(pilot, simulation);
     await student.goto("/tasks");
     await student.goto(`/sim/${instance.id}`);
     await say(student, "我建议先留出六个月应急资金。");
+    if (way.startsWith("two-rounds")) {
+      // 连续两轮「预览 → 刷新 → 返回修改」：预览页不在历史里越堆越多
+      for (let round = 0; round < 2; round++) {
+        await student.getByRole("button", { name: "交卷", exact: true }).click();
+        await expect(student).toHaveURL(/step=review/);
+        await student.reload();
+        await expect(student.getByTestId("review-messages")).toContainText("3");
+        await student.getByRole("button", { name: "返回修改" }).last().click();
+        await expect(student).not.toHaveURL(/step=review/);
+        await expect(composerOf(student)).toBeVisible();
+      }
+    }
     await student.getByRole("button", { name: "交卷", exact: true }).click();
     await expect(student).toHaveURL(/step=review/);
-    if (way === "reload-on-review") await student.reload();
+    if (way === "reload-on-review" || way === "two-rounds-then-reload") await student.reload();
     await student.getByRole("button", { name: "确认交卷", exact: true }).click();
     await student.getByRole("button", { name: "返回任务" }).click();
     await expect(student, way).toHaveURL(/\/tasks(\?.*)?$/);
@@ -262,6 +289,150 @@ test("after handing in, one click on 返回任务 leaves the simulation, whether
   await direct.getByRole("button", { name: "返回任务" }).click();
   await expect(direct).toHaveURL(/\/tasks(\?.*)?$/);
   await direct.close();
+});
+
+test("while the hand-in is on its way every edit entry is locked, browser back included; the late receipt clears only the version the server kept", async ({ pilot }) => {
+  const { student, db } = pilot;
+  const instance = await createPublished(pilot, simulation);
+  const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+  await student.goto(`/sim/${instance.id}`);
+  await say(student, "我建议先留出六个月应急资金。");
+  await student.getByRole("button", { name: "交卷", exact: true }).click();
+  await expect(student.getByTestId("review-messages")).toContainText("3");
+
+  // 服务器照常收下（3 条），回执晚到
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let saved!: () => void;
+  const savedOnServer = new Promise<void>((resolve) => (saved = resolve));
+  await student.route("**/api/submissions", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    saved();
+    await gate;
+    await route.fulfill({ response });
+  });
+  await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+  await savedOnServer;
+  expect(await db.submission.count({ where: mine })).toBe(1);
+
+  // 预览页上：去回复、返回修改（顶栏和底栏）、重来都点不了
+  await expect(student.getByTestId("review-unanswered")).toBeDisabled();
+  for (const back of await student.getByRole("button", { name: "返回修改" }).all()) await expect(back).toBeDisabled();
+  await student.getByRole("button", { name: "更多操作" }).click();
+  await expect(student.getByRole("menuitem", { name: /重来/ })).toHaveAttribute("data-disabled", "");
+  await student.keyboard.press("Escape");
+
+  // 浏览器后退回对话页：对话、交卷、重来都锁着，并说明原因
+  await student.goBack({ waitUntil: "commit" });
+  await expect(student).not.toHaveURL(/step=review/);
+  await expect(student.getByTestId("sim-submit-lock")).toContainText("正在交卷，收到回执前对话、配置和卡片都不能改");
+  await expect(composerOf(student)).toBeDisabled();
+  await expect(student.getByRole("button", { name: "交卷", exact: true })).toBeDisabled();
+  await student.getByRole("button", { name: "更多操作" }).click();
+  await expect(student.getByRole("menuitem", { name: /重来/ })).toHaveAttribute("data-disabled", "");
+  await student.keyboard.press("Escape");
+
+  release();
+  await expect(student.getByRole("button", { name: "返回任务" }).last()).toBeVisible();
+  await student.unroute("**/api/submissions");
+  expect(await db.submission.count({ where: mine })).toBe(1);
+  const row = await db.submission.findFirstOrThrow({ where: mine, include: { simulationSubmission: true } });
+  expect(row.simulationSubmission!.transcript as unknown[]).toHaveLength(3);
+  await student.waitForTimeout(500);
+  expect(await localKeys(student, instance.id)).toEqual([]);
+});
+
+test("a pending hand-in left by the previous page version (only a request id) is recovered if unchanged, and kept apart from later edits; nothing is counted automatically", async ({ pilot }) => {
+  const { student, db } = pilot;
+  for (const way of ["unchanged", "edited"] as const) {
+    const instance = await createPublished(pilot, simulation);
+    await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 2 } });
+    const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+    await student.goto(`/sim/${instance.id}`);
+    await say(student, "我建议先留出六个月应急资金。");
+    await student.getByRole("button", { name: "交卷", exact: true }).click();
+    await confirmButLoseReceipt(student);
+    expect(await db.submission.count({ where: mine })).toBe(1);
+    expect(await dropVersionRecord(student, instance.id), way).toBeTruthy();
+
+    if (way === "unchanged") {
+      // 升级后刷新：服务器上那份就是现在这一版，取回原回执，不多算
+      await student.reload();
+      await expect(student.getByRole("button", { name: "查看成绩" })).toBeVisible();
+      expect(await db.submission.count({ where: mine })).toBe(1);
+      expect(await requestKeyLeft(student, instance.id)).toBe(false);
+      expect(await localKeys(student, instance.id)).toEqual([]);
+      continue;
+    }
+
+    // 补答后再进预览：说明 3 条那版已交、算 1 次；补的内容留在草稿里，不自动交
+    await student.getByRole("button", { name: "返回修改" }).last().click();
+    await say(student, "补充一句：期限越长，可以多配一些权益类资产。");
+    await student.getByRole("button", { name: "交卷", exact: true }).click();
+    await expect(student.getByTestId("review-accepted-earlier")).toContainText("（3 条消息）已经交上去了，算 1 次");
+    await expect(student.getByTestId("review-messages")).toContainText("5");
+    await expect(student.getByRole("button", { name: "查看成绩" })).toHaveCount(0);
+    expect(await db.submission.count({ where: mine })).toBe(1);
+    expect(await draftText(student, instance.id)).toContain("期限越长");
+    expect(await requestKeyLeft(student, instance.id)).toBe(false);
+
+    // 学生自己确认才交改过的这版，算第 2 次
+    await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+    await expect(student.getByRole("button", { name: "返回任务" }).last()).toBeVisible();
+    expect(await db.submission.count({ where: mine })).toBe(2);
+    const latest = await db.submission.findFirstOrThrow({ where: mine, orderBy: { submittedAt: "desc" }, include: { simulationSubmission: true } });
+    expect(JSON.stringify(latest.simulationSubmission!.transcript)).toContain("期限越长");
+  }
+});
+
+test("when the old request id cannot be found yet, handing in reuses it and then checks which version the server kept; if it was the earlier one the edits stay and nothing extra is counted", async ({ pilot }) => {
+  const { student, db } = pilot;
+  const instance = await createPublished(pilot, simulation);
+  await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 3 } });
+  const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+  await student.goto(`/sim/${instance.id}`);
+  await say(student, "我建议先留出六个月应急资金。");
+  await student.getByRole("button", { name: "交卷", exact: true }).click();
+  await confirmButLoseReceipt(student);
+  const legacyId = await dropVersionRecord(student, instance.id);
+  expect(legacyId).toBeTruthy();
+  await student.getByRole("button", { name: "返回修改" }).last().click();
+  await say(student, "补充一句：期限越长，可以多配一些权益类资产。");
+
+  // 前两次读自己的提交时服务器还没列出旧编号那份（进预览一次、确认前核对一次）
+  let hidden = 0;
+  const listOwn = (url: URL) => url.pathname === "/api/submissions";
+  await student.route(listOwn, async (route) => {
+    if (route.request().method() !== "GET" || hidden >= 2) return route.continue();
+    hidden++;
+    const response = await route.fetch();
+    const json = await response.json();
+    json.data.items = json.data.items.filter((it: { requestId?: string }) => it.requestId !== legacyId);
+    json.data.total = json.data.items.length;
+    await route.fulfill({ response, json });
+  });
+  await student.getByRole("button", { name: "交卷", exact: true }).click();
+  await expect(student.getByTestId("review-messages")).toContainText("5");
+  await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+
+  // 服务器按旧编号只认原来那份（3 条）：不冒认成功、不清草稿、不多算
+  await expect(student.getByTestId("review-accepted-earlier")).toContainText("（3 条消息）已经交上去了，算 1 次");
+  await expect(student).toHaveURL(/step=review/);
+  await expect(student.getByRole("button", { name: "查看成绩" })).toHaveCount(0);
+  expect(hidden).toBe(2);
+  expect(await db.submission.count({ where: mine })).toBe(1);
+  expect(await draftText(student, instance.id)).toContain("期限越长");
+  expect(await requestKeyLeft(student, instance.id)).toBe(false);
+  await student.unroute(listOwn);
+
+  // 要交现在这版，学生再确认一次，算第 2 次
+  await expect(student.getByTestId("review-attempts")).toContainText("确认后算第 2 次提交，最多 3 次");
+  await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+  await expect(student.getByRole("button", { name: "返回任务" }).last()).toBeVisible();
+  expect(await db.submission.count({ where: mine })).toBe(2);
+  const latest = await db.submission.findFirstOrThrow({ where: mine, orderBy: { submittedAt: "desc" }, include: { simulationSubmission: true } });
+  expect(latest.simulationSubmission!.transcript as unknown[]).toHaveLength(5);
 });
 
 test("on a 390×844 phone a 4-turn, 9-message dialogue shows the last question, the allocation values and the adjust entry on one screen; long content scrolls clear of the footer", async ({ pilot }) => {

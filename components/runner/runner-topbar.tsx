@@ -38,6 +38,8 @@ export interface RunnerTopbarProps {
    * For runners that live inside the normal page (quiz, subjective); the fullscreen simulation does not need it.
    */
   sticky?: boolean;
+  /** 返回按钮暂时不能点（例如交卷请求还在路上） */
+  backDisabled?: boolean;
 }
 
 function ActionButton({ action }: { action: RunnerTopbarAction }) {
@@ -76,6 +78,7 @@ export function RunnerTopbar({
   mobileMeta,
   sticky = false,
   menu,
+  backDisabled = false,
 }: RunnerTopbarProps) {
   return (
     <div
@@ -86,7 +89,8 @@ export function RunnerTopbar({
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-medium transition hover:opacity-90 md:px-2.5"
+        disabled={backDisabled}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-medium transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 md:px-2.5"
         style={{ background: "rgba(255,255,255,0.08)", color: "#fff" }}
       >
         <ArrowLeft size={12} />

@@ -1,6 +1,6 @@
 "use client";
 
-import { submissionRequestId, finishSubmissionRequest } from "@/lib/utils/submission-request";
+import { submissionRequestId, finishSubmissionRequest, peekSubmissionRequestId } from "@/lib/utils/submission-request";
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -42,12 +42,13 @@ interface AllocationSnapshot {
   allocations: Array<{ label: string; value: number }>;
 }
 import { EvaluationView } from "./evaluation-view";
-import { SubmitReviewView } from "./submit-review-view";
+import { SubmitReviewView, type AcceptedEarlier } from "./submit-review-view";
 import {
   clearSentSubmission,
   describeAttempts,
   readSentSubmission,
   reconcileSentSubmission,
+  rowFingerprint,
   submissionFingerprint,
   submittedMessageCount,
   writeSentSubmission,
@@ -76,7 +77,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { checkQuote, emptySpendingItem, interviewTurns, SPENDING_QUOTE_MAX, spendingCardAnswerSchema, spendingLimits, spendingRangeIssue, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { checkQuote, emptySpendingItem, interviewTurns, SPENDING_QUOTE_MAX, spendingLimits, spendingRangeIssue, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 // ---------- Types ----------
 
@@ -125,9 +126,8 @@ interface SimulationRunnerProps {
 /** 交卷预览在地址里的标记：浏览器「后退」回到对话页，而不是离开模拟 */
 const REVIEW_PARAM = "step";
 const REVIEW_VALUE = "review";
-/** 浏览器历史里的标记：这一条是交卷预览压进去的；这一条原来是预览、后面还压着一条对话页（返回任务要多退一步） */
+/** 浏览器历史里的标记：这一条预览是从对话页压进去的（刷新后还在），离开预览就退回那条对话页，不在历史里越堆越多 */
 const REVIEW_STATE_KEY = "finsimSimReview";
-const AFTER_REVIEW_STATE_KEY = "finsimSimAfterReview";
 
 function historyFlag(key: string): boolean {
   if (typeof window === "undefined") return false;
@@ -337,6 +337,8 @@ export function SimulationRunner({
 
   // 交卷预览：点「交卷」先到预览页，确认后才正式提交一次；返回修改不丢内容、不消耗次数
   const reviewing = searchParams.get(REVIEW_PARAM) === REVIEW_VALUE;
+  // 交卷请求发出到收到回执之间：对话、配置、卡片和重来都锁住（浏览器后退回对话页也一样），交上去的就是确认时那一版
+  const editLocked = isSubmitting && !isPreview;
   const reviewPushedRef = useRef(false);
   const submitLockRef = useRef(false);
   // 交卷成功后不再写回草稿：之后才到的回复不会把已经交掉的草稿「复活」
@@ -346,7 +348,7 @@ export function SimulationRunner({
   const [reviewCheck, setReviewCheck] = useState<ReviewCheck>({ state: "checking" });
   const [recheckNonce, setRecheckNonce] = useState(0);
   // 上一次交上去的是之前那一版、之后又改过：告诉学生哪一版算数（不自动再交）
-  const [acceptedEarlier, setAcceptedEarlier] = useState<{ submittedAt: string; messageCount: number } | null>(null);
+  const [acceptedEarlier, setAcceptedEarlier] = useState<AcceptedEarlier | null>(null);
   const focusAfterReviewRef = useRef<"chat" | "reply" | "alloc" | null>(null);
   const [redoConfirmOpen, setRedoConfirmOpen] = useState(false);
 
@@ -381,13 +383,13 @@ export function SimulationRunner({
   const realMessages = messages.filter((m) => m.text.trim().length > 0);
   const submitCard = cardConfig && card.answer ? card.answer : undefined;
   function currentFingerprint() {
-    const parsedCard = submitCard ? spendingCardAnswerSchema.safeParse(submitCard) : null;
-    return submissionFingerprint({
-      transcript: realMessages,
-      assets: submitAssets,
-      card: parsedCard?.success ? parsedCard.data : submitCard,
-    });
+    return submissionFingerprint({ transcript: realMessages, assets: submitAssets, card: submitCard });
   }
+  // 等回执期间读「此刻」的草稿（请求发出时的闭包是旧的）
+  const latestFingerprintRef = useRef(currentFingerprint);
+  useEffect(() => {
+    latestFingerprintRef.current = currentFingerprint;
+  });
 
   // Auto-send opening line
   useEffect(() => {
@@ -460,7 +462,7 @@ export function SimulationRunner({
   // Send message — Fix 3 · SSE 流式渲染
   async function handleSend() {
     const text = inputValue.trim();
-    if (!text || isSending) return;
+    if (!text || isSending || editLocked) return;
 
     const studentMsg: TranscriptMessage = {
       id: generateId(),
@@ -637,6 +639,7 @@ export function SimulationRunner({
 
   // Handle allocation change
   function handleAllocationChange(sectionIdx: number, itemIdx: number, value: number) {
+    if (editLocked) return;
     setAllocations((prev) => {
       const next = prev.map((s, si) => {
         if (si !== sectionIdx) return s;
@@ -658,7 +661,7 @@ export function SimulationRunner({
   // 4. snapshot 仍 push 到 snapshots[]（PR-7C 持久化兜底，教师 insights 用）
   // Fix 3 · 走流式 SSE（同 handleSend）
   async function handleSubmitAllocation() {
-    if (isSending) return;
+    if (isSending || editLocked) return;
     for (const section of allocations) {
       const total = section.items.reduce((sum, item) => sum + item.value, 0);
       if (total !== 100) {
@@ -722,7 +725,7 @@ export function SimulationRunner({
 
   // Reset allocation to defaults (visual-only convenience; doesn't touch submit count)
   function handleResetAllocation() {
-    if (!allocationSections) return;
+    if (!allocationSections || editLocked) return;
     setAllocations(
       allocationSections.map((s) => ({
         label: s.label,
@@ -736,6 +739,7 @@ export function SimulationRunner({
 
   // 学生作答卡：点客户的话「引用到卡片」，选某一项或新加一项（slot 为 -1）
   function handleQuote(msg: TranscriptMessage, slot: number) {
+    if (editLocked) return;
     if (cardSending) {
       toast.info(`等${cardClientName}看完卡片再改`);
       return;
@@ -755,7 +759,7 @@ export function SimulationRunner({
   // 学生作答卡：把卡片发给客户确认，客户在对话里表态，表态记进「客户意见」
   async function handleSendCard() {
     const snapshot = card.answer;
-    if (isSending || !snapshot) return;
+    if (isSending || editLocked || !snapshot) return;
     if (snapshot.sends.length >= MAX_CARD_SENDS) {
       toast.error(`最多发给${cardClientName} ${MAX_CARD_SENDS} 次`);
       return;
@@ -824,15 +828,17 @@ export function SimulationRunner({
     reviewPushedRef.current = true;
   }
 
-  // 离开预览页：这次打开时压进去的那条历史退掉；刷新过（不是这次压的）就原地换掉，并记下后面还压着一条对话页
+  // 离开预览页：预览是从对话页压进来的（这次压的，或刷新前压的）就退回那条对话页，预览页不在历史里越堆越多；
+  // 直接打开的预览链接后面没有对话页，就原地换成对话页。已经不在预览页（交卷途中用浏览器退回了对话页）就不动历史
   function popReviewEntry() {
-    if (reviewPushedRef.current) {
-      reviewPushedRef.current = false;
+    const pushed = reviewPushedRef.current || historyFlag(REVIEW_STATE_KEY);
+    reviewPushedRef.current = false;
+    if (new URLSearchParams(window.location.search).get(REVIEW_PARAM) !== REVIEW_VALUE) return;
+    if (pushed) {
       window.history.back();
       return;
     }
-    const stacked = historyFlag(REVIEW_STATE_KEY) || historyFlag(AFTER_REVIEW_STATE_KEY);
-    window.history.replaceState({ [AFTER_REVIEW_STATE_KEY]: stacked }, "", reviewUrl(false));
+    window.history.replaceState(null, "", reviewUrl(false));
   }
 
   // 返回修改 / 去回复 / 调整：回到对话页，草稿和输入框里的字原样保留
@@ -842,9 +848,9 @@ export function SimulationRunner({
     popReviewEntry();
   }
 
-  // 「返回任务」：退回进模拟之前的页面（预览页留下的那条历史一起跳过）；直接打开、没有站内的上一页，就去任务中心
+  // 「返回任务」：退回进模拟之前的页面（离开预览时已经退掉了预览那条历史）；直接打开、没有站内的上一页，就去任务中心
   function goBackToTasks() {
-    const steps = 1 + (historyFlag(AFTER_REVIEW_STATE_KEY) ? 1 : 0);
+    const steps = 1;
     // 浏览器支持 Navigation API 时，它只列出本站连续的历史：不够退就直接去任务中心，不会退到别的网站或空白页
     const nav = (window as unknown as { navigation?: { currentEntry?: { index: number } | null } }).navigation;
     if (nav?.currentEntry && nav.currentEntry.index >= 0) {
@@ -882,10 +888,19 @@ export function SimulationRunner({
   }
 
   // 服务器收到的是之前那一版：那一版算数；改过的内容留在草稿里，旧编号作废，要交得学生自己再确认一次
-  function acceptEarlierVersion(result: Extract<SentReconcile, { kind: "other_version_accepted" }>) {
+  function acceptEarlierVersion(result: Extract<SentReconcile, { kind: "other_version_accepted" }> | AcceptedEarlier) {
     finishSubmissionRequest(userId, taskInstanceId);
     clearSentSubmission(userId, taskInstanceId);
-    setAcceptedEarlier({ submittedAt: result.submittedAt, messageCount: result.messageCount });
+    setAcceptedEarlier({
+      submittedAt: result.submittedAt,
+      messageCount: result.messageCount,
+      ...("unverified" in result && result.unverified ? { unverified: true } : {}),
+    });
+  }
+
+  // 上一次交卷没收到回执：本机有版本记录就按记录核对；只有旧版页面留下的提交编号（没有版本记录）时，拿它去服务器上找
+  function pendingLegacyRequestId(sent: ReturnType<typeof readSentSubmission>) {
+    return sent ? null : peekSubmissionRequestId(userId, taskInstanceId);
   }
 
   // 进预览页（点交卷、浏览器前进、刷新都算）：读一次自己的提交，不消耗次数；核对上一次没收到回执的交卷
@@ -902,7 +917,13 @@ export function SimulationRunner({
       }
       const sent = readSentSubmission(userId, taskInstanceId);
       const fingerprint = currentFingerprint();
-      const result = reconcileSentSubmission({ sent, currentFingerprint: fingerprint, submissions: own.items, now: Date.now() });
+      const result = reconcileSentSubmission({
+        sent,
+        currentFingerprint: fingerprint,
+        submissions: own.items,
+        now: Date.now(),
+        legacyRequestId: pendingLegacyRequestId(sent),
+      });
       if (result.kind === "same_version_accepted") {
         // 这一版服务器已经收到了，只是回执没到：用原编号取回原回执，不算新的一次
         setReviewCheck({ state: "recovering" });
@@ -1003,6 +1024,7 @@ export function SimulationRunner({
   /**
    * 学生正式交卷（后台异步批改）。每次请求带同一个提交编号，并在本机记下这一版的指纹：
    * 回执丢了再交，同一版只会取回原回执；改过之后再交，先核对上一次有没有落库，不拿旧编号交新内容。
+   * 收到回执时只认服务器收下的那一版：和此刻的草稿对不上（或核对不了）就不清草稿，告诉学生哪一版算数。
    */
   async function submitDraft(opts: { recovering?: boolean } = {}) {
     if (submitLockRef.current) return;
@@ -1011,11 +1033,21 @@ export function SimulationRunner({
     setIsSubmitting(true);
     try {
       const fingerprint = currentFingerprint();
+      const sentMessageCount = realMessages.length;
       const sent = readSentSubmission(userId, taskInstanceId);
-      if (sent && sent.fingerprint !== fingerprint) {
+      const legacyId = pendingLegacyRequestId(sent);
+      // 旧版页面留下的编号：服务器上还查不到它，就沿用它交（服务器按编号只认一份），收到回执后核对收下的是哪一版
+      let verifyAfterReceipt = false;
+      if ((sent && sent.fingerprint !== fingerprint) || legacyId) {
         const own = await fetchOwnSubmissions();
         if (!own) throw new Error("暂时核对不了上一次交卷，请稍后再试");
-        const result = reconcileSentSubmission({ sent, currentFingerprint: fingerprint, submissions: own.items, now: Date.now() });
+        const result = reconcileSentSubmission({
+          sent,
+          currentFingerprint: fingerprint,
+          submissions: own.items,
+          now: Date.now(),
+          legacyRequestId: legacyId,
+        });
         if (result.kind === "in_flight") {
           setReviewCheck({ state: "in_flight" });
           return;
@@ -1025,15 +1057,19 @@ export function SimulationRunner({
           setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
           return;
         }
-        // 上一次没交上去：换新编号交这一版
-        finishSubmissionRequest(userId, taskInstanceId);
-        clearSentSubmission(userId, taskInstanceId);
+        if (result.kind === "legacy_unconfirmed") {
+          verifyAfterReceipt = true;
+        } else if (sent && result.kind === "none") {
+          // 上一次没交上去：换新编号交这一版
+          finishSubmissionRequest(userId, taskInstanceId);
+          clearSentSubmission(userId, taskInstanceId);
+        }
       }
       const requestId = submissionRequestId(userId, taskInstanceId);
       writeSentSubmission(userId, taskInstanceId, {
         requestId,
         fingerprint,
-        messageCount: realMessages.length,
+        messageCount: sentMessageCount,
         sentAt: Date.now(),
       });
       const res = await fetch("/api/submissions", {
@@ -1055,6 +1091,37 @@ export function SimulationRunner({
         throw new Error(errData?.error?.message || "提交失败");
       }
       const data = await res.json();
+      const receiptAt = typeof data.data?.submittedAt === "string" ? data.data.submittedAt : new Date().toISOString();
+
+      // 服务器收下的是哪一版：旧编号要拿服务器上的内容核对；正常情况就是发出去的这一版
+      let accepted: AcceptedEarlier = { submittedAt: receiptAt, messageCount: sentMessageCount };
+      let acceptedMatchesSent = true;
+      if (verifyAfterReceipt) {
+        const own = await fetchOwnSubmissions();
+        const row = own?.items.find((it) => it.requestId === requestId) ?? null;
+        const serverFingerprint = row ? rowFingerprint(row) : null;
+        if (serverFingerprint !== fingerprint) {
+          acceptedMatchesSent = false;
+          accepted = {
+            submittedAt: row?.submittedAt ?? receiptAt,
+            messageCount: row ? submittedMessageCount(row) : null,
+            ...(serverFingerprint === null ? { unverified: true } : {}),
+          };
+        }
+      }
+      // 回执到之前草稿又变了（理论上已锁住，兜底）：收下的那一版算数，之后的内容不能丢
+      const draftUnchanged = latestFingerprintRef.current() === fingerprint;
+      if (!acceptedMatchesSent || !draftUnchanged) {
+        acceptEarlierVersion(accepted);
+        setRecheckNonce((n) => n + 1);
+        toast.info(
+          accepted.unverified
+            ? "服务器收下了一份提交（算 1 次），但核对不了是不是现在这一版，现在的内容留在草稿里"
+            : `服务器收下的是${accepted.messageCount != null ? ` ${accepted.messageCount} 条消息的` : "之前的"}那一版（算 1 次），之后的内容还在草稿里`,
+        );
+        return;
+      }
+
       submittedRef.current = true;
       localStorage.removeItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
       card.clear();
@@ -1129,6 +1196,7 @@ export function SimulationRunner({
 
   // Redo
   function handleRedo() {
+    if (editLocked) return;
     submittedRef.current = false;
     setMessages([]);
     setEvaluation(null);
@@ -1218,7 +1286,7 @@ export function SimulationRunner({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-[160px]">
-        <DropdownMenuItem onSelect={() => setRedoConfirmOpen(true)}>
+        <DropdownMenuItem disabled={editLocked} onSelect={() => setRedoConfirmOpen(true)}>
           <RotateCcw className="size-3.5" />
           重来…
         </DropdownMenuItem>
@@ -1261,10 +1329,20 @@ export function SimulationRunner({
             onClick: handleOpenReview,
             icon: Check,
             variant: "primary",
-            disabled: turns === 0 || isSending,
+            disabled: turns === 0 || isSending || editLocked,
           },
         ]}
       />
+
+      {editLocked && (
+        <div
+          role="status"
+          data-testid="sim-submit-lock"
+          className="shrink-0 border-b border-line bg-warn-soft px-4 py-2 text-center text-[12.5px] font-medium text-ink-2"
+        >
+          正在交卷，收到回执前对话、配置和卡片都不能改
+        </div>
+      )}
 
       {/* 3-column body — 桌面端 3 列；手机端 (<md) 只显示当前 mobileTab */}
       <div className="flex flex-1 overflow-hidden">
@@ -1283,7 +1361,7 @@ export function SimulationRunner({
           inputValue={inputValue}
           setInputValue={setInputValue}
           onSend={handleSend}
-          disabled={!!evaluation}
+          disabled={!!evaluation || editLocked}
           messagesEndRef={messagesEndRef}
           scenario={scenario}
           interviewer={interviewer}
@@ -1301,7 +1379,7 @@ export function SimulationRunner({
             config={cardConfig!}
             answer={card.answer!}
             quoteMarks={cardQuoteMarks}
-            disabled={!!evaluation || cardSending}
+            disabled={!!evaluation || cardSending || editLocked}
             sending={isSending}
             onEdit={card.edit}
             onSend={handleSendCard}
@@ -1313,7 +1391,7 @@ export function SimulationRunner({
           maxSubmissions={maxSubmissions}
           submitCount={snapshots.length}
           snapshots={snapshots}
-          disabled={!!evaluation}
+          disabled={!!evaluation || editLocked}
           onChange={handleAllocationChange}
           onSubmit={handleSubmitAllocation}
           onReset={handleResetAllocation}

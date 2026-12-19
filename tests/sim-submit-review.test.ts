@@ -5,6 +5,7 @@ import {
   buildSubmitReview,
   describeAttempts,
   reconcileSentSubmission,
+  rowFingerprint,
   SENT_IN_FLIGHT_MS,
   submissionFingerprint,
   submittedMessageCount,
@@ -131,5 +132,58 @@ describe("交卷回执核对（回执丢了能找回、改过之后不冒认）"
     expect(submittedMessageCount({ simulationSubmission: { transcript: [{ text: "a" }, { text: " " }, { text: "b" }] } })).toBe(2);
     expect(submittedMessageCount({ simulationSubmission: null })).toBeNull();
     expect(submittedMessageCount(undefined)).toBeNull();
+  });
+});
+
+describe("旧版页面留下的待确认交卷（只有提交编号、没有版本记录）", () => {
+  const transcript = [msg("o", "ai", "开场"), msg("1", "student", "先留应急金"), msg("2", "ai", "好的")];
+  const assets = { sections: [{ label: "配置", items: [{ label: "存款", value: 40 }, { label: "基金", value: 60 }] }], snapshots: [] };
+  // 本机草稿里的卡片：缺默认值的字段（status、sends）由收卷规则补上
+  const localCard = { items: [{ category: "外卖", original: "1200", adjusted: "800", saved: "400", quote: "", motive: "", method: "" }], summary: { saved: "400", surplus: "", rate: "", gap: "" }, clientOpinion: "" };
+  const fp = submissionFingerprint({ transcript, assets, card: localCard });
+  // 服务器存下的那份：消息带时间、情绪等字段，配置的键顺序不同，卡片外面包了模板和核对结果
+  const serverRow = (over: { transcript?: unknown; studentCard?: unknown } = {}) => ({
+    requestId: "legacy-1",
+    submittedAt: "2026-12-19T09:50:00.000Z",
+    simulationSubmission: {
+      transcript: transcript.map((m) => ({ ...m, mood: "NEUTRAL", receipt: "r" })),
+      assets: { snapshots: [], sections: [{ items: [{ value: 40, label: "存款" }, { value: 60, label: "基金" }], label: "配置" }] },
+      studentCard: { template: "spending", version: 1, config: {}, answer: { ...localCard, status: "draft", sends: [] }, check: null, checkedAt: "2026-12-19T09:50:01.000Z" },
+      ...over,
+    },
+  });
+
+  it("服务器存下的内容和本机草稿用同一口径比：一样的内容指纹相同，补过一句就不同；读不到对话记录就核实不了", () => {
+    expect(rowFingerprint(serverRow())).toBe(fp);
+    expect(rowFingerprint(serverRow({ transcript: transcript.slice(0, 2) }))).not.toBe(fp);
+    expect(rowFingerprint({ requestId: "legacy-1", simulationSubmission: null })).toBeNull();
+  });
+
+  it("服务器上还查不到这个编号：核实不了，不当作没交过（沿用旧编号交，回执后再核对）", () => {
+    expect(reconcileSentSubmission({ sent: null, legacyRequestId: "legacy-1", currentFingerprint: fp, submissions: [], now: 2_000_000 })).toEqual({ kind: "legacy_unconfirmed" });
+  });
+
+  it("服务器收下的就是现在这一版：取回原回执，不多算", () => {
+    expect(reconcileSentSubmission({ sent: null, legacyRequestId: "legacy-1", currentFingerprint: fp, submissions: [serverRow()], now: 2_000_000 })).toEqual({ kind: "same_version_accepted" });
+  });
+
+  it("之后补答过、或者核对不了收下的是哪一版：都当作交的是之前那一版，改动留在草稿里", () => {
+    const changed = submissionFingerprint({ transcript: [...transcript, msg("3", "student", "补充"), msg("4", "ai", "嗯")], assets, card: localCard });
+    expect(reconcileSentSubmission({ sent: null, legacyRequestId: "legacy-1", currentFingerprint: changed, submissions: [serverRow()], now: 2_000_000 })).toEqual({
+      kind: "other_version_accepted",
+      submittedAt: "2026-12-19T09:50:00.000Z",
+      messageCount: 3,
+    });
+    const unreadable = { requestId: "legacy-1", submittedAt: "2026-12-19T09:50:00.000Z", simulationSubmission: null };
+    expect(reconcileSentSubmission({ sent: null, legacyRequestId: "legacy-1", currentFingerprint: fp, submissions: [unreadable], now: 2_000_000 })).toEqual({
+      kind: "other_version_accepted",
+      submittedAt: "2026-12-19T09:50:00.000Z",
+      messageCount: null,
+    });
+  });
+
+  it("本机有版本记录时不看旧编号", () => {
+    const sent: SentSubmission = { requestId: "req-new", fingerprint: fp, messageCount: 3, sentAt: 1_000_000 };
+    expect(reconcileSentSubmission({ sent, legacyRequestId: "legacy-1", currentFingerprint: fp, submissions: [serverRow()], now: 9_999_999 })).toEqual({ kind: "none" });
   });
 });
