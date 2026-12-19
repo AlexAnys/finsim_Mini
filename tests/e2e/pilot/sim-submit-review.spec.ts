@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { test, expect, createPublished, gradeRow } from "./fixtures";
 
 // SIM-C 交卷预览：点「交卷」先到预览页（不提交、不计次），返回修改不丢内容；
@@ -7,6 +8,36 @@ const simulation = {
   simulationConfig: { scenario: "为客户配置应急储备与分散投资", openingLine: "我有一笔存款，希望先了解风险。" },
   scoringCriteria: [{ name: "风险解释", maxPoints: 100, order: 0 }],
 };
+const composerOf = (page: Page) => page.getByPlaceholder("继续对话…（Enter 发送，Shift + Enter 换行）");
+
+/** 发一句并等客户回完（回复在路上时输入框不能用） */
+async function say(page: Page, text: string) {
+  await composerOf(page).fill(text);
+  await page.getByRole("button", { name: /^发送/ }).click();
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
+  await expect(composerOf(page)).toBeEnabled({ timeout: 30_000 });
+}
+
+/** 确认交卷：服务器照常收下并落库，但回执在路上丢了 */
+async function confirmButLoseReceipt(page: Page) {
+  let posts = 0;
+  await page.route("**/api/submissions", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts++;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("button", { name: "确认交卷", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "交卷没有成功" })).toContainText("网络中断，没收到服务器回执");
+  await page.unroute("**/api/submissions");
+  expect(posts).toBe(1);
+}
+
+const localKeys = (page: Page, instanceId: string) =>
+  page.evaluate(
+    (id) => Object.keys(localStorage).filter((k) => k.includes(id) && (k.startsWith("finsim_sim_draft_") || k.startsWith("finsim_sim_sent_"))),
+    instanceId,
+  );
 
 test("hand-in goes through a separate review page; going back keeps the draft, a failed hand-in keeps it too, and a double click submits once", async ({ pilot }) => {
   const { student, db } = pilot;
@@ -33,9 +64,10 @@ test("hand-in goes through a separate review page; going back keeps the draft, a
   await expect(student.getByTestId("review-messages")).toContainText("3");
   await expect(student.getByTestId("review-recent-answers")).toContainText("我建议先留出六个月应急资金。");
   await expect(student.getByTestId("review-last-client")).toContainText("我希望先保留应急资金");
-  await expect(student.getByText(/最后这句你还没回复/)).toBeVisible();
+  await expect(student.getByTestId("review-unanswered")).toBeVisible();
   await expect(student.getByTestId("review-attempts")).toContainText("还没交过，不限次数");
-  await student.getByRole("button", { name: /查看完整对话/ }).click();
+  await expect(student.getByTestId("review-release-note")).toContainText("成绩在教师公布后可见");
+  await student.getByRole("button", { name: /全部对话/ }).click();
   await expect(student.getByRole("list", { name: "完整对话" })).toContainText("我有一笔存款，希望先了解风险。");
   expect(await db.submission.count({ where: mine })).toBe(0);
 
@@ -83,4 +115,204 @@ test("hand-in goes through a separate review page; going back keeps the draft, a
   const saved = await db.simulationSubmission.findUniqueOrThrow({ where: { submissionId: row.id } });
   expect(JSON.stringify(saved.transcript)).toContain("六个月应急资金");
   expect(JSON.stringify(saved.transcript)).not.toContain("这句还没发出去");
+});
+
+test("a hand-in the server accepted but whose receipt was lost is recovered on the last attempt, by re-opening the review or by reloading it, without counting again", async ({ pilot }) => {
+  const { student, db } = pilot;
+  for (const way of ["reopen", "reload"] as const) {
+    const instance = await createPublished(pilot, simulation);
+    await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 1 } });
+    const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+    await student.goto(`/sim/${instance.id}`);
+    await say(student, "我建议先留出六个月应急资金。");
+    await student.getByRole("button", { name: "交卷", exact: true }).click();
+    await expect(student.getByTestId("review-attempts")).toContainText("确认后算第 1 次提交，最多 1 次");
+    await confirmButLoseReceipt(student);
+    expect(await db.submission.count({ where: mine })).toBe(1);
+
+    if (way === "reopen") {
+      await student.getByRole("button", { name: "返回修改" }).last().click();
+      await expect(student).not.toHaveURL(/step=review/);
+      await student.getByRole("button", { name: "交卷", exact: true }).click();
+    } else {
+      await student.reload();
+    }
+    // 认出这一版已经交上去：取回原回执到已提交页，不卡在「次数已用完」，也不多交一份
+    await expect(student.getByRole("button", { name: "查看成绩" })).toBeVisible();
+    await expect(student.getByText(/提交机会已用完/)).toHaveCount(0);
+    await expect(student).not.toHaveURL(/step=review/);
+    expect(await db.submission.count({ where: mine })).toBe(1);
+    const row = await db.submission.findFirstOrThrow({ where: mine });
+    expect(await db.asyncJob.count({ where: { type: "submission_grade", entityId: row.id } })).toBe(1);
+    expect(await localKeys(student, instance.id)).toEqual([]);
+  }
+});
+
+test("after a lost receipt, later edits are kept and not passed off as handed in; the student is told which version counted, and handing in the edited one is a separate, explicit attempt", async ({ pilot }) => {
+  const { student, db } = pilot;
+  const instance = await createPublished(pilot, simulation);
+  await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 1 } });
+  const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+  await student.goto(`/sim/${instance.id}`);
+  await say(student, "我建议先留出六个月应急资金。");
+  await student.getByRole("button", { name: "交卷", exact: true }).click();
+  await expect(student.getByTestId("review-messages")).toContainText("3");
+  await confirmButLoseReceipt(student);
+
+  // 回去补一轮（5 条）再进预览：说明 3 条那版已交、算 1 次；次数用完，不能交，也不显示成已交
+  await student.getByRole("button", { name: "返回修改" }).last().click();
+  await say(student, "补充一句：期限越长，可以多配一些权益类资产。");
+  await student.getByRole("button", { name: "交卷", exact: true }).click();
+  const notice = student.getByTestId("review-accepted-earlier");
+  await expect(notice).toContainText("（3 条消息）已经交上去了，算 1 次");
+  await expect(notice).toContainText("提交次数已用完，老师收到的是那一版");
+  await expect(student.getByTestId("review-messages")).toContainText("5");
+  await expect(student.getByRole("button", { name: "确认交卷", exact: true })).toBeDisabled();
+  await expect(student.getByTestId("review-exhausted")).toContainText("草稿仍保留在本机");
+  expect(await db.submission.count({ where: mine })).toBe(1);
+  const first = await db.submission.findFirstOrThrow({ where: mine, include: { simulationSubmission: true } });
+  const firstTranscript = first.simulationSubmission!.transcript as Array<{ text: string }>;
+  expect(firstTranscript).toHaveLength(3);
+  expect(JSON.stringify(firstTranscript)).not.toContain("期限越长");
+  const draft = await student.evaluate((id) => Object.entries(localStorage).find(([k]) => k.startsWith("finsim_sim_draft_") && k.includes(id))?.[1] ?? "", instance.id);
+  expect(draft).toContain("期限越长");
+
+  // 老师多给一次机会：刷新后按正常次数规则，学生自己确认才把改过的这版交上去，算第 2 次
+  await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 2 } });
+  await student.reload();
+  await expect(student.getByTestId("review-attempts")).toContainText("确认后算第 2 次提交，最多 2 次");
+  await expect(student.getByTestId("review-messages")).toContainText("5");
+  expect(await db.submission.count({ where: mine })).toBe(1);
+  await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+  await expect(student.getByRole("button", { name: "返回任务" })).toBeVisible();
+  expect(await db.submission.count({ where: mine })).toBe(2);
+  const latest = await db.submission.findFirstOrThrow({ where: mine, orderBy: { submittedAt: "desc" }, include: { simulationSubmission: true } });
+  const latestTranscript = latest.simulationSubmission!.transcript as Array<{ text: string }>;
+  expect(latestTranscript).toHaveLength(5);
+  expect(JSON.stringify(latestTranscript)).toContain("期限越长");
+});
+
+test("while a reply is still on its way the review page can be reached with browser forward but cannot hand in; what it shows is what gets saved, and the draft does not come back afterwards", async ({ pilot }) => {
+  const { student, db } = pilot;
+  const instance = await createPublished(pilot, simulation);
+  const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+  await student.goto(`/sim/${instance.id}`);
+  await say(student, "我建议先留出六个月应急资金。");
+  await student.getByRole("button", { name: "交卷", exact: true }).click();
+  await expect(student).toHaveURL(/step=review/);
+  await student.goBack({ waitUntil: "commit" });
+  await expect(student).not.toHaveURL(/step=review/);
+
+  // 再发一句，客户的回复先卡在路上
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await student.route("**/api/ai/chat", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await composerOf(student).fill("期限越长，可以多配一些权益类资产。");
+  await student.getByRole("button", { name: /^发送/ }).click();
+  await expect(composerOf(student)).toBeDisabled();
+  await student.goForward({ waitUntil: "commit" });
+  await expect(student).toHaveURL(/step=review/);
+  const confirm = student.getByRole("button", { name: "确认交卷", exact: true });
+  await expect(student.getByTestId("review-busy")).toContainText("还在回复，等回复完成再交卷");
+  await expect(confirm).toBeDisabled();
+  await expect(student.getByTestId("review-messages")).toContainText("4");
+
+  release();
+  await expect(student.getByTestId("review-messages")).toContainText("5");
+  await expect(student.getByTestId("review-busy")).toHaveCount(0);
+  await expect(confirm).toBeEnabled();
+  await student.unroute("**/api/ai/chat");
+  await confirm.click();
+  await expect(student.getByRole("button", { name: "返回任务" })).toBeVisible();
+
+  const row = await db.submission.findFirstOrThrow({ where: mine, include: { simulationSubmission: true } });
+  const transcript = row.simulationSubmission!.transcript as Array<{ text: string }>;
+  expect(transcript).toHaveLength(5);
+  expect(transcript.every((m) => m.text.trim().length > 0)).toBe(true);
+  expect(JSON.stringify(transcript)).toContain("期限越长");
+  await student.waitForTimeout(1000);
+  expect(await localKeys(student, instance.id)).toEqual([]);
+});
+
+test("after handing in, one click on 返回任务 leaves the simulation, whether it was entered from the task center, reloaded on the review page, or opened directly", async ({ pilot }) => {
+  const { student } = pilot;
+  for (const way of ["from-tasks", "reload-on-review"] as const) {
+    const instance = await createPublished(pilot, simulation);
+    await student.goto("/tasks");
+    await student.goto(`/sim/${instance.id}`);
+    await say(student, "我建议先留出六个月应急资金。");
+    await student.getByRole("button", { name: "交卷", exact: true }).click();
+    await expect(student).toHaveURL(/step=review/);
+    if (way === "reload-on-review") await student.reload();
+    await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+    await student.getByRole("button", { name: "返回任务" }).click();
+    await expect(student, way).toHaveURL(/\/tasks(\?.*)?$/);
+  }
+
+  // 直接打开（没有上一页）：回到任务中心
+  const instance = await createPublished(pilot, simulation);
+  const direct = await student.context().newPage();
+  await direct.goto(`/sim/${instance.id}`);
+  await say(direct, "我建议先留出六个月应急资金。");
+  await direct.getByRole("button", { name: "交卷", exact: true }).click();
+  await direct.getByRole("button", { name: "确认交卷", exact: true }).click();
+  await direct.getByRole("button", { name: "返回任务" }).click();
+  await expect(direct).toHaveURL(/\/tasks(\?.*)?$/);
+  await direct.close();
+});
+
+test("on a 390×844 phone a 4-turn, 9-message dialogue shows the last question, the allocation values and the adjust entry on one screen; long content scrolls clear of the footer", async ({ pilot }) => {
+  const { student } = pilot;
+  const instance = await createPublished(pilot, {
+    ...simulation,
+    allocationSections: [
+      {
+        label: "资产配置方案",
+        order: 0,
+        items: ["银行存款/货币基金", "债券/债券基金", "混合基金", "股票/股票基金", "保险产品"].map((label, order) => ({ label, order })),
+      },
+    ],
+  });
+  await student.setViewportSize({ width: 390, height: 844 });
+  await student.goto(`/sim/${instance.id}`);
+  for (const text of [
+    "您好，我先了解一下您的收入和每月开支，方便说说吗？",
+    "明白了。建议先留出六个月生活费作为应急资金。",
+    "应急资金放货币基金，随用随取，收益比活期高一些。",
+    "剩下的钱按期限分开：三年内要用的放债券基金。",
+  ]) await say(student, text);
+  await student.getByRole("button", { name: "交卷", exact: true }).click();
+  await expect(student.getByTestId("review-turns")).toContainText("4");
+  await expect(student.getByTestId("review-messages")).toContainText("9");
+  await expect(student.getByTestId("review-attempts")).toContainText("还没交过");
+
+  const main = student.getByTestId("review-main");
+  const footer = (await student.getByTestId("review-footer").boundingBox())!;
+  const onFirstScreen = async (name: string, locator: ReturnType<Page["getByTestId"]>) => {
+    const box = (await locator.boundingBox())!;
+    expect(box.y, `${name} 在屏幕内`).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, `${name} 没被底栏挡住`).toBeLessThanOrEqual(footer.y + 0.5);
+  };
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(0);
+  await onFirstScreen("客户最后的问题", student.getByTestId("review-last-client"));
+  await onFirstScreen("配置数值", student.getByRole("list", { name: "资产配置方案的配置" }));
+  await onFirstScreen("调整配置", student.getByRole("button", { name: "调整配置" }));
+  await expect(student.getByTestId("review-allocation")).toContainText("合计");
+  await expect(student.getByTestId("review-release-note")).toContainText("成绩在教师公布后可见");
+  await expect(student.getByRole("button", { name: "确认交卷", exact: true })).toBeEnabled();
+  expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  // 长内容：展开全部对话后在中间区域滚动，滚到底最后一块完整露出、不被底栏挡住
+  await student.getByRole("button", { name: /全部对话/ }).click();
+  expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await main.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(async () => {
+    const box = (await student.getByTestId("review-allocation").boundingBox())!;
+    return box.y + box.height <= footer.y + 0.5;
+  }).toBe(true);
+  await student.getByRole("button", { name: "调整配置" }).click();
+  await expect(student).not.toHaveURL(/step=review/);
 });

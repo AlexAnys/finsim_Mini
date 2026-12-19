@@ -4,7 +4,12 @@ import {
   allocationTotals,
   buildSubmitReview,
   describeAttempts,
+  reconcileSentSubmission,
+  SENT_IN_FLIGHT_MS,
+  submissionFingerprint,
+  submittedMessageCount,
   type ReviewMessage,
+  type SentSubmission,
 } from "@/lib/simulation/submit-review";
 
 const msg = (id: string, role: "student" | "ai", text: string): ReviewMessage => ({ id, role, text, timestamp: "2026-12-19T10:00:00Z" });
@@ -76,5 +81,55 @@ describe("配置摘要", () => {
     expect(allocationMatchesLastSent(sections, sent)).toBe(true);
     expect(allocationMatchesLastSent(sections, [...sent.slice(0, 2), { label: "重疾", value: 20 }])).toBe(false);
     expect(allocationMatchesLastSent(sections, undefined)).toBeNull();
+  });
+});
+
+describe("交卷回执核对（回执丢了能找回、改过之后不冒认）", () => {
+  const transcript = [msg("o", "ai", "开场"), msg("1", "student", "先留应急金"), msg("2", "ai", "好的")];
+  const assets = { sections: [{ label: "配置", items: [{ label: "存款", value: 40 }, { label: "基金", value: 60 }] }], snapshots: [] };
+  const fp = submissionFingerprint({ transcript, assets });
+  const sent: SentSubmission = { requestId: "req-1", fingerprint: fp, messageCount: 3, sentAt: 1_000_000 };
+  const row = (requestId: string, n = 3) => ({
+    requestId,
+    submittedAt: "2026-12-19T10:03:00.000Z",
+    simulationSubmission: { transcript: Array.from({ length: n }, (_, i) => ({ role: "ai", text: `第${i}条` })) },
+  });
+
+  it("指纹只看会交上去的内容：空占位不算，改字、改配置、改卡片都会变", () => {
+    expect(submissionFingerprint({ transcript: [...transcript, msg("p", "ai", "")], assets })).toBe(fp);
+    expect(submissionFingerprint({ transcript: [...transcript, msg("3", "student", "再补一句")], assets })).not.toBe(fp);
+    expect(submissionFingerprint({ transcript, assets: { ...assets, sections: [{ label: "配置", items: [{ label: "存款", value: 50 }, { label: "基金", value: 50 }] }] } })).not.toBe(fp);
+    expect(submissionFingerprint({ transcript, assets, card: { items: [] } })).not.toBe(fp);
+    // 同样的内容换一个对象（刷新后从草稿读回来）指纹不变
+    expect(submissionFingerprint(JSON.parse(JSON.stringify({ transcript, assets })))).toBe(fp);
+  });
+
+  it("没有待确认的请求：按正常次数规则", () => {
+    expect(reconcileSentSubmission({ sent: null, currentFingerprint: fp, submissions: [row("other")], now: 2_000_000 })).toEqual({ kind: "none" });
+  });
+
+  it("服务器收到了、内容没改：取回原回执，不算新的一次", () => {
+    expect(reconcileSentSubmission({ sent, currentFingerprint: fp, submissions: [row("req-1")], now: 9_999_999 })).toEqual({ kind: "same_version_accepted" });
+  });
+
+  it("服务器收到的是改之前那一版：说明哪一版算数，条数按服务器上的", () => {
+    const changed = submissionFingerprint({ transcript: [...transcript, msg("3", "student", "补充"), msg("4", "ai", "嗯")], assets });
+    expect(reconcileSentSubmission({ sent, currentFingerprint: changed, submissions: [row("x"), row("req-1", 3)], now: 9_999_999 })).toEqual({
+      kind: "other_version_accepted",
+      submittedAt: "2026-12-19T10:03:00.000Z",
+      messageCount: 3,
+    });
+  });
+
+  it("服务器还没查到：内容没改就照常重交（同一编号）；改过且刚发出不久先等，过了等待期才当没交上去", () => {
+    expect(reconcileSentSubmission({ sent, currentFingerprint: fp, submissions: [], now: sent.sentAt + 1000 })).toEqual({ kind: "none" });
+    expect(reconcileSentSubmission({ sent, currentFingerprint: "changed", submissions: [], now: sent.sentAt + 1000 })).toEqual({ kind: "in_flight" });
+    expect(reconcileSentSubmission({ sent, currentFingerprint: "changed", submissions: [], now: sent.sentAt + SENT_IN_FLIGHT_MS + 1 })).toEqual({ kind: "none" });
+  });
+
+  it("服务器上的消息条数只数有字的", () => {
+    expect(submittedMessageCount({ simulationSubmission: { transcript: [{ text: "a" }, { text: " " }, { text: "b" }] } })).toBe(2);
+    expect(submittedMessageCount({ simulationSubmission: null })).toBeNull();
+    expect(submittedMessageCount(undefined)).toBeNull();
   });
 });
