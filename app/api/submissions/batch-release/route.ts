@@ -15,7 +15,8 @@ const batchReleaseSchema = z.object({
  * - submissionIds: 1..500 条 UUID
  * - released: true=公布 / false=撤回
  *
- * 返回 { released: <实际生效的条数>, skipped: <非 graded 跳过的条数> }
+ * 返回 { released: <实际生效的条数>, skipped: <没生效的条数>, releasedIds: <实际公布的 id> }
+ * 公布只对「已出分、不待复核、还没公布、没被撤回过」的生效，写库时再核对一次
  */
 export async function POST(request: NextRequest) {
   const result = await requireRole(["teacher", "admin"]);

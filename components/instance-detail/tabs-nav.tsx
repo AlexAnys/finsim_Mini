@@ -16,7 +16,7 @@ interface TabDef {
 export interface InstanceTabsNavProps {
   value: InstanceTabKey;
   onChange: (key: InstanceTabKey) => void;
-  submittedCount: number;
+  submittedCount: number | null;
 }
 
 export function InstanceTabsNav({ value, onChange, submittedCount }: InstanceTabsNavProps) {
