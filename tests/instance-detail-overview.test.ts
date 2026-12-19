@@ -53,6 +53,25 @@ describe("buildFunnel", () => {
     expect(funnel.find((f) => f.key === "graded")!.sub).toBe("0% 完成批改");
   });
 
+  it("does not borrow the class size or the hand-in count when the assigned count is unknown", () => {
+    const funnel = buildFunnel({ assigned: null, submitted: 3, grading: 1, graded: 2 });
+    const assigned = funnel.find((f) => f.key === "assigned")!;
+    expect(assigned.value).toBeNull();
+    expect(assigned.sub).toBe("指派人数未知");
+    expect(funnel.find((f) => f.key === "submitted")!.sub).toBe("到交率未知");
+    expect(funnel.find((f) => f.key === "graded")!.sub).toBe("67% 完成批改");
+  });
+
+  it("shows nothing it cannot know when the submissions list failed to load", () => {
+    const funnel = buildFunnel({ assigned: 9, submitted: null, grading: null, graded: null });
+    for (const key of ["submitted", "grading", "graded"] as const) {
+      const f = funnel.find((x) => x.key === key)!;
+      expect(f.value).toBeNull();
+      expect(f.sub).toBe("提交列表没加载出来");
+      expect(f.pct).toBe(0);
+    }
+  });
+
   it("assigned entry is always 100%", () => {
     const funnel = buildFunnel({ assigned: 82, submitted: 68, grading: 5, graded: 51 });
     expect(funnel[0].pct).toBe(1);

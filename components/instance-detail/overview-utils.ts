@@ -1,14 +1,15 @@
+/** 数不知道时为 null（名单没取全、按分组布置拿不到指派人数、提交列表没加载出来），不拿别的数顶替 */
 export interface OverviewStats {
-  assigned: number;
-  submitted: number;
-  grading: number;
-  graded: number;
+  assigned: number | null;
+  submitted: number | null;
+  grading: number | null;
+  graded: number | null;
 }
 
 export interface FunnelEntry {
   key: "assigned" | "submitted" | "grading" | "graded";
   label: string;
-  value: number;
+  value: number | null;
   sub: string;
   pct: number;
   barClass: string;
@@ -21,43 +22,44 @@ export function pctLabel(v: number): string {
 
 export function buildFunnel(stats: OverviewStats): FunnelEntry[] {
   const { assigned, submitted, grading, graded } = stats;
-  const denomAssigned = assigned > 0 ? assigned : 1;
-  const denomSubmitted = submitted > 0 ? submitted : 1;
-  const subRate = submitted / denomAssigned;
-  const gradingRate = grading / denomAssigned;
-  const gradedRate = graded / denomSubmitted;
+  const denomAssigned = assigned !== null && assigned > 0 ? assigned : 1;
+  const denomSubmitted = submitted !== null && submitted > 0 ? submitted : 1;
+  const subRate = assigned !== null && submitted !== null ? submitted / denomAssigned : null;
+  const gradingRate = assigned !== null && grading !== null ? grading / denomAssigned : null;
+  const gradedRate = submitted !== null && graded !== null ? graded / denomSubmitted : null;
+  const loadFailed = submitted === null;
 
   return [
     {
       key: "assigned",
       label: "已指派",
       value: assigned,
-      sub: "班级全员",
-      pct: 1,
+      sub: assigned === null ? "指派人数未知" : "班级全员",
+      pct: assigned === null ? 0 : 1,
       barClass: "bg-ink-4",
     },
     {
       key: "submitted",
       label: "已提交",
       value: submitted,
-      sub: `${pctLabel(subRate)} 到交率`,
-      pct: subRate,
+      sub: loadFailed ? "提交列表没加载出来" : subRate === null ? "到交率未知" : `${pctLabel(subRate)} 到交率`,
+      pct: subRate ?? 0,
       barClass: "bg-brand",
     },
     {
       key: "grading",
       label: "批改中",
       value: grading,
-      sub: "AI + 教师流转中",
-      pct: gradingRate,
+      sub: loadFailed ? "提交列表没加载出来" : "AI + 教师流转中",
+      pct: gradingRate ?? 0,
       barClass: "bg-warn",
     },
     {
       key: "graded",
       label: "已出分",
       value: graded,
-      sub: `${pctLabel(gradedRate)} 完成批改`,
-      pct: gradedRate,
+      sub: loadFailed ? "提交列表没加载出来" : `${pctLabel(gradedRate ?? 0)} 完成批改`,
+      pct: gradedRate ?? 0,
       barClass: "bg-success",
     },
   ];
