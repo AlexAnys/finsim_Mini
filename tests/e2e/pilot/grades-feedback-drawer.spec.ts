@@ -114,9 +114,22 @@ test("on a phone a grade opens a feedback drawer whose first screen holds the sc
   await expect(others).toContainText("26 / 30");
   await expect(others).toContainText("方案合理性");
   await expect(others).toContainText("32 / 40");
-  const expand = drawer.getByRole("button", { name: "展开全部维度与 9 条对话" });
+  const expand = drawer.getByRole("button", { name: "展开维度与 9 条对话" });
   const closeToList = drawer.getByRole("button", { name: "回到列表" });
   await expect(expand).toBeVisible();
+  // 底栏：动作和对象（维度、9 条对话）在 390 和 375 宽都完整显示、不被截断；按钮高度不缩；读屏能读到完整说明
+  await expect(expand).toHaveAccessibleDescription("展开后显示全部评分维度、完整评语和 9 条对话记录");
+  const labelFits = () => expand.evaluate((b) => {
+    const label = b.querySelector("span");
+    return !!label && label.scrollWidth <= label.clientWidth;
+  });
+  for (const width of [390, 375]) {
+    await student.setViewportSize({ width, height: width === 390 ? 844 : 812 });
+    expect(await labelFits(), `${width} 宽底栏文字不截断`).toBe(true);
+    expect((await expand.boundingBox())!.height, `${width} 宽展开按钮高度`).toBeGreaterThanOrEqual(40);
+    expect((await closeToList.boundingBox())!.height, `${width} 宽回到列表高度`).toBeGreaterThanOrEqual(40);
+  }
+  await student.setViewportSize({ width: 390, height: 844 });
   const footerTop = (await closeToList.boundingBox())!.y - 12;
   for (const id of ["drawer-score", "drawer-feedback", "drawer-priority", "drawer-others"]) {
     const box = (await drawer.getByTestId(id).boundingBox())!;
@@ -130,7 +143,7 @@ test("on a phone a grade opens a feedback drawer whose first screen holds the sc
   await expect(drawer).toContainText("完整对话记录（9 条）");
   await expect(drawer.getByText("股票风险是不是太大了？我五年内可能买房。")).toBeVisible();
   await drawer.getByRole("button", { name: "收起" }).click();
-  await expect(drawer.getByRole("button", { name: "展开全部维度与 9 条对话" })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "展开维度与 9 条对话" })).toBeVisible();
 
   // Close: same filter, same scroll, focus back on the row, focus parameter gone.
   await closeToList.click();

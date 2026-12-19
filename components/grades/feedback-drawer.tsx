@@ -2,7 +2,7 @@
 
 // 学生手机 /grades 反馈抽屉（GRADE-A）：点一条成绩从底部拉起。
 // 首屏按图稿：题型/课程、任务名、批改时间；分数与得分率（较上次同类）；AI 评语；最值得先练这一项（含评分依据原话）；
-// 其余评分维度。底部「展开全部维度与 N 条对话」「回到列表」。
+// 其余评分维度。底部「展开维度与 N 条对话」「回到列表」（手机 375/390 宽一行放得下，完整说明给读屏）。
 // 未公布的成绩只显示状态，不显示分数、评语和证据（数据本来也没下发）。没有核对过的原话就不显示依据，不编。
 // 每次打开（含重新打开）先只显示抽屉框架，用学生端读单份提交的接口核对这一份的最新状态，核对完才显示分数和评语：
 // 列表是进页面时拉的，之后老师撤回或改了分，不能拿旧数据给学生看。核对不了就不显示详情，给「重试」。
@@ -134,13 +134,22 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
       setJumpTo(detailsId);
     }
   };
+  // 按钮上写短的（常用手机宽度一行放得下，动作和对象都看得见）；完整说明挂在 aria-describedby 上给读屏
   const expandLabel = !view?.released
     ? ""
     : expanded
       ? "收起"
       : view.messageCount > 0
-        ? `展开全部维度与 ${view.messageCount} 条对话`
-        : "展开全部维度与评语";
+        ? `展开维度与 ${view.messageCount} 条对话`
+        : "展开维度与评语";
+  const expandHint = !view?.released
+    ? ""
+    : expanded
+      ? "收起全部评分维度和对话，回到首屏"
+      : view.messageCount > 0
+        ? `展开后显示全部评分维度、完整评语和 ${view.messageCount} 条对话记录`
+        : "展开后显示全部评分维度和完整评语";
+  const expandHintId = `grade-expand-hint-${row.id}`;
 
   return (
     <>
@@ -283,10 +292,24 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
 
       <div className={`grid shrink-0 gap-2 border-t border-line bg-paper px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 ${released ? "grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : "grid-cols-1"}`}>
         {released && (
-          <Button variant="outline" size="lg" className="min-w-0 px-3" onClick={toggleFull} aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}>
+          <Button
+            variant="outline"
+            size="lg"
+            className="min-w-0 px-3"
+            onClick={toggleFull}
+            aria-expanded={expanded}
+            aria-controls={expanded ? detailsId : undefined}
+            aria-describedby={expandHintId}
+            data-testid="drawer-expand"
+          >
             {expanded ? <ChevronUp className="size-4" aria-hidden="true" /> : <ChevronDown className="size-4" aria-hidden="true" />}
             <span className="truncate">{expandLabel}</span>
           </Button>
+        )}
+        {released && (
+          <span id={expandHintId} className="sr-only">
+            {expandHint}
+          </span>
         )}
         <SheetClose asChild>
           <Button size="lg">回到列表</Button>
