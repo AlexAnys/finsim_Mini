@@ -29,6 +29,8 @@ export interface RunnerTopbarProps {
   metaSlots?: React.ReactNode;
   /** Right-side action buttons (rendered in order). */
   actions?: RunnerTopbarAction[];
+  /** Rendered before the action buttons, e.g. a "more" menu holding rarely used actions. */
+  menu?: React.ReactNode;
   /** Phone-only meta (metaSlots are hidden there), e.g. the quiz countdown. */
   mobileMeta?: React.ReactNode;
   /**
@@ -73,6 +75,7 @@ export function RunnerTopbar({
   actions,
   mobileMeta,
   sticky = false,
+  menu,
 }: RunnerTopbarProps) {
   return (
     <div
@@ -109,9 +112,10 @@ export function RunnerTopbar({
         <div className="ml-auto flex shrink-0 items-center gap-1.5 md:hidden">{mobileMeta}</div>
       )}
 
-      {actions && actions.length > 0 && (
+      {((actions && actions.length > 0) || menu) && (
         <div className="ml-auto flex flex-shrink-0 items-center gap-1.5 md:ml-0">
-          {actions.map((a, i) => (
+          {menu}
+          {actions?.map((a, i) => (
             <ActionButton key={`${a.label}-${i}`} action={a} />
           ))}
         </div>

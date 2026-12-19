@@ -1,0 +1,80 @@
+import { describe, it, expect } from "vitest";
+import {
+  allocationMatchesLastSent,
+  allocationTotals,
+  buildSubmitReview,
+  describeAttempts,
+  type ReviewMessage,
+} from "@/lib/simulation/submit-review";
+
+const msg = (id: string, role: "student" | "ai", text: string): ReviewMessage => ({ id, role, text, timestamp: "2026-12-19T10:00:00Z" });
+
+describe("buildSubmitReview（交卷预览摘要）", () => {
+  it("轮次只数学生的回答，消息数含客户开场白；最近两次回答按先后", () => {
+    const s = buildSubmitReview([
+      msg("o", "ai", "开场"),
+      msg("1", "student", "第一问"),
+      msg("2", "ai", "答一"),
+      msg("3", "student", "第二问"),
+      msg("4", "ai", "答二"),
+      msg("5", "student", "第三问"),
+    ]);
+    expect(s.turns).toBe(3);
+    expect(s.messageCount).toBe(6);
+    expect(s.recentAnswers.map((a) => [a.turn, a.message.text])).toEqual([[2, "第二问"], [3, "第三问"]]);
+    expect(s.lastClientMessage?.text).toBe("答二");
+    expect(s.clientWaiting).toBe(false);
+  });
+
+  it("客户最后一句在学生最后一次回答之后：提示还没回复", () => {
+    const s = buildSubmitReview([msg("o", "ai", "开场"), msg("1", "student", "问"), msg("2", "ai", "您能说说风险吗？")]);
+    expect(s.turns).toBe(1);
+    expect(s.recentAnswers).toHaveLength(1);
+    expect(s.lastClientMessage?.text).toBe("您能说说风险吗？");
+    expect(s.clientWaiting).toBe(true);
+  });
+
+  it("空的占位消息不算；还没回答过时轮次为 0、不提示等回复", () => {
+    const s = buildSubmitReview([msg("o", "ai", "开场"), msg("p", "ai", "   ")]);
+    expect(s.turns).toBe(0);
+    expect(s.messageCount).toBe(1);
+    expect(s.recentAnswers).toEqual([]);
+    expect(s.lastClientMessage?.text).toBe("开场");
+    expect(s.clientWaiting).toBe(false);
+  });
+});
+
+describe("describeAttempts（预览页的提交次数，只看不扣）", () => {
+  it("限次：确认后算第几次；用完时标记不能再交", () => {
+    expect(describeAttempts(0, 3)).toMatchObject({ exhausted: false, label: "确认后算第 1 次提交，最多 3 次" });
+    expect(describeAttempts(2, 3)).toMatchObject({ exhausted: false, label: "确认后算第 3 次提交，最多 3 次" });
+    expect(describeAttempts(3, 3)).toMatchObject({ exhausted: true, label: "3 次提交机会已用完，不能再交" });
+  });
+
+  it("不限次（null / 0）和读不到次数", () => {
+    expect(describeAttempts(0, null)).toMatchObject({ allowed: null, exhausted: false, label: "还没交过，不限次数" });
+    expect(describeAttempts(2, 0)).toMatchObject({ allowed: null, exhausted: false, label: "已交过 2 次，不限次数" });
+    expect(describeAttempts(null, 3)).toBeNull();
+  });
+});
+
+describe("配置摘要", () => {
+  const sections = [
+    { label: "资产配置", items: [{ label: "存款", value: 40 }, { label: "基金", value: 60 }] },
+    { label: "保险", items: [{ label: "重疾", value: 30 }] },
+  ];
+
+  it("每组合计，标出没配满 100% 的组", () => {
+    expect(allocationTotals(sections)).toEqual([
+      { label: "资产配置", total: 100, balanced: true },
+      { label: "保险", total: 30, balanced: false },
+    ]);
+  });
+
+  it("和最后一次发给客户的版本比：一样 / 改过 / 没发过", () => {
+    const sent = [{ label: "存款", value: 40 }, { label: "基金", value: 60 }, { label: "重疾", value: 30 }];
+    expect(allocationMatchesLastSent(sections, sent)).toBe(true);
+    expect(allocationMatchesLastSent(sections, [...sent.slice(0, 2), { label: "重疾", value: 20 }])).toBe(false);
+    expect(allocationMatchesLastSent(sections, undefined)).toBeNull();
+  });
+});

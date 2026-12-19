@@ -87,4 +87,17 @@ export async function gradeRow(pilot: Pilot, instanceId: string, expectedStatus 
   await expect.poll(async () => (await pilot.db.submission.findFirst({ where: { taskInstanceId: instanceId, studentId: pilot.studentId }, orderBy: { submittedAt: "desc" } }))?.status, { timeout: 45_000 }).toBe(expectedStatus);
   return (await pilot.db.submission.findFirstOrThrow({ where: { taskInstanceId: instanceId, studentId: pilot.studentId }, orderBy: { submittedAt: "desc" } }));
 }
+/**
+ * 模拟对话交卷（SIM-C）：点「交卷」先进交卷预览页，这一步不提交、不计次；再点「确认交卷」才正式提交一次。
+ * 预览页出现后核对这份作业的提交份数没有变，确认后的落库、评分断言由调用方照旧检查。
+ */
+export async function submitSimulation(page: Page, db: PrismaClient, taskInstanceId: string) {
+  const where = { taskInstanceId, deletedAt: null };
+  const before = await db.submission.count({ where });
+  await page.getByRole("button", { name: "交卷", exact: true }).click();
+  const confirm = page.getByRole("button", { name: "确认交卷", exact: true });
+  await expect(confirm).toBeEnabled();
+  expect(await db.submission.count({ where })).toBe(before);
+  await confirm.click();
+}
 export const objectiveQuestion = (prompt: string, order = 0) => ({ type: "single_choice", prompt, options: [{ id: "A", text: "分散风险" }, { id: "B", text: "保证盈利" }], correctOptionIds: ["A"], points: 2, difficulty: 1, explanation: "不得提前泄露的解析", order });
