@@ -14,9 +14,30 @@ MIN_AVAILABLE_MB="${MIN_AVAILABLE_MB:-500}"
 engine_mb() { local p; p="$(pidof dockerd | awk '{print $1}')"; [[ -n "$p" ]] && awk '/^VmRSS/{r=$2}/^VmSwap/{s=$2}END{print int((r+s)/1024)}' "/proc/$p/status" 2>/dev/null || echo 0; }
 available_mb() { awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; }
 too_big() { (( $(engine_mb) > ENGINE_LIMIT_MB || $(available_mb) < MIN_AVAILABLE_MB )); }
+# Nightly only (RESTART_ENGINE_WHEN_BIG=1 in the 4 AM cron): the engine keeps about 200 MB per build and never
+# gives it back, so after a busy week it stays above the limit and every cleanup is skipped while the disk
+# fills (2026-12-16..19: 1.2 GB, disk 92%). With live-restore on, a restart leaves every container running
+# (2026-12-10: 10/10 kept, ports answered, 940 -> 70 MB), so restart it when no deploy or build runs and
+# nobody used the site for 10 minutes (same check as deploy-release.sh), then clean as usual.
+QUIET_SQL="SELECT (SELECT count(*) FROM \"AiRun\" WHERE \"createdAt\" > now() - interval '10 minutes') + (SELECT count(*) FROM \"Submission\" WHERE \"updatedAt\" > now() - interval '10 minutes') + (SELECT count(*) FROM \"QuizAttempt\" WHERE \"updatedAt\" > now() - interval '10 minutes')"
+restart_engine() {
+  [[ "${RESTART_ENGINE_WHEN_BIG:-0}" == 1 ]] || return 1
+  [[ "$(timeout 30 docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null)" == true ]] || { echo 'live-restore is off; engine not restarted'; return 1; }
+  local active before t0=$SECONDS
+  active="$(timeout 30 docker exec finsim-postgres psql -U finsim -d finsim -tAc "$QUIET_SQL" 2>/dev/null | tr -d '[:space:]')"
+  [[ "$active" == 0 ]] || { echo "site in use or not answering (${active:-no answer}); engine not restarted"; return 1; }
+  exec 7>/run/lock/finsim-images.lock 8>/run/lock/finsim-build.lock
+  if ! flock -n -x 7 || ! flock -n 8; then exec 7>&- 8>&-; echo 'a deploy or build is running; engine not restarted'; return 1; fi
+  before="$(engine_mb)"
+  systemctl restart docker
+  for _ in $(seq 1 90); do timeout 5 docker info >/dev/null 2>&1 && break; sleep 1; done
+  exec 7>&- 8>&-
+  echo "restarted engine after $((SECONDS - t0))s: ${before}MB -> $(engine_mb)MB"
+}
 echo "$(date -u +%FT%TZ) cleanup start: disk $(df -h / | awk 'NR==2{print $5}'), engine $(engine_mb)MB"
-too_big && { echo "engine $(engine_mb)MB or memory low; skipped"; exit 0; }
 mkdir -p /run/lock
+(( $(engine_mb) > ENGINE_LIMIT_MB )) && restart_engine
+too_big && { echo "engine $(engine_mb)MB or memory low; skipped"; exit 0; }
 # Old images only while no deployment runs: a failing one rolls back to the image it replaced, which may
 # be neither in use nor among the newest. deploy-release.sh holds this lock (shared) from start to finish.
 exec 7>/run/lock/finsim-images.lock
