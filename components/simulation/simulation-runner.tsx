@@ -44,18 +44,21 @@ interface AllocationSnapshot {
 import { EvaluationView } from "./evaluation-view";
 import { SubmitReviewView, type AcceptedEarlier } from "./submit-review-view";
 import {
-  clearSentSubmission,
   describeAttempts,
-  readSentSubmission,
-  reconcileSentSubmission,
+  hasUnsettled,
+  planSubmit,
+  readSentSubmissions,
+  removeSentSubmission,
   rowFingerprint,
   submissionFingerprint,
   submittedMessageCount,
   writeSentSubmission,
   type OwnSubmissionRow,
+  type PendingSubmissions,
   type ReviewCheck,
-  type SentReconcile,
+  type SubmitPlan,
 } from "@/lib/simulation/submit-review";
+import { currentTabId, holdTabPresence, openTabIds } from "@/lib/simulation/tab-presence";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -920,30 +923,63 @@ export function SimulationRunner({
     return row?.submittedAt ? { submittedAt: row.submittedAt, messageCount: submittedMessageCount(row) } : null;
   }
 
-  // 作废一个提交编号：本机存着的编号和版本记录还是它的才清。同一账号的另一个标签页可能已经换了新编号、
-  // 记下了新的一版（它的回执也可能丢了，要靠这些记录不多算地找回），那些不动
-  function retireRequest(requestId: string | null | undefined) {
-    if (!requestId) return;
+  // 这个标签页的编号，以及「这个标签页开着」的锁（别的标签页靠它分清哪些记录的主人还开着）
+  const tabRef = useRef<Promise<string> | null>(null);
+  useEffect(() => {
+    if (isPreview) return;
+    let release!: () => void;
+    const until = new Promise<void>((resolve) => (release = resolve));
+    const stop = new AbortController();
+    tabRef.current = holdTabPresence(taskInstanceId, until, stop.signal);
+    return () => {
+      stop.abort();
+      release();
+    };
+  }, [taskInstanceId, isPreview]);
+  function thisTab(): Promise<string> {
+    return tabRef.current ?? Promise.resolve(currentTabId());
+  }
+
+  /**
+   * 本机的待核对情况：自己的记录、已关掉标签页留下的记录、还开着的别的标签页的记录、旧版页面留下的编号。
+   * 在请求服务器之前读一次，之后核对和交卷只用这一份，不在等待回应后再读共用的本机存储。
+   */
+  async function readPending(): Promise<PendingSubmissions & { tab: string }> {
+    const tab = await thisTab();
+    const open = await openTabIds(taskInstanceId);
+    const records = readSentSubmissions(userId, taskInstanceId);
+    return {
+      tab,
+      mine: records.find((r) => r.tab === tab)?.sent ?? null,
+      // 查不到哪些标签页开着（浏览器不支持）时，别的标签页留下的记录都当作已关掉
+      orphans: records.filter((r) => r.tab !== tab && !open?.has(r.tab)),
+      others: records.filter((r) => r.tab !== tab && !!open?.has(r.tab)).map((r) => r.sent),
+      legacyRequestId: peekSubmissionRequestId(userId, taskInstanceId),
+    };
+  }
+
+  // 作废一个提交编号：只清这个标签页自己的记录、已关掉标签页留下的同一编号记录、还是这个编号的旧版编号。
+  // 别的还开着的标签页的编号和记录不动（它们的回执也可能丢了，要靠这些记录不多算地找回）
+  function retireRequest(requestId: string, tab: string, orphanTabs: readonly string[] = []) {
+    removeSentSubmission(userId, taskInstanceId, tab, requestId);
+    for (const t of orphanTabs) removeSentSubmission(userId, taskInstanceId, t, requestId);
     if (peekSubmissionRequestId(userId, taskInstanceId) === requestId) finishSubmissionRequest(userId, taskInstanceId);
-    if (readSentSubmission(userId, taskInstanceId)?.requestId === requestId) clearSentSubmission(userId, taskInstanceId);
+  }
+
+  function applyRetire(plan: SubmitPlan, pending: PendingSubmissions & { tab: string }) {
+    for (const id of plan.retire) {
+      retireRequest(id, pending.tab, pending.orphans.filter((o) => o.sent.requestId === id).map((o) => o.tab));
+    }
   }
 
   // 服务器按 requestId 收到的是之前那一版：那一版算数；改过的内容留在草稿里，这个编号作废，要交得学生自己再确认一次
-  function acceptEarlierVersion(
-    result: Extract<SentReconcile, { kind: "other_version_accepted" }> | AcceptedEarlier,
-    requestId: string | null | undefined,
-  ) {
-    retireRequest(requestId);
+  function acceptEarlierVersion(result: AcceptedEarlier, requestId: string, tab: string) {
+    retireRequest(requestId, tab);
     setAcceptedEarlier({
       submittedAt: result.submittedAt,
       messageCount: result.messageCount,
-      ...("unverified" in result && result.unverified ? { unverified: true } : {}),
+      ...(result.unverified ? { unverified: true } : {}),
     });
-  }
-
-  // 上一次交卷没收到回执：本机有版本记录就按记录核对；只有旧版页面留下的提交编号（没有版本记录）时，拿它去服务器上找
-  function pendingLegacyRequestId(sent: ReturnType<typeof readSentSubmission>) {
-    return sent ? null : peekSubmissionRequestId(userId, taskInstanceId);
   }
 
   // 进预览页（点交卷、浏览器前进、刷新都算）：读一次自己的提交，不消耗次数；核对上一次没收到回执的交卷
@@ -952,37 +988,41 @@ export function SimulationRunner({
     let cancelled = false;
     void (async () => {
       setReviewCheck({ state: "checking" });
+      // 先定下本机的待核对情况，再去读服务器；等回应期间别的标签页清掉或改写记录，都不改这次的判断
+      const pending = await readPending();
+      if (cancelled) return;
+      const fingerprint = currentFingerprint();
       const own = await fetchOwnSubmissions();
       if (cancelled) return;
       if (!own) {
         setReviewCheck({ state: "unavailable" });
         return;
       }
-      const sent = readSentSubmission(userId, taskInstanceId);
-      const fingerprint = currentFingerprint();
-      const legacyRequestId = pendingLegacyRequestId(sent);
-      const result = reconcileSentSubmission({
-        sent,
-        currentFingerprint: fingerprint,
-        submissions: own.items,
-        now: Date.now(),
-        legacyRequestId,
-      });
-      if (result.kind === "same_version_accepted") {
-        // 这一版服务器已经收到了，只是回执没到：用原编号取回原回执，不算新的一次
+      const plan = planSubmit({ fingerprint, pending, submissions: own.items, now: Date.now() });
+      applyRetire(plan, pending);
+      if (plan.earlier) setAcceptedEarlier(plan.earlier);
+      const action = plan.action;
+      if (action.kind === "recover") {
+        // 这一版服务器已经按这个编号收下了，只是回执没到：用这个编号取回原回执，不算新的一次
         setReviewCheck({ state: "recovering" });
-        void submitDraft({ recovering: true });
+        void submitDraft({
+          recovering: true,
+          target: {
+            requestId: action.requestId,
+            verifyServerContent: false,
+            adopt: pending.orphans.filter((o) => o.sent.requestId === action.requestId).map((o) => o.tab),
+          },
+        });
         return;
       }
-      if (result.kind === "in_flight") {
-        setReviewCheck({ state: "in_flight" });
+      if (action.kind === "in_flight" || action.kind === "elsewhere") {
+        setReviewCheck({ state: action.kind });
         return;
       }
-      if (result.kind === "other_version_accepted") {
-        acceptEarlierVersion(result, sent?.requestId ?? legacyRequestId);
-      } else if (result.kind === "none" && sent && sent.fingerprint !== fingerprint) {
-        // 之前那次没交上去、内容又改过：旧编号作废，下次确认用新编号（旧编号还没核对清楚时不动，留给确认时再核对）
-        retireRequest(sent.requestId);
+      if (action.kind === "already") {
+        // 服务器上已有同一版：确认只会取回那份回执
+        setReviewCheck({ state: "accepted" });
+        return;
       }
       setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
     })();
@@ -1065,11 +1105,15 @@ export function SimulationRunner({
   }
 
   /**
-   * 学生正式交卷（后台异步批改）。每次请求带同一个提交编号，并在本机记下这一版的指纹：
-   * 回执丢了再交，同一版只会取回原回执；改过之后再交，先核对上一次有没有落库，不拿旧编号交新内容。
+   * 学生正式交卷（后台异步批改）。交卷前先定下这次用哪个提交编号、交的是哪一版，之后一路只用它：
+   * 回执丢了再交，同一版只会取回原回执；改过之后再交，先核对上一次有没有落库，不拿旧编号交新内容；
+   * 同一账号另一个还开着的标签页的编号不用、记录不清；服务器上已有同一版就不再多算一次。
    * 收到回执时只认服务器收下的那一版：和此刻的草稿对不上（或核对不了）就不清草稿，告诉学生哪一版算数。
+   * target：进预览页自动核对时已经定好的编号（找回原回执用），这时不再重新判断。
    */
-  async function submitDraft(opts: { recovering?: boolean } = {}) {
+  async function submitDraft(
+    opts: { recovering?: boolean; target?: { requestId: string; verifyServerContent: boolean; adopt: string[] } } = {},
+  ) {
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     setSubmitError(null);
@@ -1077,46 +1121,56 @@ export function SimulationRunner({
     try {
       const fingerprint = currentFingerprint();
       const sentMessageCount = realMessages.length;
-      const sent = readSentSubmission(userId, taskInstanceId);
-      const legacyId = pendingLegacyRequestId(sent);
-      // 旧版页面留下的编号（或上次沿用它交、还没核对清楚）：服务器按编号只认一份，可能是旧版那份内容。
-      // 沿用它交，收到回执后拿服务器上实际存下的内容核对；这个要求记在本机，刷新或回执又丢了也还在
-      const legacyFlow = !!legacyId || sent?.verifyServerContent === true;
-      let verifyAfterReceipt = false;
-      if ((sent && sent.fingerprint !== fingerprint) || legacyFlow) {
-        const own = await fetchOwnSubmissions();
-        if (!own) throw new Error("暂时核对不了上一次交卷，请稍后再试");
-        const result = reconcileSentSubmission({
-          sent,
-          currentFingerprint: fingerprint,
-          submissions: own.items,
-          now: Date.now(),
-          legacyRequestId: legacyId,
-        });
-        if (result.kind === "in_flight") {
-          setReviewCheck({ state: "in_flight" });
-          return;
-        }
-        if (result.kind === "other_version_accepted") {
-          acceptEarlierVersion(result, sent?.requestId ?? legacyId);
-          setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
-          return;
-        }
-        if (legacyFlow && (result.kind === "legacy_unconfirmed" || result.kind === "same_version_accepted")) {
-          verifyAfterReceipt = true;
-        } else if (sent && result.kind === "none") {
-          // 上一次没交上去：换新编号交这一版
-          retireRequest(sent.requestId);
+      const tab = await thisTab();
+      let target = opts.target ?? null;
+      if (!target) {
+        // 本机的待核对情况在请求服务器之前读好；等回应期间别的标签页找回、清掉或改写了记录，都不改这次用的编号
+        const pending = await readPending();
+        if (pending.mine && !pending.mine.verifyServerContent && pending.mine.fingerprint === fingerprint) {
+          // 这一版用这个编号发过、回执没到：原编号再发，服务器只认一份
+          target = { requestId: pending.mine.requestId, verifyServerContent: false, adopt: [] };
+        } else {
+          const own = await fetchOwnSubmissions();
+          if (!own) {
+            // 核对不了：有没核对清楚的待交记录就不交，编号和记录都留着，稍后再点仍按原编号核对
+            if (hasUnsettled(pending, fingerprint)) throw new Error("暂时核对不了上一次交卷，请稍后再试");
+          } else {
+            const plan = planSubmit({ fingerprint, pending, submissions: own.items, now: Date.now() });
+            applyRetire(plan, pending);
+            if (plan.earlier) setAcceptedEarlier(plan.earlier);
+            const action = plan.action;
+            if (action.kind === "in_flight" || action.kind === "elsewhere") {
+              setReviewCheck({ state: action.kind });
+              return;
+            }
+            if (action.kind === "new") {
+              if (plan.earlier) {
+                // 服务器收下的是之前那一版：先告诉学生，要交现在这版得再确认一次（算新的一次）
+                setReviewCheck({ state: "ready", used: own.total, latest: latestOf(own.items) });
+                return;
+              }
+            } else {
+              target = {
+                requestId: action.requestId,
+                verifyServerContent: action.kind === "resend" && action.verifyServerContent,
+                adopt: pending.orphans.filter((o) => o.sent.requestId === action.requestId).map((o) => o.tab),
+              };
+            }
+          }
         }
       }
-      const requestId = submissionRequestId(userId, taskInstanceId);
-      writeSentSubmission(userId, taskInstanceId, {
+      // 只有学生确认交和服务器上不同的一版时才新建编号（算新的一次）
+      const requestId = target?.requestId ?? crypto.randomUUID();
+      const verifyAfterReceipt = target?.verifyServerContent === true;
+      writeSentSubmission(userId, taskInstanceId, tab, {
         requestId,
         fingerprint,
         messageCount: sentMessageCount,
         sentAt: Date.now(),
         ...(verifyAfterReceipt ? { verifyServerContent: true } : {}),
       });
+      // 接手已关掉的标签页留下的同一编号：记录归到这个标签页，原来那条去掉
+      for (const t of target?.adopt ?? []) removeSentSubmission(userId, taskInstanceId, t, requestId);
       const res = await fetch("/api/submissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1161,7 +1215,7 @@ export function SimulationRunner({
       // 回执到之前草稿又变了（理论上已锁住，兜底）：收下的那一版算数，之后的内容不能丢
       const draftUnchanged = latestFingerprintRef.current() === fingerprint;
       if (!acceptedMatchesSent || !draftUnchanged) {
-        acceptEarlierVersion(accepted, requestId);
+        acceptEarlierVersion(accepted, requestId, tab);
         setRecheckNonce((n) => n + 1);
         toast.info(`服务器收下的是${accepted.messageCount != null ? ` ${accepted.messageCount} 条消息的` : "之前的"}那一版（算 1 次），之后的内容还在草稿里`);
         return;
@@ -1175,8 +1229,8 @@ export function SimulationRunner({
         localStorage.removeItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
         card.clear();
       }
-      // 提交编号和版本记录也一样：还是这次请求的才清，别的标签页后来写的不动
-      retireRequest(requestId);
+      // 提交编号和版本记录也一样：只清这个标签页这次请求的（和还是这个编号的旧版编号），别的标签页的不动
+      retireRequest(requestId, tab);
       // PR-SIM-1c · D1 防作弊：不再立即 router.back()，展示"已提交·分析中"页面让学生看到状态确认
       popReviewEntry();
       setSubmitted(true);

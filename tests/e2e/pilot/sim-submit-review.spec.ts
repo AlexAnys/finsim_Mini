@@ -33,12 +33,28 @@ async function confirmButLoseReceipt(page: Page) {
   expect(posts).toBe(1);
 }
 
-/** 回到旧版页面留下的样子：只剩提交编号，没有这一版的记录 */
+/**
+ * 回到旧版页面留下的样子：只剩提交编号（旧版页面把它放在同一账号共用的编号键里），没有这一版的记录。
+ * 返回这个编号。
+ */
 async function dropVersionRecord(page: Page, instanceId: string) {
   return page.evaluate((id) => {
-    for (const k of Object.keys(localStorage)) if (k.startsWith("finsim_sim_sent_") && k.includes(id)) localStorage.removeItem(k);
-    const key = Object.keys(localStorage).find((k) => k.startsWith("finsim_submission_request_") && k.includes(id));
-    return key ? localStorage.getItem(key) : null;
+    let requestId: string | null = null;
+    let legacyKey: string | null = null;
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith("finsim_sim_sent_") || !k.includes(id)) continue;
+      try {
+        requestId = (JSON.parse(localStorage.getItem(k) ?? "{}") as { requestId?: string }).requestId ?? requestId;
+      } catch {
+        // 记录读不出来就当没有
+      }
+      legacyKey = k.replace("finsim_sim_sent_", "finsim_submission_request_").split(":")[0];
+      localStorage.removeItem(k);
+    }
+    const existing = Object.keys(localStorage).find((k) => k.startsWith("finsim_submission_request_") && k.includes(id));
+    if (existing) return localStorage.getItem(existing);
+    if (legacyKey && requestId) localStorage.setItem(legacyKey, requestId);
+    return requestId;
   }, instanceId);
 }
 
@@ -564,100 +580,222 @@ test("a receipt that arrives in one tab does not wipe a newer draft another tab 
   await other.close();
 });
 
-const requestIdOf = (page: Page, instanceId: string) =>
+/** 这个标签页自己的待核对记录（同一账号别的标签页的记录不算） */
+const sentRecordOf = (page: Page, instanceId: string) =>
   page.evaluate((id) => {
-    const key = Object.keys(localStorage).find((k) => k.startsWith("finsim_submission_request_") && k.includes(id));
-    return key ? localStorage.getItem(key) : null;
+    const tab = sessionStorage.getItem("finsim_sim_tab");
+    const key = Object.keys(localStorage).find(
+      (k) => k.startsWith("finsim_sim_sent_") && k.includes(id) && (!tab || !k.includes(":") || k.endsWith(`:${tab}`)),
+    );
+    return key ? (localStorage.getItem(key) ?? "") : "";
   }, instanceId);
 
-const sentRecordOf = (page: Page, instanceId: string) =>
-  page.evaluate((id) => Object.entries(localStorage).find(([k]) => k.startsWith("finsim_sim_sent_") && k.includes(id))?.[1] ?? "", instanceId);
+/** 这个标签页自己记下的提交编号 */
+async function requestIdOf(page: Page, instanceId: string) {
+  const raw = await sentRecordOf(page, instanceId);
+  return raw ? ((JSON.parse(raw) as { requestId?: string }).requestId ?? null) : null;
+}
 
-test("when one tab finds its reused old request id holds an older version, it clears only that id's records: the newer hand-in another tab started meanwhile keeps its id and version record, so its lost receipt is still recovered without counting again", async ({ pilot }) => {
-  test.setTimeout(3 * 60_000);
+const own = (url: URL) => url.pathname === "/api/submissions";
+const postedId = (route: { request: () => { postDataJSON: () => unknown } }) =>
+  (route.request().postDataJSON() as { requestId?: string }).requestId ?? "";
+
+test("two tabs recovering the same pending hand-in: whichever tab finishes first, the other still sends the request id it settled on before waiting, so there is one submission and one grading job, even with a single attempt", async ({ pilot }) => {
+  test.setTimeout(4 * 60_000);
   const { student, db } = pilot;
-  const instance = await createPublished(pilot, simulation);
-  await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 3 } });
-  const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
-  await student.goto(`/sim/${instance.id}`);
-  await say(student, "我建议先留出六个月应急资金。");
-  await student.getByRole("button", { name: "交卷", exact: true }).click();
-  // 旧版页面用 R1 交了 3 条那版、回执丢了，本机只剩 R1
-  await confirmButLoseReceipt(student);
-  const r1 = await dropVersionRecord(student, instance.id);
-  expect(r1).toBeTruthy();
-  await student.getByRole("button", { name: "返回修改" }).last().click();
-  await say(student, "补充一句：期限越长，可以多配一些权益类资产。");
+  for (const order of [
+    { held: "other", limit: 2 },
+    { held: "student", limit: 1 },
+  ] as const) {
+    const instance = await createPublished(pilot, simulation);
+    await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: order.limit } });
+    const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+    await student.goto(`/sim/${instance.id}`);
+    await say(student, "我建议先留出六个月应急资金。");
+    await student.getByRole("button", { name: "交卷", exact: true }).click();
+    // 旧版页面用 R1 交的这一版已经落库，回执丢了，本机只剩 R1
+    await confirmButLoseReceipt(student);
+    const r1 = await dropVersionRecord(student, instance.id);
+    expect(r1).toBeTruthy();
+    expect(await db.submission.count({ where: mine })).toBe(1);
 
-  // A 标签页：前两次读自己的提交时服务器还没列出 R1，于是沿用 R1 交 5 条这版；服务器按 R1 只认 3 条那份，回执晚到。
-  // 回执到后的那次核对照常；之后重新进预览的核对先卡住，好看清本机记录
-  const own = (url: URL) => url.pathname === "/api/submissions";
-  let gets = 0;
-  let letRecheck!: () => void;
-  const recheckGate = new Promise<void>((resolve) => (letRecheck = resolve));
-  let deliverReceipt!: () => void;
-  const receiptGate = new Promise<void>((resolve) => (deliverReceipt = resolve));
-  let posted!: () => void;
-  const postedOnServer = new Promise<void>((resolve) => (posted = resolve));
-  await student.route(own, async (route) => {
-    if (route.request().method() === "POST") {
-      const response = await route.fetch();
-      posted();
-      await receiptGate;
-      return route.fulfill({ response }).catch(() => undefined);
+    // 两个标签页都会自动找回；后找回的那个标签页第一次读自己的提交先卡住
+    const other = await student.context().newPage();
+    const tabs = { student, other };
+    const posts = { student: [] as string[], other: [] as string[] };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let held!: () => void;
+    const waiting = new Promise<void>((resolve) => (held = resolve));
+    for (const name of ["student", "other"] as const) {
+      let first = true;
+      await tabs[name].route(own, async (route) => {
+        if (route.request().method() === "POST") {
+          posts[name].push(postedId(route));
+          return route.continue();
+        }
+        if (name === order.held && first) {
+          first = false;
+          held();
+          await gate;
+        }
+        return route.continue();
+      });
     }
-    gets++;
-    if (gets <= 2) {
-      const response = await route.fetch();
-      const json = await response.json();
-      json.data.items = json.data.items.filter((it: { requestId?: string }) => it.requestId !== r1);
-      json.data.total = json.data.items.length;
-      return route.fulfill({ response, json });
-    }
-    if (gets > 3) await recheckGate;
-    return route.continue().catch(() => undefined);
-  });
-  await student.getByRole("button", { name: "交卷", exact: true }).click();
-  await expect(student.getByTestId("review-messages")).toContainText("5");
-  await student.getByRole("button", { name: "确认交卷", exact: true }).click();
-  await postedOnServer;
-  expect(await db.submission.count({ where: mine })).toBe(1);
+    const openReview = async (page: Page) => {
+      if (page === student) return student.reload();
+      await other.goto(`/sim/${instance.id}`);
+      await other.getByRole("button", { name: "交卷", exact: true }).click();
+    };
+    const late = tabs[order.held];
+    const early = order.held === "other" ? student : other;
 
-  // B 标签页（同一账号）：核对出 R1 收下的是 3 条那版；学生确认交 5 条这版（新编号 R2，算第 2 次），回执又丢了
-  const other = await student.context().newPage();
-  await other.goto(`/sim/${instance.id}`);
-  await expect(other.getByText("补充一句：期限越长，可以多配一些权益类资产。", { exact: true })).toBeVisible();
-  await other.getByRole("button", { name: "交卷", exact: true }).click();
-  await expect(other.getByTestId("review-accepted-earlier")).toContainText("（3 条消息）已经交上去了，算 1 次");
-  await confirmButLoseReceipt(other);
-  expect(await db.submission.count({ where: mine })).toBe(2);
-  const r2 = await requestIdOf(other, instance.id);
-  expect(r2).toBeTruthy();
-  expect(r2).not.toBe(r1);
-  expect(await sentRecordOf(other, instance.id)).toContain(r2!);
+    await openReview(late);
+    await waiting;
+    // 另一个标签页先找回 R1，并清掉本机的 R1 记录
+    await openReview(early);
+    await expect(early.getByRole("button", { name: "查看成绩" })).toBeVisible();
+    expect(await requestKeyLeft(early, instance.id)).toBe(false);
 
-  // A 这时才收到 R1 的回执：核对出收下的是 3 条那版，不冒认；只清 R1 的记录，B 的 R2 编号和版本记录都还在
-  deliverReceipt();
-  await expect(student.getByTestId("review-accepted-earlier")).toContainText("（3 条消息）已经交上去了，算 1 次");
-  await expect.poll(() => gets).toBeGreaterThan(3);
-  expect(await requestIdOf(student, instance.id)).toBe(r2);
-  expect(await sentRecordOf(student, instance.id)).toContain(r2!);
-  expect(await db.submission.count({ where: mine })).toBe(2);
-
-  // A 离开；B 刷新预览页：R2 收下的就是这一版，找回原回执，不多算
-  await student.goto("about:blank");
-  letRecheck();
-  await student.unroute(own);
-  await other.reload();
-  await expect(other.getByRole("button", { name: "查看成绩" })).toBeVisible();
-  expect(await db.submission.count({ where: mine })).toBe(2);
-  await other.waitForTimeout(500);
-  expect(await requestKeyLeft(other, instance.id)).toBe(false);
-  expect(await localKeys(other, instance.id)).toEqual([]);
-  await other.close();
+    // 卡住的标签页这时才拿到列表（R1 在里面）：仍用等之前定下的 R1，只找回原回执，不新建编号、不报次数用完
+    release();
+    await expect(late.getByRole("button", { name: "查看成绩" })).toBeVisible();
+    expect(posts.student, order.held).toEqual([r1]);
+    expect(posts.other, order.held).toEqual([r1]);
+    expect(await db.submission.count({ where: mine })).toBe(1);
+    const ids = (await db.submission.findMany({ where: mine, select: { id: true } })).map((s) => s.id);
+    expect(await db.asyncJob.count({ where: { type: "submission_grade", entityId: { in: ids } } })).toBe(1);
+    await late.waitForTimeout(500);
+    expect(await requestKeyLeft(late, instance.id)).toBe(false);
+    expect(await localKeys(late, instance.id)).toEqual([]);
+    await student.unroute(own);
+    await other.close();
+  }
 });
 
-test("an automatic recovery whose final check of the server's copy fails leaves 正在找回: it says the copy could not be checked, keeps the draft and the pending records, and 重新核对 recovers the receipt without counting again", async ({ pilot }) => {
+test("a tab whose reused old request id turns out to hold the older version never takes over or clears the newer hand-in another open tab made: that tab recovers its lost receipt by retrying or reloading, with no third submission, whichever receipt comes first", async ({ pilot }) => {
+  test.setTimeout(8 * 60_000);
+  const { student, db } = pilot;
+  for (const run of [
+    { receipt: "after", recoverBy: "retry" },
+    { receipt: "after", recoverBy: "reload" },
+    { receipt: "before", recoverBy: "retry" },
+    { receipt: "before", recoverBy: "reload" },
+  ] as const) {
+    const label = `${run.receipt}/${run.recoverBy}`;
+    const instance = await createPublished(pilot, simulation);
+    await db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 2 } });
+    const mine = { taskInstanceId: instance.id, studentId: pilot.studentId };
+    await student.goto(`/sim/${instance.id}`);
+    await say(student, "我建议先留出六个月应急资金。");
+    await student.getByRole("button", { name: "交卷", exact: true }).click();
+    // 旧版页面用 R1 交了 3 条那版、回执丢了，本机只剩 R1；之后补答成 5 条
+    await confirmButLoseReceipt(student);
+    const r1 = await dropVersionRecord(student, instance.id);
+    expect(r1, label).toBeTruthy();
+    await student.getByRole("button", { name: "返回修改" }).last().click();
+    await say(student, "补充一句：期限越长，可以多配一些权益类资产。");
+
+    // A 标签页（student）：前两次读自己的提交时服务器还没列出 R1，于是沿用 R1 交 5 条这版；服务器按 R1 只认 3 条那份，回执先卡住
+    const aPosts: string[] = [];
+    let aGets = 0;
+    let deliver!: () => void;
+    const receiptGate = new Promise<void>((resolve) => (deliver = resolve));
+    let posted!: () => void;
+    const postedOnServer = new Promise<void>((resolve) => (posted = resolve));
+    await student.route(own, async (route) => {
+      if (route.request().method() === "POST") {
+        aPosts.push(postedId(route));
+        const response = await route.fetch();
+        if (aPosts.length === 1) {
+          posted();
+          await receiptGate;
+        }
+        return route.fulfill({ response }).catch(() => undefined);
+      }
+      if (++aGets <= 2) {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.data.items = json.data.items.filter((it: { requestId?: string }) => it.requestId !== r1);
+        json.data.total = json.data.items.length;
+        return route.fulfill({ response, json }).catch(() => undefined);
+      }
+      return route.continue().catch(() => undefined);
+    });
+    await student.getByRole("button", { name: "交卷", exact: true }).click();
+    await expect(student.getByTestId("review-messages")).toContainText("5");
+    await student.getByRole("button", { name: "确认交卷", exact: true }).click();
+    await postedOnServer;
+    expect(await db.submission.count({ where: mine })).toBe(1);
+
+    if (run.receipt === "before") {
+      // A 先收到 R1 的回执：核对出收下的是 3 条那版，不冒认
+      deliver();
+      await expect(student.getByTestId("review-accepted-earlier")).toContainText("（3 条消息）已经交上去了，算 1 次");
+      await expect(student.getByTestId("review-attempts")).toContainText("确认后算第 2 次提交，最多 2 次");
+    }
+
+    // B 标签页（同一账号）：学生确认交 5 条这版（R2，算第 2 次），回执丢了
+    const other = await student.context().newPage();
+    await other.goto(`/sim/${instance.id}`);
+    await expect(other.getByText("补充一句：期限越长，可以多配一些权益类资产。", { exact: true })).toBeVisible();
+    await other.getByRole("button", { name: "交卷", exact: true }).click();
+    if (run.receipt === "after") await expect(other.getByTestId("review-accepted-earlier")).toContainText("（3 条消息）已经交上去了，算 1 次");
+    await expect(other.getByTestId("review-attempts")).toContainText("确认后算第 2 次提交，最多 2 次");
+    await confirmButLoseReceipt(other);
+    expect(await db.submission.count({ where: mine })).toBe(2);
+    const r2 = await requestIdOf(other, instance.id);
+    expect(r2, label).toBeTruthy();
+    expect(r2).not.toBe(r1);
+    const bPosts: string[] = [];
+    await other.route(own, async (route) => {
+      if (route.request().method() === "POST") bPosts.push(postedId(route));
+      return route.continue();
+    });
+
+    // A 之后的自动核对：回执晚到的那次核对完再核对一次；回执早到的那次是学生返回修改后再进预览
+    const getsBefore = aGets;
+    if (run.receipt === "after") {
+      deliver();
+      await expect(student.getByTestId("review-accepted-earlier")).toContainText("（3 条消息）已经交上去了，算 1 次");
+      await expect.poll(() => aGets, { message: label }).toBeGreaterThanOrEqual(getsBefore + 2);
+    } else {
+      await student.getByRole("button", { name: "返回修改" }).last().click();
+      await student.getByRole("button", { name: "交卷", exact: true }).click();
+      await expect.poll(() => aGets, { message: label }).toBeGreaterThanOrEqual(getsBefore + 1);
+    }
+    await student.waitForTimeout(1500);
+    // A 不接手 B 的 R2，也不清 B 的编号和版本记录；这一版在 B 那边，A 这里不能再交
+    expect(aPosts, label).toEqual([r1]);
+    expect(await requestIdOf(other, instance.id), label).toBe(r2);
+    expect(await db.submission.count({ where: mine })).toBe(2);
+    await expect(student.getByTestId("review-elsewhere")).toBeVisible();
+    await expect(student.getByRole("button", { name: "确认交卷", exact: true })).toBeDisabled();
+
+    // B 找回自己的回执：重试或刷新都沿用 R2，不出第三份
+    if (run.recoverBy === "retry") await other.getByRole("button", { name: "确认交卷", exact: true }).click();
+    else await other.reload();
+    await expect(other.getByRole("button", { name: "查看成绩" })).toBeVisible();
+    expect(bPosts, label).toEqual([r2]);
+    expect(await db.submission.count({ where: mine })).toBe(2);
+    const ids = (await db.submission.findMany({ where: mine, select: { id: true } })).map((s) => s.id);
+    expect(await db.asyncJob.count({ where: { type: "submission_grade", entityId: { in: ids } } })).toBe(2);
+    await other.waitForTimeout(500);
+    expect(await sentRecordOf(other, instance.id)).toBe("");
+
+    // B 交完后 A 点「重新核对」：这一版服务器上已经有了，只能找回那份回执，不多算
+    await student.getByTestId("review-elsewhere").getByRole("button", { name: "重新核对" }).click();
+    await expect(student.getByTestId("review-attempts")).toContainText("这一版已经交上去了");
+    await student.getByRole("button", { name: "找回交卷结果" }).click();
+    await expect(student.getByRole("button", { name: "查看成绩" })).toBeVisible();
+    expect(await db.submission.count({ where: mine })).toBe(2);
+    expect(aPosts, label).toEqual([r1, r2]);
+    await student.unroute(own);
+    await other.close();
+  }
+});
+
+test("an automatic recovery whose hand-in request is cut off offers 找回交卷结果, and when the server's copy of a reused old request id cannot be read after the hand-in the page does not hang on 正在找回: it says so, keeps the draft and the id, and 重新核对 recovers the receipt without counting again", async ({ pilot }) => {
   test.setTimeout(3 * 60_000);
   const { student, db } = pilot;
   const instance = await createPublished(pilot, simulation);
@@ -670,24 +808,46 @@ test("an automatic recovery whose final check of the server's copy fails leaves 
   const r1 = await dropVersionRecord(student, instance.id);
   expect(r1).toBeTruthy();
 
-  // 刷新预览页自动找回：进页和发出前的核对都对上，沿用旧编号 POST 成功；最后那次读自己的提交临时失败
-  const own = (url: URL) => url.pathname === "/api/submissions";
-  let gets = 0;
+  // 刷新预览页自动找回：这次交卷请求断了，按钮变成「找回交卷结果」，不停在「正在找回」
   let posts = 0;
+  let cutPost = true;
+  let gets = 0;
+  let hideAt = 0;
+  let abortAt = 0;
   await student.route(own, async (route) => {
     if (route.request().method() === "POST") {
       posts++;
+      if (cutPost) return route.abort("connectionreset");
       return route.continue();
     }
     gets++;
-    if (gets === 3) return route.abort("connectionreset");
+    if (gets === hideAt) {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.data.items = json.data.items.filter((it: { requestId?: string }) => it.requestId !== r1);
+      json.data.total = json.data.items.length;
+      return route.fulfill({ response, json });
+    }
+    if (gets === abortAt) return route.abort("connectionreset");
     return route.continue();
   });
   await student.reload();
-  await expect.poll(() => gets).toBe(3);
-  expect(posts).toBe(1);
+  await expect.poll(() => posts).toBe(1);
+  const retrieve = student.getByRole("button", { name: "找回交卷结果" });
+  await expect(retrieve).toBeEnabled();
+  await expect(student.getByRole("button", { name: "正在找回…" })).toHaveCount(0);
+  expect(await db.submission.count({ where: mine })).toBe(1);
 
-  // 不再停在「正在找回」：说明暂时核对不了，给可用的「重新核对」，确认按钮也能点；草稿、旧编号和待核对记录都留着
+  // 本机又只剩旧编号；再点时服务器还没列出它，沿用它交，收到回执后读服务器上的那份失败
+  expect(await dropVersionRecord(student, instance.id)).toBe(r1);
+  cutPost = false;
+  hideAt = gets + 1;
+  abortAt = gets + 2;
+  await retrieve.click();
+  await expect.poll(() => gets).toBe(abortAt);
+  expect(posts).toBe(2);
+
+  // 不停在「正在找回」：说明暂时核对不了，给可用的「重新核对」，确认按钮也能点；草稿、旧编号和待核对记录都留着
   const notice = student.getByTestId("review-accepted-earlier");
   await expect(notice).toContainText("暂时核对不了收下的是不是现在这一版");
   await expect(student.getByRole("button", { name: "正在找回…" })).toHaveCount(0);
@@ -702,7 +862,7 @@ test("an automatic recovery whose final check of the server's copy fails leaves 
   // 重新核对：服务器上旧编号存的就是这一版，找回原回执，不多算
   await recheck.click();
   await expect(student.getByRole("button", { name: "查看成绩" })).toBeVisible();
-  expect(posts).toBe(2);
+  expect(posts).toBe(3);
   expect(await db.submission.count({ where: mine })).toBe(1);
   await student.unroute(own);
   await student.waitForTimeout(500);

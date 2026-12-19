@@ -109,7 +109,9 @@ export type ReviewCheck =
   /** 服务器已收到这一版，取回回执没成功：再点只会取回原回执 */
   | { state: "accepted" }
   /** 读不到服务器：次数以交卷时为准 */
-  | { state: "unavailable" };
+  | { state: "unavailable" }
+  /** 这一版是同一账号另一个还开着的页面交的（或正在交）：这里不用它的编号、不清它的记录，也不再交这一版 */
+  | { state: "elsewhere" };
 
 /** 发出交卷请求时记下的那一版：请求编号 + 内容指纹 + 消息条数 + 发出时间 */
 export interface SentSubmission {
@@ -124,12 +126,12 @@ export interface SentSubmission {
   verifyServerContent?: boolean;
 }
 
-const sentKey = (userId: string, instanceId: string) => `finsim_sim_sent_${userId}_${instanceId}`;
+// 每个标签页一条记录（键带标签页编号）：各写各的，别的标签页的记录只在那个标签页关掉后才接手或清
+const sentPrefix = (userId: string, instanceId: string) => `finsim_sim_sent_${userId}_${instanceId}:`;
 
-export function readSentSubmission(userId: string, instanceId: string): SentSubmission | null {
+function parseSent(raw: string | null): SentSubmission | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(sentKey(userId, instanceId));
-    if (!raw) return null;
     const v = JSON.parse(raw) as Partial<SentSubmission>;
     if (typeof v.requestId !== "string" || typeof v.fingerprint !== "string" || typeof v.messageCount !== "number" || typeof v.sentAt !== "number") return null;
     return {
@@ -144,12 +146,27 @@ export function readSentSubmission(userId: string, instanceId: string): SentSubm
   }
 }
 
-export function writeSentSubmission(userId: string, instanceId: string, sent: SentSubmission) {
-  localStorage.setItem(sentKey(userId, instanceId), JSON.stringify(sent));
+/** 本机这个任务所有标签页的待核对记录 */
+export function readSentSubmissions(userId: string, instanceId: string): Array<{ tab: string; sent: SentSubmission }> {
+  const prefix = sentPrefix(userId, instanceId);
+  const out: Array<{ tab: string; sent: SentSubmission }> = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    const sent = parseSent(localStorage.getItem(key));
+    if (sent) out.push({ tab: key.slice(prefix.length), sent });
+  }
+  return out;
 }
 
-export function clearSentSubmission(userId: string, instanceId: string) {
-  localStorage.removeItem(sentKey(userId, instanceId));
+export function writeSentSubmission(userId: string, instanceId: string, tab: string, sent: SentSubmission) {
+  localStorage.setItem(sentPrefix(userId, instanceId) + tab, JSON.stringify(sent));
+}
+
+/** 只在这条记录还是这个编号时才删（期间被重写成别的编号就不动） */
+export function removeSentSubmission(userId: string, instanceId: string, tab: string, requestId: string) {
+  const key = sentPrefix(userId, instanceId) + tab;
+  if (parseSent(localStorage.getItem(key))?.requestId === requestId) localStorage.removeItem(key);
 }
 
 /** 键按字母排好再转成字符串：本机和服务器存回来的同一份数据，键的先后不同也算一样 */
@@ -198,24 +215,6 @@ export function submissionFingerprint(input: {
   return `${body.length}:${h.toString(16)}`;
 }
 
-/** 刚发出的请求可能还在服务器上处理：这段时间内找不到也先别换编号 */
-export const SENT_IN_FLIGHT_MS = 90_000;
-
-export type SentReconcile =
-  /** 没有待确认的请求，按正常次数规则交卷 */
-  | { kind: "none" }
-  /** 服务器已收到这一版，而且内容没改过：沿用原编号再发一次只会取回原回执，不多算 */
-  | { kind: "same_version_accepted" }
-  /** 服务器收到的是之前那一版，之后又改过：改动保留，原编号作废，这一版要交得再确认一次（算新的一次） */
-  | { kind: "other_version_accepted"; submittedAt: string; messageCount: number | null }
-  /** 刚发出、服务器还没查到，内容又变了：先等一会儿再交，免得两次都算 */
-  | { kind: "in_flight" }
-  /**
-   * 旧版页面留下的提交编号（没有版本记录），服务器上还查不到：核实不了它有没有在路上。
-   * 下次确认沿用这个编号（服务器按编号只认一份，不会多算），收到回执后再拿服务器上的内容核对是哪一版。
-   */
-  | { kind: "legacy_unconfirmed" };
-
 /** 学生自己这个任务的一份提交（GET /api/submissions 的 items 里用得到的字段） */
 export interface OwnSubmissionRow {
   requestId?: string | null;
@@ -246,43 +245,129 @@ export function submittedMessageCount(row: OwnSubmissionRow | null | undefined):
   return transcript.filter((m) => typeof (m as { text?: unknown })?.text === "string" && ((m as { text: string }).text.trim().length > 0)).length;
 }
 
+/** 交卷前本机的待核对情况（在发任何请求、等任何回应之前读好，之后只用这一份） */
+export interface PendingSubmissions {
+  /** 这个标签页自己的记录 */
+  mine: SentSubmission | null;
+  /** 已经关掉的标签页留下的记录：可以接着核对、找回或作废 */
+  orphans: Array<{ tab: string; sent: SentSubmission }>;
+  /** 同一账号还开着的其他标签页的记录：只看，不用它们的编号、不清 */
+  others: SentSubmission[];
+  /** 旧版页面留下的提交编号（不知道交的是哪一版） */
+  legacyRequestId: string | null;
+}
+
+export type SubmitAction =
+  /** 服务器已按这个编号收下了现在这一版：用这个编号再发一次只取回原回执，不多算 */
+  | { kind: "recover"; requestId: string }
+  /** 服务器上已有一份和现在一模一样的提交，没有哪条待核对记录指着它：确认只取回那份回执，不多算 */
+  | { kind: "already"; requestId: string }
+  /**
+   * 用这个编号发过、服务器还查不到：沿用同一编号再发（服务器按编号只认一份）。
+   * verifyServerContent：这个编号交的是哪一版本机说不准（旧版页面留下的），收到回执后要拿服务器上的内容核对
+   */
+  | { kind: "resend"; requestId: string; verifyServerContent: boolean }
+  /** 刚发出的另一版还没查到：先等一会儿再交，免得两次都算 */
+  | { kind: "in_flight" }
+  /** 这一版是另一个还开着的标签页交的（或正在交）：这里不交 */
+  | { kind: "elsewhere" }
+  /** 没有待核对的：学生确认就按正常次数规则交一份新的 */
+  | { kind: "new" };
+
+export interface SubmitPlan {
+  action: SubmitAction;
+  /** 核对清楚、可以作废的编号（只会是自己的、已关掉标签页的或旧版页面的） */
+  retire: string[];
+  /** 服务器收下的是之前那一版（最近的一份）：告诉学生哪一版算数，改动留在草稿里 */
+  earlier: { submittedAt: string; messageCount: number | null } | null;
+}
+
+/** 刚发出的请求可能还在服务器上处理：这段时间内找不到也先别换编号 */
+export const SENT_IN_FLIGHT_MS = 90_000;
+
 /**
- * 核对上一次没收到回执的交卷。submissions 是学生自己这个任务的提交（GET /api/submissions 的 items）。
- * 只判断，不改本机存储；调用方按结果处理。
+ * 交卷（或进预览页自动核对）时决定用哪个编号、做什么。纯判断，不改本机存储。
+ * pending 是在请求服务器之前读好的；submissions 是学生自己这个任务的提交（GET /api/submissions 的 items）。
+ * 规则：只用自己的、已关掉标签页的或旧版页面的编号；另一个还开着的标签页的编号和记录不用、不清；
+ * 服务器上已经有同一版就不再多算一次；只有学生确认交和服务器上不同的一版才算新的一次。
  */
-export function reconcileSentSubmission(args: {
-  sent: SentSubmission | null;
-  currentFingerprint: string;
+export function planSubmit(args: {
+  fingerprint: string;
+  pending: PendingSubmissions;
   submissions: ReadonlyArray<OwnSubmissionRow>;
   now: number;
-  /** 旧版页面留下的提交编号（本机没有版本记录时才看） */
-  legacyRequestId?: string | null;
-}): SentReconcile {
-  const { sent, currentFingerprint, submissions, now } = args;
-  // 旧编号（本机没有版本记录，或记录标着还要核对服务器内容）：只认服务器上这个编号实际存下的内容，不拿本机指纹当证据
-  if (!sent || sent.verifyServerContent) {
-    const legacyRequestId = sent ? sent.requestId : args.legacyRequestId;
-    if (!legacyRequestId) return { kind: "none" };
-    const hit = submissions.find((s) => s.requestId === legacyRequestId);
-    if (!hit) return { kind: "legacy_unconfirmed" };
-    // 服务器收下的内容和现在的草稿一模一样才算同一版；对不上或核实不了，都当作交的是之前那一版，改动保留
-    if (rowFingerprint(hit) === currentFingerprint) return { kind: "same_version_accepted" };
-    return {
-      kind: "other_version_accepted",
-      submittedAt: hit.submittedAt ?? new Date(now).toISOString(),
-      messageCount: submittedMessageCount(hit),
-    };
+}): SubmitPlan {
+  const { fingerprint, pending, submissions, now } = args;
+  const byId = new Map<string, OwnSubmissionRow>();
+  for (const row of submissions) if (row.requestId) byId.set(row.requestId, row);
+
+  type Candidate = { requestId: string; fingerprint: string | null; messageCount: number | null; sentAt: number | null; verify: boolean };
+  const candidates: Candidate[] = [];
+  const add = (c: Candidate) => {
+    if (!candidates.some((x) => x.requestId === c.requestId)) candidates.push(c);
+  };
+  const fromSent = (s: SentSubmission): Candidate => ({
+    requestId: s.requestId,
+    fingerprint: s.fingerprint,
+    messageCount: s.messageCount,
+    sentAt: s.sentAt,
+    verify: s.verifyServerContent === true,
+  });
+  if (pending.mine) add(fromSent(pending.mine));
+  for (const o of pending.orphans) add(fromSent(o.sent));
+  if (pending.legacyRequestId) add({ requestId: pending.legacyRequestId, fingerprint: null, messageCount: null, sentAt: null, verify: true });
+
+  const retire: string[] = [];
+  let earlier: SubmitPlan["earlier"] = null;
+  const plan = (action: SubmitAction): SubmitPlan => ({ action, retire, earlier });
+
+  // 服务器已经按编号收下的：是现在这一版就找回；是之前那一版就作废这个编号、告诉学生
+  let recover: string | null = null;
+  const notOnServer: Candidate[] = [];
+  for (const c of candidates) {
+    const row = byId.get(c.requestId);
+    if (!row) {
+      notOnServer.push(c);
+      continue;
+    }
+    // 编号是这个页面为这一版新建的：收下的就是记录里那一版；旧编号只认服务器上实际存下的内容（读不到就当作之前那一版）
+    const landed = c.verify ? rowFingerprint(row) : c.fingerprint;
+    if (landed === fingerprint) {
+      recover ??= c.requestId;
+      continue;
+    }
+    retire.push(c.requestId);
+    const submittedAt = row.submittedAt ?? new Date(c.sentAt ?? now).toISOString();
+    if (!earlier || submittedAt > earlier.submittedAt) {
+      earlier = { submittedAt, messageCount: submittedMessageCount(row) ?? c.messageCount };
+    }
   }
-  const hit = submissions.find((s) => s.requestId === sent.requestId);
-  if (hit) {
-    if (currentFingerprint === sent.fingerprint) return { kind: "same_version_accepted" };
-    return {
-      kind: "other_version_accepted",
-      submittedAt: hit.submittedAt ?? new Date(sent.sentAt).toISOString(),
-      messageCount: submittedMessageCount(hit) ?? sent.messageCount,
-    };
+  if (recover) return plan({ kind: "recover", requestId: recover });
+
+  // 这一版是另一个还开着的标签页交的（服务器上已有，或还在路上）：不用它的编号，也不再交一份
+  const elsewhere = pending.others.some((o) => {
+    const row = byId.get(o.requestId);
+    if (!row) return o.fingerprint === fingerprint;
+    return (o.verifyServerContent ? rowFingerprint(row) : o.fingerprint) === fingerprint;
+  });
+  if (elsewhere) return plan({ kind: "elsewhere" });
+
+  // 服务器上已有一模一样的一份（交它的页面已经收到回执、清了记录）：再确认只取回那份
+  const same = submissions.find((row) => row.requestId && rowFingerprint(row) === fingerprint);
+  if (same?.requestId) return plan({ kind: "already", requestId: same.requestId });
+
+  // 还没在服务器上的：自己的先，再是已关掉标签页的，最后是旧版页面的
+  for (const c of notOnServer) {
+    if (c.verify) return plan({ kind: "resend", requestId: c.requestId, verifyServerContent: true });
+    if (c.fingerprint === fingerprint) return plan({ kind: "resend", requestId: c.requestId, verifyServerContent: false });
+    if (c.sentAt !== null && now - c.sentAt < SENT_IN_FLIGHT_MS) return plan({ kind: "in_flight" });
+    // 改过的那一版发出很久仍没查到：当作没交上去，这个编号作废
+    retire.push(c.requestId);
   }
-  if (currentFingerprint === sent.fingerprint) return { kind: "none" };
-  if (now - sent.sentAt < SENT_IN_FLIGHT_MS) return { kind: "in_flight" };
-  return { kind: "none" };
+  return plan({ kind: "new" });
+}
+
+/** 读不到服务器时：还有没核对清楚的待交记录，就不能当作没交过而新建编号 */
+export function hasUnsettled(pending: PendingSubmissions, fingerprint: string): boolean {
+  return !!pending.mine || pending.orphans.length > 0 || !!pending.legacyRequestId || pending.others.some((o) => o.fingerprint === fingerprint);
 }

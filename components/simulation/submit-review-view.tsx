@@ -110,6 +110,8 @@ function attemptsText(check: ReviewCheck | null, attempts: AttemptStatus | null)
       return "上一次交卷还在确认中";
     case "unavailable":
       return "提交次数暂时读不到，交卷时以系统为准";
+    case "elsewhere":
+      return "这一版在另一个打开的页面里交，这里不会再算一次";
     case "ready":
       return attempts?.label ?? null;
   }
@@ -156,7 +158,7 @@ export function SubmitReviewView({
   const state = check?.state ?? null;
   const recoverOnly = state === "accepted";
   const recovering = state === "recovering";
-  const blockedByCheck = state === "checking" || state === "recovering" || state === "in_flight";
+  const blockedByCheck = state === "checking" || state === "recovering" || state === "in_flight" || state === "elsewhere";
   const blockedByCard = !!card?.issue;
   const blockedByAttempts = attempts?.exhausted === true;
   const canConfirm =
@@ -230,7 +232,9 @@ export function SubmitReviewView({
                   : "点「重新核对」或「确认交卷」都会先核对收下的是哪一版，沿用原来的提交编号，不会多算次数。"
                 : blockedByAttempts
                   ? "提交次数已用完，老师收到的是那一版。"
-                  : "要交现在这版，确认后算新的一次。"}
+                  : state === "elsewhere"
+                    ? ""
+                    : "要交现在这版，确认后算新的一次。"}
               {acceptedEarlier.unverified && (
                 <button
                   type="button"
@@ -458,6 +462,23 @@ export function SubmitReviewView({
               className="mb-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[12.5px] text-warn"
             >
               <span>上一次交卷还在确认中，稍等几秒再核对，免得算两次。</span>
+              <button
+                type="button"
+                onClick={onRecheck}
+                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[12px] font-semibold text-ink"
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                重新核对
+              </button>
+            </p>
+          )}
+          {state === "elsewhere" && (
+            <p
+              role="status"
+              data-testid="review-elsewhere"
+              className="mb-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[12.5px] text-warn"
+            >
+              <span>这一版已在你另一个打开的页面里交了，回执在那边；为免多算，这里不再交。那边交完或关掉后点「重新核对」。</span>
               <button
                 type="button"
                 onClick={onRecheck}
