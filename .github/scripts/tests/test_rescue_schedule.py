@@ -18,14 +18,20 @@ class RescueScheduleTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         (self.root / 'current/scripts/ops').mkdir(parents=True)
 
-    def cron(self, code, text):
+    def cron(self, code, text, hour_later=False):
+        if hour_later:  # pretend the last recorded event was more than an hour ago
+            state = self.root / 'rescue-state'
+            last_rc, last_at = state.read_text().split()
+            state.write_text(f'{last_rc} {int(last_at) - 3601}\n')
         (self.root / 'current/scripts/ops/rescue.sh').write_text(f'echo "{text}"\nexit {code}\n')
         result = subprocess.run(['bash', str(OPS / 'rescue-cron.sh'), str(self.root)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def report(self, ack=True):
+    def report(self, ack=True, limit=None):
         """Read new events; acknowledge them as the workflow does once the owner has been told."""
         env = dict(os.environ, ROOT=str(self.root))
+        if limit:
+            env['LIMIT_BYTES'] = str(limit)
         result = subprocess.run(['bash', str(OPS / 'rescue-report.sh')], capture_output=True, text=True, timeout=30, env=env)
         lines = result.stdout.splitlines()
         offsets = [line.split('=', 1)[1] for line in lines if line.startswith('ACK_OFFSET=')]
@@ -69,6 +75,39 @@ class RescueScheduleTests(unittest.TestCase):
         self.assertEqual(code, 20)
         self.assertIn('需要人处理', out)
         self.assertEqual(self.report(), (0, ''))
+
+    def test_a_lasting_problem_is_recorded_once_an_hour_not_every_run(self):
+        # Codex review on PR 91: Caddy down for an hour must not mention the owner every ten minutes.
+        for _ in range(5):
+            self.cron(20, '需要人处理：入口打不开。')
+        self.assertEqual(self.events().count('=== code=20'), 1)
+        self.cron(20, '需要人处理：入口还是打不开。', hour_later=True)
+        self.assertEqual(self.events().count('=== code=20'), 2)
+
+    def test_a_new_incident_after_recovery_is_recorded_at_once(self):
+        self.cron(20, '需要人处理：第一次。')
+        self.cron(0, '正常')
+        self.cron(20, '需要人处理：又出事了。')
+        self.cron(10, '结果：已恢复。')
+        self.assertEqual(self.events().count('=== code='), 3)
+
+    def test_a_backlog_is_reported_in_whole_records_and_nothing_is_dropped(self):
+        # Codex review on PR 91: only what fits in the notification may be acknowledged.
+        for i in range(6):
+            self.cron(20 if i % 2 else 10, f'记录{i}：' + '很长的说明' * 20)
+        sizes = []
+        seen = ''
+        for _ in range(10):
+            code, out = self.report(limit=700)
+            if not out:
+                break
+            sizes.append(len(out.encode()))
+            seen += out
+            body = out.split('== 服务器定时值守记下的情况\n', 1)[1]
+            self.assertTrue(body.startswith('=== code='))
+        for i in range(6):
+            self.assertEqual(seen.count(f'记录{i}：'), 1, i)
+        self.assertGreater(len(sizes), 1)
 
     def test_a_replaced_log_is_read_from_the_start(self):
         self.cron(20, '需要人处理：很长的一段记录' * 5)
