@@ -1,6 +1,7 @@
 name: Production watch
 
-# 先救再报 (owner's rule, 2026-12-20). Every 10 minutes scripts/ops/rescue.sh checks production on the server.
+# 先救再报 (owner's rule, 2026-12-20). The server's own cron runs scripts/ops/rescue.sh every 5 minutes; this
+# workflow runs it too every 10 minutes (best effort) and reports what either run did.
 # When the site is down, or the disk or the Docker engine is about to take it down, it does at once only the
 # recovery steps already proven safe (stop a staging build, restart a bloated engine with live-restore, clear
 # old build cache, start or restart the web app), then .github/scripts/production_watch_notify.py tells the
@@ -50,7 +51,14 @@ jobs:
             [ "$code" != 255 ] && break
             sleep 20
           done
+          # Events the server's own 5-minute cron recorded since the last report (rescue-cron.sh).
+          timeout 120 ssh "${ssh_opts[@]}" "$SERVER_USER@$SERVER_HOST" \
+            'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < scripts/ops/rescue-report.sh > events.txt 2>&1
+          events=$?
           rm -f ~/.ssh/watch_key
+          cat events.txt >> raw.txt
+          rm -f events.txt
+          if [ "$events" = 20 ] || { [ "$events" = 10 ] && [ "$code" = 0 ]; }; then code=$events; fi
           sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g' raw.txt > report.txt
           rm -f raw.txt
           cat report.txt

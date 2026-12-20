@@ -1,0 +1,92 @@
+"""The server runs rescue.sh itself every 5 minutes (rescue-cron.sh) and GitHub reports what it did (rescue-report.sh).
+
+2026-12-20: a newly added GitHub scheduled workflow did not fire for hours, so recovery must not depend on it.
+"""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+OPS = Path(__file__).resolve().parents[3] / 'scripts/ops'
+
+
+class RescueScheduleTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        (self.root / 'current/scripts/ops').mkdir(parents=True)
+
+    def cron(self, code, text):
+        (self.root / 'current/scripts/ops/rescue.sh').write_text(f'echo "{text}"\nexit {code}\n')
+        result = subprocess.run(['bash', str(OPS / 'rescue-cron.sh'), str(self.root)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def report(self):
+        result = subprocess.run(['bash', str(OPS / 'rescue-report.sh')], capture_output=True, text=True, timeout=30,
+                                env=dict(os.environ, ROOT=str(self.root)))
+        return result.returncode, result.stdout
+
+    def events(self):
+        path = self.root / 'rescue-events.log'
+        return path.read_text() if path.exists() else ''
+
+    def test_healthy_runs_leave_no_event(self):
+        self.cron(0, '正常')
+        self.assertEqual(self.events(), '')
+        self.assertIn('正常', (self.root / 'rescue-last.log').read_text())
+        self.assertEqual(self.report(), (0, ''))
+
+    def test_rescue_and_needs_a_person_are_recorded_and_reported_once(self):
+        self.cron(10, '结果：已恢复。')
+        self.cron(0, '正常')
+        self.cron(20, '需要人处理：安全恢复做完仍不正常。')
+        self.assertEqual(self.events().count('=== code='), 2)
+        code, out = self.report()
+        self.assertEqual(code, 20)                      # the worse of the two
+        self.assertIn('结果：已恢复。', out)
+        self.assertIn('需要人处理', out)
+        self.assertEqual(self.report(), (0, ''))        # nothing new
+        self.cron(10, '结果：又恢复了。')
+        code, out = self.report()
+        self.assertEqual(code, 10)
+        self.assertIn('又恢复了', out)
+        self.assertNotIn('需要人处理', out)
+
+    def test_a_replaced_log_is_read_from_the_start(self):
+        self.cron(20, '需要人处理：很长的一段记录' * 5)
+        self.report()
+        (self.root / 'rescue-events.log').write_text('')
+        self.cron(10, '结果：已恢复。')
+        code, out = self.report()
+        self.assertEqual(code, 10)
+        self.assertIn('已恢复', out)
+
+
+class InstallScheduleTests(unittest.TestCase):
+    def install(self, environment):
+        temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, temp)
+        root = temp / ('opt/finsim-staging' if environment == 'staging' else 'opt/finsim')
+        root.mkdir(parents=True)
+        (temp / 'etc/cron.d').mkdir(parents=True)
+        (temp / 'etc/logrotate.d').mkdir(parents=True)
+        script = (OPS / 'install-schedule.sh').read_text().replace('/opt/finsim', str(temp / 'opt/finsim')).replace('/etc/', f'{temp}/etc/')
+        (temp / 'install.sh').write_text(script)
+        result = subprocess.run(['bash', str(temp / 'install.sh'), str(root), environment], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return (temp / f'etc/cron.d/finsim-{environment}').read_text(), str(root)
+
+    def test_production_server_checks_itself_every_five_minutes(self):
+        cron, root = self.install('production')
+        self.assertIn(f'*/5 * * * * root bash {root}/current/scripts/ops/rescue-cron.sh {root}\n', cron)
+        self.assertIn('RESTART_ENGINE_WHEN_BIG=1', cron)
+
+    def test_staging_has_no_rescue(self):
+        cron, _ = self.install('staging')
+        self.assertNotIn('rescue', cron)
+
+
+if __name__ == '__main__':
+    unittest.main()
