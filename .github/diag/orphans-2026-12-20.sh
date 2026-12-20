@@ -4,12 +4,11 @@ N="ionice -c3 nice -n19"
 cd /var/lib/docker || exit 0
 refs=$(mktemp -d)
 # 1. layers the image store knows (all images, also untagged) and container mounts
-cat image/overlay2/layerdb/sha256/*/cache-id 2>/dev/null | tr -s ' \n' '\n' | sort -u > $refs/layerdb
-cat image/overlay2/layerdb/mounts/*/mount-id image/overlay2/layerdb/mounts/*/init-id 2>/dev/null | tr -s ' \n' '\n' | sort -u > $refs/mounts
+awk 1 image/overlay2/layerdb/sha256/*/cache-id 2>/dev/null | sort -u > $refs/layerdb
+awk 1 image/overlay2/layerdb/mounts/*/mount-id image/overlay2/layerdb/mounts/*/init-id 2>/dev/null | sort -u > $refs/mounts
 # 2. everything BuildKit's databases mention (ids are 25-64 char tokens)
 $N timeout 900 sh -c 'cat buildkit/*.db buildkit/*/*.db 2>/dev/null | grep -aoE "[0-9a-z]{25,64}"' | sort -u > $refs/buildkit
 echo "known layers: image store $(wc -l < $refs/layerdb), container mounts $(wc -l < $refs/mounts), ids mentioned by BuildKit $(wc -l < $refs/buildkit)"
-echo "buildkit metadata files:"; ls -la buildkit | awk 'NR>1{printf "%s %dMB\n", $9, $5/1048576}' | grep -v '^\. \|^\.\. '
 # 3. size of every overlay2 folder, classified
 $N timeout 1500 du -xm --max-depth=1 overlay2 2>/dev/null | grep -v 'overlay2$' | sed 's#overlay2/##' > $refs/sizes
 awk -v L=$refs/layerdb -v M=$refs/mounts -v B=$refs/buildkit '
