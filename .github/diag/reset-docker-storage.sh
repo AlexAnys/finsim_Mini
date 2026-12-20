@@ -39,7 +39,9 @@ docker network ls --format '{{.Name}}|{{.Driver}}|{{.Labels}}' | awk -F'|' '$1 !
 log "plan: $(wc -l < "$SAVE/running.txt") containers in $(cut -d'|' -f3 "$SAVE/plan.txt" | sort -u | wc -l) compose projects; $(wc -l < "$SAVE/networks.txt") hand-made networks"
 # 2. Keep the images in use
 cut -d'|' -f2 "$SAVE/plan.txt" | sort -u > "$SAVE/images.txt"
-need=$(docker image inspect $(cat "$SAVE/images.txt") -f '{{.Size}}' | awk '{s+=$1} END {print int(s/1048576/2)}')
+IMAGES_MB=$(docker image inspect $(cat "$SAVE/images.txt") -f '{{.Size}}' | awk '{s+=$1} END {print int(s/1048576)}')
+docker_images_mb() { echo "$IMAGES_MB"; }
+need=$(( IMAGES_MB / 2 ))
 free=$(df -Pm "$SAVE" | awk 'NR==2{print $4}')
 (( free > need + 300 )) || fail "only ${free}MB free for about ${need}MB of saved images"
 if [[ "${DRY_RUN:-0}" == 1 ]]; then
@@ -61,6 +63,7 @@ restore() {
     failed="$DOCKER_ROOT/.reset-failed-$(date +%s)"; mkdir "$failed"
     for e in "$DOCKER_ROOT"/*; do [[ "$(basename "$e")" == volumes ]] || mv "$e" "$failed/"; done
     for e in "$OLD"/*; do mv "$e" "$DOCKER_ROOT/"; done
+    rmdir "$OLD"; rm -rf -- "$failed"   # the half-built new storage; volumes never left their place
   fi
   bash -c "$ENGINE_START"; answers
   docker start $(cat "$SAVE/running.txt") >/dev/null
@@ -74,6 +77,21 @@ engine_stop || restore
 unmount_leftovers
 mkdir "$OLD" && MOVED=true || restore
 for e in "$DOCKER_ROOT"/*; do [[ "$(basename "$e")" == volumes ]] || mv "$e" "$OLD/" || restore; done
+# Room for the images: drop from the old storage what a rollback does not need (build cache and layers
+# no image or container uses); everything a rollback restarts stays.
+keep=$(mktemp)
+awk 1 "$OLD"/image/overlay2/layerdb/sha256/*/cache-id "$OLD"/image/overlay2/layerdb/mounts/*/mount-id "$OLD"/image/overlay2/layerdb/mounts/*/init-id 2>/dev/null | sed 's/-init$//' | sort -u > "$keep"
+[[ -s "$keep" ]] || { log "could not read the old layer list"; restore; }
+dropped=0
+for d in "$OLD"/overlay2/*; do
+  b=$(basename "$d"); [[ "$b" == l ]] && continue
+  grep -qxF "${b%-init}" "$keep" || { rm -rf -- "$d"; dropped=$((dropped + 1)); }
+done
+rm -rf -- "$OLD/buildkit"; rm -f "$keep"
+need=$(( $(docker_images_mb) + 1024 )); free=$(df -Pm "$DOCKER_ROOT" | awk 'NR==2{print $4}')
+log "dropped $dropped build leftovers and the build cache; ${free}MB free, need ${need}MB to load"
+(( free > need )) || { log "not enough room to load the images"; restore; }
+[[ "${RESET_TEST_FAIL:-}" == after-drop ]] && { log "rehearsal: failing on purpose"; restore; }
 bash -c "$ENGINE_START"; answers || restore
 log "fresh engine up; loading images"
 gunzip -c "$SAVE/images.tar.gz" | docker load -q >/dev/null || restore

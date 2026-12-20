@@ -13,6 +13,7 @@ active=$(docker exec finsim-postgres psql -U finsim -d finsim -tAc "$SQL" 2>/dev
 echo "finsim actions in the last 10 minutes: ${active:-no answer} (owner asked to reset now; not waiting)"
 systemctl stop finsim-health-guard.timer anlan-lab-guard.timer; touch /opt/multica/.guard-off
 trap 'rm -f /opt/multica/.guard-off; systemctl start finsim-health-guard.timer anlan-lab-guard.timer; echo "guards back on"' EXIT
+rm -f /opt/docker-reset/images.tar.gz   # left by the first attempt; saved again below
 SAVE=/opt/docker-reset bash /tmp/reset-docker-storage.sh
 echo "reset exit $?"
 for i in $(seq 1 12); do curl -s -m 5 http://127.0.0.1:3000/api/health/ready | grep -q '"ready":true' && break; sleep 10; done
