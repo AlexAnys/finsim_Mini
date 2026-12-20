@@ -151,7 +151,7 @@ export async function POST(request: NextRequest) {
     if (parsed.data.messageType === "card_submission") {
       const cardConfig = parseSpendingCardConfig(frozenConfig?.studentCard);
       if (!cardConfig) return validationError("这个任务没有作答卡");
-      if (await isFeaturePaused("student_card")) return validationError("作答卡暂停使用，请继续对话或直接结束对话");
+      if (await isFeaturePaused("student_card")) return validationError("作答卡暂停使用，请继续对话或直接交卷");
       const issue = spendingRangeIssue(cardConfig, parsed.data.card);
       if (issue) return validationError(issue);
       cardText = renderCardForClient(cardConfig, parsed.data.card!);

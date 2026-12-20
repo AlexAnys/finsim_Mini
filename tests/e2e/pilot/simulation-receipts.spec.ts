@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { test, expect, api, createPublished, gradeRow } from "./fixtures";
+import { test, expect, api, createPublished, gradeRow, submitSimulation } from "./fixtures";
 
 // 伪造客户对话：服务器给每条客户回复签凭证，交卷时核对；对不上的 AI 先不给分、不公布，交老师复核。
 const simulation = {
@@ -19,7 +19,7 @@ test("a real two-turn conversation in the runner passes the receipt check and is
   await composer.fill("剩下的分散配置，并解释期限和风险。");
   await pilot.student.getByRole("button", { name: /^发送/ }).click();
   await expect(reply).toHaveCount(2);
-  await pilot.student.getByRole("button", { name: "结束对话", exact: true }).click();
+  await submitSimulation(pilot.student, pilot.db, instance.id);
   const row = await gradeRow(pilot, instance.id);
   expect(row.reviewReason).toBeNull();
   expect(Number(row.score)).toBe(80);
