@@ -184,13 +184,13 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 
 > 老师反馈经飞书机器人整理成私有仓库 `AlexAnys/finsim-feedback` 的 issue，云端任务据此在本仓库改代码、开 PR。
 
-**三档放行**（档位只能往高定：取自己判断和 issue 上 Hermes 初判 `hermes-tier:N` 中更高的；`merge-gate` 按改动文件再判，以门禁为准）：
+**三档放行**（档位只能往高定：取自己判断和 issue 上 Hermes 初判 `hermes-tier:N` 中更高的；`merge-gate` 按改动文件再判，判得更高时以门禁为准）。门禁读不到私有 issue，档位要落到本仓库 PR 的标签上：定为第三档的 PR 加 `tier-3`（档位标签只升不降，见 AGENTS.md「十二」）：
 
 | 档位 | 范围 | 放行 |
 |---|---|---|
 | 第一档 | 带测试的 bug 修复、重构、界面打磨、默认关闭的新功能 | 检查通过自动合并（沿用 AGENTS.md「十二」的第一档自动合并试行） |
 | 第二档 | 新功能、学生看得到的改动 | 放在功能开关后面，合并后先只对提需求的人打开 |
-| 第三档 | 评分、权限和数据、删改数据、账号安全、主流程、花钱、闸门规则、产品方向、一次上百个文件、拿不准的 | 照样先改、提 PR，但合并必须等 Yangsen 本人在 GitHub 上同意；不开自动合并，在反馈 issue 打 `needs:yangsen` |
+| 第三档 | 评分、权限和数据、删改数据、账号安全、主流程、花钱、闸门规则、产品方向、一次上百个文件、拿不准的 | 照样先改、提 PR 并加 `tier-3`，合并必须等 Yangsen 本人对那一版同意（渠道和记录格式见 AGENTS.md「十一」）；不开自动合并，在反馈 issue 打 `needs:yangsen` |
 
 - 写代码的 agent 不批准、不合并自己的 PR，不改 merge-gate 和分支规则，不碰生产数据，不对外发信息。
 - 非代码事项（改某个学生的线上数据、联系人）只在 issue 评论「需要 Yangsen 处理」并打 `needs:yangsen`。

@@ -387,6 +387,18 @@ class OwnerConsentTests(unittest.TestCase):
         self.assertIsNone(self.label(event('labeled', 'tier-3-owner-ok', at='2026-12-18T07:00:00Z'))[0])
         self.assertEqual(self.label(labels=()), (None, None, False))
 
+    def test_label_close_to_a_push_is_neither_consent_nor_taken_off(self):
+        # Added 2 minutes before the run of the push that made HEAD: the push may have come first.
+        sha, why, bad = self.label(event('labeled', 'tier-3-owner-ok', at='2026-12-18T10:58:00Z'))
+        self.assertEqual((sha, bad), (None, False))
+        self.assertIn('摘掉再加一次', why)
+        ok, why, stale = gate.tier3_consent(HEAD, '', sha, why, self.never)
+        self.assertEqual((ok, stale), (False, False))
+        self.assertIn('摘掉再加一次', why)
+        # Long before that push: consent to the earlier head, taken off since content changed.
+        self.assertEqual(self.label(event('labeled', 'tier-3-owner-ok', at='2026-12-18T10:50:00Z'))[0], OLD)
+        self.assertEqual(self.label(event('labeled', 'tier-3-owner-ok', at='2026-12-18T11:00:01Z'))[0], HEAD)
+
     def test_label_through_an_app_or_by_others_does_not_count(self):
         for item in [event('labeled', 'tier-3-owner-ok', app='claude'), event('labeled', 'tier-3-owner-ok', login='someone'),
                      event('labeled', 'tier-3-owner-ok', login=GATE_BOT, user_type='Bot')]:
@@ -491,6 +503,129 @@ class MainOrderTests(unittest.TestCase):
         self.assertEqual([state for _, state in statuses], ['state=pending'])
         self.assertTrue(any('DELETE' in c and any(a.endswith('/labels/tier-3-owner-ok') for a in c) for c in self.calls))
         self.assertTrue(any(a == 'labels[]=tier-3' for c in self.calls for a in c))
+
+
+GRADING_FIX = code('lib/services/grading.service.ts', 'const max = Math.min(score, cap);', removed=['const max = score;'])
+OWNER_USER = {'login': 'AlexAnys', 'type': 'User'}
+
+
+def clearance(sha, who='Codex', why='只修了满分上限的边界，没改合并规则、线上成绩口径或公布方式', user=BOT):
+    return {'user': user, 'body': f'审查结论\n独立审查：{who}，版本 {sha}，不属于第三档，理由：{why}\n'}
+
+
+class ReviewedFixTests(unittest.TestCase):
+    """Owner 2026-12-19: fixes, tightening and statistics that touch grading or permissions need only an independent
+    review plus tests; the reviewer states for that version why it is neither tier-3 class."""
+
+    def test_grading_and_permission_fixes_with_tests_can_be_cleared(self):
+        cases = [
+            ('fix(grading): 满分上限', [GRADING_FIX, TEST]),
+            ('refactor(scores): 拆函数', [code('lib/metrics/scores.ts', 'x'), TEST]),
+            ('fix(access): 学生只看到自己组', [code('lib/services/course-access.ts', 'x'), TEST]),
+            ('fix(api): 收紧接口', [code('app/api/tasks/route.ts', 'const r = await requireRole(["teacher"]);'), TEST]),
+            ('test: 补评分测试', [code('lib/services/grading.service.ts', 'x'), TEST]),
+            ('feat(usage): 评审汇总补批改失败数', [code('lib/metrics/usage-summary.ts', 'x'), TEST]),
+        ]
+        for title, files in cases:
+            with self.subTest(title=title):
+                result = gate.classify(title, [], files, registry_text=REGISTRY)
+                self.assertEqual(result['tier'], 2)
+                self.assertTrue(result['reviewable'], result['reasons'])
+        self.assertEqual(gate.classify(*cases[-1][:1], [], cases[-1][1], registry_text=REGISTRY)['category'], '统计汇总')
+
+    def test_everything_else_still_waits_for_the_owner(self):
+        cases = {
+            '没带测试': ('fix(grading): 满分上限', [GRADING_FIX], ()),
+            '账号安全': ('fix(auth): 登录', [code('lib/auth/session.ts', 'x'), TEST], ()),
+            '密码文件': ('fix: 改密码', [code('lib/services/password-reset.ts', 'x'), TEST], ()),
+            '删改数据': ('fix(grading): 清旧分', [code('lib/services/grading.service.ts', 'await prisma.score.deleteMany({})'), TEST], ()),
+            '数据库': ('fix(grading): 加列', [GRADING_FIX, code('prisma/schema.prisma', 'x'), TEST], ()),
+            '花钱': ('fix(grading): 重批', [code('lib/services/grading.service.ts', 'await aiGenerateJSON(x)'), TEST], ()),
+            '门禁': ('fix(grading): 规则', [GRADING_FIX, code('AGENTS.md', 'x'), TEST], ()),
+            '普通新功能': ('feat(grades): 新抽屉', [code('components/grades/evaluation-panel.tsx', 'x'), TEST], ()),
+            '界面打磨': ('style(grades): 间距', [code('components/grades/evaluation-panel.tsx', 'x'), TEST], ()),
+            '老师反馈': ('fix(grading): 满分上限', [GRADING_FIX, TEST], ('teacher-feedback',)),
+            '要负责人看': ('fix(grading): 满分上限', [GRADING_FIX, TEST], ('needs-owner',)),
+            '测试变少': ('fix(grading): 满分上限', [GRADING_FIX, code('tests/a.test.ts', removed=['it("a", () => {});'])], ()),
+            '门禁自身': ('fix(grading): 门禁', [GRADING_FIX, code('.github/scripts/merge_gate.py', 'x'), TEST], ()),
+        }
+        for name, (title, files, labels) in cases.items():
+            with self.subTest(name=name):
+                self.assertFalse(gate.classify(title, list(labels), files, registry_text=REGISTRY)['reviewable'])
+        self.assertFalse(gate.classify('fix: 文案', [], [code('components/a.tsx', 'x'), TEST])['reviewable'])   # already tier 1
+
+    def test_clearance_names_this_version_and_comes_from_codex_or_the_owners_account(self):
+        never = lambda reviewed, head: False
+        self.assertEqual(gate.review_clearance([clearance(HEAD)], HEAD, never), 'Codex')
+        self.assertEqual(gate.review_clearance([clearance(HEAD, who='另一个 Claude（评审线程）', user=OWNER_USER)], HEAD, never),
+                         '另一个 Claude（评审线程）')
+        self.assertIsNone(gate.review_clearance([clearance(HEAD, user={'login': 'someone', 'type': 'User'})], HEAD, never))
+        self.assertIsNone(gate.review_clearance([clearance(HEAD, user={'login': 'AlexAnys', 'type': 'Bot'})], HEAD, never))
+        self.assertIsNone(gate.review_clearance([clearance(OLD)], HEAD, never))
+        self.assertEqual(gate.review_clearance([clearance(OLD)], HEAD, lambda reviewed, head: reviewed == OLD), 'Codex')
+        self.assertIsNone(gate.review_clearance([clearance(HEAD, why='没问题')], HEAD, never))   # a real reason, not a nod
+        bare = {'user': BOT, 'body': f'独立审查：Codex，版本 {HEAD}，理由：只修了满分上限的边界情况'}
+        self.assertIsNone(gate.review_clearance([bare], HEAD, never))
+        self.assertIsNone(gate.review_clearance([], HEAD, never))
+
+    def test_verdicts(self):
+        result = gate.classify('fix(grading): 满分上限', [], [GRADING_FIX, TEST])
+        state, description = gate.verdict(result, [], '', True, None)
+        self.assertEqual(state, 'pending')
+        self.assertIn('独立审查者写明不属第三档', description)
+        cleared = gate.clear_for_tier1(result, 'Codex')
+        self.assertEqual(cleared['tier'], 1)
+        self.assertEqual(gate.verdict(cleared, [], '', True, None),
+                         ('success', '第一档（带测试的问题修复，Codex 写明不属第三档），Codex 已审到这一版'))
+        self.assertEqual(gate.verdict(cleared, [], '', False, '等 Codex 审到这一版')[0], 'pending')
+        self.assertTrue(gate.keep_auto_merge('success', 1, False, False))
+
+    def test_labels_still_raise_a_cleared_pr(self):
+        cleared = gate.clear_for_tier1(gate.classify('fix(grading): 满分上限', [], [GRADING_FIX, TEST]), 'Codex')
+        raised = gate.apply_tier_labels(cleared, ['tier-3'], [event('labeled', 'tier-3', login='AlexAnys')])
+        self.assertEqual(raised['tier'], 3)
+        raised = gate.apply_tier_labels(cleared, [], [event('labeled', 'needs-owner', login='AlexAnys')])
+        self.assertEqual(raised['tier'], 2)
+
+    def test_main_clears_with_a_statement_on_this_version(self):
+        statuses = []
+
+        def fake_run(*args, check=True):
+            if any('/statuses/' in a for a in args):
+                statuses.append(next(a for a in args if a.startswith(('state=', 'description='))
+                                     and a.startswith('description=')))
+            return subprocess.CompletedProcess(args, 0, '', '')
+
+        def fake_json(path):
+            if '/contents/' in path:
+                raise subprocess.CalledProcessError(1, ['gh'])
+            if path.endswith('/branches/main'):
+                return {'protection': {}}
+            return {'state': 'open', 'title': 'fix(grading): 满分上限', 'labels': [], 'body': '', 'head': {'sha': HEAD, 'ref': 'x'},
+                    'base': {'ref': 'main'}, 'node_id': 'PR_x', 'auto_merge': None, 'draft': False}
+
+        def pages(comments):
+            def fake_pages(path, limit=30):
+                if path.endswith('/files'):
+                    return [GRADING_FIX, TEST]
+                if path.endswith('/timeline'):
+                    return []
+                return [summary(HEAD)] + comments
+            return fake_pages
+
+        for comments, expected in [([clearance(HEAD)], '第一档'), ([], '第二档'), ([clearance(OLD)], '第二档')]:
+            with self.subTest(expected=expected, n=len(comments)), mock.patch.object(gate, 'run', fake_run), \
+                    mock.patch.object(gate, 'gh_json', fake_json), mock.patch.object(gate, 'gh_pages', pages(comments)), \
+                    mock.patch.object(gate, 'caught_up_with_main', lambda reviewed, head: False), \
+                    mock.patch.object(sys, 'argv', ['merge_gate.py', '--repo', 'o/r', '--pr', '90']), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                gate.main()
+                self.assertTrue(statuses[-1].startswith('description=' + expected), statuses[-1])
+
+    def test_rules_describe_the_clearance(self):
+        agents = (ROOT / 'AGENTS.md').read_text()
+        self.assertIn('独立审查：', agents)
+        self.assertIn('不属于第三档', agents)
 
 
 class CaughtUpTests(unittest.TestCase):

@@ -18,6 +18,7 @@ and only reads the PR through the API, so a PR cannot change how it is judged.
 """
 import argparse
 import base64
+import datetime
 import json
 import re
 import subprocess
@@ -45,6 +46,7 @@ OWNER = "AlexAnys"
 GATE_BOT = "github-actions[bot]"    # the gate's own tier labels never raise the tier
 LARGE_PR = 100
 CI_WORKFLOW = ".github/workflows/ci.yml"
+CLOSE_CALL = 300   # seconds: a label this close before a push's CI run cannot be tied to one version
 TEACHER_FEEDBACK = "teacher-feedback"
 CATALOG = "lib/features/catalog.ts"
 REGISTRY = "lib/features/registry.ts"
@@ -71,7 +73,8 @@ RED_PATHS = [
      "改了依赖、构建或测试配置", True, 2),
     (r"^prisma/|\.sql$", "改了数据库或数据迁移", True, 2),
     (r"^lib/auth/|^app/api/auth/|^app/\(auth\)/|^app/api/users/|^middleware\.ts$", "碰到登录、账号或权限", False, 2),
-    (r"(access|permission|guard|password|session|secret)[^/]*$", "碰到登录、账号或权限", False, 2),
+    (r"(access|permission|guard)[^/]*$", "碰到权限或数据范围", False, 2),
+    (r"(password|session|secret)[^/]*$", "碰到登录、账号或权限", False, 2),
     (r"^lib/services/(grading|ai-grade-validation|release|submission|quiz-attempt|quiz-adaptive)\b",
      "碰到评分、提交或成绩公布", False, 2),
     (r"^lib/(metrics|student-card|simulation)/|(grading|grade|score|rubric|evaluat)[^/]*$", "碰到评分或成绩口径", False, 2),
@@ -87,6 +90,18 @@ RED_LINES = [
     (r"\b(aiGenerateText|aiGenerateJSON|chatReply|chatReplyStream|evaluateSimulation|generateText|generateObject|streamText)\(",
      "新增或改动 AI 调用（花钱）", 2),
 ]
+
+# Tier 2 only because a fix touches grading or permissions (owner 2026-12-19, "先合并再放开"): 修补、收紧和统计
+# 汇总 with tests become tier 1 once an independent reviewer (Codex, or a Claude session that did not write it)
+# states for this version why it is neither tier-3 class: who may merge or what ships on its own; live grading
+# criteria or how grades are published. Account security, deleting data, migrations, spending, the main flow,
+# the gate and deploy stay tier 2. Every reason of the PR must be one of these.
+REVIEWABLE_REASONS = {"碰到评分、提交或成绩公布", "碰到评分或成绩口径", "改了权限检查", "碰到权限或数据范围"}
+REVIEWABLE_KINDS = {"fix", "refactor", "perf", "test"}
+STATS_TITLE = re.compile(r"^feat\((usage|metrics|stats)\):")   # 统计汇总: its feature need not sit behind a flag
+NOT_OFF_BY_DEFAULT = "新功能看不出默认关闭（没有新开关，也没有按开关判断）"
+CLEARANCE_LINE = re.compile(r"^[ \t]*独立审查[:：]\s*(?P<who>[^，,\n]{2,40}?)\s*[，,]\s*版本\s*(?P<sha>[0-9a-f]{40})\s*[，,]"
+                            r"\s*不属于第三档\s*[，,]\s*理由[:：]\s*(?P<why>\S[^\n]{9,})$", re.M)
 
 TEST_FILE = re.compile(r"(^|/)tests?/|\.(test|spec)\.(t|j)sx?$")
 TEST_CASE = re.compile(r"(^|[^\w.])(it|test)(\.each\([^)]*\))?\(")
@@ -246,10 +261,36 @@ def classify(title, labels, files, catalog_text=None, registry_text=None, change
     if kind == "fix" and not tests_added:
         reasons.append("问题修复没有带测试")
     if kind == "feat" and not flag_evidence:
-        reasons.append("新功能看不出默认关闭（没有新开关，也没有按开关判断）")
+        reasons.append(NOT_OFF_BY_DEFAULT)
     reasons = list(dict.fromkeys(reasons))
-    return {"tier": max(top, 2) if reasons else 1, "category": TYPES.get(kind), "reasons": reasons, "blocking": blocking,
-            "gate_self": gate_self}
+    tier = max(top, 2) if reasons else 1
+    stats = bool(STATS_TITLE.match(title))
+    soft = [r for r in reasons if r.split("：")[0] in REVIEWABLE_REASONS or (stats and r == NOT_OFF_BY_DEFAULT)]
+    reviewable = (tier == 2 and not blocking and tests_added and (kind in REVIEWABLE_KINDS or stats)
+                  and any(r.split("：")[0] in REVIEWABLE_REASONS for r in reasons) and len(soft) == len(reasons))
+    return {"tier": tier, "category": "统计汇总" if stats else TYPES.get(kind), "reasons": reasons, "blocking": blocking,
+            "gate_self": gate_self, "reviewable": reviewable}
+
+
+def review_clearance(comments, head, same_change):
+    """Who cleared this version, or None. An independent reviewer's statement that this version is neither tier-3 class, as a
+    CLEARANCE_LINE in a PR comment by Codex or by the owner's account (the other Claude sessions write as him;
+    anyone else's comments are ignored, since the repository is public):
+    独立审查：Codex，版本 <40-char sha>，不属于第三档，理由：只修 … 的边界，没改合并规则、线上成绩口径或公布方式
+    It holds when the version is head or head only caught up with main since then."""
+    for comment in reversed(comments):
+        user = comment.get("user") or {}
+        if not ((user.get("login") == CODEX and user.get("type") == "Bot") or (user.get("login") == OWNER and user.get("type") == "User")):
+            continue
+        for match in CLEARANCE_LINE.finditer(comment.get("body") or ""):
+            if match.group("sha") == head or same_change(match.group("sha"), head):
+                return match.group("who").strip()
+    return None
+
+
+def clear_for_tier1(result, who):
+    """The result after an independent reviewer's clearance: tier 1, its reasons kept for the record."""
+    return dict(result, tier=1, reasons=[], cleared=(who, list(result["reasons"])))
 
 
 def apply_tier_labels(result, labels, timeline):
@@ -286,6 +327,11 @@ def head_at(runs, number, when):
     return max(before, key=lambda item: item["created_at"], default={}).get("head_sha")
 
 
+def seconds_between(earlier, later):
+    parse = lambda text: datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return (parse(later) - parse(earlier)).total_seconds()
+
+
 def label_consent(labels, timeline, runs, number):
     """(sha, why_not, bad). The version the owner consented to by adding OWNER_TIER3 himself (latest add, not
     through an app): the head at that time. bad: the label is not his, so the gate takes it off."""
@@ -296,7 +342,16 @@ def label_consent(labels, timeline, runs, number):
     actor = last.get("actor") or {}
     if actor.get("login") != OWNER or actor.get("type") != "User" or last.get("performed_via_github_app"):
         return None, f"{OWNER_TIER3} 不是负责人本人在网页或手机上加的，不算", True
-    sha = head_at(runs, number, last.get("created_at") or "")
+    when = last.get("created_at") or ""
+    sha = head_at(runs, number, when)
+    # GitHub creates a push's CI run a little after the push. A label added in that gap would be read as
+    # consent to the previous head, and a push right after the label looks the same, so a close call is
+    # neither consent nor a reason to take his label off: he looks at the latest version and adds it again.
+    later = [item for item in runs if item.get("path") == CI_WORKFLOW and (item.get("created_at") or "") > when
+             and any(pr.get("number") == number for pr in item.get("pull_requests") or [])]
+    first = min(later, key=lambda item: item["created_at"], default=None)
+    if sha and first and first.get("head_sha") != sha and seconds_between(when, first["created_at"]) <= CLOSE_CALL:
+        return None, f"加 {OWNER_TIER3} 时离一次推送太近，看不出同意的是哪一版：请负责人看过最新一版后摘掉再加一次", False
     return sha, (None if sha else f"看不出负责人加 {OWNER_TIER3} 时是哪一版"), False
 
 
@@ -375,6 +430,8 @@ def verdict(result, labels, body, covered, why_not, owner_ok=False, consent_why=
     if result["tier"] == 2 and not approved:
         if result["blocking"]:
             return "failure", f"第二档，不能自动合并：{result['reasons'][0]}"
+        if result.get("reviewable"):
+            return "pending", f"第二档，等负责人，或由独立审查者写明不属第三档后按第一档：{result['reasons'][0]}"
         return "pending", f"第二档，等负责人：{result['reasons'][0]}"
     if not covered:
         return "pending", why_not
@@ -384,6 +441,8 @@ def verdict(result, labels, body, covered, why_not, owner_ok=False, consent_why=
         return "success", "负责人已同意，Codex 已审到这一版；改了门禁自身，不自动合并，由 Agent 重判后手动合并"
     if result["tier"] == 2:
         return "success", "负责人已同意，Codex 已审到这一版"
+    if result.get("cleared"):
+        return "success", f"第一档（{result['category']}，{result['cleared'][0]} 写明不属第三档），Codex 已审到这一版"
     return "success", f"第一档（{result['category']}），Codex 已审到这一版"
 
 
@@ -490,10 +549,15 @@ def main():
         except subprocess.CalledProcessError:
             texts[path] = None
     result = classify(pr.get("title", ""), labels, files, texts[CATALOG], texts[REGISTRY], pr.get("changed_files"))
+    comments = gh_pages(f"repos/{repo}/issues/{number}/comments")
+    run("git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:refs/remotes/pr/{number}", check=False)
+    if result.get("reviewable"):
+        who = review_clearance(comments, head, caught_up_with_main)
+        if who:
+            result = clear_for_tier1(result, who)
     timeline = gh_pages(f"repos/{repo}/issues/{number}/timeline")
     result = apply_tier_labels(result, labels, timeline)
 
-    run("git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:refs/remotes/pr/{number}", check=False)
     owner_ok, consent_why, label_stale, label_bad = False, None, False, False
     if result["tier"] == 3 or OWNER_TIER3 in labels:
         branch = urllib.parse.quote(pr["head"].get("ref") or "", safe="")
@@ -501,7 +565,6 @@ def main():
                        ).get("workflow_runs", [])
         label_sha, label_why, label_bad = label_consent(labels, timeline, runs, number)
         owner_ok, consent_why, label_stale = tier3_consent(head, pr.get("body"), label_sha, label_why, caught_up_with_main)
-    comments = gh_pages(f"repos/{repo}/issues/{number}/comments")
     covered, why_not = review_status(codex_state(comments), head, caught_up_with_main)
     state, description = verdict(result, labels, pr.get("body"), covered, why_not, owner_ok, consent_why)
     if pr.get("draft") and state == "success":
@@ -542,6 +605,8 @@ def main():
     print(f"- 档位：第{'一二三'[result['tier'] - 1]}档" + (f"（{result['category']}）" if result["category"] else ""))
     for reason in result["reasons"]:
         print(f"  - {reason}")
+    if result.get("cleared"):
+        print(f"  - 独立审查（{result['cleared'][0]}）写明不属第三档，按第一档：" + "；".join(result["cleared"][1]))
     note = f"；{auto_merge_off}" if isinstance(auto_merge_off, str) else ("；应关闭自动合并" if auto_merge_off else "")
     print(f"- merge-gate 是否已是必需检查：{'是' if gate_required else '否'}{note}")
 
