@@ -1,0 +1,74 @@
+name: Production watch
+
+# 先救再报 (owner's rule, 2026-12-20). Every 10 minutes scripts/ops/rescue.sh checks production on the server.
+# When the site is down, or the disk or the Docker engine is about to take it down, it does at once only the
+# recovery steps already proven safe (stop a staging build, restart a bloated engine with live-restore, clear
+# old build cache, start or restart the web app), then .github/scripts/production_watch_notify.py tells the
+# owner on a GitHub issue labelled prod-rescue. It never stops production on purpose, deletes data or changes
+# accounts. Output is public: states, sizes and times only; IPs masked.
+
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.repository == 'AlexAnys/finsim_Mini'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check production; rescue it if needed
+        id: check
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          set +e
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/watch_key && chmod 600 ~/.ssh/watch_key
+          ssh_opts=(-i ~/.ssh/watch_key -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR
+                    -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=8)
+          code=255
+          for attempt in 1 2 3; do
+            timeout 2400 ssh "${ssh_opts[@]}" "$SERVER_USER@$SERVER_HOST" \
+              'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < scripts/ops/rescue.sh > raw.txt 2>&1
+            code=$?
+            [ "$code" != 255 ] && break
+            sleep 20
+          done
+          rm -f ~/.ssh/watch_key
+          sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g' raw.txt > report.txt
+          rm -f raw.txt
+          cat report.txt
+          if [ "$code" != 0 ] && [ "$code" != 10 ] && [ "$code" != 20 ]; then
+            if curl -fsS -m 30 https://finsim.anlanai.cn/api/health/ready | grep -q '"ready":true'; then
+              echo "值守没能在服务器上跑完（退出码 $code），但从公网打开正式站正常，这次不报。"
+              code=0
+            else
+              echo "值守没能在服务器上跑完（退出码 $code），从公网打开正式站也失败。" | tee -a report.txt
+              code=30
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Tell the owner on GitHub
+        if: contains(fromJSON('["10","20","30"]'), steps.check.outputs.code)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.check.outputs.code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/production_watch_notify.py --code "$CODE" --report report.txt --run-url "$RUN_URL"

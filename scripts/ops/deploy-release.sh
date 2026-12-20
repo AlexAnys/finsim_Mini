@@ -67,6 +67,20 @@ compose config --quiet
 # together exhausted memory on 2026-12-05 and left the proxy container crash-looping.
 mkdir -p /run/lock && exec 8>/run/lock/finsim-build.lock
 flock -w 3600 8
+# A build writes several GB. On 2026-12-19 back-to-back builds filled the disk and the production database
+# could no longer write for hours. Short of room, clear old build cache first; still short, do not build.
+MIN_FREE_GB="${MIN_FREE_GB:-8}"
+free_gb() { df -Pk /var/lib/docker | awk 'NR==2{print int($4/1048576)}'; }
+if (( $(free_gb) < MIN_FREE_GB )); then
+  echo "only $(free_gb)GB free; clearing old build cache before building"
+  flock -u 8
+  CACHE_ONLY=1 CACHE_MAX_AGE=6h timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true
+  flock -w 3600 8
+  if (( $(free_gb) < MIN_FREE_GB )); then
+    echo "磁盘空余只有 $(free_gb)GB，少于 ${MIN_FREE_GB}GB。为保护正式站数据库，这次不编译；空间清出来后重新运行即可。" >&2
+    exit 75
+  fi
+fi
 # Shared staging needs memory released during builds; production keeps serving.
 if [[ "$ENVIRONMENT" == staging && -f "$ROOT/$COMPOSE" ]]; then
   docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f "$ROOT/$COMPOSE" -p "$PROJECT" stop "$APP"
