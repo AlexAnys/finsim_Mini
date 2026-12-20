@@ -1,4 +1,4 @@
-import { test, expect, api, login, mockURL, mockControl, gradeRow, createPublished } from "./fixtures";
+import { test, expect, api, login, mockURL, mockControl, gradeRow, createPublished, submitSimulation } from "./fixtures";
 
 // 新教学模式（试做功能 teaching_mode）：管理员把开关给老师，老师在一个任务上打开，学生在这个任务里对话
 const composer = /^继续对话/;
@@ -78,7 +78,7 @@ test("a teacher with the switch turns on the new teaching mode for one task and 
     expect(buddy.status()).toBe(403);
 
     // 评分：按老师写的分值逐点加分（4/10），证据带对话编号，温度 0.1，不需要复核
-    await student.getByRole("button", { name: "结束对话", exact: true }).click();
+    await submitSimulation(student, db, instance.id);
     const row = await gradeRow(pilot, instance.id);
     expect(Number(row.score)).toBe(4);
     expect(row.reviewReason).toBeNull();
@@ -129,7 +129,7 @@ test("a teaching-mode answer whose evidence does not check out is held for the t
     await pilot.student.getByPlaceholder(composer).fill("请问你每月奶茶花多少？");
     await pilot.student.getByRole("button", { name: /^发送/ }).click();
     await expect(pilot.student.getByText(/我希望先保留应急资金/).first()).toBeVisible();
-    await pilot.student.getByRole("button", { name: "结束对话", exact: true }).click();
+    await submitSimulation(pilot.student, db, instance.id);
     const row = await gradeRow(pilot, instance.id);
     expect(row.score).toBeNull();
     expect(row.releasedAt).toBeNull();
