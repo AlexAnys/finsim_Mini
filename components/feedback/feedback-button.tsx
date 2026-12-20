@@ -161,7 +161,7 @@ export function FeedbackButton() {
   if (status !== "authenticated") return null;
 
   // 全屏 sim 页（(simulation)/sim/[id]）右下=「提交给客户」提交钮、中下=「发送」+对话输入框、
-  // 顶栏右=重来/结束对话——默认右下定位会与「提交给客户」碰撞。sim 也是「任意界面」，学生在
+  // 顶栏右=更多/交卷——默认右下定位会与「提交给客户」碰撞。sim 也是「任意界面」，学生在
   // sim 里遇 bug 是高价值反馈，保留按钮 → 在 sim 页把 FAB 挪到**右上角(顶栏下方)**（r2 实测）。
   const isSimPage = pathname?.startsWith("/sim/") ?? false;
 

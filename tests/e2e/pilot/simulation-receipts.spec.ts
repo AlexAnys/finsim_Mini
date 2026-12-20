@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { test, expect, api, createPublished, gradeRow } from "./fixtures";
+import { test, expect, api, createPublished, gradeRow, submitSimulation } from "./fixtures";
 
 // 伪造客户对话：服务器给每条客户回复签凭证，交卷时核对；对不上的 AI 先不给分、不公布，交老师复核。
 const simulation = {
@@ -19,7 +19,7 @@ test("a real two-turn conversation in the runner passes the receipt check and is
   await composer.fill("剩下的分散配置，并解释期限和风险。");
   await pilot.student.getByRole("button", { name: /^发送/ }).click();
   await expect(reply).toHaveCount(2);
-  await pilot.student.getByRole("button", { name: "结束对话", exact: true }).click();
+  await submitSimulation(pilot.student, pilot.db, instance.id);
   const row = await gradeRow(pilot, instance.id);
   expect(row.reviewReason).toBeNull();
   expect(Number(row.score)).toBe(80);
@@ -67,7 +67,7 @@ test("an edited customer reply is held for teacher review: no score, not releasa
   expect(blocked.status()).toBe(400);
   expect(await blocked.text()).toContain("SUBMISSION_NEEDS_REVIEW");
   const batch = await api(teacher.request, "post", "/api/submissions/batch-release", { submissionIds: [row.id], released: true });
-  expect(batch).toEqual({ released: 0, skipped: 1 });
+  expect(batch).toEqual({ released: 0, skipped: 1, releasedIds: [] });
   expect(await (await student.request.get(`/api/submissions/${row.id}`)).text()).not.toContain("与系统记录不符");
 
   // 老师看过对话、手动评分后可以公布

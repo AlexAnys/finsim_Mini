@@ -51,8 +51,7 @@ export function deriveAnalysisStatus(args: {
  * - 不动 transcript / answers / textAnswer / attachments（学生自己提交的内容仍可见）
  * - 总是附 analysisStatus 字段
  *
- * Fix 6 例外：当 status="failed" 时保留 evaluation.feedback 字段（仅 feedback 一个字段），
- * 让学生在 grades 页看到「AI 批改暂未完成…」的中文提示。其余敏感字段照常剥离。
+ * status="failed"（三次自动重批都失败、等老师处理）对学生显示为「submitted」，不带失败提示。
  *
  * 注：当 releasedAt 非 null 时，此函数仍返回原始数据（仅加 analysisStatus="released"），不剥离。
  */
@@ -85,26 +84,17 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
   const stripped: Record<string, unknown> = { ...studentTaskView(submission) };
   stripped.score = null;
   stripped.maxScore = null;
-
-  // Fix 6: status="failed" 时保留 evaluation.feedback（学生需要看到中文失败提示），
-  // 但仍剥离 score 与 rubricBreakdown / conceptTags（避免泄露评分结构）。
-  const isFailed = status === "failed";
+  // 批改失败是后台的事（会自动重批，三次都失败才交老师）：学生看到的和「已提交」一样，
+  // 不给失败提示（负责人 2026-12-18 卡片「自动重批并放宽核对」，取代 Fix 6 的失败文案）
+  if (status === "failed") stripped.status = "submitted";
 
   for (const sub of ["simulationSubmission", "quizSubmission", "subjectiveSubmission"] as const) {
     const detail = stripped[sub] as Record<string, unknown> | null | undefined;
     if (detail && typeof detail === "object") {
-      let preservedEvaluation: Record<string, unknown> | null = null;
-      if (isFailed) {
-        const ev = detail.evaluation as Record<string, unknown> | null | undefined;
-        const feedback = ev && typeof ev === "object" ? ev.feedback : undefined;
-        if (typeof feedback === "string" && feedback.length > 0) {
-          preservedEvaluation = { feedback };
-        }
-      }
       const card = detail.studentCard as Record<string, unknown> | null | undefined;
       stripped[sub] = {
         ...detail,
-        evaluation: preservedEvaluation,
+        evaluation: null,
         conceptTags: [],
         // 作答卡的计算 / 原话核对结果和分数一样，公布前不给学生看
         ...(card && typeof card === "object" ? { studentCard: { ...card, check: null } } : {}),
@@ -365,6 +355,11 @@ export async function updateSubmissionGrade(
     clearReview?: boolean;
     /** AI 评分自己拿不准：标「需复核」、成绩先不出；null 清掉上次 AI 评分留下的标记；不传就不动 */
     reviewReason?: string | null;
+    /**
+     * 老师在批改界面看到的处理状态（界面保存时带上）：锁行后核对，AI 正在批改就拒绝，状态变了也不写，
+     * 不拿旧表单覆盖在途或刚批完的结果。不传就照原来的规则直接写（老师的分数为准，晚到的 AI 结果作废）。
+     */
+    expectedStatus?: "submitted" | "grading" | "graded" | "failed";
   }
 ) {
   let newlyReleased = false;
@@ -378,6 +373,10 @@ export async function updateSubmissionGrade(
     const current = await tx.submission.findUnique({ where: { id: submissionId } });
     if (!current || current.deletedAt) throw new Error("SUBMISSION_NOT_FOUND");
     if (lease && current.status === "graded") throw new Error("ASYNC_JOB_LEASE_LOST");
+    if (data.expectedStatus !== undefined) {
+      if (current.status === "grading") throw new Error("SUBMISSION_GRADING_IN_PROGRESS");
+      if (current.status !== data.expectedStatus) throw new Error("SUBMISSION_STATUS_CHANGED");
+    }
     const submission = await tx.submission.update({
       where: { id: submissionId },
       data: {

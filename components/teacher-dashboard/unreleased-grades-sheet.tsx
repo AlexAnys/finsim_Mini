@@ -136,7 +136,7 @@ export function UnreleasedGradesSheet({
                 </div>
                 {heldCount > 0 && (
                   <p className="rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-[13px] text-ink-2" data-testid="review-held-note">
-                    有 {heldCount} 份模拟对话的记录和系统记录对不上，AI 已先不给分。请点「逐份看」看对话、手动评分后再公布；公布按钮会跳过这几份。
+                    有 {heldCount} 份模拟对话要老师复核（AI 引用的学生原话对不上，或对话记录和系统记录对不上；鼠标停在名字上可看原因），AI 已先不给分。请点「逐份看」核对、手动评分后再公布；公布按钮会跳过这几份。
                   </p>
                 )}
                 {data.groups.map((group) => {

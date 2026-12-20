@@ -185,11 +185,16 @@ export function computeReleasedAtForGrading(args: {
   return args.autoReleaseAt.getTime() <= now.getTime() ? now : null;
 }
 
-export function gradeSubmission(submissionId: string) {
-  return withAiDeadline(90_000, () => performGrading(submissionId));
+/**
+ * finalAttempt=false：后台还会自动重批（async-job 最多 3 次），这次出错不把提交标成失败、
+ * 保持「批改中」；只有最后一次仍失败才标失败交给老师（负责人 2026-12-18 卡片「自动重批并放宽核对」）。
+ */
+export function gradeSubmission(submissionId: string, options: { finalAttempt?: boolean } = {}) {
+  const finalAttempt = options.finalAttempt ?? true;
+  return withAiDeadline(90_000, () => performGrading(submissionId, finalAttempt));
 }
 
-async function performGrading(submissionId: string) {
+async function performGrading(submissionId: string, finalAttempt: boolean) {
   const submission = await prisma.submission.findUnique({
     where: { id: submissionId },
     include: {
@@ -233,10 +238,11 @@ async function performGrading(submissionId: string) {
   };
 
   try {
+    let gradingDetail: Record<string, unknown> | undefined;
     const captured = await captureAiRuns({ submissionId }, async () => {
       switch (submission.taskType) {
         case "simulation":
-          await gradeSimulation(submission, releasedAt);
+          gradingDetail = await gradeSimulation(submission, releasedAt);
           break;
         case "quiz":
           await gradeQuiz(submission, releasedAt);
@@ -260,6 +266,7 @@ async function performGrading(submissionId: string) {
         status: "graded",
         feature: aiFeatureForTaskType[submission.taskType],
         durationMs: Date.now() - gradingStartedAt.getTime(),
+        ...gradingDetail,
         ...(aiMeta && {
           model: aiMeta.model,
           provider: aiMeta.provider,
@@ -271,10 +278,9 @@ async function performGrading(submissionId: string) {
       },
     });
   } catch (error) {
-    console.error("批改失败:", error);
-    // Fix 6: 写入学生可见的中文失败反馈（sim/subjective）。
-    // 必须在 status="failed" 之前写 evaluation — 否则 updateSubmissionGrade 顺序会覆盖。
-    await writeGradingFailureFeedback(submission, error);
+    console.error(finalAttempt ? "批改失败:" : "批改失败，稍后自动重批:", error);
+    // Fix 6: 最后一次失败才写失败状态和给老师看的失败原因；还会自动重批时保持「批改中」。
+    if (finalAttempt) await writeGradingFailureFeedback(submission, error);
 
     await logAuditEvent({
       action: "ai_grading.failed",
@@ -286,6 +292,7 @@ async function performGrading(submissionId: string) {
         taskType: submission.taskType,
         durationMs: Date.now() - gradingStartedAt.getTime(),
         error: error instanceof Error ? error.message : "unknown",
+        willRetry: !finalAttempt,
       },
     });
     throw error;
@@ -363,6 +370,11 @@ async function gradeSimulation(submission: SubmissionFull, releasedAt: Date | nu
     conceptTags: evaluation.conceptTags ?? [],
     releasedAt: held ? null : releasedAt,
   });
+  // 写进 ai_grading.complete 留痕，供使用汇总统计「引用对不上」是哪一类、几份交了老师复核
+  return {
+    heldForReview: held,
+    ...("evidenceCheck" in evaluation && evaluation.evidenceCheck ? { evidenceCheck: evaluation.evidenceCheck } : {}),
+  };
 }
 
 // ============================================

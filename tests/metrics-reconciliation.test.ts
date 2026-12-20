@@ -169,4 +169,20 @@ describe("feature review usage report (task outcomes)", () => {
     expect(row.lowScoreStudents).toBe(truth.lowScoreStudents);
     expect(row.students).toBe(4);
   });
+
+  it("failed grading never counts as a score; only students left without one are counted", () => {
+    const withFailures = [
+      ...SUBMISSIONS,
+      { id: "a3", studentId: "A", name: "甲", status: "failed", score: 0, maxScore: 100, submittedAt: at(7) },
+      { id: "e1", studentId: "E", name: "戊", status: "failed", score: 0, maxScore: 100, submittedAt: at(8) },
+    ];
+    const [row] = summarizeTaskOutcomes(
+      withFailures.map((s) => ({ ...s, taskType: "quiz", taskId: "t", taskInstanceId: "ti", releasedAt: null, reviewReason: null })),
+    );
+    expect(row.gradedStudents).toBe(truth.gradedStudents);
+    expect(row.avgPercent).toBeCloseTo(truth.avgPercent!, 6);
+    expect(row.lowScoreStudents).toBe(truth.lowScoreStudents);
+    expect(row.failed).toBe(2);
+    expect(row.failedWithoutScore).toBe(1);
+  });
 });

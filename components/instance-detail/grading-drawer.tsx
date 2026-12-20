@@ -134,6 +134,9 @@ export function GradingDrawer({
   // Unit 5b: 撤销批改 confirm
   const [ungradeOpen, setUngradeOpen] = useState(false);
   const [ungrading, setUngrading] = useState(false);
+  // 保存前发现这份的处理状态变了（比如 AI 刚批完）：重新载入再让老师确认
+  const [reloadKey, setReloadKey] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setShowAi(showAiSuggestion);
@@ -144,6 +147,7 @@ export function GradingDrawer({
     if (!open || !submissionId) {
       setDetail(null);
       setError(null);
+      setNotice(null);
       setCriteriaScores({});
       setFeedback("");
       return;
@@ -181,7 +185,15 @@ export function GradingDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, submissionId]);
+  }, [open, submissionId, reloadKey]);
+
+  // 换一份时清掉上一份的提示
+  useEffect(() => {
+    setNotice(null);
+  }, [submissionId]);
+
+  // AI 正在后台批改：不让人工分数插进去，可以先跳过（只防在途重复处理）
+  const gradingNow = detail?.status === "grading";
 
   const criteria = useMemo(
     () => detail?.task.scoringCriteria ?? [],
@@ -233,10 +245,12 @@ export function GradingDrawer({
   };
 
   const handleSave = async (afterSave?: "next" | "close") => {
-    if (!detail) return;
+    if (!detail || gradingNow) return;
     setSaving(true);
     setError(null);
+    setNotice(null);
     try {
+      // 带上打开时看到的处理状态，服务端锁行后核对：打开后 AI 开始批改或刚批完，都不拿旧表单覆盖
       const res = await fetch(`/api/submissions/${detail.id}/grade`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -244,10 +258,20 @@ export function GradingDrawer({
           score: totalScore,
           maxScore: totalMax,
           feedback: feedback.trim() || undefined,
+          expectedStatus: detail.status,
         }),
       });
       const json = await res.json();
       if (!json.success) {
+        if (json.error?.code === "SUBMISSION_GRADING_IN_PROGRESS") {
+          setDetail({ ...detail, status: "grading" });
+          return;
+        }
+        if (json.error?.code === "SUBMISSION_STATUS_CHANGED") {
+          setNotice("这份的处理状态刚变了（可能 AI 刚批改完），已重新载入，请核对后再保存。");
+          setReloadKey((k) => k + 1);
+          return;
+        }
         setError(json.error?.message || "保存失败");
         return;
       }
@@ -314,7 +338,7 @@ export function GradingDrawer({
                   <div className="rounded-lg border border-warn/40 bg-warn-soft p-3 text-[12.5px] text-ink-2" data-testid="review-reason-banner">
                     <p className="font-semibold text-warn">需复核：AI 已先不给分</p>
                     <p className="mt-1">{detail.reviewReason}</p>
-                    <p className="mt-1 text-ink-4">请看左边的对话，确认是学生本人和模拟客户的真实对话后手动评分；保存评分后这份作答就可以公布。</p>
+                    <p className="mt-1 text-ink-4">请看左边的对话核对上面的原因后手动评分（可参考 AI 评分建议）；保存评分后这份作答就可以公布。</p>
                   </div>
                 )}
                 {evaluation && showAiSuggestion && (
@@ -516,8 +540,26 @@ export function GradingDrawer({
                 )}
               </div>
 
-              {/* Footer */}
-              <div className="mt-auto flex items-center justify-end gap-2 border-t border-line bg-paper-alt p-3">
+              {gradingNow && (
+                <div
+                  role="status"
+                  data-testid="grading-in-progress"
+                  className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-warn-soft px-3 py-2 text-xs text-warn"
+                >
+                  <span>AI 正在批改这份提交，批完会自动出分；现在不能手动评分，可以先跳过。</span>
+                  <Button variant="outline" size="xs" onClick={() => setReloadKey((k) => k + 1)}>
+                    刷新状态
+                  </Button>
+                </div>
+              )}
+              {notice && !gradingNow && (
+                <div role="status" className="border-t border-line bg-info-soft px-3 py-2 text-xs text-info">
+                  {notice}
+                </div>
+              )}
+
+              {/* Footer（窄屏按钮多时换行，不从左边裁掉） */}
+              <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-line bg-paper-alt p-3">
                 {detail.status === "graded" && (
                   <Button
                     variant="outline"
@@ -549,7 +591,7 @@ export function GradingDrawer({
                   variant="outline"
                   size="sm"
                   onClick={() => handleSave("close")}
-                  disabled={saving}
+                  disabled={saving || gradingNow}
                 >
                   {saving ? (
                     <Loader2 className="size-3 animate-spin" />
@@ -562,7 +604,7 @@ export function GradingDrawer({
                   <Button
                     size="sm"
                     onClick={() => handleSave("next")}
-                    disabled={saving}
+                    disabled={saving || gradingNow}
                   >
                     {saving ? (
                       <Loader2 className="size-3 animate-spin" />

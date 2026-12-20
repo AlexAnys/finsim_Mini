@@ -373,7 +373,7 @@ export async function getStudentDashboard(studentId: string, classId: string) {
       if (latestSub.status === "graded" && latestSub.releasedAt) studentStatus = "graded";
       else if (latestSub.status === "graded") studentStatus = "submitted";
       else if (latestSub.status === "grading") studentStatus = "grading";
-      else if (latestSub.status === "failed") studentStatus = "failed";
+      // 批改失败是后台的事（自动重批、三次都失败才交老师），学生看到的就是「已提交」（负责人 2026-12-18）
       else studentStatus = "submitted";
     } else if (isOverdue) {
       studentStatus = "overdue";
@@ -413,7 +413,8 @@ export async function getStudentDashboard(studentId: string, classId: string) {
     tasks: taskWithStatus,
     recentSubmissions: mySubmissions.slice(0, 10).map((sub) => {
       const s = { ...sub, taskInstance: undefined }; // 只供上面统计用，不下发
-      return s.status === "graded" && s.releasedAt ? s : { ...s, score: null, maxScore: null };
+      if (s.status === "graded" && s.releasedAt) return s;
+      return { ...s, status: s.status === "failed" ? ("submitted" as const) : s.status, score: null, maxScore: null };
     }),
     gradeStats: {
       overall: { releasedCount: released.length, avgPercent: averagePercent(toNumbers(released)) },
