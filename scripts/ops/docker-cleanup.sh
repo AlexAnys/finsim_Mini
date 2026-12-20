@@ -58,7 +58,8 @@ exec 8>/run/lock/finsim-build.lock
 flock -w 1800 8 || { echo 'a build is running; skipped cache'; exit 0; }
 too_big && { echo "engine $(engine_mb)MB or memory low; skipped cache"; exit 0; }
 # Drop build cache unused for CACHE_MAX_AGE, watching the engine; a stopped run is retried next time.
-timeout 900 docker builder prune -f --filter "until=$CACHE_MAX_AGE" >/tmp/finsim-prune.out 2>&1 &
+# --all: without it only "dangling" cache goes, and each build's full layers stayed (2026-12-20: 56 GB, disk full).
+timeout 900 docker builder prune --all -f --filter "until=$CACHE_MAX_AGE" >/tmp/finsim-prune.out 2>&1 &
 pid=$!
 while kill -0 "$pid" 2>/dev/null; do
   if too_big; then

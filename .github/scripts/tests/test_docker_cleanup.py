@@ -65,6 +65,12 @@ class DockerCleanupTests(unittest.TestCase):
         self.assertNotIn('systemctl', calls)
         self.assertIn('docker builder prune', calls)
 
+    def test_prune_drops_all_old_cache_not_only_dangling(self):
+        out, calls = self.run_cleanup(300, nightly=False)
+        prune = next(line for line in calls.splitlines() if 'builder prune' in line)
+        self.assertIn('--all', prune)
+        self.assertIn('until=48h', prune)
+
     def test_big_engine_is_left_alone_and_skipped(self):
         cases = {'after a deploy': dict(nightly=False), 'site in use': dict(active='2'), 'site not answering': dict(active=''),
                  'live-restore off': dict(live_restore='false'), 'deploy or build running': dict(flock_rc='1')}
