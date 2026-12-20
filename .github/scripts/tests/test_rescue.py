@@ -23,7 +23,9 @@ case "$*" in
 esac
 exit 0
 ''',
-    'curl': '#!/bin/bash\nn=$(( $(cat "$S/curls" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/curls"\n'
+    'curl': '#!/bin/bash\n[[ "$*" == *--resolve* && "$ENTRY_DOWN" = 1 ]] && { echo \'{"data":{"ready":false}}\'; exit 0; }\n'
+            '[[ "$*" == *--resolve* ]] && { echo "curl entry" >> "$CALLS"; }\n'
+            'n=$(( $(cat "$S/curls" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/curls"\n'
             '[ -n "$READY_AFTER" ] && [ $n -gt "$READY_AFTER" ] && echo 1 > "$S/ready"\n'
             '[ "$(cat "$S/ready")" = 1 ] && echo \'{"success":true,"data":{"ready":true}}\' || echo \'{"data":{"ready":false}}\'\n',
     'df': '#!/bin/bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/vda3 82000000 1 $(( $(cat "$S/free") * 1048576 )) 50% /"\n',
@@ -63,7 +65,8 @@ class RescueTests(unittest.TestCase):
                    LIVE_RESTORE=options.get('live_restore', 'true'), DEPLOY_BUSY=options.get('deploy_busy', '0'),
                    BUILDING=options.get('building', '0'), FREE_AFTER=str(options.get('free_after', 25)),
                    CLEAN_FIXES=options.get('clean_fixes', '0'), UP_FIXES=options.get('up_fixes', '0'),
-                   RESTART_FIXES=options.get('restart_fixes', '0'), READY_AFTER=str(options.get('ready_after', '')))
+                   RESTART_FIXES=options.get('restart_fixes', '0'), READY_AFTER=str(options.get('ready_after', '')),
+                   ENTRY_DOWN=options.get('entry_down', '0'))
         result = subprocess.run(['bash', str(binary / 'rescue.sh')], capture_output=True, text=True, env=env, timeout=60)
         return result.returncode, result.stdout, (temp / 'calls').read_text()
 
@@ -73,6 +76,18 @@ class RescueTests(unittest.TestCase):
         self.assertIn('正常', out)
         self.assertNotIn('systemctl', calls)
         self.assertNotIn('docker-cleanup', calls)
+
+    def test_healthy_site_is_also_checked_through_its_entry(self):
+        code, out, calls = self.rescue()
+        self.assertIn('curl entry', calls)
+
+    def test_broken_entry_is_reported_but_not_touched(self):
+        # Caddy or the certificate down while the app is fine (Codex review on PR 85): the public cannot get in.
+        code, out, calls = self.rescue(entry_down='1')
+        self.assertEqual(code, 20, out)
+        self.assertIn('入口程序（Caddy）', out)
+        self.assertNotIn('systemctl', calls)
+        self.assertNotIn('restart', calls)
 
     def test_running_production_deploy_is_left_alone(self):
         code, out, calls = self.rescue(ready=0, db='unhealthy', free=0, deploy_busy='1')

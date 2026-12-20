@@ -6,6 +6,7 @@
 # web app. Run by .github/workflows/production-watch.yml. Exit 0 healthy, 10 rescued, 20 needs a person.
 set -uo pipefail
 ROOT=/opt/finsim
+DOMAIN="${DOMAIN:-finsim.anlanai.cn}"
 LOW_GB="${LOW_GB:-3}"; CLEAN_GB="${CLEAN_GB:-8}"; ENGINE_LIMIT_MB="${ENGINE_LIMIT_MB:-1200}"
 free_gb() { df -Pk /var/lib/docker | awk 'NR==2{print int($4/1048576)}'; }
 engine_mb() { local p; p="$(pidof dockerd | awk '{print $1}')"; [[ -n "$p" ]] && awk '/^VmRSS/{r=$2}/^VmSwap/{s=$2}END{print int((r+s)/1024)}' "/proc/$p/status" 2>/dev/null || echo 0; }
@@ -14,13 +15,19 @@ db() { timeout 10 docker inspect finsim-postgres -f '{{.State.Health.Status}}' 2
 state() { echo "网站$(ready && echo 正常 || echo 不可用)，数据库 $(db)，磁盘空余 $(free_gb)G，编译引擎 $(engine_mb)MB"; }
 site_ok() { for _ in 1 2 3; do ready && [[ "$(db)" == healthy ]] && return 0; sleep 10; done; return 1; }
 room_ok() { (( $(free_gb) >= LOW_GB && $(engine_mb) <= 2 * ENGINE_LIMIT_MB )); }
+# The way in from outside: Caddy and the certificate, asked on this machine so a cross-border hiccup is not an alarm.
+entry_ok() { for _ in 1 2 3; do curl -s -m 10 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/api/health/ready" | grep -q '"ready":true' && return 0; sleep 10; done; return 1; }
+NO_ENTRY="需要人处理：网站程序和数据库都正常，但经入口程序（Caddy）和证书打不开正式站，外面的人很可能都打不开。没有自动处理：入口程序同时服务其他站点。"
 did=false
 
 echo "检查 $(date -u +%FT%TZ)：$(state)"
 mkdir -p /run/lock
 exec 9>"$ROOT/.deploy.lock"; flock -n 9 || { echo "正式站正在更新，这次不动"; exit 0; }
 site_up=true; site_ok || site_up=false
-if $site_up && room_ok; then echo "正常"; exit 0; fi
+if $site_up && room_ok; then
+  entry_ok && { echo "正常"; exit 0; }
+  echo "$NO_ENTRY$(state)"; exit 20
+fi
 echo "开始恢复：$($site_up && echo "磁盘或编译引擎快到上限" || echo "正式站不可用")"
 # 1. A staging image build is what filled the disk on 2026-12-19. A build stopped half-way leaves layers
 #    Docker cannot clean, so it is stopped only when production is down or the disk is nearly full.
@@ -58,6 +65,7 @@ if ! site_ok; then
   if ! site_ok; then docker restart finsim-app >/dev/null 2>&1; echo "做了：重启正式站网站程序"; sleep 20; fi
 fi
 if site_ok && room_ok; then
+  entry_ok || { echo "$NO_ENTRY$(state)"; exit 20; }
   if $did; then echo "结果：已恢复。$(state)"; exit 10; fi
   echo "正式站短暂不可用，随后自己恢复，没有动手。$(state)"; exit 0
 fi
