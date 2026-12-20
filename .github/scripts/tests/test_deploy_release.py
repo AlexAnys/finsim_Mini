@@ -59,8 +59,13 @@ sys.exit(1 if os.environ.get('FAIL') == sys.argv[1] else 0)
     'verify-ready.py': "import os; open(os.environ['CALLS'], 'a').write('verify-ready\\n')\n",
     'update-health-guard.py': "import os; open(os.environ['CALLS'], 'a').write('health-guard\\n')\n",
     'install-schedule.sh': 'echo install-schedule >> "$CALLS"\n',
-    'docker-cleanup.sh': 'echo docker-cleanup >> "$CALLS"\n',
+    'docker-cleanup.sh': 'echo "docker-cleanup CACHE_ONLY=${CACHE_ONLY:-0}" >> "$CALLS"; [ -n "$FREE_AFTER_CLEANUP" ] && echo "$FREE_AFTER_CLEANUP" > "$FREE_FILE"; exit 0\n',
 }
+# Free space in GB as df -Pk would report it for /var/lib/docker.
+FAKE_DF = r'''#!/bin/bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/vda3 82000000 1 $(( $(cat "$FREE_FILE") * 1048576 )) 50% /"
+'''
 
 
 def executable(path, body):
@@ -69,7 +74,7 @@ def executable(path, body):
 
 
 class DeployReleaseTests(unittest.TestCase):
-    def deploy(self, environment='production', sha=SHA, fail='', activity=()):
+    def deploy(self, environment='production', sha=SHA, fail='', activity=(), free_gb=40, free_after_cleanup=''):
         temp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, temp)
         ops, binary, root = temp / 'ops', temp / 'bin', temp / 'srv'
@@ -83,6 +88,8 @@ class DeployReleaseTests(unittest.TestCase):
         executable(binary / 'docker', FAKE_DOCKER)
         executable(binary / 'timeout', FAKE_TIMEOUT)
         executable(binary / 'flock', '#!/bin/bash\nexit 0\n')
+        executable(binary / 'df', FAKE_DF)
+        (temp / 'free').write_text(f'{free_gb}\n')
         executable(binary / 'sleep', '#!/bin/bash\necho "sleep $*" >> "$CALLS"\n')
         compose = 'docker-compose.yml' if environment == 'production' else 'docker-compose.staging.yml'
         old = root / 'releases' / OLD_SHA
@@ -93,7 +100,8 @@ class DeployReleaseTests(unittest.TestCase):
         (root / '.env').write_text('OLD=1\n')
         (temp / 'activity').write_text(''.join(f'{line}\n' for line in activity))
         env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', CALLS=str(temp / 'calls'),
-                   ACTIVITY=str(temp / 'activity'), FAIL=fail)
+                   ACTIVITY=str(temp / 'activity'), FAIL=fail, FREE_FILE=str(temp / 'free'),
+                   FREE_AFTER_CLEANUP=str(free_after_cleanup))
         (temp / 'calls').write_text('')
         result = subprocess.run(['bash', str(ops / 'deploy-release.sh'), str(root), environment, str(temp / 'src.tgz'), sha],
                                 capture_output=True, text=True, env=env, timeout=60)
@@ -120,6 +128,25 @@ class DeployReleaseTests(unittest.TestCase):
         self.assertEqual((root / 'last-deployed-sha').read_text().strip(), SHA)
         self.assertEqual(os.readlink(root / 'current'), str(root / 'releases' / SHA))
         self.assertIn(f'APP_GIT_SHA={SHA}', (root / '.env').read_text())
+
+    def test_short_of_disk_clears_cache_then_refuses_to_build(self):
+        result, calls, root, _ = self.deploy(free_gb=3, free_after_cleanup=5)
+        self.assertEqual(result.returncode, 75)
+        self.assertIn('少于 8GB', result.stderr)
+        self.assertIn('docker-cleanup CACHE_ONLY=1', calls)
+        for step in (' build ', 'backup', 'migrate deploy', 'live-check'):
+            self.assertIsNone(self.index(calls, step), step)
+        self.assertFalse((root / 'last-deployed-sha').exists())
+
+    def test_short_of_disk_builds_once_cache_cleared(self):
+        result, calls, root, _ = self.deploy(free_gb=3, free_after_cleanup=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(self.index(calls, 'docker-cleanup CACHE_ONLY=1'), self.index(calls, ' build '))
+        self.assertEqual((root / 'last-deployed-sha').read_text().strip(), SHA)
+
+    def test_enough_disk_builds_without_extra_cleanup(self):
+        result, calls, root, _ = self.deploy()
+        self.assertIsNone(self.index(calls, 'CACHE_ONLY=1'))
 
     def test_build_past_limit_stops_before_backup_and_migration(self):
         result, calls, root, old = self.deploy(fail='build-timeout')

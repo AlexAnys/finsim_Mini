@@ -38,10 +38,12 @@ echo "$(date -u +%FT%TZ) cleanup start: disk $(df -h / | awk 'NR==2{print $5}'),
 mkdir -p /run/lock
 (( $(engine_mb) > ENGINE_LIMIT_MB )) && restart_engine
 too_big && { echo "engine $(engine_mb)MB or memory low; skipped"; exit 0; }
+# CACHE_ONLY=1 (a deploy short of room, which itself holds the image lock): skip old images.
 # Old images only while no deployment runs: a failing one rolls back to the image it replaced, which may
 # be neither in use nor among the newest. deploy-release.sh holds this lock (shared) from start to finish.
 exec 7>/run/lock/finsim-images.lock
-if flock -w 600 7; then
+if [[ "${CACHE_ONLY:-0}" == 1 ]]; then echo 'cache only; kept old images'
+elif flock -w 600 7; then
   # Keep the newest images of each repo and any image a container uses.
   in_use="$(timeout 60 docker ps -a --format '{{.Image}}' | sort -u)"
   for repo in "$@"; do
