@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { test, expect, api, answerDocx, createPublished, gradeRow, login, mockControl, mockURL, objectiveQuestion } from "./fixtures";
+import { test, expect, api, answerDocx, createPublished, gradeRow, login, mockControl, mockURL, objectiveQuestion, submitSimulation } from "./fixtures";
 
 test("teacher UI publishes an attachment task; student upload reaches grading, then release/retract/restore", async ({ pilot }) => {
   const { teacher, student, stranger, db } = pilot;
@@ -116,7 +116,7 @@ test("simulation exchanges a real streamed UI turn and persists/grades the submi
   await composer.fill("我建议先留出六个月应急资金，再分散配置资产并解释期限和风险。");
   await pilot.student.getByRole("button", { name: /^发送/ }).click();
   await expect(pilot.student.getByText(/我希望先保留应急资金/).first()).toBeVisible();
-  await pilot.student.getByRole("button", { name: "结束对话", exact: true }).click();
+  await submitSimulation(pilot.student, pilot.db, instance.id);
   const row = await gradeRow(pilot, instance.id);
   expect(Number(row.score)).toBe(80); expect(Number(row.maxScore)).toBe(100);
   const saved = await pilot.db.simulationSubmission.findUniqueOrThrow({ where: { submissionId: row.id } });
