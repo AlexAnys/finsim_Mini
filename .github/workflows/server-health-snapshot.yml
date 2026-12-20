@@ -1,4 +1,4 @@
-name: Clean all old build cache (temporary, approved by owner 2026-12-20)
+name: Which Docker folders nothing references (temporary, read-only)
 
 # One-off, removed right after it runs. Output is public: sizes, counts, dates and folder names only; IPs masked.
 
@@ -12,11 +12,11 @@ permissions:
 jobs:
   disk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 110
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Drop all build cache unused for 1 hour, restarting the engine when it grows
+      - name: Classify overlay2 folders by who references them (deletes nothing)
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -26,6 +26,6 @@ jobs:
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
           o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=60 -o ServerAliveInterval=15)
-          timeout 6000 ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < .github/diag/prune-all-2026-12-20.sh 2>&1 \
+          timeout 3300 ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < .github/diag/orphans-2026-12-20.sh 2>&1 \
             | sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g'
           rm -f ~/.ssh/k
