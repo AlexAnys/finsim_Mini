@@ -1,4 +1,4 @@
-name: Check Prisma engine mirror from the server (temporary, read-only)
+name: Check production entry from the server (temporary, read-only)
 
 # One-off, read-only. Output is public: URLs, sizes and times only; IPs masked.
 
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Prisma engine download, China mirror vs overseas (read-only)
+      - name: Production entry (Caddy + TLS) on the server (read-only)
         run: |
           set +e
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
