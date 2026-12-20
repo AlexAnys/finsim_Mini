@@ -51,7 +51,18 @@ jobs:
             [ "$code" != 255 ] && break
             sleep 20
           done
-          # Events the server's own 5-minute cron recorded since the last report (rescue-cron.sh).
+          # This run's own check first. If it could not finish, decide from the public site alone (30 = down).
+          if [ "$code" != 0 ] && [ "$code" != 10 ] && [ "$code" != 20 ]; then
+            if curl -fsS -m 30 https://finsim.anlanai.cn/api/health/ready | grep -q '"ready":true'; then
+              echo "值守没能在服务器上跑完（退出码 $code），但从公网打开正式站正常，这次不报。" >> raw.txt
+              code=0
+            else
+              echo "值守没能在服务器上跑完（退出码 $code），从公网打开正式站也失败。" >> raw.txt
+              code=30
+            fi
+          fi
+          # Then what the server's own 5-minute cron recorded since the last report (rescue-cron.sh). An older
+          # recovery never hides a current problem: the more serious of the two is reported (0 < 10 < 20 < 30).
           timeout 120 ssh "${ssh_opts[@]}" "$SERVER_USER@$SERVER_HOST" \
             'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < scripts/ops/rescue-report.sh > events.txt 2>&1
           events=$?
@@ -59,21 +70,12 @@ jobs:
           grep -v '^ACK_OFFSET=' events.txt >> raw.txt
           rm -f events.txt
           if [ "$events" = 10 ] || [ "$events" = 20 ]; then
-            if [ "$events" = 20 ] || [ "$code" != 20 ]; then code=$events; fi
+            if [ "$events" -gt "$code" ]; then code=$events; fi
             echo "ack=$ack" >> "$GITHUB_OUTPUT"   # acknowledged only after the owner has been told
           fi
           sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g' raw.txt > report.txt
           rm -f raw.txt
           cat report.txt
-          if [ "$code" != 0 ] && [ "$code" != 10 ] && [ "$code" != 20 ]; then
-            if curl -fsS -m 30 https://finsim.anlanai.cn/api/health/ready | grep -q '"ready":true'; then
-              echo "值守没能在服务器上跑完（退出码 $code），但从公网打开正式站正常，这次不报。"
-              code=0
-            else
-              echo "值守没能在服务器上跑完（退出码 $code），从公网打开正式站也失败。" | tee -a report.txt
-              code=30
-            fi
-          fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
       - name: Tell the owner on GitHub
