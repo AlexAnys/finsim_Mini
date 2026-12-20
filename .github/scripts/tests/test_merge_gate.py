@@ -743,6 +743,17 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(needle, self.TEXT)
         self.assertIn(gate.CODEX, self.TEXT)
 
+    def test_owner_clearance_comments_trigger_a_new_verdict(self):
+        # A clearance written from the owner's account (other Claude sessions write as him) must re-run the gate
+        # when posted, and also when edited or deleted, so taking it back is not left to a later event.
+        self.assertIn('types: [created, edited, deleted]', self.TEXT)
+        condition = next(line for line in self.TEXT.splitlines() if f"user.login == '{gate.OWNER}'" in line)
+        self.assertIn("github.event.issue.pull_request", condition)
+        self.assertIn("github.event.comment.user.type == 'User'", self.TEXT)
+        self.assertIn("contains(github.event.comment.body, '独立审查')", self.TEXT)
+        self.assertIn("contains(github.event.changes.body.from, '独立审查')", self.TEXT)
+        self.assertIn('独立审查', gate.CLEARANCE_LINE.pattern)
+
     def test_relay_only_forwards_pr_changes(self):
         self.assertRegex(self.RELAY, r'(?m)^  pull_request:')
         for kind in ['synchronize', 'labeled', 'unlabeled', 'edited', 'ready_for_review', 'auto_merge_enabled']:

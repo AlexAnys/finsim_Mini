@@ -10,9 +10,9 @@ name: Merge Gate
 # repository_dispatch；来自 fork 的 PR 拿不到写权限，改由它跑完后的 workflow_run 在这里重判。
 # 没用 pull_request_target：GitHub 自 2026-12-02 起在公开仓库默认拦下它（运行即 startup_failure）。
 on:
-  # Codex 写或更新审查摘要时重新判定。
+  # Codex 写或更新审查摘要时重新判定；负责人账号（其他 Claude 会话也用它）发、改、删「独立审查：」声明时也重判。
   issue_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
   # PR 变化（经 merge-gate-relay.yml）或 Agent 按需重判：event_type=merge-gate，client_payload={"pr": 编号}
   repository_dispatch:
     types: [merge-gate]
@@ -62,6 +62,9 @@ jobs:
     if: >-
       !cancelled() && (
         (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.login == 'chatgpt-codex-connector[bot]') ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.login == 'AlexAnys' &&
+          github.event.comment.user.type == 'User' &&
+          (contains(github.event.comment.body, '独立审查') || contains(github.event.changes.body.from, '独立审查'))) ||
         github.event_name == 'repository_dispatch' ||
         (github.event_name == 'workflow_run' && needs.find-fork-pr.outputs.pr != '')
       )
