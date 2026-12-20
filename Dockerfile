@@ -5,6 +5,11 @@ FROM base AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm config set registry https://registry.npmmirror.com
+# Prisma's postinstall fetches its engines (~16MB) from binaries.prisma.sh, outside China. From the server in
+# daytime that download is slow and sometimes reset (2026-12-20: ECONNRESET, staging failed), and it happens
+# whenever this layer is rebuilt (lockfile change, new base image, cleared cache). The same files from
+# npmmirror took 0.4s instead of 15s; the CLI still checks their sha256.
+ENV PRISMA_ENGINES_MIRROR=https://registry.npmmirror.com/-/binary/prisma
 RUN npm ci
 
 # === builder stage: build the Next.js app ===
