@@ -1,6 +1,7 @@
-name: Remove old release copies and trim system logs (temporary, approved by owner 2026-12-20)
+name: Reset Docker storage now (temporary, owner asked 2026-12-20)
 
-# One-off, removed right after it runs. Output is public: sizes, counts, dates and folder names only; IPs masked.
+# One-off, removed right after it runs. Output is public: counts, states, times and names only; IPs masked.
+# Step 1 keeps the production impact counts (container logs go away with the reset); step 2 resets.
 
 on:
   push:
@@ -10,22 +11,32 @@ permissions:
   contents: read
 
 jobs:
-  disk:
+  reset:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 75
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Remove release copies older than the newest 5 and trim system logs to 200M
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+      - name: Count how production was affected since 12-19 evening (read-only, before logs are reset)
         run: |
           set +e
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
           o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=60 -o ServerAliveInterval=15)
-          timeout 800 ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < .github/diag/quickwins-2026-12-20.sh 2>&1 \
+          timeout 400 ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < .github/diag/impact-2026-12-19.sh 2>&1 \
+            | sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g'
+
+      - name: Reset Docker storage, keeping databases, uploads and the images in use
+        run: |
+          set +e
+          o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=60 -o ServerAliveInterval=15)
+          { echo "cat > /tmp/reset-docker-storage.sh <<'RESET_EOF'"; cat .github/diag/reset-docker-storage.sh; echo 'RESET_EOF'; cat .github/diag/server-reset.sh; } > /tmp/all.sh
+          timeout 4000 ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < /tmp/all.sh 2>&1 \
             | sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g'
           rm -f ~/.ssh/k
+          echo "== production from GitHub (public)"
+          curl -s -m 30 https://finsim.anlanai.cn/api/health/ready | grep -oE '"ready":[a-z]+|"gitSha":"[0-9a-f]{7}' | tr '\n' ' '; echo
