@@ -46,10 +46,15 @@ def message(code, report, now, run_url):
     )
 
 
-def decide(code, issue, last_body, now):
-    """What to do: ('create', None), ('comment', number) or ('skip', reason)."""
+def decide(code, issue, last_body, now, server_events=False):
+    """What to do: ('create', None), ('comment', number) or ('skip', reason).
+
+    New events from the server's own cron are always reported: the workflow marks them read afterwards.
+    """
     if issue is None:
         return 'create', None
+    if server_events:
+        return 'comment', issue['number']
     updated = dt.datetime.fromisoformat(issue['updated_at'].replace('Z', '+00:00'))
     found = MARKER.findall(last_body or '')
     same = bool(found) and int(found[-1]) == code
@@ -101,7 +106,7 @@ def main():
         report = handle.read()[-6000:]
     github = GitHub(os.environ['GITHUB_REPOSITORY'], os.environ['GH_TOKEN'], os.environ.get('GITHUB_API_URL'))
     issue = github.open_issue()
-    action, target = decide(args.code, issue, github.last_body(issue) if issue else None, now)
+    action, target = decide(args.code, issue, github.last_body(issue) if issue else None, now, '=== code=' in report)
     text = message(args.code, report, now, args.run_url)
     if action == 'create':
         github.ensure_label()

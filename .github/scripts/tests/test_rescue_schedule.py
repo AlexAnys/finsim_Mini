@@ -23,10 +23,16 @@ class RescueScheduleTests(unittest.TestCase):
         result = subprocess.run(['bash', str(OPS / 'rescue-cron.sh'), str(self.root)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def report(self):
-        result = subprocess.run(['bash', str(OPS / 'rescue-report.sh')], capture_output=True, text=True, timeout=30,
-                                env=dict(os.environ, ROOT=str(self.root)))
-        return result.returncode, result.stdout
+    def report(self, ack=True):
+        """Read new events; acknowledge them as the workflow does once the owner has been told."""
+        env = dict(os.environ, ROOT=str(self.root))
+        result = subprocess.run(['bash', str(OPS / 'rescue-report.sh')], capture_output=True, text=True, timeout=30, env=env)
+        lines = result.stdout.splitlines()
+        offsets = [line.split('=', 1)[1] for line in lines if line.startswith('ACK_OFFSET=')]
+        if ack and offsets:
+            done = subprocess.run(['bash', str(OPS / 'rescue-report.sh'), '--ack', offsets[-1]], env=env, timeout=30)
+            self.assertEqual(done.returncode, 0)
+        return result.returncode, '\n'.join(line for line in lines if not line.startswith('ACK_OFFSET='))
 
     def events(self):
         path = self.root / 'rescue-events.log'
@@ -53,6 +59,16 @@ class RescueScheduleTests(unittest.TestCase):
         self.assertEqual(code, 10)
         self.assertIn('又恢复了', out)
         self.assertNotIn('需要人处理', out)
+
+    def test_events_stay_unreported_until_acknowledged(self):
+        # A failed GitHub notification must be retried on the next run, not lost (Codex review on PR 91).
+        self.cron(20, '需要人处理：安全恢复做完仍不正常。')
+        code, out = self.report(ack=False)
+        self.assertEqual(code, 20)
+        code, out = self.report()
+        self.assertEqual(code, 20)
+        self.assertIn('需要人处理', out)
+        self.assertEqual(self.report(), (0, ''))
 
     def test_a_replaced_log_is_read_from_the_start(self):
         self.cron(20, '需要人处理：很长的一段记录' * 5)
