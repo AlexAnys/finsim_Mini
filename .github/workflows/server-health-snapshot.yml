@@ -1,7 +1,6 @@
-name: Server health snapshot (temporary, read-only)
+name: Stop staging build, free disk, check production (temporary, approved by owner 2026-12-19)
 
-# Temporary diagnostics; runs only on pushes to its own branch and is never merged.
-# Prints nothing secret. This repository's Actions logs are public: counts, times and container names only, IPs masked.
+# One-off repair, removed right after it runs. Output is public: counts, states and times only; IPs masked.
 
 on:
   push:
@@ -9,15 +8,24 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
-  server:
+  repair:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - name: Look at the staging build failures of 2026-12-19 (nothing written on the server, no lock taken)
+      - name: Cancel queued and running staging deploys so no new build starts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-staging.yml/runs?per_page=30" --jq '.workflow_runs[]|select(.status!="completed")|.id'); do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" >/dev/null && echo "cancelled staging run $id" || echo "could not cancel $id"
+          done
+
+      - name: Stop the staging build, restart the engine, clean, watch production
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -26,10 +34,9 @@ jobs:
           set +e
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
-          o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=60 -o ServerAliveInterval=15)
-          ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'bash -s' < .github/diag/incident.sh 2>&1 \
+          o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=60 -o ServerAliveInterval=15)
+          timeout 2400 ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < .github/diag/fix-2026-12-19.sh 2>&1 \
             | sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g'
           rm -f ~/.ssh/k
           echo "== production from GitHub (public)"
-          for i in 1 2 3; do curl -s -m 30 -o /dev/null -w "login http=%{http_code} %{time_total}s\n" https://finsim.anlanai.cn/login; done
           curl -s -m 30 https://finsim.anlanai.cn/api/health/ready | grep -oE '"ready":[a-z]+|"gitSha":"[0-9a-f]{7}' | tr '\n' ' '; echo
