@@ -11,6 +11,7 @@
 
 import { ChevronRight, Clock3, FileText, HelpCircle, MessageSquare } from "lucide-react";
 import type { GradeRow, GradesTaskType } from "@/lib/utils/grades-transforms";
+import type { GradeCheckState } from "@/lib/utils/grade-feedback";
 import { computePercent, scoreTone } from "@/lib/utils/grades-transforms";
 import { courseColorForId } from "@/lib/design/tokens";
 
@@ -19,6 +20,8 @@ interface SubmissionRowProps {
   selected: boolean;
   onSelect: (rowId: string) => void;
   trendDelta: number | null;
+  /** 打开后正在核对或没核对成：不显示分数和趋势，只标「待核实」 */
+  check?: GradeCheckState | null;
 }
 
 const TYPE_TONE: Record<
@@ -69,7 +72,7 @@ function formatSubmittedAt(iso: string): string {
   return `${d.getFullYear()}-${m}-${day} ${hh}:${mm}`;
 }
 
-export function SubmissionRow({ row, selected, onSelect, trendDelta }: SubmissionRowProps) {
+export function SubmissionRow({ row, selected, onSelect, trendDelta, check = null }: SubmissionRowProps) {
   const taskType = (row.taskType as GradesTaskType) in TYPE_TONE
     ? (row.taskType as GradesTaskType)
     : "simulation";
@@ -81,7 +84,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
   const courseTagKey = courseColorForId(courseSeed);
   const tagClass = TAG_CLASS_MAP[courseTagKey] ?? TAG_CLASS_MAP.tagA;
 
-  const isReleased = row.analysisStatus === "released" && row.score !== null;
+  const isReleased = check === null && row.analysisStatus === "released" && row.score !== null;
   const percent = computePercent(row.score, row.maxScore);
   const toneKey = scoreTone(percent);
   const scoreColor = SCORE_TONE_CLASS[toneKey];
@@ -98,6 +101,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
       type="button"
       onClick={() => onSelect(row.id)}
       aria-pressed={selected}
+      data-grade-row={row.id}
       className={`grid w-full grid-cols-[1fr_60px_36px] items-center gap-2 border-b border-line-2 py-3.5 text-left transition-colors hover:bg-paper-alt/60 sm:grid-cols-[1fr_70px_90px] sm:gap-3 ${
         selected
           ? "border-l-[3px] border-l-brand bg-paper-alt pl-[9px] pr-3 sm:pl-[15px] sm:pr-[18px]"
@@ -132,7 +136,14 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
 
       {/* 中：分数 / 状态 chip */}
       <div className="text-right">
-        {isReleased ? (
+        {check ? (
+          <span
+            className="inline-block rounded-md border border-line bg-surface px-2 py-0.5 text-[10.5px] font-medium text-ink-3"
+            data-testid="grade-row-unchecked"
+          >
+            待核实
+          </span>
+        ) : isReleased ? (
           <>
             <div
               className={`font-mono text-xl font-bold leading-none tracking-tight ${scoreColor}`}
@@ -167,6 +178,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
         {showTrend && trendLabel && (
           <span
             className={`font-mono text-[11.5px] font-semibold ${trendUp ? "text-success" : "text-danger"}`}
+            data-testid="grade-row-trend"
           >
             {trendLabel}
           </span>
