@@ -16,7 +16,7 @@ SCRIPT = Path(__file__).resolve().parents[3] / 'scripts/ops/docker-leftovers.sh'
 DOCKER = r'''#!/bin/bash
 echo "docker $*" >> "$CALLS"
 case "$1" in
-  info) [[ -f "$STATE/up" && ! -f "$STATE/engine_mute" ]] ;;
+  info) [[ -f "$STATE/up" && ! -f "$STATE/engine_mute" ]] || exit 1; [[ "$*" == *LiveRestore* ]] && cat "$STATE/live_restore"; exit 0 ;;
   images) cat "$STATE/images" ;;
   ps) cat "$STATE/containers" ;;
   inspect) id="${@: -1}"; [[ -f "$STATE/inspect_fails" ]] && exit 1; cat "$STATE/inspect/$id" ;;
@@ -57,6 +57,7 @@ class Host:
             (self.bin / name).chmod(0o755)
         (self.state / 'up').touch()
         (self.state / 'site_ok').touch()
+        (self.state / 'live_restore').write_text('true\n')
         (self.temp / 'mounts').write_text('')
         (self.temp / 'calls').write_text('')
         # image app: base + top; container web runs it with its own upper folder
@@ -154,6 +155,13 @@ class DockerLeftoversTests(unittest.TestCase):
         self.assertIn('the engine does not answer', out)
         self.assertTrue(host.kept_everything())
 
+    def test_unreadable_image_after_restart_moves_everything_back(self):
+        host = Host(self)
+        rc, out, calls = host.run(ENGINE_START=f'echo start >> {host.temp}/calls; touch {host.state}/up {host.state}/inspect_fails')
+        self.assertEqual(rc, 1, out)
+        self.assertIn('an image cannot be read or lost a folder', out)
+        self.assertTrue(host.kept_everything())
+
     def test_refuses_when_unsafe(self):
         cases = {
             'a build, deploy or rescue holds a lock': (dict(FLOCK_RC='1'), None, 'skipped'),
@@ -161,12 +169,15 @@ class DockerLeftoversTests(unittest.TestCase):
             'an image cannot be inspected': ({}, 'inspect_fails', 'could not inspect'),
             'site already down': ({}, 'no_site', 'site is not ready'),
             'too little to be worth it': (dict(MIN_MB='100'), None, 'nothing worth'),
+            'live-restore off': ({}, 'no_live_restore', 'live-restore is off'),
         }
         for name, (env, setup, message) in cases.items():
             with self.subTest(name):
                 host = Host(self)
                 if setup == 'inspect_fails':
                     (host.state / 'inspect_fails').touch()
+                if setup == 'no_live_restore':
+                    (host.state / 'live_restore').write_text('false\n')
                 if setup == 'no_site':
                     (host.state / 'site_ok').unlink()
                 rc, out, calls = host.run(**env)

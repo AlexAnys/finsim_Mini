@@ -28,6 +28,14 @@ TRASH="$D/.leftovers-trash"
 log() { echo "$(date -u +%FT%TZ) leftovers: $*"; }
 engine_up() { pidof dockerd >/dev/null; }
 site() { bash -c "$SITE_CHECK"; }
+# Every image still readable and all of its folders present.
+images_whole() {
+  local i p x
+  for i in $(docker images -aq); do
+    p="$(timeout 30 docker inspect -f '{{.GraphDriver.Data.UpperDir}}:{{.GraphDriver.Data.LowerDir}}' "$i")" || return 1
+    for x in $(tr ':' ' ' <<<"$p"); do [[ -d "$x" ]] || return 1; done
+  done
+}
 answers() { for _ in $(seq 1 120); do timeout 5 docker info >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 [[ "$MODE" == report || "$MODE" == clean ]] || { echo "usage: $0 report|clean" >&2; exit 2; }
 r="$(mktemp -d)"; stopped=0
@@ -85,6 +93,8 @@ log "unused: $(wc -l < "$r/A") image-store layers ${sa}MB, $(wc -l < "$r/B") orp
 [[ "$MODE" == report ]] && exit 0
 (( total >= MIN_MB && total > 0 )) || { log "nothing worth a clean (${total}MB < ${MIN_MB}MB)"; exit 0; }
 
+# Stopping the engine without live-restore would stop every container: production, staging and lab.
+[[ "$(timeout 30 docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null)" == true ]] || { log "skipped: live-restore is off, so stopping the engine would stop every site"; exit 0; }
 images_before="$(docker images -aq | sort | md5sum)"; running_before="$(docker ps -q | sort)"
 site || { log "skipped: the site is not ready, so a check afterwards would mean nothing"; exit 0; }
 t0=$SECONDS; stopped=1
@@ -103,7 +113,7 @@ if ! answers; then problem="the engine does not answer"; else stopped=0; fi
 if [[ -n "$problem" ]]; then :
 elif [[ "$(docker images -aq | sort | md5sum)" != "$images_before" ]]; then problem="the image list changed"
 elif [[ "$(docker ps -q | sort)" != "$running_before" ]]; then problem="the running containers changed"
-elif for i in $(docker images -aq); do docker inspect -f '{{.GraphDriver.Data.UpperDir}}:{{.GraphDriver.Data.LowerDir}}' "$i" | tr ':' '\n' | while read -r p; do [[ -z "$p" || -d "$p" ]] || echo missing; done; done | grep -q missing; then problem="an image lost a folder"
+elif ! images_whole; then problem="an image cannot be read or lost a folder"
 elif ! { site || { sleep 10; site; }; }; then problem="the site is not ready"
 fi
 if [[ -n "$problem" ]]; then
