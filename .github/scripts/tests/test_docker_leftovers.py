@@ -137,6 +137,17 @@ class DockerLeftoversTests(unittest.TestCase):
         self.assertFalse((host.root / '.leftovers-trash').exists())
         self.assertIn('done', out)
 
+    def test_folders_named_by_container_mount_records_stay(self):
+        host = Host(self)
+        for name in ('one', 'two'):  # Docker writes these ids without a trailing newline
+            (host.root / 'image/overlay2/layerdb/mounts' / name).mkdir()
+            (host.root / 'image/overlay2/layerdb/mounts' / name / 'mount-id').write_text(fid('orphan' if name == 'one' else 'zzz'))
+            (host.root / 'image/overlay2/layerdb/mounts' / name / 'init-id').write_text(fid('none') + '-init')
+        rc, out, _ = host.run()
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(host.exists('orphan'))
+        self.assertFalse(host.exists('leaked'))
+
     def test_failed_check_after_restart_moves_everything_back(self):
         host = Host(self)
         host.state.joinpath('images').write_text('app\n')

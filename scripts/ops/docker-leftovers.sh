@@ -62,8 +62,9 @@ for id in $(tr ' ' '\n' <<<"$ids" | sort -u); do
 done
 { tr ':' '\n' < "$r/dirs" | grep -oE 'overlay2/[^/]+'; true; } | cut -d/ -f2 | sed 's/-init$//' | sort -u > "$r/used"
 (( $(wc -l < "$r/used") >= MIN_USED )) || { log "stop: only $(wc -l < "$r/used") folders in use; the listing looks wrong"; exit 1; }
-{ cat image/overlay2/layerdb/mounts/*/mount-id image/overlay2/layerdb/mounts/*/init-id 2>/dev/null; echo; } | sed 's/-init$//' | grep . | sort -u > "$r/mounts"
-{ cat buildkit/*.db buildkit/*/*.db 2>/dev/null | grep -aoE '[0-9a-z]{25,64}'; true; } | sort -u > "$r/buildkit"
+# These files end without a newline: awk 1 keeps each id on its own line (cat would glue them together).
+{ awk 1 image/overlay2/layerdb/mounts/*/mount-id image/overlay2/layerdb/mounts/*/init-id 2>/dev/null; true; } | sed 's/-init$//' | grep . | sort -u > "$r/mounts"
+{ grep -ahoE '[0-9a-z]{25,64}' buildkit/*.db buildkit/*/*.db 2>/dev/null; true; } | sort -u > "$r/buildkit"
 # Live overlay mounts name their upper folder in full and each lower folder by its short link (l/<26 chars>).
 { grep -oE 'overlay2/l/[A-Z0-9]{26}' "$MOUNTS_FILE" | sed 's#^overlay2/##'; grep -oE 'overlay2/[^/,:]+' "$MOUNTS_FILE" | grep -vx 'overlay2/l'; true; } | sort -u > "$r/mounted"
 mounted() { grep -qxF "overlay2/$1" "$r/mounted" && return 0; local s; s="$(cat "overlay2/$1/link" 2>/dev/null)"; [[ -n "$s" ]] && grep -qxF "l/$s" "$r/mounted"; }
