@@ -26,6 +26,6 @@ jobs:
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
           o=(-i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR -o ConnectTimeout=60 -o ServerAliveInterval=15)
-          timeout 2700 ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < .github/diag/leak-clean.sh 2>&1 \
+          timeout 2700 ssh "${o[@]}" "$SERVER_USER@$SERVER_HOST" 'if [ "$(id -u)" = 0 ]; then bash -s; else sudo -n bash -s; fi' < .github/diag/rescue-check.sh 2>&1 \
             | sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/g'
           rm -f ~/.ssh/k
