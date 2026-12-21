@@ -9,3 +9,5 @@ echo "-- last rescue output"; sed -E 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/x.x.x.x/
 echo "-- state: $(cat /opt/finsim/rescue-state 2>/dev/null)"
 echo "-- cron ran it: $(journalctl -u cron -u crond --since '20 min ago' --no-pager 2>/dev/null | grep -c rescue-cron) times in 20 min"
 df -h / | awk 'NR==2{print "disk", $5, "free", $4}'
+echo "-- containers"; docker ps --format '{{.Names}} {{.Status}}' | sort
+echo "-- lab: $(curl -s -m 10 -o /dev/null -w '%{http_code}' --resolve lab.anlanai.cn:443:127.0.0.1 https://lab.anlanai.cn/)"

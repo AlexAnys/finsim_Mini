@@ -50,10 +50,14 @@ find overlay2 -mindepth 1 -maxdepth 1 -type d ! -name l ! -newermt '2 hours ago'
 cat $r/used $r/mounts $r/layerdb $r/buildkit | sort -u > $r/known
 comm -23 $r/old $r/known > $r/Bcand; : > $r/B
 while read -r d; do mounted "$d" && { log "STOP: orphan $d is mounted"; exit 1; }; echo "$d" >> $r/B; done < $r/Bcand
-size() { while read -r a b; do d=${b:-$a}; for x in overlay2/$d overlay2/$d-init; do [[ -d $x ]] && echo $x; done; done < "$1" | xargs -r $N du -smc 2>/dev/null | tail -1 | cut -f1; }
-log "A: $(wc -l < $r/A) unused image-store layers, $(size $r/A)MB (skipped because BuildKit mentions them: $skipped_bk)"
-log "B: $(wc -l < $r/B) folders nothing refers to, $(size $r/B)MB"
+size() { local n; n=$( { while read -r a b; do d=${b:-$a}; for x in overlay2/$d overlay2/$d-init; do [[ -d $x ]] && echo $x; done; done < "$1"; true; } | xargs -r $N du -smc 2>/dev/null | tail -1 | cut -f1 ); echo "${n:-0}"; }
+sa=$(size $r/A); sb=$(size $r/B)
+log "A: $(wc -l < $r/A) unused image-store layers, ${sa}MB (skipped because BuildKit mentions them: $skipped_bk)"
+log "B: $(wc -l < $r/B) folders nothing refers to, ${sb}MB"
 log "in use (kept): $(wc -l < $r/used) folders"
+total=$(( ${sa:-0} + ${sb:-0} ))
+(( total < 45000 )) || { log "STOP: ${total}MB is more than expected (dry run found about 39000MB)"; exit 1; }
+(( $(wc -l < $r/used) >= ${MIN_USED:-60} )) || { log "STOP: too few folders in use; listing looks wrong"; exit 1; }
 [[ "$DRY_RUN" == 1 ]] && { log "dry run: nothing changed"; exit 0; }
 
 # Real run
