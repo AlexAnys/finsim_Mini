@@ -7,9 +7,11 @@ set -uo pipefail
 DRY_RUN="${DRY_RUN:-1}"
 D=/var/lib/docker
 TRASH="$D/.leak-trash"
+ENGINE_STOP="${ENGINE_STOP:-systemctl stop docker.socket docker}"
+ENGINE_START="${ENGINE_START:-systemctl start docker}"
 N="ionice -c3 nice -n19"
 log() { echo "$(TZ=Asia/Shanghai date '+%T') $*"; }
-site() { curl -s -m 10 --resolve finsim.anlanai.cn:443:127.0.0.1 https://finsim.anlanai.cn/api/health/ready | grep -q '"ready":true'; }
+site() { [[ -n "${SITE_CMD:-}" ]] && { bash -c "$SITE_CMD"; return; }; curl -s -m 10 --resolve finsim.anlanai.cn:443:127.0.0.1 https://finsim.anlanai.cn/api/health/ready | grep -q '"ready":true'; }
 answers() { for _ in $(seq 1 120); do timeout 5 docker info >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 r=$(mktemp -d); trap 'rm -rf "$r"' EXIT
 cd "$D" || exit 1
@@ -58,12 +60,12 @@ log "in use (kept): $(wc -l < $r/used) folders"
 images_before=$(docker images -aq | sort | md5sum); running_before=$(docker ps -q | sort)
 site || { log "STOP: site not ready before starting"; exit 1; }
 log "stopping engine (containers keep running)"
-systemctl stop docker.socket docker; for _ in $(seq 1 60); do pidof dockerd >/dev/null || break; sleep 1; done
-pidof dockerd >/dev/null && { log "engine did not stop; starting it again"; systemctl start docker; exit 1; }
+bash -c "$ENGINE_STOP"; for _ in $(seq 1 60); do pidof dockerd >/dev/null || break; sleep 1; done
+pidof dockerd >/dev/null && { log "engine did not stop; starting it again"; bash -c "$ENGINE_START" 6>&- 7>&- 8>&-; exit 1; }
 mkdir -p "$TRASH/overlay2" "$TRASH/layerdb"
 while read -r chain cid; do mv "overlay2/$cid" "$TRASH/overlay2/" 2>/dev/null; [[ -d overlay2/$cid-init ]] && mv "overlay2/$cid-init" "$TRASH/overlay2/"; mv "image/overlay2/layerdb/sha256/$chain" "$TRASH/layerdb/"; done < $r/A
 while read -r d; do mv "overlay2/$d" "$TRASH/overlay2/" 2>/dev/null; [[ -d overlay2/$d-init ]] && mv "overlay2/$d-init" "$TRASH/overlay2/"; done < $r/B
-systemctl start docker
+bash -c "$ENGINE_START" 6>&- 7>&- 8>&-
 ok=true
 if ! answers; then ok=false; log "engine does not answer"
 elif [[ "$(docker images -aq | sort | md5sum)" != "$images_before" ]]; then ok=false; log "image list changed"
@@ -73,9 +75,9 @@ elif ! { site || { sleep 10; site; }; }; then ok=false; log "site not ready"
 fi
 if ! $ok; then
   log "FAILED: moving everything back"
-  systemctl stop docker.socket docker; for _ in $(seq 1 60); do pidof dockerd >/dev/null || break; sleep 1; done
+  bash -c "$ENGINE_STOP"; for _ in $(seq 1 60); do pidof dockerd >/dev/null || break; sleep 1; done
   mv "$TRASH"/overlay2/* overlay2/ 2>/dev/null; mv "$TRASH"/layerdb/* image/overlay2/layerdb/sha256/ 2>/dev/null
-  systemctl start docker; answers; rmdir "$TRASH"/* "$TRASH" 2>/dev/null
+  bash -c "$ENGINE_START" 6>&- 7>&- 8>&-; answers; rmdir "$TRASH"/* "$TRASH" 2>/dev/null
   log "moved back; site ready: $(site && echo yes || echo NO)"; exit 1
 fi
 log "checks passed; engine back, $(docker ps -q | wc -l) containers running, site ready"
