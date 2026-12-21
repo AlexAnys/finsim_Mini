@@ -56,7 +56,7 @@
 
 生产发布会备份并更新现有宿主 health-guard：探测 `/api/health/ready`，保留连续失败阈值、冷却和磁盘观察；恢复命令显式绑定 production 的目录、env 和 compose project，并以 `--no-recreate` 拉起缺失服务。不会把数据库故障时仍可用的登录页当作健康，也不会主动重建正在运行的容器。自定义未知探测 URL 会报错，保留原脚本。
 
-**正式站自动值守（先救再报，负责人 2026-12-20 定）**：`.github/workflows/production-watch.yml` 每 10 分钟经 ssh 在服务器跑 `scripts/ops/rescue.sh`。正式站不可用、磁盘空余少于 3G 或 Docker 引擎超过 2400MB 时，不等人，只做已验证安全的几步：正式站不可用或磁盘快满时停试用站编译；live-restore 开着时重启臃肿的引擎（容器不停）；空余少于 8G 时清 1 小时前的编译缓存；`--no-recreate` 拉起缺失服务，仍不行再重启 `finsim-app`。正常时还在服务器本机经入口（Caddy+证书，`--resolve` 到 127.0.0.1）打开一次，打不开只报「需要人处理」、不动入口程序（它同时服务 lab）。做了什么、是否恢复，由 `.github/scripts/production_watch_notify.py` 写进带 `prod-rescue` 标签的 issue 并 @负责人；同一「需要人处理」状态一小时最多提醒一次。正式站在更新时不动。停正式站、删数据、改账号、花钱仍先问负责人。
+**正式站自动值守（先救再报，负责人 2026-12-20 定）**：服务器自己的 cron（`/etc/cron.d/finsim-production`，正式站更新时由 install-schedule.sh 写入）每 5 分钟跑 `scripts/ops/rescue-cron.sh` → `rescue.sh`，做了恢复或需要人处理时记进 `/opt/finsim/rescue-events.log`；`.github/workflows/production-watch.yml` 每 10 分钟（GitHub 定时尽力而为，2026-12-20 新加的定时几小时没触发）经 ssh 也跑一次 `rescue.sh`，并用 `rescue-report.sh` 取回服务器记下的新情况一起上报。两处同时跑时由 `/run/lock/finsim-rescue.lock` 只放一个。正式站不可用、磁盘空余少于 3G 或 Docker 引擎超过 2400MB 时，不等人，只做已验证安全的几步：正式站不可用或磁盘快满时停试用站编译；live-restore 开着时重启臃肿的引擎（容器不停）；空余少于 8G 时清 1 小时前的编译缓存；`--no-recreate` 拉起缺失服务，仍不行再重启 `finsim-app`。正常时还在服务器本机经入口（Caddy+证书，`--resolve` 到 127.0.0.1）打开一次，打不开只报「需要人处理」、不动入口程序（它同时服务 lab）。做了什么、是否恢复，由 `.github/scripts/production_watch_notify.py` 写进带 `prod-rescue` 标签的 issue 并 @负责人；同一「需要人处理」状态一小时最多提醒一次。正式站在更新时不动。停正式站、删数据、改账号、花钱仍先问负责人。
 
 ## 生产服务器（finsim.anlanai.cn）
 

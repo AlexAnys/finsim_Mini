@@ -22,6 +22,7 @@ did=false
 
 echo "检查 $(date -u +%FT%TZ)：$(state)"
 mkdir -p /run/lock
+exec 6>/run/lock/finsim-rescue.lock; flock -n 6 || { echo "另一次值守正在运行，这次不动"; exit 0; }
 exec 9>"$ROOT/.deploy.lock"; flock -n 9 || { echo "正式站正在更新，这次不动"; exit 0; }
 site_up=true; site_ok || site_up=false
 if $site_up && room_ok; then

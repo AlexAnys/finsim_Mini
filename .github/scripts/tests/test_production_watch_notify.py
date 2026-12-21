@@ -54,6 +54,10 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(notify.decide(30, issue(59), '<!-- prod-watch code=30 -->', NOW)[0], 'skip')
         self.assertEqual(notify.decide(20, issue(61), '<!-- prod-watch code=20 -->', NOW), ('comment', 7))
 
+    def test_new_server_events_are_never_held_back(self):
+        # They are marked read on the server once this step succeeds, so skipping would lose them.
+        self.assertEqual(notify.decide(20, issue(5), '<!-- prod-watch code=20 -->', NOW, server_events=True), ('comment', 7))
+
     def test_a_human_reply_does_not_silence_the_next_alert(self):
         self.assertEqual(notify.decide(20, issue(5), '收到，我在看', NOW), ('comment', 7))
 
