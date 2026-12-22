@@ -181,9 +181,46 @@ class LifecycleTests(unittest.TestCase):
 
     def test_shared_issue_closes_only_when_every_feature_works_again(self):
         self.board.check(function(), function(key='buddy', name='学习伙伴'))
+        self.assertEqual(self.board.check(function(recovered=5), function(key='buddy', name='学习伙伴')), [('edit', 1)])   # nobody is notified
         self.assertEqual(self.board.check(function(recovered=5), function(key='buddy', name='学习伙伴')), [])
         self.board.check(function(recovered=5), function(key='buddy', name='学习伙伴', recovered=4))
         self.assertEqual(self.board.issues[0]['state'], 'closed')
+
+    def test_a_feature_that_worked_again_does_not_hold_the_issue_open_when_nobody_uses_it_later(self):
+        buddy = dict(key='buddy', name='学习伙伴')
+        self.board.check(function(), function(**buddy))
+        self.board.check(function(recovered=5), function(**buddy))            # chat works again, buddy does not
+        later = NOW + dt.timedelta(days=2)
+        self.board.check(function(**buddy, now=later), now=later)              # nobody used chat since
+        self.board.check(function(**buddy, recovered=5, now=later), now=later)
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+        self.assertIn('学生模拟对话', self.board.comments[-1][1])
+
+    def test_recovery_seen_while_nothing_fails_is_kept_too(self):
+        buddy = dict(key='buddy', name='学习伙伴')
+        self.board.check(function(), function(**buddy))
+        text = self.board.issues[0]['body'].split('<!-- feature-watch')[0]
+        second, third = NOW + dt.timedelta(days=2), NOW + dt.timedelta(days=4)
+        unused = {'lastSuccessAt': None}
+        self.assertEqual(self.board.check({**quiet(), 'lastSuccessAt': iso(5, second)}, {**quiet(**buddy), **unused}, now=second), [('edit', 1)])
+        self.assertEqual(self.board.issues[0]['body'].split('<!-- feature-watch')[0], text)
+        self.board.check({**quiet(), **unused}, {**quiet(**buddy), 'lastSuccessAt': iso(5, third)}, now=third)
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+
+    def test_only_what_fails_now_holds_a_reopened_issue_open(self):
+        buddy = dict(key='buddy', name='学习伙伴')
+        self.board.check(function(), function(**buddy))
+        self.board.check(function(recovered=5), function(**buddy, recovered=5))
+        soon = NOW + dt.timedelta(days=3)
+        self.board.check(function(now=soon), now=soon)                         # reopened for chat alone
+        self.board.check(function(recovered=5, now=soon), now=soon)
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+        self.assertNotIn('学习伙伴', self.board.comments[-1][1])
+        self.board.check(function(now=soon + dt.timedelta(days=1)), now=soon + dt.timedelta(days=1))
+        third = soon + dt.timedelta(days=1)
+        self.board.check(function(recovered=5, now=third), function(**buddy, now=third), now=third)
+        self.assertIn('情况有变化', self.board.comments[-1][1])                 # it is news again
+        self.assertEqual(self.board.issues[0]['state'], 'open')
 
     def test_recovery_after_the_failures_left_the_24_hour_window(self):
         self.board.check(function())

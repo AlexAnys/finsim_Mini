@@ -70,6 +70,16 @@ def read_marker(issue):
         return None
 
 
+def marker_text(tracked):
+    return f'<!-- feature-watch {json.dumps(tracked, ensure_ascii=False, sort_keys=True)} -->'
+
+
+def with_marker(text, tracked):
+    """The same issue text with only the hidden notes brought up to date."""
+    *_, last = MARKER.finditer(text)
+    return text[:last.start()] + marker_text(tracked) + text[last.end():]
+
+
 def top_reason(function):
     return function['incident']['reasons'][0]['reason']
 
@@ -150,7 +160,6 @@ def body(functions, tracked, health, deployed_at, run_url, now):
     head = f'@{OWNER} ' if any(unfinished(f) for f in functions) else ''
     state = ('还在失败' if any(broken(f) for f in functions)
              else '已经恢复，但还有作业没有成绩' if head else '检查时已经恢复')
-    marker = json.dumps(tracked, ensure_ascii=False, sort_keys=True)
     return (
         f'{head}核心功能连续失败，{state}（北京时间 {beijing(now)} 检查）。\n\n'
         + '\n'.join(function_lines(f) for f in functions)
@@ -158,7 +167,7 @@ def body(functions, tracked, health, deployed_at, run_url, now):
         + '<details><summary>给修复的线索</summary>\n\n' + '\n'.join(clues) + '\n</details>\n\n'
         + f'检查记录：{run_url}\n\n'
         + '_自动检查写的，只有功能名、次数、时间和原因类别，不含学生姓名、账号和作答。恢复后会在这里说明并关单。_\n'
-        + f'<!-- feature-watch {marker} -->'
+        + marker_text(tracked)
     )
 
 
@@ -173,6 +182,8 @@ def recovered_text(tracked, functions):
     lines = []
     ours = False
     for key, seen in tracked['functions'].items():
+        if seen.get('over') == 'before':   # its recovery was told before this issue was reopened
+            continue
         f = by_key.get(key)
         i = f and f['incident']
         ours = ours or not all(reason in SHARED for reason in seen['reasons'])
@@ -231,7 +242,9 @@ def plan(health, issues, now, deployed_at='', run_url=''):
         new = [f for f in members if f['key'] not in told or when(f['incident']['lastFailureAt']) > when(told[f['key']])]
         if not new:
             continue
-        tracked = merge(marker or {'key': key, 'functions': {}}, new)
+        # It was closed, so every feature it named worked again; only what fails now holds it open.
+        before = {k: {**seen, 'over': 'before'} for k, seen in (marker or {'functions': {}})['functions'].items()}
+        tracked = merge({**(marker or {}), 'key': key, 'functions': before}, new)
         text = body(new, tracked, health, deployed_at, run_url, now)
         still = any(unfinished(f) for f in new)
         if issue is None:
@@ -256,11 +269,16 @@ def follow_up(issue, marker, members, functions, health, now, deployed_at, run_u
     number, seen = issue['number'], marker['functions']
     new = [f for f in members if f['key'] not in seen or when(f['incident']['lastFailureAt']) > when(seen[f['key']]['last'])]
     tracked = merge(marker, new)
-    over = all(is_over(key, value, functions, now) for key, value in tracked['functions'].items())
-    edit = [('edit', number, {'body': body(members, tracked, health, deployed_at, run_url, now)})] if new or (over and members) else []
+    for key, value in tracked['functions'].items():
+        if not value.get('over') and is_over(key, value, functions, now):
+            tracked['functions'][key] = {**value, 'over': True}   # kept: the proof leaves the 24-hour window
+    over = all(value.get('over') for value in tracked['functions'].values())
+    changed = new or tracked['functions'] != seen
+    text = body(members, tracked, health, deployed_at, run_url, now) if members else with_marker(issue['body'], tracked)
+    edit = [('edit', number, {'body': text})] if changed and (members or not over) else []
     if over:
         return edit + [('comment', number, {'body': recovered_text(tracked, functions)}), ('edit', number, {'state': 'closed'})]
-    news = [f for f in new if broken(f) and (f['key'] not in seen or top_reason(f) not in seen[f['key']]['reasons'])]
+    news = [f for f in new if broken(f) and (f['key'] not in seen or seen[f['key']].get('over') or top_reason(f) not in seen[f['key']]['reasons'])]
     if news:
         lines = '\n'.join(function_lines(f) for f in news)
         edit.append(('comment', number, {'body': f'情况有变化：\n\n{lines}'}))
