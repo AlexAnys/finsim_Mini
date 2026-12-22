@@ -63,7 +63,7 @@ describe("建议和依据", () => {
   it("只失败一两次的不列；只看失败和被挡住的记录，不取作答", async () => {
     failed = burst("groups", 30).slice(0, 2);
     expect(await trouble([])).toEqual([]);
-    for (const [args] of prismaMock.usageEvent.findMany.mock.calls) expect(Object.keys(args.select).sort().join()).toMatch(/^(createdAt,)?feature,metadata(,userId)?$/);
+    for (const [args] of prismaMock.usageEvent.findMany.mock.calls) expect(Object.keys(args.select).sort().join()).toMatch(/^(createdAt,feature,metadata,role,userId|feature,metadata)$/);
   });
 
   it("时间再长也只看最近 30 天，免得拖慢服务器", async () => {

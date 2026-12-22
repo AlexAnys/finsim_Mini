@@ -25,16 +25,18 @@ test("page crashes and wrong statistics are noticed, and only admins see the rev
   await hand(3, "graded", null, 5);
 
   const admin = await login(browser, "admin@finsim.edu.cn");
+  // 一个学生的浏览器报错不开单，要有第二个人也遇到
+  const classmate = await login(browser, "student2@finsim.edu.cn");
   try {
-    for (const code of ["TypeError", "RangeError", "ReferenceError"]) {
-      const sent = await api(student.request, "post", "/api/usage/failure", { path: `/sim/${instance.id}`, kind: "page", code });
+    for (const [page, code] of [[student, "TypeError"], [student, "RangeError"], [classmate, "TypeError"]] as const) {
+      const sent = await api(page.request, "post", "/api/usage/failure", { path: `/sim/${instance.id}`, kind: "page", code });
       expect(sent).toEqual({ recorded: true });
     }
     expect((await teacher.request.post("/api/usage/failure", { data: { path: "/teacher/dashboard", kind: "page", code: "学生的作答" } })).status()).toBe(400);
 
     const health = await api(admin.request, "get", "/api/cron/feature-health") as Health;
     const find = (key: string) => health.functions.find((f) => f.key === key);
-    expect(find("feature:simulation")).toMatchObject({ name: "模拟对话", incident: { failures: 3, affected: 1 } });
+    expect(find("feature:simulation")).toMatchObject({ name: "模拟对话", incident: { failures: 3, affected: 2 } });
     // 只报那份坏数据；别的数字都和数据库对得上
     expect(find("feature:stats")?.incident?.reasons.map((r) => r.signature)).toEqual(["STATS_GRADED_NO_SCORE"]);
     expect(JSON.stringify(health)).not.toContain(instance.id);
@@ -46,6 +48,6 @@ test("page crashes and wrong statistics are noticed, and only admins see the rev
     expect((await teacher.request.get("/api/admin/usage")).status()).toBe(403);
   } finally {
     await db.usageEvent.deleteMany({ where: { action: "failed", createdAt: { gte: started } } });
-    await admin.context().close();
+    await Promise.all([admin.context().close(), classmate.context().close()]);
   }
 });

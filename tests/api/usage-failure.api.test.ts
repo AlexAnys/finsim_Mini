@@ -24,6 +24,7 @@ describe("POST /api/usage/failure", () => {
 
   it.each([
     ["报错原文", { path: "/sim/1", kind: "page", code: "Cannot read 张三" }],
+    ["自己编的错误类型（会写进公开的问题单）", { path: "/sim/1", kind: "page", code: "PrismaClientZhangSanCheatedError" }],
     ["多余的内容", { path: "/sim/1", kind: "page", code: "TypeError", message: "张三的作答" }],
     ["别的网站的地址", { path: "https://evil.example/", kind: "page", code: "TypeError" }],
     ["没有的类别", { path: "/sim/1", kind: "check", code: "TypeError" }],

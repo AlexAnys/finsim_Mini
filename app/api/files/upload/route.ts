@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     console.error("File upload error:", err);
-    recordServerFailure(err);
+    recordServerFailure(err, { user: result.session.user });
     return serverError("文件上传失败");
   }
 }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { prismaMock, shown, recordFailure } = vi.hoisted(() => ({
-  prismaMock: { $queryRaw: vi.fn(), submission: { findMany: vi.fn(), count: vi.fn() } },
+  prismaMock: { $queryRaw: vi.fn(), submission: { findMany: vi.fn(), count: vi.fn() }, usageEvent: { findMany: vi.fn() } },
   shown: { computeLiveAnalytics: vi.fn(), countSubmittedStudents: vi.fn(), getStudentDashboard: vi.fn(), getAnalyticsV2Diagnosis: vi.fn() },
   recordFailure: vi.fn(),
 }));
@@ -39,6 +39,7 @@ beforeEach(() => {
       ? [{ studentId: "s1", student: { classId: "c1" } }]
       : [{ taskInstanceId: "i1", taskInstance: { courseId: "k1", status: "published", course: { deletedAt: null } } }]);
   prismaMock.submission.count.mockResolvedValue(5);
+  prismaMock.usageEvent.findMany.mockResolvedValue([]);
   shown.computeLiveAnalytics.mockResolvedValue(new Map([["i1", { avgScore: 71.12, submissionCount: 3, lowScoreStudentCount: 1 }]]));
   shown.countSubmittedStudents.mockResolvedValue(new Map([["i1", 4]]));
   shown.getAnalyticsV2Diagnosis.mockResolvedValue({ instanceDiagnostics: [{ instanceId: "i1", avgNormalizedScore: 71.1, submittedStudents: 4 }] });
@@ -49,7 +50,7 @@ const check = () => checkStats({ now: NOW, recheckAfterMs: 0 });
 
 describe("对账", () => {
   it("页面上只取一位小数或整数，不算对不上", async () => {
-    expect(await check()).toEqual({ at: NOW, checked: 9, wrong: [] });
+    expect(await check()).toEqual({ at: NOW, checked: 9, wrong: [], complete: true });
   });
 
   it.each<[keyof typeof STATS_METRICS, () => void]>([
@@ -75,6 +76,43 @@ describe("对账", () => {
     shown.computeLiveAnalytics.mockRejectedValue(new TypeError("Cannot read '张三'"));
     gradedWithoutScore = 1;
     expect((await check()).wrong).toEqual([{ code: "TypeError", count: 1 }, { code: "STATS_GRADED_NO_SCORE", count: 1 }]);
+  });
+});
+
+describe("数据库断了一下", () => {
+  const down = Object.assign(new Error("Server has closed the connection"), { name: "PrismaClientInitializationError" });
+
+  it("隔一会儿再来一次就好了：不算出事", async () => {
+    shown.computeLiveAnalytics.mockRejectedValueOnce(down);
+    expect(await check()).toMatchObject({ wrong: [], complete: true });
+  });
+
+  it("一直读不到：不说统计算错了，也不说对得上", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    shown.computeLiveAnalytics.mockRejectedValue(down);
+    expect(await check()).toMatchObject({ wrong: [], complete: false });
+  });
+});
+
+describe("还没好的，要连同当时的数据一起重对", () => {
+  const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
+  const sinceUsed = () => prismaMock.submission.findMany.mock.calls[0][0];
+
+  it("平时只看最近 24 小时", async () => {
+    await check();
+    expect(sinceUsed()).toMatchObject({ where: { OR: [{ submittedAt: { gte: hoursAgo(24) } }, { gradedAt: { gte: hoursAgo(24) } }] }, take: 20 });
+  });
+
+  it("三天前开始对不上、一直没好：从三天前的前一天看起，多看几个", async () => {
+    prismaMock.usageEvent.findMany.mockResolvedValue([2, 10, 30, 50, 72].map((h) => ({ createdAt: hoursAgo(h) })));
+    await check();
+    expect(sinceUsed()).toMatchObject({ where: { OR: [{ submittedAt: { gte: hoursAgo(96) } }, { gradedAt: { gte: hoursAgo(96) } }] }, take: 60 });
+  });
+
+  it("很久以前那次已经好了，不再翻旧账", async () => {
+    prismaMock.usageEvent.findMany.mockResolvedValue([{ createdAt: hoursAgo(40) }]);
+    await check();
+    expect(sinceUsed().take).toBe(20);
   });
 });
 

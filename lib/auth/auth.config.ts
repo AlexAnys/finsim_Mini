@@ -4,7 +4,7 @@ import { compare } from "bcryptjs";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
 import type { NextAuthConfig } from "next-auth";
-import { failureCode, recordFailure } from "@/lib/services/server-failure-log";
+import { recordLoginFailure } from "@/lib/auth/login-failure";
 import { resolveAuthSecret } from "./secret";
 
 // 绑定已验证的凭据；JWT 不保存可用于密码校验的 bcrypt 原始 hash。
@@ -24,7 +24,8 @@ const authConfig: NextAuthConfig = {
         const email = credentials?.email as string | undefined;
         const password = credentials?.password as string | undefined;
 
-        if (!email || !password) {
+        // 带控制字符的邮箱数据库存不了，查了只会报错，看起来像登录坏了
+        if (!email || !password || /[\u0000-\u001f]/.test(email)) {
           return null;
         }
 
@@ -56,12 +57,8 @@ const authConfig: NextAuthConfig = {
     strategy: "jwt",
   },
   logger: {
-    // 密码错误、过期的登录状态都是正常的；数据库读不到、登录过程自己出错才说明登录坏了，记进功能失败。日志照常打印
     error(error) {
-      const code = failureCode((error.cause as { err?: unknown } | undefined)?.err ?? error);
-      if (error.name === "CallbackRouteError" || /^(P\d{4}|PrismaClient\w+)$/.test(code)) {
-        void recordFailure({ source: "api", feature: "login", route: "/api/auth/[...nextauth]", code });
-      }
+      recordLoginFailure(error);
       console.error(error);
     },
   },

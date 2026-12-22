@@ -12,6 +12,7 @@ export const SYSTEM_FEATURES = {
   login: "登录",
   register: "注册",
   submit: "学生交卷",
+  task_answer: "学生答题页",
   stats: "统计数字",
   background_jobs: "后台定时任务",
   usage_records: "使用记录",
@@ -20,7 +21,10 @@ export const SYSTEM_FEATURES = {
 export type SystemFeature = keyof typeof SYSTEM_FEATURES;
 export type FailureOwner = CatalogKey | SystemFeature;
 
-export const API_OWNERS: Readonly<Record<string, FailureOwner>> = {
+/** 学生和老师共用的接口，按是谁遇到的分开写；不知道是谁时算学生的 */
+type RouteOwner = FailureOwner | { student: FailureOwner; teacher: FailureOwner };
+
+export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   // 登录、注册、账号
   "/api/auth/[...nextauth]": "login",
   "/api/auth/register": "register",
@@ -36,9 +40,9 @@ export const API_OWNERS: Readonly<Record<string, FailureOwner>> = {
   "/api/lms/quiz-questions/[id]/check": "quiz",
   "/api/files/upload": "subjective",
   "/api/files/[...path]": "subjective",
-  "/api/submissions": "submit",
-  "/api/submissions/[id]": "student_grades",
-  "/api/lms/dashboard/summary": "student_dashboard",
+  "/api/submissions": { student: "student_grades", teacher: "grading" }, // 交卷（POST）在接口里写明是 submit
+  "/api/submissions/[id]": { student: "student_grades", teacher: "grading" },
+  "/api/lms/dashboard/summary": { student: "student_dashboard", teacher: "teacher_dashboard" },
   "/api/lms/task-posts": "student_tasks",
 
   // 学习伙伴
@@ -72,10 +76,10 @@ export const API_OWNERS: Readonly<Record<string, FailureOwner>> = {
   "/api/lms/ai-usage": "ai_workbench",
 
   // 课程、班级、课表、公告
-  "/api/lms/courses": "teacher_courses",
+  "/api/lms/courses": { student: "student_courses", teacher: "teacher_courses" },
   "/api/lms/courses/archived": "teacher_courses",
   "/api/lms/courses/batch-semester": "teacher_courses",
-  "/api/lms/courses/[id]": "course_structure",
+  "/api/lms/courses/[id]": { student: "student_course_content", teacher: "course_structure" },
   "/api/lms/courses/[id]/classes": "course_structure",
   "/api/lms/courses/[id]/teachers": "course_structure",
   "/api/lms/courses/[id]/purge": "teacher_courses",
@@ -99,17 +103,17 @@ export const API_OWNERS: Readonly<Record<string, FailureOwner>> = {
   "/api/lms/classes/[id]/roster": "groups",
   "/api/groups": "groups",
   "/api/groups/[id]": "groups",
-  "/api/lms/schedule-slots": "teacher_schedule",
+  "/api/lms/schedule-slots": { student: "student_schedule", teacher: "teacher_schedule" },
   "/api/lms/schedule-slots/[id]": "teacher_schedule",
-  "/api/lms/announcements": "announcements",
+  "/api/lms/announcements": { student: "student_course_announcements", teacher: "announcements" },
 
   // 建任务、发布、催交
   "/api/tasks": "task_wizard",
-  "/api/tasks/[id]": "task_editor",
+  "/api/tasks/[id]": { student: "task_answer", teacher: "task_editor" },
   "/api/lms/tasks/[id]/tag-questions": "task_editor",
-  "/api/lms/task-instances": "teacher_tasks",
+  "/api/lms/task-instances": { student: "student_tasks", teacher: "teacher_tasks" },
   "/api/lms/task-instances/with-task": "publish_task",
-  "/api/lms/task-instances/[id]": "task_overview",
+  "/api/lms/task-instances/[id]": { student: "task_answer", teacher: "task_overview" },
   "/api/lms/task-instances/[id]/publish": "publish_task",
   "/api/lms/task-instances/[id]/close": "task_overview",
   "/api/lms/task-instances/[id]/reopen": "task_overview",
@@ -168,18 +172,22 @@ export function ownerName(key: string): string {
   return getCatalogFeature(key)?.name ?? SYSTEM_FEATURES[key as SystemFeature] ?? SYSTEM_FEATURES.unknown;
 }
 
-export function ownerOfApi(route: string): FailureOwner {
-  return API_OWNERS[route] ?? "unknown";
+export function ownerOfApi(route: string, role?: string | null): FailureOwner {
+  const owner = API_OWNERS[route] ?? "unknown";
+  if (typeof owner === "string") return owner;
+  return role && role !== "student" ? owner.teacher : owner.student;
 }
 
 /**
- * 页面归哪个功能。先按「打开就算用了这个功能」的地址认；认不出（例如测验、主观题共用一个地址）再看功能所在的页面。
+ * 页面归哪个功能。先按「打开就算用了这个功能」的地址认；认不出再看功能所在的页面。
  * path 可以是真实地址，也可以是带 [id] 的路由；不知道角色时（服务器渲染出错）取第一个对得上的。
  */
 export function ownerOfPage(path: string, role?: string | null): FailureOwner {
   const clean = path.split(/[?#]/)[0];
   if (clean === "/login") return "login";
   if (clean === "/register") return "register";
+  // 测验和主观题共用一个地址，看地址分不出是哪种
+  if (role !== "teacher" && role !== "admin" && matchRoute("/tasks/[id]", clean)) return "task_answer";
   const mine = FEATURE_CATALOG.filter((f) => !role || (f.roles as readonly string[]).includes(role));
   const hit =
     mine.find((f) => f.routes?.some((r) => r === clean || matchRoute(r, clean))) ??

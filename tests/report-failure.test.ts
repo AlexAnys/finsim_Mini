@@ -24,7 +24,8 @@ const sent = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body))
 describe("上报页面出错", () => {
   it("只发地址、类别和错误类型，不发报错原文", () => {
     reportFailure("page", new TypeError("Cannot read '张三的作答'"));
-    expect(sent()).toEqual([{ path: "/sim/clx123", kind: "page", code: "TypeError" }]);
+    reportFailure("page", Object.assign(new Error("x"), { name: "ZhangSanError" }));
+    expect(sent()).toEqual([{ path: "/sim/clx123", kind: "page", code: "TypeError" }, { path: "/sim/clx123", kind: "page", code: "Error" }]);
   });
 
   it("更新网站后的旧文件、断网、主动取消，不是功能坏了", () => {

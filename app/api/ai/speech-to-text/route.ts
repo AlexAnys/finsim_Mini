@@ -4,8 +4,8 @@ import { handleServiceError, success, validationError } from "@/lib/api-utils";
 import { resolveMimoBaseUrl } from "@/lib/services/ai.service";
 import { recordServerFailure } from "@/lib/services/server-failure-log";
 
-/** 语音最长几分钟，转写通常几秒；等到 30 秒还没有结果，就让学生改用浏览器语音或打字 */
-const TIMEOUT_MS = 30_000;
+/** 转写通常几秒；等到 60 秒还没有结果，就让学生改用浏览器语音或打字，不一直转圈 */
+const TIMEOUT_MS = 60_000;
 
 export async function POST(request: NextRequest) {
   const result = await requireAuth();
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
       }),
     }).catch((err: unknown) => {
       console.error("[speech-to-text] mimo unreachable", err);
-      recordServerFailure(err);
+      recordServerFailure(err, { user: result.session.user });
       return null;
     });
     if (!res) {
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
 
     if (!res.ok) {
       // 页面会换成浏览器语音，学生照样能用，所以这里不报错；但要留下记录，不然一直坏着没人知道
-      if (res.status !== 400 && res.status !== 415) recordServerFailure(new Error(`UPSTREAM_HTTP_${res.status}`));
+      if (res.status !== 400 && res.status !== 415) recordServerFailure(new Error(`UPSTREAM_HTTP_${res.status}`), { user: result.session.user });
       const body = await res.text().catch(() => "");
       console.error("[speech-to-text] mimo returned", res.status, body.slice(0, 400));
       const canFallback = res.status >= 400;

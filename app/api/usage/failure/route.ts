@@ -3,12 +3,13 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/auth/guards";
 import { success, validationError, handleServiceError } from "@/lib/api-utils";
 import { recordClientFailure } from "@/lib/services/client-failure.service";
+import { BROWSER_ERRORS } from "@/lib/usage/browser-errors";
 
 const bodySchema = z
   .object({
     path: z.string().min(1).max(300).startsWith("/"),
     kind: z.enum(["page", "script"]),
-    code: z.string().regex(/^[A-Za-z]{1,60}$/),
+    code: z.enum(BROWSER_ERRORS),
   })
   .strict();
 

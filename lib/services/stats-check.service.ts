@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { LOW_SCORE_PERCENT } from "@/lib/metrics/scores";
 import { getAnalyticsV2Diagnosis } from "@/lib/services/analytics-v2.service";
 import { computeLiveAnalytics, countSubmittedStudents, getStudentDashboard } from "@/lib/services/dashboard.service";
-import { failureCode, recordFailure } from "@/lib/services/server-failure-log";
+import { FAILED_ACTION, failureCode, recordFailure } from "@/lib/services/server-failure-log";
 
 /**
  * 统计对账：数字算错时页面不会报错，只有拿另一种算法重算一遍才看得出来。
@@ -29,15 +29,26 @@ export interface StatsCheckResult {
   at: Date;
   /** 对了多少处 */
   checked: number;
-  /** 对不上的数字；算不出来的（函数抛错）也在这里，代码是错误类型 */
+  /** 对不上的数字；算不出来的（程序抛错）也在这里，代码是错误类型 */
   wrong: Array<{ code: string; count: number }>;
+  /** 每一项都对过了。数据库一时读不到时有几项没对成，那次不能算「对得上」 */
+  complete: boolean;
 }
 
-const DAY_MS = 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
 const EVERY_MS = 55 * 60_000;
-const MAX_TASKS = 20;
-const MAX_COURSES = 2;
-const MAX_STUDENTS = 10;
+
+/** 从什么时候的数据看起，最多看几个任务、课程、学生 */
+interface Scope {
+  since: Date;
+  tasks: number;
+  courses: number;
+  students: number;
+}
+const USUAL = { tasks: 20, courses: 2, students: 10 };
+/** 还有没解决的对不上时，时间拉长，个数也要放宽，不然那几个会被新的挤出去 */
+const REOPENED = { tasks: 60, courses: 6, students: 50 };
 
 interface Truth {
   taskInstanceId: string;
@@ -79,22 +90,22 @@ async function truthOfTasks(ids: string[], assignedOnly: boolean): Promise<Map<s
 const near = (a: number | null, b: number | null, tolerance: number) =>
   a === null || b === null ? a === b : Math.abs(a - b) <= tolerance;
 
-type Check = (since: Date) => Promise<{ checked: number; wrong: number }>;
+type Check = (scope: Scope) => Promise<{ checked: number; wrong: number }>;
 
-async function recentTasks(since: Date) {
+async function recentTasks({ since, tasks }: Scope) {
   const rows = await prisma.submission.findMany({
     where: { deletedAt: null, taskInstanceId: { not: null }, OR: [{ submittedAt: { gte: since } }, { gradedAt: { gte: since } }] },
     select: { taskInstanceId: true, taskInstance: { select: { courseId: true, status: true, course: { select: { deletedAt: true } } } } },
     distinct: ["taskInstanceId"],
     orderBy: { submittedAt: "desc" },
-    take: MAX_TASKS,
+    take: tasks,
   });
   return rows.flatMap((r) => (r.taskInstanceId && r.taskInstance ? [{ id: r.taskInstanceId, ...r.taskInstance }] : []));
 }
 
 const CHECKS: Record<StatsMetric, Check> = {
-  async STATS_TASK_SCORES(since) {
-    const ids = (await recentTasks(since)).map((t) => t.id);
+  async STATS_TASK_SCORES(scope) {
+    const ids = (await recentTasks(scope)).map((t) => t.id);
     const [shown, truth] = await Promise.all([computeLiveAnalytics(ids), truthOfTasks(ids, false)]);
     const wrong = ids.filter((id) => {
       const s = shown.get(id);
@@ -104,14 +115,14 @@ const CHECKS: Record<StatsMetric, Check> = {
     return { checked: ids.length, wrong: wrong.length };
   },
 
-  async STATS_TASK_SUBMITTED(since) {
-    const ids = (await recentTasks(since)).map((t) => t.id);
+  async STATS_TASK_SUBMITTED(scope) {
+    const ids = (await recentTasks(scope)).map((t) => t.id);
     const [shown, truth] = await Promise.all([countSubmittedStudents(ids), truthOfTasks(ids, false)]);
     return { checked: ids.length, wrong: ids.filter((id) => (shown.get(id) ?? 0) !== (truth.get(id)?.submitted ?? 0)).length };
   },
 
-  async STATS_COURSE_INSIGHTS(since) {
-    const courses = [...new Set((await recentTasks(since)).flatMap((t) => (t.courseId && !t.course?.deletedAt && t.status !== "draft" ? [t.courseId] : [])))].slice(0, MAX_COURSES);
+  async STATS_COURSE_INSIGHTS(scope) {
+    const courses = [...new Set((await recentTasks(scope)).flatMap((t) => (t.courseId && !t.course?.deletedAt && t.status !== "draft" ? [t.courseId] : [])))].slice(0, scope.courses);
     let checked = 0;
     let wrong = 0;
     for (const courseId of courses) {
@@ -127,13 +138,13 @@ const CHECKS: Record<StatsMetric, Check> = {
     return { checked, wrong };
   },
 
-  async STATS_STUDENT_AVERAGE(since) {
+  async STATS_STUDENT_AVERAGE({ since, students: most }) {
     const students = await prisma.submission.findMany({
       where: { deletedAt: null, releasedAt: { gte: since }, status: "graded" },
       select: { studentId: true, student: { select: { classId: true } } },
       distinct: ["studentId"],
       orderBy: { releasedAt: "desc" },
-      take: MAX_STUDENTS,
+      take: most,
     });
     let wrong = 0;
     for (const { studentId, student } of students) {
@@ -149,7 +160,7 @@ const CHECKS: Record<StatsMetric, Check> = {
     return { checked: students.length, wrong };
   },
 
-  async STATS_GRADED_NO_SCORE(since) {
+  async STATS_GRADED_NO_SCORE({ since }) {
     const where = { deletedAt: null, status: "graded" as const, gradedAt: { gte: since } };
     const [checked, [bad]] = await Promise.all([
       prisma.submission.count({ where }),
@@ -163,24 +174,46 @@ const CHECKS: Record<StatsMetric, Check> = {
   },
 };
 
-/** 跑一遍对账。两次取数之间正好有人交卷会看起来对不上，所以对不上的隔一会儿再对一次，还不对才算 */
+/**
+ * 从什么时候的数据看起。平时看最近 24 小时；上次对不上、还没好时，连同那次看过的数据一起重对，
+ * 不然坏数据过一天就不在范围里了，会误以为已经好了。两次检查可能隔几小时，隔一天多没再出现才算断开。
+ */
+async function scopeOf(now: Date): Promise<Scope> {
+  const failures = await prisma.usageEvent.findMany({
+    where: { feature: "stats", action: FAILED_ACTION, createdAt: { gte: new Date(now.getTime() - 30 * DAY_MS), lte: now } },
+    select: { createdAt: true },
+    orderBy: { createdAt: "desc" },
+    take: 1_000,
+  });
+  let start = now.getTime();
+  for (const { createdAt } of failures) {
+    if (start - createdAt.getTime() > 25 * HOUR_MS) break;
+    start = createdAt.getTime();
+  }
+  return { since: new Date(start - DAY_MS), ...(start === now.getTime() ? USUAL : REOPENED) };
+}
+
+const DATABASE_ERROR = /^P\d{4}$|^PrismaClient/;
+
+/** 跑一遍对账。两次取数之间正好有人交卷会看起来对不上，数据库也可能断一下，所以不对的隔一会儿再来一次，还不对才算 */
 export async function checkStats(options: { now?: Date; recheckAfterMs?: number } = {}): Promise<StatsCheckResult> {
   const now = options.now ?? new Date();
-  const since = new Date(now.getTime() - DAY_MS);
-  const result: StatsCheckResult = { at: now, checked: 0, wrong: [] };
+  const result: StatsCheckResult = { at: now, checked: 0, wrong: [], complete: true };
+  const scope = await scopeOf(now);
   for (const [metric, run] of Object.entries(CHECKS) as Array<[StatsMetric, Check]>) {
-    try {
-      let outcome = await run(since);
-      if (outcome.wrong > 0) {
-        await new Promise((resolve) => setTimeout(resolve, options.recheckAfterMs ?? 3_000));
-        outcome = await run(since);
-      }
-      result.checked += outcome.checked;
-      if (outcome.wrong > 0) result.wrong.push({ code: metric, count: outcome.wrong });
-    } catch (error) {
-      console.error(`[stats-check] ${metric} 算不出来:`, error);
-      result.wrong.push({ code: failureCode(error), count: 1 });
+    const once = () => run(scope).catch((error: unknown) => ({ checked: 0, wrong: 1, error }));
+    let outcome: { checked: number; wrong: number; error?: unknown } = await once();
+    if (outcome.wrong > 0) {
+      await new Promise((resolve) => setTimeout(resolve, options.recheckAfterMs ?? 3_000));
+      outcome = await once();
     }
+    result.checked += outcome.checked;
+    if (outcome.error !== undefined) {
+      console.error(`[stats-check] ${metric} 算不出来:`, outcome.error);
+      // 数据库读不到不是统计算错，别的功能会报出来
+      if (DATABASE_ERROR.test(failureCode(outcome.error))) result.complete = false;
+      else result.wrong.push({ code: failureCode(outcome.error), count: 1 });
+    } else if (outcome.wrong > 0) result.wrong.push({ code: metric, count: outcome.wrong });
   }
   return result;
 }

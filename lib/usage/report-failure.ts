@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { browserError } from "@/lib/usage/browser-errors";
 
 /**
  * 页面崩掉或点了没反应时告诉服务器（POST /api/usage/failure）。只发当前地址和错误类型，不发报错原文和页面内容。
@@ -18,11 +19,10 @@ function ordinary(error: Error): boolean {
 
 export function reportFailure(kind: Kind, error: unknown) {
   if (typeof window === "undefined" || !(error instanceof Error) || ordinary(error)) return;
-  const code = /^[A-Za-z]{1,60}$/.test(error.name) ? error.name : "Error";
   void fetch("/api/usage/failure", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path: window.location.pathname, kind, code }),
+    body: JSON.stringify({ path: window.location.pathname, kind, code: browserError(error.name) }),
     keepalive: true,
   }).catch(() => {});
 }

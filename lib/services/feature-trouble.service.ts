@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db/prisma";
 import { ownerName } from "@/lib/features/api-owners";
 import { getCatalogFeature, type FeatureTier } from "@/lib/features/catalog";
-import { classifyFailure, detectIncidents, failureSignature, loadOutcomes, metaOf, natureOf, ruleOf, type FailureReason, type Outcome } from "@/lib/services/feature-health.service";
+import { classifyFailure, detectIncidents, failureSignature, loadOutcomes, MAX_FAILURE_ROWS, metaOf, natureOf, ruleOf, type FailureReason, type Outcome } from "@/lib/services/feature-health.service";
 import { BLOCKED_ACTION } from "@/lib/services/server-failure-log";
 import { getUsageReport, type FeatureUsageRow, type UsageReport } from "@/lib/services/usage-report.service";
 
@@ -87,7 +87,7 @@ export async function getFeatureTrouble(options: { features: readonly FeatureUsa
   const since = new Date(options.now.getTime() - days * DAY_MS);
   const [{ byFunction, byOwner }, blockedRows] = await Promise.all([
     loadOutcomes(since),
-    prisma.usageEvent.findMany({ where: { action: BLOCKED_ACTION, createdAt: { gte: since } }, select: { feature: true, metadata: true } }),
+    prisma.usageEvent.findMany({ where: { action: BLOCKED_ACTION, createdAt: { gte: since } }, select: { feature: true, metadata: true }, orderBy: { createdAt: "desc" }, take: MAX_FAILURE_ROWS }),
   ]);
 
   type Acc = { incidents: number; own: number; failures: Outcome[]; blocked: Map<string, number> };

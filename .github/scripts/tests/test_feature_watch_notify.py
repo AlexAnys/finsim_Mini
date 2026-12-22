@@ -42,8 +42,8 @@ def quiet(key='chat', name='学生模拟对话', success=5):
 GRADING = dict(key='grading', name='作业批改', kind='job', unit='份作业', reason='format', signature='too_small @ rubricBreakdown[].score', without_score=2)
 
 
-def health(*functions):
-    return {'generatedAt': iso(0), 'windowHours': 24, 'gitSha': 'a' * 40, 'functions': list(functions)}
+def health(*functions, sha='a' * 40):
+    return {'generatedAt': iso(0), 'windowHours': 24, 'gitSha': sha, 'functions': list(functions)}
 
 
 class Board:
@@ -74,10 +74,10 @@ class Board:
     def ensure_label(self, *args):
         pass
 
-    def check(self, *functions, now=None, deployed_at=''):
+    def check(self, *functions, now=None, deployed_at='', sha='a' * 40):
         """One run of the watch. Returns the (action, issue) pairs it took."""
         self.now = now or NOW
-        actions = watch.plan(health(*functions), self.call('GET', ''), self.now, deployed_at, 'https://example/run/1')
+        actions = watch.plan(health(*functions, sha=sha), self.call('GET', ''), self.now, deployed_at, 'https://example/run/1')
         taken = [(a, n) for a, n, _ in actions]
         with contextlib.redirect_stdout(io.StringIO()):
             watch.apply(self, actions)
@@ -191,7 +191,12 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.board.check(now=NOW + dt.timedelta(hours=20)), [])  # e.g. the app was redeployed
         self.board.check(now=NOW + dt.timedelta(hours=25))
         self.assertEqual(self.board.issues[0]['state'], 'closed')
-        self.assertIn('之后 24 小时没有再出现', self.board.comments[0][1])
+        self.assertIn('之后 24 小时没有再连续失败', self.board.comments[0][1])
+
+    def test_issues_filed_by_the_first_version_under_an_endpoint_still_close(self):
+        self.board.check(function(key='api:/api/submissions', name='学生交卷', kind='api', reason='code', signature='TypeError'))
+        self.board.check(now=NOW + dt.timedelta(hours=25))
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
 
     def test_new_failures_within_a_week_reopen_the_same_issue(self):
         self.board.check(function())
@@ -231,11 +236,17 @@ class StatsTests(unittest.TestCase):
         issue = board.issues[0]
         self.assertEqual(issue['title'], '统计数字对不上（12-22 13:20 起）')
         self.assertTrue(issue['body'].startswith('@AlexAnys 统计数字对不上，还没好（北京时间 12-22 14:00 检查）'))
-        self.assertIn('自动对账发现 1 次对不上', issue['body'])
+        self.assertIn('自动对账 1 次对不上', issue['body'])
         self.assertIn('统计数字和数据库里重算的对不上（老师仪表盘和任务页的均分、有成绩人数、低于 60% 的人数）', issue['body'])
         self.assertIn('lib/metrics/scores.ts', issue['body'])
         board.check(function(**self.WRONG, failures=1, recovered=1))
         self.assertEqual(board.issues[0]['state'], 'closed')
+
+    def test_a_check_that_crashes_is_not_called_a_wrong_number(self):
+        board = Board()
+        board.check(function(**{**self.WRONG, 'reason': 'code', 'signature': 'TypeError'}, failures=1))
+        self.assertEqual(board.issues[0]['title'], '统计数字连续失败：网站程序出错（12-22 13:20 起）')
+        self.assertIn('自动对账 1 次算不出来', board.issues[0]['body'])
 
 
 class TriageTests(unittest.TestCase):
@@ -251,22 +262,30 @@ class TriageTests(unittest.TestCase):
             self.assertEqual(self.nature(board.issues[0]), nature)
         self.assertIn('像是功能坏了', board.issues[0]['body'])
 
-    def test_the_third_separate_time_in_two_weeks_is_a_design_question(self):
+    def test_going_wrong_in_a_third_release_within_two_weeks_is_a_design_question(self):
         board = Board()
         for day in (0, 4, 8):
+            now, sha = NOW + dt.timedelta(days=day), str(day) * 40
+            board.check(function(**GRADING, now=now), now=now, sha=sha)
+            self.assertEqual(self.nature(board.issues[-1]), 'design' if day == 8 else 'broken')
+            board.check(function(**{**GRADING, 'without_score': 0}, recovered=5, now=now), now=now, sha=sha)
+        text = board.issues[-1]['body']
+        self.assertIn('近 14 天换了 3 个版本都出过事，像是设计的问题', text)
+        self.assertIn('再由负责人定留、改还是去掉', text)
+
+    def test_the_same_bug_nobody_fixed_yet_stays_a_repair(self):
+        board = Board()
+        for day in (0, 2, 4, 6):
             now = NOW + dt.timedelta(days=day)
             board.check(function(**GRADING, now=now), now=now)
-            self.assertEqual(self.nature(board.issues[-1]), 'design' if day == 8 else 'broken')
+            self.assertEqual(self.nature(board.issues[-1]), 'broken')
             board.check(function(**{**GRADING, 'without_score': 0}, recovered=5, now=now), now=now)
-        text = board.issues[-1]['body']
-        self.assertIn('近 14 天第 3 次出事，像是设计的问题', text)
-        self.assertIn('再由负责人定留、改还是去掉', text)
 
     def test_going_on_for_days_is_one_time(self):
         board = Board()
         for hours in range(0, 24 * 5, 6):   # the 24-hour window slides, so the start moves too
             now = NOW + dt.timedelta(hours=hours)
-            board.check(function(**GRADING, start=min(24 * 60 - 1, 40 + hours * 60), now=now), now=now)
+            board.check(function(**GRADING, start=min(24 * 60 - 1, 40 + hours * 60), now=now), now=now, sha=f'{hours:040d}')
         self.assertEqual(len(board.issues), 1)
         self.assertEqual(self.nature(board.issues[0]), 'broken')
         self.assertEqual(len(watch.read_marker(board.issues[0])['functions']['grading']['episodes']), 1)
@@ -282,10 +301,10 @@ class TriageTests(unittest.TestCase):
     def test_times_long_ago_do_not_count(self):
         board = Board()
         for day in (0, 9, 18):
-            now = NOW + dt.timedelta(days=day)
-            board.check(function(**GRADING, now=now), now=now)
+            now, sha = NOW + dt.timedelta(days=day), f'{day:040d}'
+            board.check(function(**GRADING, now=now), now=now, sha=sha)
             self.assertEqual(self.nature(board.issues[-1]), 'broken')
-            board.check(function(**{**GRADING, 'without_score': 0}, recovered=5, now=now), now=now)
+            board.check(function(**{**GRADING, 'without_score': 0}, recovered=5, now=now), now=now, sha=sha)
 
 
 class AdviceTests(unittest.TestCase):

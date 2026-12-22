@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
     });
     return created(course);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -53,6 +53,6 @@ export async function GET(request: NextRequest) {
 
     return success(courses);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }

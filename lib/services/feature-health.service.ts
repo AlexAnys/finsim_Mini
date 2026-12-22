@@ -5,6 +5,7 @@ import type { AIFeature } from "@/lib/types";
 import { deploymentIdentity } from "@/lib/services/health.service";
 import { FAILED_ACTION, listUnsavedFailures } from "@/lib/services/server-failure-log";
 import { hourlyStatsCheck, type StatsCheckResult } from "@/lib/services/stats-check.service";
+import { BROWSER_ERRORS } from "@/lib/usage/browser-errors";
 import { classifyGradingFailure, type GradingFailureReason } from "@/lib/services/usage-report.service";
 
 /**
@@ -121,6 +122,8 @@ const RECOVER_SUCCESSES = 8;
 const RECOVER_QUIET_MS = 120 * MINUTE;
 /** 接口和页面出错没有对应的成功记录：同一个功能 1 小时内 3 次，或一天里 5 次 */
 const API_WITHIN_MS = 60 * MINUTE;
+/** 一次最多取这么多条：一个接口整天报错能攒下上万条，看最近的就够判断 */
+export const MAX_FAILURE_ROWS = 5_000;
 /** 主模型失败后换备用模型，是同一次操作 */
 const FALLBACK_PAIR_MS = 3 * MINUTE;
 /** 读一份素材会连着调几次 AI（摘要、目录、精简重试），也是同一次操作，以最后一次为准 */
@@ -134,6 +137,9 @@ const SAFE_FIELDS = new Set([
   "summary", "chapters", "sections", "commonIssues", "highlights",
 ]);
 
+/** 程序自己出错的类型名。QuotaExceededError 是浏览器存满了，不能被下面的 quota 认成 AI 账号没额度 */
+const CODE_ERRORS = new Set<string>(BROWSER_ERRORS.filter((name) => name !== "Error"));
+
 const UPSTREAM_STATUS: Record<string, FailureReason> = { "401": "auth", "403": "auth", "402": "quota", "429": "rate_limit" };
 
 /** 报错原文归类。先认夹着用户内容的格式错误，免得作答里的「余额」「429」被当成 AI 服务的报错。 */
@@ -146,7 +152,7 @@ export function classifyFailure(error: string): FailureReason {
   if (upstream) return UPSTREAM_STATUS[upstream[1]] ?? "provider";
   if (isFormatError(error)) return "format";
   if (/^P\d{4}$|^Invalid `.*prisma|^PrismaClient/.test(error)) return "database";
-  if (/^(TypeError|ReferenceError|RangeError|SyntaxError)$|^Cannot (read|destructure|access)|is not (a function|defined|iterable)/.test(error)) return "code";
+  if (CODE_ERRORS.has(error) || /^Cannot (read|destructure|access)|is not (a function|defined|iterable)/.test(error)) return "code";
   if (/insufficient.{0,20}balance|quota|\b402\b/i.test(error)) return "quota";
   if (/api.?key|authenticat|unauthorized|\b40[13]\b/i.test(error)) return "auth";
   if (/rate.?limit|too many requests|\b429\b/i.test(error)) return "rate_limit";
@@ -183,7 +189,7 @@ export function failureSignature(error: string): string {
     const code = typeof issue.code === "string" && /^[a-z_]{1,40}$/.test(issue.code) ? issue.code : "invalid";
     return path ? `${code} @ ${path}` : code;
   }
-  const code = error.match(/^(?:P\d{4}$|PrismaClient[A-Za-z]{1,40}Error$|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=$|[:\s])|(?:Type|Reference|Range|Syntax)Error$)/)?.[0];
+  const code = error.match(/^(?:P\d{4}$|PrismaClient[A-Za-z]{1,40}Error$|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=$|[:\s]))/)?.[0] ?? (CODE_ERRORS.has(error) ? error : undefined);
   if (code) return code.slice(0, 60);
   if (["quota", "auth", "rate_limit", "provider", "timeout"].includes(reason)) {
     const status = error.match(/\b[45]\d\d\b/)?.[0];
@@ -201,6 +207,8 @@ export interface Outcome {
   error?: string;
   model?: string | null;
   route?: string;
+  /** 学生的浏览器自己报来的：一个人遇到，可能只是那台设备的问题 */
+  studentBrowser?: boolean;
 }
 
 export interface Incident {
@@ -363,6 +371,12 @@ export function outcomesOfRuns(runs: readonly RunRow[]) {
   return byFunction;
 }
 
+function push(groups: Map<string, Outcome[]>, key: string, outcome: Outcome) {
+  const list = groups.get(key);
+  if (list) list.push(outcome);
+  else groups.set(key, [outcome]);
+}
+
 /** 从 since 起每个功能的一次次操作：AI 调用和后台任务按 WATCHED_FUNCTIONS 的 key 分，接口和页面出错按归属的功能分 */
 export async function loadOutcomes(since: Date) {
   const [runs, jobs, gradingRuns, failureRows] = await Promise.all([
@@ -383,8 +397,9 @@ export async function loadOutcomes(since: Date) {
     }),
     prisma.usageEvent.findMany({
       where: { action: FAILED_ACTION, createdAt: { gte: since } },
-      select: { feature: true, userId: true, metadata: true, createdAt: true },
-      orderBy: { createdAt: "asc" },
+      select: { feature: true, userId: true, role: true, metadata: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: MAX_FAILURE_ROWS,
     }),
   ]);
 
@@ -405,18 +420,23 @@ export async function loadOutcomes(since: Date) {
     const cause = job.entityId ? gradingCause.get(job.entityId) : undefined;
     if (cause?.error && classifyFailure(error) === "other") error = cause.error;
     const who = key === "prep_tools" ? job.createdBy : job.entityId ?? job.id;
-    byFunction.set(key, [...(byFunction.get(key) ?? []), { at: job.completedAt, ok, who, error, model: cause?.model }]);
+    push(byFunction, key, { at: job.completedAt, ok, who, error, model: cause?.model });
   }
 
   const byOwner = new Map<string, Outcome[]>();
-  const add = (feature: string, outcome: Outcome) => byOwner.set(feature, [...(byOwner.get(feature) ?? []), outcome]);
   for (const row of failureRows) {
-    const { code, route } = metaOf(row.metadata);
-    add(row.feature, { at: row.createdAt, ok: false, who: row.userId, error: String(code ?? ""), route: String(route ?? "unknown") });
+    const { code, route, source } = metaOf(row.metadata);
+    push(byOwner, row.feature, {
+      at: row.createdAt, ok: false, who: row.userId, error: String(code ?? ""), route: String(route ?? "unknown"),
+      studentBrowser: (source === "page" || source === "script") && row.role === "student",
+    });
   }
   // 数据库写不进去的那些，从内存里补
   for (const failure of listUnsavedFailures(since)) {
-    add(failure.feature, { at: new Date(failure.at), ok: false, who: failure.userId, error: failure.code, route: failure.route });
+    push(byOwner, failure.feature, {
+      at: new Date(failure.at), ok: false, who: failure.userId, error: failure.code, route: failure.route,
+      studentBrowser: (failure.source === "page" || failure.source === "script") && failure.role === "student",
+    });
   }
   return { byFunction, byOwner };
 }
@@ -457,10 +477,10 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
 
   for (const [feature, outcomes] of byOwner) {
     const isStats = feature === "stats";
-    const statsRight = isStats && statsCheck?.wrong.length === 0 ? statsCheck.at : null;
+    const statsRight = isStats && statsCheck && statsCheck.complete && statsCheck.checked > 0 && statsCheck.wrong.length === 0 ? statsCheck.at : null;
     if (statsRight) outcomes.push({ at: statsRight, ok: true });
     const incident = detectIncidents(outcomes, now, ruleOf(feature)).at(-1);
-    if (!incident) continue;
+    if (!incident || onlyOneStudentBrowser(incident)) continue;
     functions.push({
       key: `feature:${feature}`,
       name: ownerName(feature),
@@ -471,6 +491,11 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
   }
 
   return { generatedAt: now.toISOString(), windowHours: WINDOW_HOURS, gitSha: deploymentIdentity().gitSha, functions };
+}
+
+/** 只有一个学生的浏览器报错：可能是那台设备的问题，不开单，管理员页里看得到。老师本来就没几个人，一个人遇到也算 */
+function onlyOneStudentBrowser({ failures }: Incident): boolean {
+  return failures.every((f) => f.studentBrowser) && new Set(failures.map((f) => f.who)).size < 2;
 }
 
 /** 对账自己出问题时不能连累其他功能的检查 */

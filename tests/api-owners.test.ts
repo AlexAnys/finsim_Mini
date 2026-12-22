@@ -26,11 +26,22 @@ describe("接口归属", () => {
   });
 
   it("归属都是登记过的功能，而且叫得出名字", () => {
-    for (const [route, owner] of Object.entries(API_OWNERS)) {
-      expect(isFailureOwner(owner), route).toBe(true);
-      expect(ownerName(owner), route).not.toBe("没认出来的功能");
+    for (const [route, value] of Object.entries(API_OWNERS)) {
+      for (const owner of typeof value === "string" ? [value] : [value.student, value.teacher]) {
+        expect(isFailureOwner(owner), route).toBe(true);
+        expect(ownerName(owner), route).not.toBe("没认出来的功能");
+      }
     }
     expect(ownerOfApi("/api/not-there")).toBe("unknown");
+  });
+
+  it("学生和老师共用的接口，按是谁遇到的说是哪个功能，而且接口里传了是谁", () => {
+    expect([ownerOfApi("/api/submissions", "teacher"), ownerOfApi("/api/submissions", "student"), ownerOfApi("/api/submissions")]).toEqual(["grading", "student_grades", "student_grades"]);
+    expect(ownerOfApi("/api/lms/dashboard/summary", "admin")).toBe("teacher_dashboard");
+    for (const [route, value] of Object.entries(API_OWNERS)) {
+      if (typeof value === "string") continue;
+      expect(readFileSync(join(ROOT, "app", route, "route.ts"), "utf8"), route).not.toContain("handleServiceError(err)");
+    }
   });
 
   it("每个接口出了意外错误都会留下记录", () => {
@@ -58,6 +69,8 @@ describe("页面归属", () => {
     const real = simulation.routes![0].replace(/\[\w+\]/g, "clx123");
     expect(ownerOfPage(`${real}?a=1`, "student")).toBe("simulation");
     expect(ownerOfPage("/login")).toBe("login");
+    // 测验和主观题共用一个地址，不能都算成测验
+    expect([ownerOfPage("/tasks/clx123", "student"), ownerOfPage("/tasks/clx123", "teacher")]).toEqual(["task_answer", "task_preview"]);
     expect(ownerOfPage("/nothing/here", "student")).toBe("unknown");
   });
 });

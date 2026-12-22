@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/auth/guards", () => ({
-  requireAuth: vi.fn(async () => ({ error: null })),
+  requireAuth: vi.fn(async () => ({ error: null, session: { user: { id: "s1", role: "student" } } })),
 }));
 
 vi.mock("@/lib/services/ai.service", () => ({
@@ -115,7 +115,7 @@ describe("POST /api/ai/speech-to-text", () => {
     expect(listServerFailures(new Date(0))).toMatchObject([{ source: "api", code }]);
   });
 
-  it("连不上或 30 秒没有结果：也改用浏览器语音，不再一直转圈或报服务器错误", async () => {
+  it("连不上或 60 秒没有结果：也改用浏览器语音，不再一直转圈或报服务器错误", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const fetchMock = vi.fn(async (...args: [string, RequestInit]): Promise<Response> => { void args; throw new TypeError("fetch failed"); });
     vi.stubGlobal("fetch", fetchMock);

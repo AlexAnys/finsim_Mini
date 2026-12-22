@@ -28,25 +28,29 @@ export interface ServerFailure {
   /** 只可能是错误代码（SOME_CODE）、数据库错误编号（P2024）或错误类型（TypeError） */
   code: string;
   userId: string | null;
+  role: string | null;
   /** 已经写进数据库；没写进去的才需要从内存里补 */
   saved: boolean;
 }
 
 const LIMIT = 500;
 /** 一分钟最多写库这么多条：整站出错时不能再拿写记录去压数据库。没写的还在内存里 */
-const SAVE_PER_MINUTE = 60;
+const SAVE_PER_MINUTE = 20;
+/** 同一个提示一分钟内只算一次：一个人连点十下，说明不了设计有问题 */
+const SAME_BLOCK_MS = 60_000;
 const STORE_KEY = Symbol.for("finsim.server-failures");
 
 interface Store {
   list: ServerFailure[];
   minute: number;
   writes: number;
+  blocks: Map<string, number>;
 }
 
 /** 生产构建里每个接口可能各有一份模块，所以存在 globalThis 上（和 lib/db/prisma 同样的原因） */
 function store(): Store {
   const holder = globalThis as unknown as Record<symbol, Store | undefined>;
-  return (holder[STORE_KEY] ??= { list: [], minute: 0, writes: 0 });
+  return (holder[STORE_KEY] ??= { list: [], minute: 0, writes: 0, blocks: new Map() });
 }
 
 function mayWrite(at: number): boolean {
@@ -62,6 +66,18 @@ export function routeFromStack(stack: string | undefined): string {
   return match ? `/${match[1]}` : "unknown";
 }
 
+/** 请求体不是合法的 JSON 或表单、带了数据库存不了的字符、传到一半断开：是对方发来的东西不对，不是功能坏了 */
+export function isBadRequestBody(err: unknown): boolean {
+  if (!(err instanceof Error) || !/undici/.test(err.stack ?? "")) return false;
+  return err instanceof SyntaxError || (err instanceof TypeError && /FormData|form-data|multipart|boundary/i.test(err.message));
+}
+
+function isClientFault(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return isBadRequestBody(err) || (err as { code?: unknown }).code === "ECONNRESET" || err.name === "AbortError" || err.name === "ResponseAborted"
+    || /^(aborted|terminated)$|invalid byte sequence for encoding/i.test(err.message);
+}
+
 /** 只留代码、编号或类型名；报错原文可能带用户内容，一律不留 */
 export function failureCode(err: unknown): string {
   if (err instanceof Prisma.PrismaClientKnownRequestError) return err.code;
@@ -71,7 +87,7 @@ export function failureCode(err: unknown): string {
   return (code ?? (/^[A-Za-z]{1,60}$/.test(err.name) ? err.name : "Error")).slice(0, 60);
 }
 
-async function save(action: string, row: Omit<ServerFailure, "saved" | "at"> & { role?: string | null }): Promise<boolean> {
+async function save(action: string, row: Omit<ServerFailure, "saved" | "at">): Promise<boolean> {
   if (!process.env.DATABASE_URL) return false;
   try {
     // 用到时才加载：这个文件被每个接口引用，不该顺带要求测试和脚本都准备好数据库
@@ -101,20 +117,30 @@ export function recordFailure(input: {
 }): Promise<void> {
   const { list } = store();
   const entry: ServerFailure = {
-    at: Date.now(), feature: input.feature, source: input.source, route: input.route, code: input.code, userId: input.userId ?? null, saved: false,
+    at: Date.now(), feature: input.feature, source: input.source, route: input.route, code: input.code,
+    userId: input.userId ?? null, role: input.role ?? null, saved: false,
   };
   list.push(entry);
   if (list.length > LIMIT) list.splice(0, list.length - LIMIT);
   if (!mayWrite(entry.at)) return Promise.resolve();
-  return save(FAILED_ACTION, { ...entry, role: input.role }).then((ok) => {
+  return save(FAILED_ACTION, entry).then((ok) => {
     entry.saved = ok;
   });
 }
 
+/** 是谁遇到的；几个功能共用的接口再写明是哪个功能 */
+export interface FailureContext {
+  user?: { id: string; role: string };
+  feature?: FailureOwner;
+}
+
 /** 接口里接住的意外错误。同步返回，写库在后台做，不拖慢也不影响给用户的回复 */
-export function recordServerFailure(err: unknown, stack = new Error().stack) {
+export function recordServerFailure(err: unknown, by: FailureContext = {}, stack = new Error().stack) {
+  if (isClientFault(err)) return;
   const route = routeFromStack(stack);
-  void recordFailure({ source: "api", feature: ownerOfApi(route), route, code: failureCode(err) });
+  void recordFailure({
+    source: "api", feature: by.feature ?? ownerOfApi(route, by.user?.role), route, code: failureCode(err), userId: by.user?.id, role: by.user?.role,
+  });
 }
 
 /** 没有这个功能、没登录、请求太频繁：说明不了设计有问题 */
@@ -124,11 +150,15 @@ const ORDINARY = /^(FORBIDDEN|UNAUTHORIZED|COURSE_ACCESS_DENIED|RATE_LIMIT\w*|\w
  * 用户被一个提示挡住（例如「题目已更新，请刷新」「配置未完成，无法发布」）。单次很正常；
  * 同一个提示反复挡住人，说明功能的设计或说法可能有问题，留给评审看，不开问题单。
  */
-export function recordBlocked(code: string, stack = new Error().stack) {
+export function recordBlocked(code: string, by: FailureContext = {}, stack = new Error().stack) {
   if (!/^[A-Z][A-Z0-9_]{2,59}$/.test(code) || ORDINARY.test(code)) return;
   const route = routeFromStack(stack);
-  if (route === "unknown" || route.startsWith("/api/cron/") || !mayWrite(Date.now())) return;
-  void save(BLOCKED_ACTION, { feature: ownerOfApi(route), source: "api", route, code, userId: null });
+  if (route === "unknown" || route.startsWith("/api/cron/")) return;
+  const now = Date.now();
+  const { blocks } = store();
+  if (now - (blocks.get(`${route} ${code}`) ?? 0) < SAME_BLOCK_MS || !mayWrite(now)) return;
+  blocks.set(`${route} ${code}`, now);
+  void save(BLOCKED_ACTION, { feature: by.feature ?? ownerOfApi(route, by.user?.role), source: "api", route, code, userId: null, role: null });
 }
 
 /** 内存里还没写进数据库的失败 */
@@ -141,5 +171,5 @@ export function listServerFailures(since: Date): ServerFailure[] {
 }
 
 export function clearServerFailures() {
-  Object.assign(store(), { list: [], minute: 0, writes: 0 });
+  Object.assign(store(), { list: [], minute: 0, writes: 0, blocks: new Map() });
 }
