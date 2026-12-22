@@ -27,6 +27,8 @@ export interface ServerFailure {
   route: string;
   /** 只可能是错误代码（SOME_CODE）、数据库错误编号（P2024）或错误类型（TypeError） */
   code: string;
+  /** 出错的位置：正式构建里哪个文件的第几行第几列，不含内容；用同一版重新构建就能对回源码 */
+  place: string | null;
   userId: string | null;
   role: string | null;
   /** 只有统计对账用：对不上的是哪几个任务、课程或学生（内部编号），下次好再对它们。不进问题单和页面 */
@@ -68,6 +70,29 @@ export function routeFromStack(stack: string | undefined): string {
   return match ? `/${match[1]}` : "unknown";
 }
 
+/** 正在运行的版本；出错的位置只对这一版的构建产物有意义 */
+export const currentBuild = () => (process.env.APP_GIT_SHA ?? "").slice(0, 12);
+
+const FRAMES = 3;
+/** 生产构建里的一行堆栈，和源码里的一行。只取文件名和行列 */
+const BUILT_FRAME = /^\s+at .*\/\.next\/server\/((?:app\/[\w./()[\]-]{1,150}|chunks\/[\w-]{1,40})\.js:\d{1,7}:\d{1,7})\)?$/;
+const SOURCE_FRAME = /^\s+at .*\/((?:app|lib)\/[\w./()[\]-]{1,150}\.tsx?:\d{1,7}:\d{1,7})\)?$/;
+
+/**
+ * 报错堆栈里最靠里的几处我们自己的代码，用空格隔开。第一处可能是打包进来的库或公共函数，所以多记两处。
+ * 报错原文会夹着作答，多行的原文还可能写成堆栈的样子，所以先把整段原文切掉；切不掉就不记。
+ */
+export function placeOf(err: unknown): string | null {
+  if (!(err instanceof Error) || !err.stack) return null;
+  const multiline = err.message.includes("\n");
+  if (multiline && !err.stack.includes(err.message)) return null;
+  const lines = (multiline ? err.stack.replaceAll(err.message, "") : err.stack).trimEnd().replaceAll("\\", "/").split("\n");
+  const frames = lines.slice(lines.findLastIndex((line) => !/^\s+at /.test(line)) + 1); // 只看最后连着的那一段
+  const frame = process.env.NODE_ENV === "production" ? BUILT_FRAME : SOURCE_FRAME;
+  const places = frames.flatMap((line) => (/node_modules|node:/.test(line) ? [] : line.match(frame)?.[1] ?? []));
+  return [...new Set(places)].slice(0, FRAMES).join(" ") || null;
+}
+
 /** 请求体不是合法的 JSON 或表单、带了数据库存不了的字符、传到一半断开：是对方发来的东西不对，不是功能坏了 */
 export function isBadRequestBody(err: unknown): boolean {
   if (!(err instanceof Error) || !/undici/.test(err.stack ?? "")) return false;
@@ -100,7 +125,11 @@ async function save(action: string, row: Omit<ServerFailure, "saved" | "at">): P
         action,
         userId: row.userId ?? undefined,
         role: row.role ?? undefined,
-        metadata: { source: row.source, route: row.route.slice(0, 200), code: row.code, ...(row.ids?.length ? { ids: row.ids } : {}) },
+        metadata: {
+          source: row.source, route: row.route.slice(0, 200), code: row.code,
+          ...(row.place ? { place: row.place, build: currentBuild() } : {}),
+          ...(row.ids?.length ? { ids: row.ids } : {}),
+        },
       },
     });
     return true;
@@ -114,13 +143,14 @@ export function recordFailure(input: {
   feature: FailureOwner;
   route: string;
   code: string;
+  place?: string | null;
   userId?: string | null;
   role?: string | null;
   ids?: string[];
 }): Promise<void> {
   const { list } = store();
   const entry: ServerFailure = {
-    at: Date.now(), feature: input.feature, source: input.source, route: input.route, code: input.code,
+    at: Date.now(), feature: input.feature, source: input.source, route: input.route, code: input.code, place: input.place ?? null,
     userId: input.userId ?? null, role: input.role ?? null, ids: input.ids, saved: false,
   };
   list.push(entry);
@@ -142,7 +172,7 @@ export function recordServerFailure(err: unknown, by: FailureContext = {}, stack
   if (isClientFault(err)) return;
   const route = routeFromStack(stack);
   void recordFailure({
-    source: "api", feature: by.feature ?? ownerOfApi(route, by.user?.role), route, code: failureCode(err), userId: by.user?.id, role: by.user?.role,
+    source: "api", feature: by.feature ?? ownerOfApi(route, by.user?.role), route, code: failureCode(err), place: placeOf(err), userId: by.user?.id, role: by.user?.role,
   });
 }
 
@@ -161,7 +191,7 @@ export function recordBlocked(code: string, by: FailureContext = {}, stack = new
   const { blocks } = store();
   if (now - (blocks.get(`${route} ${code}`) ?? 0) < SAME_BLOCK_MS || !mayWrite(now)) return;
   blocks.set(`${route} ${code}`, now);
-  void save(BLOCKED_ACTION, { feature: by.feature ?? ownerOfApi(route, by.user?.role), source: "api", route, code, userId: null, role: null });
+  void save(BLOCKED_ACTION, { feature: by.feature ?? ownerOfApi(route, by.user?.role), source: "api", route, code, place: null, userId: null, role: null });
 }
 
 /** 内存里还没写进数据库的失败 */
