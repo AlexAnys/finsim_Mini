@@ -220,7 +220,7 @@ export function EvaluationPanel({ row, className, check = null, onRetryCheck }: 
               <span>AI 批改未完成</span>
             </div>
             <p className="leading-relaxed">
-              {(row.evaluation as { feedback?: string } | null)?.feedback || "AI 批改暂未完成，请联系老师手动批改。"}
+              {(row.evaluation as { feedback?: string } | null)?.feedback || "你的答案已经保存，等待老师公布成绩。"}
             </p>
           </div>
         ) : row.analysisStatus === "analyzed_unreleased" ? (

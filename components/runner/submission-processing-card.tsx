@@ -41,8 +41,8 @@ const statusCopy: Record<AsyncJobSnapshot["status"], { label: string; descriptio
     description: "你的答案已经保存。老师公布后，你可以在「我的成绩」中查看分数和反馈。",
   },
   canceled: {
-    label: "批改已取消",
-    description: "提交内容已保存，如需处理请联系教师。",
+    label: "这次批改已停止",
+    description: "这次作答已不在批改中。你可以返回作业列表，查看这个任务的最新状态。",
   },
 };
 
