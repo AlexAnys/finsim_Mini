@@ -73,5 +73,10 @@ describe("老师手动评分后留给学生看的评估", () => {
     // 老师当时自己写的评语不能跟着没了
     row.subjectiveSubmission.evaluation.feedback = "预算列得清楚";
     expect(stripSubmissionForStudent(row).subjectiveSubmission.evaluation).toMatchObject({ totalScore: 85, feedback: "预算列得清楚" });
+    // 接着失败说明往下写的也一样：只去掉那一句
+    for (const note of ["AI 批改暂未完成，请联系老师手动批改。", "AI 批改暂未完成（模型输出格式异常），请重新批改或手动评分。"]) {
+      row.subjectiveSubmission.evaluation.feedback = `${note}\n预算列得清楚`;
+      expect(stripSubmissionForStudent(row).subjectiveSubmission.evaluation.feedback).toBe("预算列得清楚");
+    }
   });
 });

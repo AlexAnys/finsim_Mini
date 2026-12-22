@@ -1,7 +1,7 @@
 import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { checkTranscript } from "@/lib/simulation/transcript-receipt";
 import { invalidateSubmissionInsights } from "./insight-invalidation";
-import { mergeManualEvaluation } from "./manual-grade";
+import { mergeManualEvaluation, studentEvaluation } from "./manual-grade";
 import { buildAdaptiveState, buildMasteryReport } from "./quiz-adaptive.service";
 import { gradingTaskInclude, resolveGradingTask, freezeTask } from "./task-version";
 import { scheduleAsyncJob } from "./async-job.service";
@@ -66,11 +66,11 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
 
   if (analysisStatus === "released") {
     const view = studentTaskView(submission);
-    // 以前老师手动评过、AI 没批成的那些，库里还带着失败说明和 0 分维度：不给学生看
+    // 批改程序写给老师的话（没批成的说明、待核对的提醒）和没批成的 0 分维度，不给学生看
     for (const sub of ["simulationSubmission", "quizSubmission", "subjectiveSubmission"] as const) {
       const detail = view[sub] as { evaluation?: Record<string, unknown> | null } | null | undefined;
-      if (detail?.evaluation?.failureReason !== undefined) {
-        (view as Record<string, unknown>)[sub] = { ...detail, evaluation: mergeManualEvaluation(detail.evaluation, { score: Number(submission.score), maxScore: Number(submission.maxScore) }) };
+      if (detail?.evaluation) {
+        (view as Record<string, unknown>)[sub] = { ...detail, evaluation: studentEvaluation(detail.evaluation, { score: Number(submission.score), maxScore: Number(submission.maxScore) }) };
       }
     }
     type QuizSettings = { quizConfig?: { showCorrectAnswer?: boolean } };

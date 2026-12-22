@@ -7,17 +7,31 @@ type Evaluation = Record<string, unknown>;
 // 这些句子是批改程序自己写进评语的，老师改了分就不再成立
 const LATE_NOTE = /\n?已应用迟交扣分 [\d.]+%，原始得分 [\d.]+，扣除 [\d.]+ 分，最终得分 [\d.]+。/;
 const QUIZ_NOTE = /^测验已完成，原始得分 ([\d.]+)\/[\d.]+\n?/;
-const FAILED_NOTE = /^AI 批改暂未完成/;
+const FAILED_NOTE = /^AI 批改暂未完成(?:（模型输出格式异常）)?，请(?:联系老师手动批改|重新批改或手动评分)。\s*/;
+// 新教学模式没判出来的维度，批改程序写给老师的提醒：老师照常看到，学生不看
+const TEACHER_NOTE = /^(?:部分证据需要教师核对。|对话过长，已交由教师通读原始记录后评阅。|未自动判分，待教师核对|没有可靠分项，需教师补评)\s*/;
 
 /** 去掉 AI 没批成时留下的说明、0 分维度和报错原因；老师自己写过的评语和分数留着。 */
 export function withoutFailedGrading(evaluation: Evaluation): Evaluation {
   const { failureReason, ...kept } = evaluation;
   if (failureReason === undefined) return evaluation;
-  const { feedback, rubricBreakdown, adaptiveMasteryReport } = kept;
+  const { rubricBreakdown, adaptiveMasteryReport } = kept;
+  const feedback = typeof kept.feedback === "string" ? kept.feedback.replace(FAILED_NOTE, "") : "";
   return {
     ...(adaptiveMasteryReport ? { adaptiveMasteryReport } : {}),
-    ...(typeof feedback === "string" && feedback && !FAILED_NOTE.test(feedback) ? { feedback } : {}),
+    ...(feedback ? { feedback } : {}),
     ...(Array.isArray(rubricBreakdown) && rubricBreakdown.some((item: RubricItem) => item.score > 0) ? { rubricBreakdown } : {}),
+  };
+}
+
+/** 公布后学生看到的评估：批改程序写给老师的话都不带，老师自己写的留着。 */
+export function studentEvaluation(evaluation: Evaluation, grade: { score: number; maxScore: number }): Evaluation {
+  const seen = evaluation.failureReason === undefined ? evaluation : mergeManualEvaluation(evaluation, grade);
+  const clean = (text: unknown) => (typeof text === "string" ? text.replace(TEACHER_NOTE, "") : text);
+  return {
+    ...seen,
+    ...("feedback" in seen && { feedback: clean(seen.feedback) }),
+    ...(Array.isArray(seen.rubricBreakdown) && { rubricBreakdown: seen.rubricBreakdown.map((item: RubricItem) => ({ ...item, comment: clean(item.comment) })) }),
   };
 }
 

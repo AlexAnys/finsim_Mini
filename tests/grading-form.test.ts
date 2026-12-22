@@ -47,6 +47,9 @@ describe("批改抽屉：没动分数就保存，得分不变", () => {
     const form = gradingForm(essay({ score: 85, evaluation }));
     expect(form).toMatchObject({ feedback: "预算列得清楚", saved: { score: 85 }, evaluation: { totalScore: 85, gradedByTeacher: true } });
     expect(saveUntouched(essay({ score: 85, evaluation }))).toEqual({ score: 85, maxScore: 100, feedback: "预算列得清楚" });
+    // 当时是接着失败说明往下写的：打开时只去掉那一句，不改就保存也不会丢
+    const appended = { ...evaluation, feedback: "AI 批改暂未完成，请联系老师手动批改。\n预算列得清楚" };
+    expect(saveUntouched(essay({ score: 85, evaluation: appended }))).toEqual({ score: 85, maxScore: 100, feedback: "预算列得清楚" });
   });
 });
 
