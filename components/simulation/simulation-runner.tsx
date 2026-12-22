@@ -347,6 +347,9 @@ export function SimulationRunner({
   // 交卷成功后不再写回草稿：之后才到的回复不会把已经交掉的草稿「复活」
   const submittedRef = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  // 没得到回复、已放回输入框的那句学生的话；「重来」之后不再认之前那轮
+  const unansweredRef = useRef<string | null>(null);
+  const roundRef = useRef(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [reviewCheck, setReviewCheck] = useState<ReviewCheck>({ state: "checking" });
   const [recheckNonce, setRecheckNonce] = useState(0);
@@ -507,7 +510,12 @@ export function SimulationRunner({
       timestamp: new Date().toISOString(),
     };
 
-    const updatedMessages = [...messages, studentMsg];
+    const round = roundRef.current;
+    // 重发没得到回复的那句：换成输入框里现在的话，对话里不会出现两遍
+    const unanswered = unansweredRef.current;
+    unansweredRef.current = null;
+    const history = unanswered && messages.at(-1)?.id === unanswered ? messages.slice(0, -1) : messages;
+    const updatedMessages = [...history, studentMsg];
     setMessages(updatedMessages);
     setInputValue("");
     setIsSending(true);
@@ -535,7 +543,14 @@ export function SimulationRunner({
         objectives,
       },
       aiMsgId,
-      onError: (msg) => toast.error(msg || "发送消息失败，请重试"),
+      onError: (msg) => {
+        // 没等到回复：这句话留在对话里（刷新不丢、照样能交卷），同时放回输入框，点发送就是重发
+        if (round === roundRef.current) {
+          unansweredRef.current = studentMsg.id;
+          setInputValue((prev) => (prev ? `${text}\n${prev}` : text));
+        }
+        toast.error(msg || "发送消息失败，请重试", { description: "你刚才写的话已放回输入框，点发送就能重试。" });
+      },
     });
     setIsSending(false);
   }
@@ -1312,6 +1327,8 @@ export function SimulationRunner({
   function handleRedo() {
     if (editLocked) return;
     submittedRef.current = false;
+    roundRef.current++;
+    unansweredRef.current = null;
     setMessages([]);
     setEvaluation(null);
     setSubmitted(false);

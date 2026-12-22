@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth/guards";
 import { getStorage, validateFile } from "@/lib/services/storage.service";
 import { created, validationError, validationErrorWithCode, serverError } from "@/lib/api-utils";
+import { recordServerFailure } from "@/lib/services/server-failure-log";
 
 export async function POST(request: NextRequest) {
   const result = await requireAuth();
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     console.error("File upload error:", err);
+    recordServerFailure(err, { user: result.session.user });
     return serverError("文件上传失败");
   }
 }
