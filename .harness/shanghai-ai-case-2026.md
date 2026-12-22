@@ -125,7 +125,7 @@ Week 6  (5/28–5/31)  unit-11 写报告 + 录视频 + 打包配套资源
 
 ## 8. 与 CLAUDE.md 的关系
 
-- 所有 unit 必须遵守 anti-regression #6~#10（改服务接口前 grep 所有 caller、一次改到位）
+- 所有 unit 必须遵守 CLAUDE.md 的 Anti-Regression Rules（改服务接口前 grep 所有 caller、一次改到位）
 - Prisma schema 改动（unit-01 / 02 / 03 / 05 都会动）严格三步（migrate / generate / 重启 dev server + 真浏览器验证）
 - UI 中文（征集要求 + CLAUDE.md 双重要求）
 - 每个 unit 以 `progress.tsv` 一行收尾（含 git_commit）
