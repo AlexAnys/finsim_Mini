@@ -871,7 +871,10 @@ export function tryRepairTruncatedJSON(raw: string): string | null {
 }
 
 function errorMessage(err: unknown) {
-  return err instanceof Error ? err.message : String(err);
+  const message = err instanceof Error ? err.message : String(err);
+  // 上游常常只回一句「Server Overloaded」，带上状态码才分得清是限流、欠费还是对方故障
+  const status = (err as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === "number" && !message.includes(String(status)) ? `${message} (HTTP ${status})` : message;
 }
 
 // ============================================
@@ -1347,9 +1350,16 @@ export async function chatReplyStream(
   const streamFallback = options.allowFallback === false ? null : requestFallback("simulation", provider, model);
   const timeoutHandle = setTimeout(() => abortController.abort(), Math.max(1, (options.deadlineAt! - Date.now()) * (streamFallback ? 0.65 : 1)));
 
+  // 流式调用时上游报错不会从 textStream 抛出来，只会让内容提前结束；不留住它，AiRun 里记的就是
+  // 「JSON 读不出来」，真正的原因（限流、欠费）就没了。这里只用来记录，学生看到的不变。
+  let upstreamError: unknown = null;
   let result: ReturnType<typeof streamText>;
   try {
     result = streamText({
+      onError: ({ error }) => {
+        upstreamError = error;
+        console.error(error);
+      },
       model: openai.chat(model),
       system: mergedSystemPrompt,
       prompt: userPrompt,
@@ -1478,7 +1488,8 @@ export async function chatReplyStream(
       await finishAiRun(aiRun?.id, {
         status: "failed",
         startedAt,
-        error: err,
+        // 到了时间上限我们自己断流，SDK 同样不抛错，只剩半截内容
+        error: upstreamError ?? (abortController.signal.aborted ? new Error("AI_TIMEOUT") : err),
         usage: streamUsage,
         model,
       });

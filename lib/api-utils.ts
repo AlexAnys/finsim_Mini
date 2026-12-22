@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
+import { recordServerFailure } from "@/lib/services/server-failure-log";
 
 export function success<T>(data: T, status = 200) {
   return NextResponse.json({ success: true, data }, { status });
@@ -58,6 +59,7 @@ export function handleServiceError(err: unknown) {
 
   if (err instanceof Error) {
     if (err.message.startsWith("AI_PROVIDER_NOT_CONFIGURED")) {
+      recordServerFailure(err);
       return error("AI_NOT_CONFIGURED", "AI 服务未配置", 500);
     }
 
@@ -335,10 +337,12 @@ export function handleServiceError(err: unknown) {
         return error("INPUT_TOO_LARGE", "输入内容超出长度限制", 400);
       default:
         console.error("Service error:", err);
+        recordServerFailure(err);
         return serverError();
     }
   }
   console.error("Unknown error:", err);
+  recordServerFailure(err);
   return serverError();
 }
 
