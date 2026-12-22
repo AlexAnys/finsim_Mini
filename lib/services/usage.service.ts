@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db/prisma";
 import { isServerAction } from "@/lib/features/registry";
 import { isCatalogAction } from "@/lib/features/catalog";
+import { NOT_USAGE_ACTIONS } from "@/lib/services/server-failure-log";
 
 /**
  * 功能使用记录。
@@ -75,7 +76,8 @@ export async function summarizeUsage(
   const since = options.since ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const rows = await prisma.usageEvent.groupBy({
     by: ["userId", "role", "action"],
-    where: { feature, createdAt: { gte: since } },
+    // 失败和被挡住也存在这张表里，不算「用过」
+    where: { feature, action: { notIn: [...NOT_USAGE_ACTIONS] }, createdAt: { gte: since } },
     _count: { _all: true },
     _max: { createdAt: true },
   });
