@@ -5,6 +5,7 @@ import { buildAdaptiveState, buildMasteryReport } from "./quiz-adaptive.service"
 import { gradingTaskInclude, resolveGradingTask, freezeTask } from "./task-version";
 import { scheduleAsyncJob } from "./async-job.service";
 import { getCurrentJobLease } from "./async-job-context";
+import { computeReleasedAtForGrading } from "./release-timing";
 import { studentTaskView } from "@/lib/utils/student-task-view";
 import { prisma } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
@@ -150,6 +151,8 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
       const attempt = await tx.quizAttempt.findUnique({ where: { id: input.attemptId }, include: { submission: true } });
       if (!attempt || attempt.studentId !== studentId || attempt.taskInstanceId !== instance.id) throw new Error("FORBIDDEN");
       if (attempt.submission) {
+        // 这次作答交过、又被老师删了：不能回「已提交」，让学生重新开始一次
+        if (attempt.submission.deletedAt) throw new Error("SUBMISSION_REQUEST_CONFLICT");
         const gradingJob = await tx.asyncJob.findFirst({ where: { type: "submission_grade", entityId: attempt.submission.id }, orderBy: { createdAt: "desc" } });
         return { ...attempt.submission, gradingJob };
       }
@@ -351,6 +354,8 @@ export async function updateSubmissionGrade(
      * - undefined：保持现有 releasedAt 值不变（grading 中间态、grading.service 当前默认）
      */
     releasedAt?: Date | null;
+    /** AI 批改传入：批改开始后老师可能改成了手动公布或推迟了时间，写分前按现在的设置再核对一次 */
+    recheckRelease?: boolean;
     /** 老师手动评分：清掉「需复核」标记 */
     clearReview?: boolean;
     /** AI 评分自己拿不准：标「需复核」、成绩先不出；null 清掉上次 AI 评分留下的标记；不传就不动 */
@@ -377,6 +382,11 @@ export async function updateSubmissionGrade(
       if (current.status === "grading") throw new Error("SUBMISSION_GRADING_IN_PROGRESS");
       if (current.status !== data.expectedStatus) throw new Error("SUBMISSION_STATUS_CHANGED");
     }
+    let releasedAt = data.releasedAt;
+    if (releasedAt && data.recheckRelease && current.taskInstanceId) {
+      const instance = await tx.taskInstance.findUnique({ where: { id: current.taskInstanceId }, select: { releaseMode: true, autoReleaseAt: true } });
+      releasedAt = computeReleasedAtForGrading({ releaseMode: instance?.releaseMode, autoReleaseAt: instance?.autoReleaseAt });
+    }
     const submission = await tx.submission.update({
       where: { id: submissionId },
       data: {
@@ -384,7 +394,7 @@ export async function updateSubmissionGrade(
         score: data.score,
         maxScore: data.maxScore,
         gradedAt: data.status === "graded" ? new Date() : undefined,
-        ...(data.releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : data.releasedAt }),
+        ...(releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : releasedAt }),
         ...(data.clearReview && { reviewReason: null }),
         ...(data.reviewReason !== undefined && !data.clearReview && { reviewReason: data.reviewReason?.slice(0, 1000) ?? null }),
       },
@@ -525,8 +535,11 @@ export async function batchDeleteSubmissions(ids: string[], user: UserLike | str
 export async function restoreSubmission(submissionId: string, user: UserLike) {
   await assertSubmissionReadable(submissionId, user);
   return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Submission" WHERE id = ${submissionId} FOR UPDATE`;
     const existing = await tx.submission.findUnique({ where: { id: submissionId } });
     if (!existing) throw new Error("SUBMISSION_NOT_FOUND");
+    // 没被删（比如点了两次恢复）：原样返回，不然会把正在批改的标成失败
+    if (!existing.deletedAt) return existing;
     const restored = await tx.submission.update({ where: { id: submissionId }, data: { deletedAt: null, deletedBy: null, ...(existing.status === "grading" || existing.status === "submitted" ? { status: "failed" } : {}) } });
     await tx.auditLog.create({ data: { action: "submission.restore", actorId: user.id, targetType: "Submission", targetId: submissionId, metadata: { actorRole: user.role } } });
     await invalidateSubmissionInsights(tx, restored);
@@ -534,6 +547,23 @@ export async function restoreSubmission(submissionId: string, user: UserLike) {
   });
 }
 
+
+/**
+ * 批改已经没人在做了（次数用完时进程断掉，或失败状态没写进去），提交却还停在「已提交 / 批改中」：
+ * 标成失败，老师页才会出现「重新批改」和「手动批改」。老师已经重新批改、评过分或删掉的不动。返回有没有改。
+ */
+export async function failAbandonedGrading(submissionId: string): Promise<boolean> {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Submission" WHERE id = ${submissionId} FOR UPDATE`;
+    const submission = await tx.submission.findUnique({ where: { id: submissionId } });
+    if (!submission || submission.deletedAt || (submission.status !== "submitted" && submission.status !== "grading")) return false;
+    const active = await tx.asyncJob.findFirst({ where: { type: "submission_grade", entityId: submissionId, status: { in: ["queued", "running"] } }, select: { id: true } });
+    if (active) return false;
+    await tx.submission.update({ where: { id: submissionId }, data: { status: "failed" } });
+    await invalidateSubmissionInsights(tx, submission);
+    return true;
+  });
+}
 
 export async function retrySubmissionGrading(submissionId: string, user: UserLike) {
   await assertSubmissionReadable(submissionId, user);

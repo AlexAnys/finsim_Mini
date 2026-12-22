@@ -52,6 +52,8 @@ export async function getAsyncJob(jobId: string, user: { id: string; role: strin
 
 export async function retryAsyncJob(jobId: string, user: { id: string; role: string }) {
   const job = await getAsyncJob(jobId, user);
+  // 批改要看提交现在的状态（撤销过批改、删掉的不能再批），只走 retrySubmissionGrading
+  if (job.type === "submission_grade") throw new Error("FORBIDDEN");
   if (job.status === "running" || job.status === "queued") throw new Error("ASYNC_JOB_IN_PROGRESS");
   if (job.attempts >= job.maxAttempts) throw new Error("ASYNC_JOB_MAX_ATTEMPTS");
 
@@ -84,6 +86,8 @@ export interface SweepStuckJobsResult {
   runningStuck: number;
   requeuedRunning: number;
   markedFailed: number;
+  /** 批改早已没人在做、却还停在「批改中」的提交，这次标成了失败 */
+  abandoned: number;
   triggered: number;
   succeeded: number;
   failed: number;
@@ -102,6 +106,7 @@ export interface SweepStuckJobsResult {
  *      （avoid race：worker 正好写完 succeeded/failed 时，此处 count=0 跳过），
  *      然后调 runAsyncJob 重跑。
  *    - 已达 maxAttempts → 标 failed + error="STUCK_TIMEOUT_GAVE_UP"。
+ * 3) 停在「批改中」超过 10min 又没有批改任务在跑的提交 → 标失败，老师页才有「重新批改」。
  *
  * 同一 cron 调用内 await Promise.allSettled，便于返回准确统计。
  * 单次最多扫 50 条 queued + 50 条 running，避免单次扫描爆库。
@@ -120,7 +125,7 @@ export async function sweepStuckJobs(opts?: { now?: Date }): Promise<SweepStuckJ
     }),
     prisma.asyncJob.findMany({
       where: { status: "running", startedAt: { lt: runningCutoff } },
-      select: { id: true, attempts: true, maxAttempts: true },
+      select: { id: true, type: true, entityId: true, attempts: true, maxAttempts: true },
       take: SWEEP_BATCH_LIMIT,
       orderBy: { startedAt: "asc" },
     }),
@@ -155,9 +160,14 @@ export async function sweepStuckJobs(opts?: { now?: Date }): Promise<SweepStuckJ
           completedAt: now,
         },
       });
-      if (upd.count > 0) markedFailed++;
+      if (upd.count > 0) {
+        markedFailed++;
+        await endGradingOf(job);
+      }
     }
   }
+
+  const abandoned = await failAbandonedSubmissions(runningCutoff);
 
   // 触发执行 — runAsyncJob 内部的 updateMany 是原子 claim，多 cron 实例并发安全。
   // 并行 + allSettled，避免单 job 卡死阻塞整批。
@@ -175,10 +185,31 @@ export async function sweepStuckJobs(opts?: { now?: Date }): Promise<SweepStuckJ
     runningStuck: stuckRunning.length,
     requeuedRunning,
     markedFailed,
+    abandoned,
     triggered: toTrigger.length,
     succeeded,
     failed,
   };
+}
+
+/** 批改任务不会再跑了：提交还没出分的标成失败，别停在「批改中」。写不进去只记日志，等下次清扫。 */
+async function endGradingOf(job: Pick<AsyncJob, "type" | "entityId">) {
+  if (job.type !== "submission_grade" || !job.entityId) return;
+  const { failAbandonedGrading } = await import("@/lib/services/submission.service");
+  await failAbandonedGrading(job.entityId).catch((err) => console.error("[async-job] 标记批改失败没写进去：", err));
+}
+
+async function failAbandonedSubmissions(cutoff: Date): Promise<number> {
+  const { failAbandonedGrading } = await import("@/lib/services/submission.service");
+  const stuck = await prisma.submission.findMany({
+    where: { status: "grading", deletedAt: null, updatedAt: { lt: cutoff } },
+    select: { id: true },
+    take: SWEEP_BATCH_LIMIT,
+    orderBy: { updatedAt: "asc" },
+  });
+  let count = 0;
+  for (const { id } of stuck) if (await failAbandonedGrading(id)) count++;
+  return count;
 }
 
 export async function runAsyncJob(jobId: string) {
@@ -223,6 +254,8 @@ export async function runAsyncJob(jobId: string) {
         ? { status: "queued", progress: 0, startedAt: null, completedAt: null, error: message }
         : { status: "failed", error: message, completedAt: new Date() },
     });
+    // 批改里写失败状态那一步自己也可能出错，这里再确认一次
+    if (!retry) await endGradingOf(job);
     return prisma.asyncJob.findUnique({ where: { id: jobId } });
   }
 }
