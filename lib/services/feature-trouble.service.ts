@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db/prisma";
 import { ownerName } from "@/lib/features/api-owners";
 import { getCatalogFeature, type FeatureTier } from "@/lib/features/catalog";
-import { classifyFailure, detectIncidents, failureSignature, loadOutcomes, MAX_FAILURE_ROWS, metaOf, natureOf, ruleOf, type FailureReason, type Outcome } from "@/lib/services/feature-health.service";
+import { classifyFailure, detectIncidents, failureSignature, functionRule, loadOutcomes, MAX_FAILURE_ROWS, metaOf, natureOf, ownerRule, type FailureReason, type Outcome } from "@/lib/services/feature-health.service";
 import { BLOCKED_ACTION } from "@/lib/services/server-failure-log";
 import { getUsageReport, type FeatureUsageRow, type UsageReport } from "@/lib/services/usage-report.service";
 
@@ -97,18 +97,18 @@ export async function getFeatureTrouble(options: { features: readonly FeatureUsa
   type Acc = { incidents: number; own: number; failures: Outcome[]; blocked: Map<string, number> };
   const acc = new Map<string, Acc>();
   const at = (key: string) => acc.get(key) ?? acc.set(key, { incidents: 0, own: 0, failures: [], blocked: new Map() }).get(key)!;
-  const count = (key: string, rule: string, outcomes: Outcome[]) => {
+  const count = (key: string, rule: Parameters<typeof detectIncidents>[2], outcomes: Outcome[]) => {
     const entry = at(key);
     for (const episode of episodes(outcomes)) {
-      for (const incident of detectIncidents(episode, options.now, ruleOf(rule))) {
+      for (const incident of detectIncidents(episode, options.now, rule)) {
         entry.incidents++;
         if (natureOf(topReason(incident.failures)) === "ours") entry.own++;
       }
     }
     entry.failures.push(...outcomes.filter((o) => !o.ok));
   };
-  for (const [key, outcomes] of byFunction) count(CATALOG_KEY[key] ?? key, key, outcomes);
-  for (const [key, outcomes] of byOwner) count(key, key, outcomes);
+  for (const [key, outcomes] of byFunction) count(CATALOG_KEY[key] ?? key, functionRule(key), outcomes);
+  for (const [key, outcomes] of byOwner) count(key, ownerRule(key), outcomes);
   for (const row of blockedRows) {
     const code = String(metaOf(row.metadata).code ?? "");
     const { blocked } = at(row.feature);
