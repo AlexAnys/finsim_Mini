@@ -25,13 +25,15 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     if (instance.groupIds?.length && await isStudent() && !await isStudentInInstanceGroups(instance.groupIds, userId, tx)) throw new Error("FORBIDDEN");
     const task = resolveGradingTask(instance.taskSnapshot, instance.task);
     if (task.quizConfig?.mode !== "adaptive") throw new Error("MODE_NOT_ADAPTIVE");
-    let attempt = attemptId
-      ? await tx.quizAttempt.findUnique({ where: { id: attemptId } })
-      // 没带编号时接上最近一次还没交卷的作答（含已答完未点交卷的），换设备也能交，不会白占次数
+    const saved = attemptId ? await tx.quizAttempt.findUnique({ where: { id: attemptId }, include: { submission: { select: { deletedAt: true } } } }) : null;
+    if (attemptId && !saved) throw new Error("QUIZ_ATTEMPT_NOT_FOUND");
+    if (saved && (saved.studentId !== userId || saved.taskInstanceId !== instanceId)) throw new Error("FORBIDDEN");
+    // 没带编号，或那次作答交卷后被老师删了（让学生重做）：接上最近一次还没交卷的作答（含已答完未点交卷的），
+    // 换设备也能交，不会白占次数；没有就新开一次
+    let attempt = saved && !saved.submission?.deletedAt
+      ? saved
       : await tx.quizAttempt.findFirst({ where: { studentId: userId, taskInstanceId: instanceId, submission: null }, orderBy: { createdAt: "desc" } });
-    if (attempt && (attempt.studentId !== userId || attempt.taskInstanceId !== instanceId)) throw new Error("FORBIDDEN");
     if (!attempt) {
-      if (attemptId) throw new Error("QUIZ_ATTEMPT_NOT_FOUND");
       if (instance.attemptsAllowed && await isStudent()) {
         const where = { taskInstanceId: instanceId, studentId: userId };
         const [submitted, pending] = await Promise.all([

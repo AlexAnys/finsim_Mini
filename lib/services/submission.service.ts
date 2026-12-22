@@ -159,6 +159,8 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
       const attempt = await tx.quizAttempt.findUnique({ where: { id: input.attemptId }, include: { submission: true } });
       if (!attempt || attempt.studentId !== studentId || attempt.taskInstanceId !== instance.id) throw new Error("FORBIDDEN");
       if (attempt.submission) {
+        // 这次作答交过、又被老师删了：不能回「已提交」，让学生重新做一次
+        if (attempt.submission.deletedAt) throw new Error("SUBMISSION_REQUEST_CONFLICT");
         const gradingJob = await tx.asyncJob.findFirst({ where: { type: "submission_grade", entityId: attempt.submission.id }, orderBy: { createdAt: "desc" } });
         return { ...attempt.submission, gradingJob };
       }
