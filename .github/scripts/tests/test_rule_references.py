@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 RULE_FILES = [ROOT / 'AGENTS.md', ROOT / '.github/AGENTS.md', ROOT / 'CLAUDE.md',
               ROOT / 'agent_docs/validation-routing.md', ROOT / 'agent_docs/deployment.md',
-              *sorted((ROOT / '.claude/agents').glob('*.md'))]
+              *sorted((ROOT / '.claude/agents').glob('*.md')), *sorted((ROOT / '.claude/skills').glob('*/SKILL.md'))]
 # Created at run time by .harness/scripts/task_state.py and scripts/dev/slot.py; ignored by git.
 RUNTIME_PATHS = {'.harness/current-task.json', '.harness/records.jsonl', '.harness/state', '.harness/state/'}
 PATH_SUFFIXES = ('.py', '.sh', '.md', '.ts', '.tsx', '.yml', '.yaml', '.json', '.mjs', '.toml', '.txt')

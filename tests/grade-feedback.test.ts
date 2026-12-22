@@ -105,7 +105,7 @@ describe("buildGradeFeedback", () => {
     for (const [partial, state] of [
       [{ analysisStatus: "analyzed_unreleased" as const }, "waiting_release"],
       [{ analysisStatus: "pending" as const, status: "grading" }, "grading"],
-      [{ analysisStatus: "pending" as const, status: "failed" }, "failed"],
+      [{ analysisStatus: "pending" as const, status: "failed" }, "grading"], // 批改失败不告诉学生
       [{ analysisStatus: "released" as const, score: null }, "grading"],
     ] as const) {
       const r = row(partial);
