@@ -12,12 +12,12 @@ export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
-    const taskId = formData.get("taskId") as string | null;
+    const taskId = formData.get("taskId");
 
     if (!file) {
       return validationError("请选择要上传的文件");
     }
-    if (!taskId) {
+    if (typeof taskId !== "string" || !taskId) {
       return validationError("缺少 taskId");
     }
 

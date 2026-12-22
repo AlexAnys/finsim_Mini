@@ -184,7 +184,8 @@ export async function assertTaskReadable(
 
 /**
  * Assert the user may add questions to a quiz Task (题库文件导入).
- * Same ownership rule as updateTask / deleteTask: only the creator. Admin may too.
+ * Teachers follow the same rule as updateTask / deleteTask: only the creator.
+ * Unlike those two, admin may import for a teacher, as admin already could before this check.
  * Collaborators can read a task (assertTaskReadable) but not change its questions.
  */
 export async function assertTaskQuestionsWritable(

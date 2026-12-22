@@ -25,10 +25,10 @@ import { POST } from "@/app/api/import-jobs/route";
 
 const taskId = "00000000-0000-4000-8000-00000000f001";
 
-function importRequest() {
+function importRequest(task: string | File | null = taskId) {
   const body = new FormData();
   body.set("file", new File(["1. 单选题"], "题库.pdf", { type: "application/pdf" }));
-  body.set("taskId", taskId);
+  if (task !== null) body.set("taskId", task);
   return new NextRequest("http://localhost:3000/api/import-jobs", { method: "POST", body });
 }
 
@@ -36,8 +36,8 @@ function quizOwnedBy(creatorId: string, taskType = "quiz") {
   vi.mocked(prisma.task.findUnique).mockResolvedValue({ id: taskId, creatorId, taskType } as never);
 }
 
-async function expectRejected(status: number, code: string) {
-  const res = await POST(importRequest());
+async function expectRejected(status: number, code: string, request = importRequest()) {
+  const res = await POST(request);
   expect(res.status).toBe(status);
   expect((await res.json()).error.code).toBe(code);
   expect(save).not.toHaveBeenCalled();
@@ -83,6 +83,18 @@ describe("POST /api/import-jobs", () => {
   it("不是测验的任务不能导题", async () => {
     quizOwnedBy(fixtureUsers.teacher1.id, "simulation");
     await expectRejected(400, "TASK_TYPE_MISMATCH");
+  });
+
+  it("没写任务、任务写成了文件，都在存文件之前退回", async () => {
+    await expectRejected(400, "VALIDATION_ERROR", importRequest(null));
+    await expectRejected(400, "VALIDATION_ERROR", importRequest(new File(["x"], "x.pdf")));
+    expect(prisma.task.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("就算角色检查放行了学生，归属检查也会拦下", async () => {
+    vi.mocked(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.studentA1) as never);
+    quizOwnedBy(fixtureUsers.studentA1.id);
+    await expectRejected(403, "FORBIDDEN");
   });
 
   it("学生和未登录的人进不来", async () => {
