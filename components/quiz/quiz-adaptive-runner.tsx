@@ -1,6 +1,6 @@
 "use client";
 
-import { submissionRequestId, finishSubmissionRequest } from "@/lib/utils/submission-request";
+import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "sonner";
@@ -124,6 +124,8 @@ export function QuizAdaptiveRunner({
           return;
         }
         if (data.data.attemptId) {
+          // 原来那次已被老师删掉、换了新的一次：交卷编号也换新的，不然做完又交不上
+          if (attemptIdRef.current && attemptIdRef.current !== data.data.attemptId) finishSubmissionRequest(userId, taskInstanceId);
           attemptIdRef.current = data.data.attemptId;
           localStorage.setItem(attemptKey, data.data.attemptId);
         }
@@ -152,7 +154,7 @@ export function QuizAdaptiveRunner({
         setLoading(false);
       }
     },
-    [taskId, taskInstanceId, attemptKey],
+    [taskId, taskInstanceId, attemptKey, userId],
   );
 
   useEffect(() => {
@@ -286,8 +288,10 @@ export function QuizAdaptiveRunner({
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        const err = await res.json().catch(() => null);
-        throw new Error(err?.error?.message ?? "提交失败");
+        throw submissionRefusal(await res.json().catch(() => null), () => {
+          finishSubmissionRequest(userId, taskInstanceId);
+          localStorage.removeItem(attemptKey);
+        });
       }
       const data = await res.json();
       localStorage.removeItem(attemptKey);
