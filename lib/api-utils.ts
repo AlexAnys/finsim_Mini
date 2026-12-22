@@ -106,7 +106,7 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
     if (err.message === "AI_PROVIDER_MODEL_MISMATCH") return error("AI_PROVIDER_MODEL_MISMATCH", "所选模型与服务商不匹配", 400);
     const inputErrors: Record<string, string> = {
       TASK_VERSION_CHANGED: "题目已更新，请刷新任务后重新作答；原草稿仍保留",
-      SUBMISSION_REQUEST_CONFLICT: "本次提交已使用，请刷新后重试",
+      SUBMISSION_REQUEST_CONFLICT: "上次交的那份已被老师删除，请刷新页面后重新提交",
       QUIZ_ATTEMPT_REQUIRED: "请从任务页面开始本次测验",
       QUIZ_ATTEMPT_NOT_FOUND: "本次测验不存在，请重新开始",
       QUIZ_ATTEMPT_INCOMPLETE: "请先完成本次测验再提交",
