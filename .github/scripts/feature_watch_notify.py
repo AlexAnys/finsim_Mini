@@ -346,6 +346,10 @@ def follow_up(issue, marker, members, functions, sha, now, judged):
     number, seen = issue['number'], marker['functions']
     new = [f for f in members if f['key'] not in seen or when(f['incident']['lastFailureAt']) > when(seen[f['key']]['last'])]
     tracked = merge(marker, new, sha)
+    for f in functions:   # an endpoint that still fails now and then is not quiet yet, also when that is too little to report
+        value = tracked['functions'].get(f['key'])
+        if value and f.get('lastFailureAt') and when(f['lastFailureAt']) > when(value['last']):
+            tracked['functions'][f['key']] = {**value, 'last': f['lastFailureAt']}
     for key, value in tracked['functions'].items():
         if not value.get('over') and is_over(key, value, functions, now):
             tracked['functions'][key] = {**value, 'over': True}   # kept: the proof leaves the 24-hour window
@@ -383,6 +387,19 @@ def apply(github, actions):
         print('nothing new to report')
 
 
+def tracked_issues(github):
+    """Every open issue, however old, and the closed ones that may be reopened or were just told about."""
+    issues, page = [], 1
+    while True:
+        batch = github.call('GET', f'/issues?labels={LABEL}&state=open&per_page=100&page={page}')
+        issues += batch
+        if len(batch) < 100:
+            break
+        page += 1
+    issues += github.call('GET', f'/issues?labels={LABEL}&state=closed&sort=updated&direction=desc&per_page=100')
+    return [i for i in issues if 'pull_request' not in i]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--health', required=True)
@@ -392,9 +409,7 @@ def main():
         data = json.load(handle)
     now = dt.datetime.now(dt.timezone.utc)
     github = GitHub(os.environ['GITHUB_REPOSITORY'], os.environ['GH_TOKEN'], os.environ.get('GITHUB_API_URL'))
-    issues = github.call('GET', f'/issues?labels={LABEL}&state=all&sort=updated&direction=desc&per_page=50')
-    issues = [i for i in issues if 'pull_request' not in i]
-    apply(github, plan(data['health'], issues, now, data.get('deployedAt') or '', args.run_url))
+    apply(github, plan(data['health'], tracked_issues(github), now, data.get('deployedAt') or '', args.run_url))
 
 
 if __name__ == '__main__':

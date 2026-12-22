@@ -89,7 +89,7 @@ export function adviseOn(
 export async function getFeatureTrouble(options: { features: readonly FeatureUsageRow[]; days: number; now: Date }): Promise<FeatureTroubleRow[]> {
   const days = Math.min(options.days, MAX_DAYS);
   const since = new Date(options.now.getTime() - days * DAY_MS);
-  const [{ byFunction, byOwner }, blockedRows] = await Promise.all([
+  const [{ byFunction, byJob, byOwner }, blockedRows] = await Promise.all([
     loadOutcomes(since),
     prisma.usageEvent.findMany({ where: { action: BLOCKED_ACTION, createdAt: { gte: since } }, select: { feature: true, metadata: true }, orderBy: { createdAt: "desc" }, take: MAX_FAILURE_ROWS }),
   ]);
@@ -107,7 +107,7 @@ export async function getFeatureTrouble(options: { features: readonly FeatureUsa
     }
     entry.failures.push(...outcomes.filter((o) => !o.ok));
   };
-  for (const [key, outcomes] of byFunction) count(CATALOG_KEY[key] ?? key, functionRule(key), outcomes);
+  for (const [key, outcomes] of [...byFunction, ...byJob]) count(CATALOG_KEY[key] ?? key, functionRule(key), outcomes);
   for (const [key, outcomes] of byOwner) count(key, ownerRule(key), outcomes);
   for (const row of blockedRows) {
     const code = String(metaOf(row.metadata).code ?? "");
