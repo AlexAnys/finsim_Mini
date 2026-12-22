@@ -27,6 +27,8 @@ export interface ServerFailure {
   route: string;
   /** 只可能是错误代码（SOME_CODE）、数据库错误编号（P2024）或错误类型（TypeError） */
   code: string;
+  /** 出错的位置：正式构建里哪个文件的第几行第几列，不含内容；用同一版重新构建就能对回源码 */
+  place: string | null;
   userId: string | null;
   role: string | null;
   /** 已经写进数据库；没写进去的才需要从内存里补 */
@@ -66,6 +68,18 @@ export function routeFromStack(stack: string | undefined): string {
   return match ? `/${match[1]}` : "unknown";
 }
 
+/** 报错堆栈里第一处我们自己的代码；只取构建产物或源码的文件名和行列 */
+export function placeOf(err: unknown): string | null {
+  if (!(err instanceof Error)) return null;
+  for (const line of (err.stack ?? "").replaceAll("\\", "/").split("\n").slice(1)) {
+    if (/node_modules|node:/.test(line)) continue;
+    const built = line.split("/.next/server/")[1];
+    const place = (built ?? line).match(built ? /^((?:chunks|app)\/[\w./()[\]-]{1,150}\.js:\d{1,7}:\d{1,7})/ : /\/((?:app|lib)\/[\w./()[\]-]{1,150}\.tsx?:\d{1,7}:\d{1,7})/)?.[1];
+    if (place) return place;
+  }
+  return null;
+}
+
 /** 请求体不是合法的 JSON 或表单、带了数据库存不了的字符、传到一半断开：是对方发来的东西不对，不是功能坏了 */
 export function isBadRequestBody(err: unknown): boolean {
   if (!(err instanceof Error) || !/undici/.test(err.stack ?? "")) return false;
@@ -98,7 +112,7 @@ async function save(action: string, row: Omit<ServerFailure, "saved" | "at">): P
         action,
         userId: row.userId ?? undefined,
         role: row.role ?? undefined,
-        metadata: { source: row.source, route: row.route.slice(0, 200), code: row.code },
+        metadata: { source: row.source, route: row.route.slice(0, 200), code: row.code, ...(row.place ? { place: row.place } : {}) },
       },
     });
     return true;
@@ -112,12 +126,13 @@ export function recordFailure(input: {
   feature: FailureOwner;
   route: string;
   code: string;
+  place?: string | null;
   userId?: string | null;
   role?: string | null;
 }): Promise<void> {
   const { list } = store();
   const entry: ServerFailure = {
-    at: Date.now(), feature: input.feature, source: input.source, route: input.route, code: input.code,
+    at: Date.now(), feature: input.feature, source: input.source, route: input.route, code: input.code, place: input.place ?? null,
     userId: input.userId ?? null, role: input.role ?? null, saved: false,
   };
   list.push(entry);
@@ -139,7 +154,7 @@ export function recordServerFailure(err: unknown, by: FailureContext = {}, stack
   if (isClientFault(err)) return;
   const route = routeFromStack(stack);
   void recordFailure({
-    source: "api", feature: by.feature ?? ownerOfApi(route, by.user?.role), route, code: failureCode(err), userId: by.user?.id, role: by.user?.role,
+    source: "api", feature: by.feature ?? ownerOfApi(route, by.user?.role), route, code: failureCode(err), place: placeOf(err), userId: by.user?.id, role: by.user?.role,
   });
 }
 
@@ -158,7 +173,7 @@ export function recordBlocked(code: string, by: FailureContext = {}, stack = new
   const { blocks } = store();
   if (now - (blocks.get(`${route} ${code}`) ?? 0) < SAME_BLOCK_MS || !mayWrite(now)) return;
   blocks.set(`${route} ${code}`, now);
-  void save(BLOCKED_ACTION, { feature: by.feature ?? ownerOfApi(route, by.user?.role), source: "api", route, code, userId: null, role: null });
+  void save(BLOCKED_ACTION, { feature: by.feature ?? ownerOfApi(route, by.user?.role), source: "api", route, code, place: null, userId: null, role: null });
 }
 
 /** 内存里还没写进数据库的失败 */

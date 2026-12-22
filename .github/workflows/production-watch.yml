@@ -8,7 +8,8 @@ name: Production watch
 # owner on a GitHub issue labelled prod-rescue. It never stops production on purpose, deletes data or changes
 # accounts. Output is public: states, sizes and times only; IPs masked.
 # It then asks the running site whether core features (chat, grading, handing in, …) keep failing and opens, updates
-# or closes an issue labelled feature-failure (agent_docs/feature-watch.md). That part only reads and reports.
+# or closes an issue labelled feature-failure (agent_docs/feature-watch.md). That part only reads and reports. For a
+# broken feature it then wakes Claude to repair it (agent_docs/feature-fix.md), through the normal review and gates.
 
 on:
   schedule:
@@ -116,6 +117,18 @@ jobs:
             exit 0
           fi
           python3 .github/scripts/feature_watch_notify.py --health health.json --run-url "$RUN_URL"
+
+      # Broken features are repaired without waiting for a person to notice (agent_docs/feature-fix.md). Without the
+      # two secrets this does nothing. It sends the issue number only.
+      - name: Call Claude to repair a broken feature
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FEATURE_FIX_FIRE_URL: ${{ secrets.FEATURE_FIX_FIRE_URL }}
+          FEATURE_FIX_FIRE_TOKEN: ${{ secrets.FEATURE_FIX_FIRE_TOKEN }}
+        run: |
+          [ -s health.json ] || { echo 'no health report this time'; exit 0; }
+          python3 .github/scripts/feature_fix_call.py --health health.json
 
       - name: Remove the server key
         if: always()

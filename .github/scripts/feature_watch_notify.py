@@ -201,6 +201,9 @@ def body(functions, tracked, health, deployed_at, run_url, now, nature='broken',
         clues.append('- 出错时用的模型：' + '、'.join(f'`{m}`' for m in models))
     for f in functions:
         clues.append(f"- {f['name']}的代码：{code_of(f)}")
+        if f['incident'].get('places'):
+            clues.append(f"- {f['name']}出错的位置（这一版构建产物里的文件和行列，对回源码的办法见 agent_docs/feature-fix.md）："
+                         + '、'.join(f'`{p}`' for p in f['incident']['places']))
     clues.append('- 报错原文不公开：在服务器的 AiRun、AsyncJob 表和网站日志里；网站日志可以用 Server Diagnose 工作流取加密的一份')
     head = f'@{OWNER} ' if any(unfinished(f) for f in functions) else ''
     checks = wrong_numbers(functions)

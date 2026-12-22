@@ -199,6 +199,9 @@ export function failureSignature(error: string): string {
   return "";
 }
 
+/** 只放行「文件:行:列」这种样子的 */
+const PLACE = /^(?:chunks|app|lib)\/[\w./()[\]-]{1,150}\.[jt]sx?:\d{1,7}:\d{1,7}$/;
+
 /** 一次操作的结果。who 和 ref 只在服务器上用来数人数，不输出。 */
 export interface Outcome {
   at: Date;
@@ -207,6 +210,7 @@ export interface Outcome {
   error?: string;
   model?: string | null;
   route?: string;
+  place?: string | null;
   /** 学生的浏览器自己报来的：一个人遇到，可能只是那台设备的问题 */
   studentBrowser?: boolean;
 }
@@ -286,6 +290,8 @@ export interface FunctionHealth {
     models: string[];
     /** 出错的接口（/api/…）或页面（page:功能）；只有接口和页面出错时有 */
     routes: string[];
+    /** 出错的位置：这一版构建产物里的文件和行列，给修的人对回源码 */
+    places: string[];
   } | null;
 }
 
@@ -318,6 +324,7 @@ function describe(incident: Incident, unit: string, withoutScore: number | null)
     // 模型名老师可以自己填，只留像模型名的
     models: [...new Set(incident.failures.flatMap((f) => (f.model && /^[A-Za-z0-9][\w.:/-]{0,60}$/.test(f.model) ? [f.model] : [])))].slice(0, 5),
     routes: [...new Set(incident.failures.flatMap((f) => (f.route && f.route !== "unknown" ? [f.route] : [])))].slice(0, 5),
+    places: [...new Set(incident.failures.flatMap((f) => (f.place && PLACE.test(f.place) ? [f.place] : [])))].slice(0, 5),
   };
 }
 
@@ -425,16 +432,16 @@ export async function loadOutcomes(since: Date) {
 
   const byOwner = new Map<string, Outcome[]>();
   for (const row of failureRows) {
-    const { code, route, source } = metaOf(row.metadata);
+    const { code, route, source, place } = metaOf(row.metadata);
     push(byOwner, row.feature, {
-      at: row.createdAt, ok: false, who: row.userId, error: String(code ?? ""), route: String(route ?? "unknown"),
+      at: row.createdAt, ok: false, who: row.userId, error: String(code ?? ""), route: String(route ?? "unknown"), place: typeof place === "string" ? place : null,
       studentBrowser: (source === "page" || source === "script") && row.role === "student",
     });
   }
   // 数据库写不进去的那些，从内存里补
   for (const failure of listUnsavedFailures(since)) {
     push(byOwner, failure.feature, {
-      at: new Date(failure.at), ok: false, who: failure.userId, error: failure.code, route: failure.route,
+      at: new Date(failure.at), ok: false, who: failure.userId, error: failure.code, route: failure.route, place: failure.place,
       studentBrowser: (failure.source === "page" || failure.source === "script") && failure.role === "student",
     });
   }

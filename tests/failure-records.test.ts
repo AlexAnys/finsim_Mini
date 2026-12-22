@@ -8,7 +8,7 @@ import { handleServiceError } from "@/lib/api-utils";
 import { recordLoginFailure } from "@/lib/auth/login-failure";
 import { __resetClientFailures, recordClientFailure } from "@/lib/services/client-failure.service";
 import { recordRequestError, routeOfFile } from "@/lib/services/request-error";
-import { clearServerFailures, failureCode, listServerFailures, listUnsavedFailures, recordBlocked, recordFailure, recordServerFailure } from "@/lib/services/server-failure-log";
+import { clearServerFailures, failureCode, listServerFailures, listUnsavedFailures, placeOf, recordBlocked, recordFailure, recordServerFailure } from "@/lib/services/server-failure-log";
 
 /** 出错的记录：存进使用记录表（重启不丢），只有功能、地址、错误类别，没有原文。 */
 const STACK = "at POST (/app/.next/server/app/api/submissions/route.js:1:1)";
@@ -26,11 +26,11 @@ beforeEach(() => {
 
 describe("接口出错", () => {
   it("写进使用记录表，只有功能、地址和错误类别", async () => {
-    recordServerFailure(new TypeError("Cannot read '张三的作答'"), { user: { id: "s1", role: "student" }, feature: "submit" }, STACK);
+    recordServerFailure(Object.assign(new TypeError("Cannot read '张三的作答'"), { stack: "TypeError\n at x (/app/.next/server/chunks/12.js:3:4)" }), { user: { id: "s1", role: "student" }, feature: "submit" }, STACK);
     await vi.waitFor(() => expect(saved()).toHaveLength(1));
     expect(saved()[0]).toEqual({
       feature: "submit", action: "failed", userId: "s1", role: "student",
-      metadata: { source: "api", route: "/api/submissions", code: "TypeError" },
+      metadata: { source: "api", route: "/api/submissions", code: "TypeError", place: "chunks/12.js:3:4" },
     });
     await vi.waitFor(() => expect(listUnsavedFailures(EPOCH)).toEqual([]));
   });
@@ -47,6 +47,15 @@ describe("接口出错", () => {
     vi.useRealTimers();
     expect(saved()).toHaveLength(20);
     expect(listServerFailures(EPOCH)).toHaveLength(500);
+  });
+
+  it("记下出错的位置：只有构建产物或源码的文件和行列，没有报错原文", () => {
+    const at = (stack: string) => placeOf(Object.assign(new TypeError("张三的作答"), { stack: `TypeError: 张三的作答\n${stack}` }));
+    expect(at("    at c (/app/.next/server/chunks/6149.js:404:40892)\n    at x (/app/.next/server/app/api/submissions/route.js:1:2)")).toBe("chunks/6149.js:404:40892");
+    expect(at("    at node:internal/x:1:1\n    at async GET (/app/.next/server/app/api/lms/tasks/[id]/route.js:1:22)")).toBe("app/api/lms/tasks/[id]/route.js:1:22");
+    expect(at("    at getX (/repo/lib/services/a.service.ts:10:3)")).toBe("lib/services/a.service.ts:10:3");
+    expect(at("    at x (/repo/node_modules/ai/lib/index.js:10:3)\n    at y (/repo/lib/b.ts:1:1)")).toBe("lib/b.ts:1:1");
+    expect([at("    at 张三 (evil)"), placeOf("x")]).toEqual([null, null]);
   });
 
   it("连不上外部服务记成外部服务的问题，不当成我们的程序错", () => {
