@@ -92,7 +92,7 @@ export async function seedGradingStates(prisma: PrismaClient, ids: { teacherId: 
     });
     // 已截止：不占学生待办，迟交的那份也说得通
     const instance = await prisma.taskInstance.create({ data: { taskId: task.id, courseId: course.id, classId: ids.classId, title: TITLES[taskType], taskType, status: "published",
-      releaseMode: "manual", dueAt: new Date(now.getTime() - 2 * HOUR), publishedAt: new Date(now.getTime() - 72 * HOUR), slot: "post", createdBy: ids.teacherId } });
+      groupIds: [], releaseMode: "manual", dueAt: new Date(now.getTime() - 2 * HOUR), publishedAt: new Date(now.getTime() - 72 * HOUR), slot: "post", createdBy: ids.teacherId } });
     tasks[taskType] = task;
     instances[taskType] = instance.id;
   }
