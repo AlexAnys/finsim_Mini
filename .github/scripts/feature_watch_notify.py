@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Open, update and close GitHub issues for core features that fail in a row (owner's request 2026-12-22).
+"""Open, update and close GitHub issues for features that fail in a row (owner's request 2026-12-22).
 
 Called by .github/workflows/production-watch.yml with the JSON of scripts/ops/feature-health.py. One issue per
 problem, labelled feature-failure: AI service trouble that hits several features shares one issue, everything else
 gets one per feature. The issue body carries a marker with what was already reported, so the same failures are
 never reported twice; a new cause or a further feature is a comment; recovery is a comment and closes the issue;
-new failures within REOPEN_DAYS reopen it. Rules for the owner: agent_docs/feature-watch.md.
+new failures within REOPEN_DAYS reopen it. Each issue says who acts next (triage): the owner (account), nobody
+(the AI service recovers), a repair (broken) or a decision about the feature's design (it keeps coming back).
+Rules for the owner: agent_docs/feature-watch.md.
 
 Issues are public: only feature names, counts, times, error classes and versions, never names, ids or raw errors.
 """
@@ -19,8 +21,12 @@ from production_watch_notify import OWNER, GitHub, beijing
 
 LABEL = 'feature-failure'
 REOPEN_DAYS = 7
-API_QUIET = dt.timedelta(hours=24)   # failing endpoints leave no successes to compare with
+QUIET = dt.timedelta(hours=24)   # endpoints and pages leave no successes to compare with
 SETTLED = dt.timedelta(hours=2)     # RECOVER_QUIET_MS in feature-health.service.ts
+# The same feature going wrong in this many releases, for reasons of our own, is a design question and not one more patch.
+# Same number as DESIGN_INCIDENTS in lib/services/feature-trouble.service.ts.
+DESIGN_INCIDENTS = 3
+DESIGN_WINDOW = dt.timedelta(days=14)
 MARKER = re.compile(r'<!-- feature-watch (\{.*\}) -->')
 
 REASON = {
@@ -37,8 +43,17 @@ REASON = {
     'attachment': '作业附件读不出来',
     'stuck': '处理到一半停住，超过了时限',
     'database': '数据库报错',
+    'stats_wrong': '统计数字和数据库里重算的对不上',
     'code': '网站程序出错',
     'other': '暂时归不了类',
+}
+# What the hourly check compared: STATS_METRICS in lib/services/stats-check.service.ts.
+STATS = {
+    'STATS_TASK_SCORES': '老师仪表盘和任务页的均分、有成绩人数、低于 60% 的人数',
+    'STATS_TASK_SUBMITTED': '任务的已交人数',
+    'STATS_COURSE_INSIGHTS': '数据洞察里每个任务的均分和已交人数',
+    'STATS_STUDENT_AVERAGE': '学生自己看到的平均得分',
+    'STATS_GRADED_NO_SCORE': '标了已批改、却没有有效分数的作业',
 }
 NEEDS_OWNER = {
     'quota': '不是代码问题，要给 AI 服务账号充值或换账号。',
@@ -94,8 +109,13 @@ def unfinished(function):
     return broken(function) or bool(function['incident']['withoutScore'])
 
 
+def wrong_numbers(functions):
+    return all(f['kind'] == 'check' and top_reason(f) == 'stats_wrong' for f in functions)
+
+
 def reason_text(row):
-    return REASON.get(row['reason'], REASON['other']) + (f"（{row['signature']}）" if row['signature'] else '')
+    detail = STATS.get(row['signature'], row['signature'])
+    return REASON.get(row['reason'], REASON['other']) + (f'（{detail}）' if detail else '')
 
 
 def span(delta):
@@ -112,6 +132,8 @@ def function_lines(function):
     period = first if first == last else f'{first} 到 {last}'
     if function['key'] == 'grading':   # a grading job only counts as failed after its automatic retries
         what = f"{i['affected'] or i['failures']} 份作业自动重批 3 次都没成功"
+    elif function['kind'] == 'check':
+        what = f"自动对账 {i['failures']} 次{'对不上' if top_reason(function) == 'stats_wrong' else '算不出来'}"
     else:
         what = f"失败 {i['failures']} 次" + (f"，影响 {i['affected']} {i['unit']}" if i['affected'] else '')
     lines = [f"**{function['name']}**：北京时间 {period}，{what}。"]
@@ -124,19 +146,52 @@ def function_lines(function):
     return '- ' + ''.join(lines)
 
 
-def code_of(key):
-    if key in CODE:
-        return CODE[key]
-    route = key[len('api:'):]
-    return f'app{route}/route.ts' if route.startswith('/api/') else '没认出是哪个接口，看网站日志'
+def code_of(function):
+    if function['key'] in CODE:
+        return CODE[function['key']]
+    places = []
+    for route in function['incident'].get('routes', []):
+        if route.startswith('/api/'):
+            places.append(f'app{route}/route.ts')
+        elif route.startswith('page:'):
+            places.append(f"页面在浏览器里出错，功能 {route[len('page:'):]}（页面地址见 lib/features/catalog.ts）")
+        elif route == 'check:stats':
+            places.append('lib/services/stats-check.service.ts（怎么对的账）、lib/metrics/scores.ts、lib/services/dashboard.service.ts、lib/services/analytics-v2.service.ts')
+        else:
+            places.append(f'页面 {route}')
+    return '、'.join(places) or '没认出是哪个接口，看网站日志'
 
 
-def verdict(functions, deployed_at):
+def episodes_of(key, markers, now):
+    """How many releases this feature went wrong in lately, for reasons of our own, over every issue that told it.
+
+    Going wrong three times in one release is one bug nobody has fixed yet, not a verdict on the design."""
+    return len({sha for m in markers for sha, start in m['functions'].get(key, {}).get('episodes', {}).items()
+                if now - when(start) <= DESIGN_WINDOW})
+
+
+def triage(functions, markers, now):
+    """Who acts next: account (the owner), upstream (wait), design (the owner decides), broken (repair it)."""
+    reasons = [top_reason(f) for f in functions]
+    if any(r in NEEDS_OWNER for r in reasons):
+        return 'account'
+    if all(r in UPSTREAM for r in reasons):
+        return 'upstream'
+    ours = [f for f, r in zip(functions, reasons) if r not in UPSTREAM]
+    if any(episodes_of(f['key'], markers, now) >= DESIGN_INCIDENTS for f in ours):
+        return 'design'
+    return 'broken'
+
+
+def verdict(functions, deployed_at, nature='broken', times=0):
     """What to do next. Deployment time is the one clue about our own code that is always available."""
     reasons = [top_reason(f) for f in functions]
     for reason in reasons:
         if reason in NEEDS_OWNER:
             return f'需要负责人处理：{NEEDS_OWNER[reason]}'
+    if nature == 'design':
+        return (f'近 14 天换了 {times} 个版本都出过事，像是设计的问题，先不要再打补丁。要先看这个功能的做法是否合理，再由负责人定留、改还是去掉；'
+                '失败和使用数据、建议在管理员「功能使用」页的「要看一看的功能」。')
     start = min(when(f['incident']['startedAt']) for f in functions)
     since = start - when(deployed_at) if deployed_at else None
     fresh = since is not None and dt.timedelta(0) <= since < dt.timedelta(hours=24)
@@ -146,35 +201,38 @@ def verdict(functions, deployed_at):
         if not any(broken(f) for f in functions):
             return '更像是 AI 服务那边的短暂问题，已经过去，不用处理。'
         return '更像是 AI 服务那边的问题，不像代码问题；它恢复后这里会自动说明并关单。'
-    return '需要看代码或输入哪里变了，修好前可能再出现。'
+    return '像是功能坏了：需要看代码或输入哪里变了，修好前可能再出现。'
 
 
-def body(functions, tracked, health, deployed_at, run_url, now):
+def body(functions, tracked, health, deployed_at, run_url, now, nature='broken', times=0):
     sha = health['gitSha']
     clues = [f"- 正在运行的版本：`{sha[:12]}`" + (f"，北京时间 {beijing(when(deployed_at))} 上线" if deployed_at else '')]
     models = sorted({m for f in functions for m in f['incident']['models']})
     if models:
         clues.append('- 出错时用的模型：' + '、'.join(f'`{m}`' for m in models))
     for f in functions:
-        clues.append(f"- {f['name']}的代码：{code_of(f['key'])}")
+        clues.append(f"- {f['name']}的代码：{code_of(f)}")
     clues.append('- 报错原文不公开：在服务器的 AiRun、AsyncJob 表和网站日志里；网站日志可以用 Server Diagnose 工作流取加密的一份')
     head = f'@{OWNER} ' if any(unfinished(f) for f in functions) else ''
-    state = ('还在失败' if any(broken(f) for f in functions)
+    checks = wrong_numbers(functions)
+    state = (('还没好' if checks else '还在失败') if any(broken(f) for f in functions)
              else '已经恢复，但还有作业没有成绩' if head else '检查时已经恢复')
     return (
-        f'{head}核心功能连续失败，{state}（北京时间 {beijing(now)} 检查）。\n\n'
+        f'{head}{"统计数字对不上" if checks else "功能连续失败"}，{state}（北京时间 {beijing(now)} 检查）。\n\n'
         + '\n'.join(function_lines(f) for f in functions)
-        + f'\n\n**下一步**：{verdict(functions, deployed_at)}\n\n'
+        + f'\n\n**下一步**：{verdict(functions, deployed_at, nature, times)}\n\n'
         + '<details><summary>给修复的线索</summary>\n\n' + '\n'.join(clues) + '\n</details>\n\n'
         + f'检查记录：{run_url}\n\n'
         + '_自动检查写的，只有功能名、次数、时间和原因类别，不含学生姓名、账号和作答。恢复后会在这里说明并关单。_\n'
-        + marker_text(tracked)
+        + marker_text({**tracked, 'triage': nature})
     )
 
 
 def title(functions):
     names = '、'.join(f['name'] for f in functions[:3]) + ('等' if len(functions) > 3 else '')
     start = min(when(f['incident']['startedAt']) for f in functions)
+    if wrong_numbers(functions):
+        return f'统计数字对不上（{beijing(start)} 起）'
     return f"{names}连续失败：{REASON.get(top_reason(functions[0]), REASON['other'])}（{beijing(start)} 起）"
 
 
@@ -191,10 +249,10 @@ def recovered_text(tracked, functions):
         if i and i['recoveredAt']:
             lines.append(function_lines(f))
         elif f and f['lastSuccessAt']:
-            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，之后已经有成功的记录。"
+            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，" + ('之后自动对账已经对上了。' if key == 'feature:stats' else '之后已经有成功的记录。')
                          + ('那次没批成的作业，以老师端的提交列表为准。' if key == 'grading' else ''))
         else:
-            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，之后 24 小时没有再出现。")
+            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，之后 24 小时没有再连续失败。")
     note = '恢复不等于原因已经修好；7 天内再出现，会重新打开这张单。' if ours else '7 天内再出现，会重新打开这张单。'
     return '已恢复。\n\n' + '\n'.join(lines) + f'\n\n{note}'
 
@@ -209,7 +267,9 @@ def is_over(key, seen, functions, now):
         return not unfinished(f)
     if f and f['lastSuccessAt'] and when(f['lastSuccessAt']) > last and now - last >= SETTLED:
         return True
-    return key.startswith('api:') and now - last >= API_QUIET
+    if key == 'feature:stats':   # wrong numbers do not go away by themselves: only a check that found them right counts
+        return False
+    return key.startswith(('feature:', 'api:')) and now - last >= QUIET   # api: is how the first version filed them
 
 
 def plan(health, issues, now, deployed_at='', run_url=''):
@@ -234,10 +294,15 @@ def plan(health, issues, now, deployed_at='', run_url=''):
         home = next((m['key'] for _, m in open_issues if f['key'] in m['functions']), None)
         groups.setdefault(home or SHARED.get(top_reason(f), f['key']), []).append(f)
 
+    def judged(shown, tracked):
+        markers = [m for _, m in known] + [tracked]
+        times = max(episodes_of(f['key'], markers, now) for f in shown)
+        return body(shown, tracked, health, deployed_at, run_url, now, triage(shown, markers, now), times)
+
     actions = []
     for issue, marker in open_issues:
         members = groups.pop(marker['key'], [])
-        actions += follow_up(issue, marker, members, functions, health, now, deployed_at, run_url)
+        actions += follow_up(issue, marker, members, functions, health['gitSha'], now, judged)
     for key, members in groups.items():
         issue, marker = next(((i, m) for i, m in closed if m['key'] == key), (None, None))
         new = [f for f in members if f['key'] not in told or when(f['incident']['lastFailureAt']) > when(told[f['key']])]
@@ -245,8 +310,8 @@ def plan(health, issues, now, deployed_at='', run_url=''):
             continue
         # It was closed, so every feature it named worked again; only what fails now holds it open.
         before = {k: {**seen, 'over': 'before'} for k, seen in (marker or {'functions': {}})['functions'].items()}
-        tracked = merge({**(marker or {}), 'key': key, 'functions': before}, new)
-        text = body(new, tracked, health, deployed_at, run_url, now)
+        tracked = merge({**(marker or {}), 'key': key, 'functions': before}, new, health['gitSha'])
+        text = judged(new, tracked)
         still = any(unfinished(f) for f in new)
         if issue is None:
             actions.append(('create', None, {'title': title(new), 'body': text, 'labels': [LABEL], 'close': not still}))
@@ -258,18 +323,26 @@ def plan(health, issues, now, deployed_at='', run_url=''):
     return actions
 
 
-def merge(marker, functions):
+def merge(marker, functions, sha):
     merged = dict(marker['functions'])
     for f in functions:
-        reasons = set(merged.get(f['key'], {}).get('reasons', [])) | {top_reason(f)}
-        merged[f['key']] = {'name': f['name'], 'last': f['incident']['lastFailureAt'], 'reasons': sorted(reasons)}
+        before = merged.get(f['key'], {})
+        episodes = dict(before.get('episodes', {}))
+        start = f['incident']['startedAt']
+        ours = top_reason(f) not in set(NEEDS_OWNER) | UPSTREAM
+        # A start after the last failure we know of is a new time it went wrong; an earlier one is the same time going on.
+        if ours and (not episodes or when(start) > when(before['last'])):
+            episodes[sha[:12]] = start
+        episodes = dict(sorted(episodes.items(), key=lambda item: item[1])[-10:])
+        merged[f['key']] = {'name': f['name'], 'last': f['incident']['lastFailureAt'],
+                            'reasons': sorted(set(before.get('reasons', [])) | {top_reason(f)}), 'episodes': episodes}
     return {'key': marker['key'], 'functions': merged}
 
 
-def follow_up(issue, marker, members, functions, health, now, deployed_at, run_url):
+def follow_up(issue, marker, members, functions, sha, now, judged):
     number, seen = issue['number'], marker['functions']
     new = [f for f in members if f['key'] not in seen or when(f['incident']['lastFailureAt']) > when(seen[f['key']]['last'])]
-    tracked = merge(marker, new)
+    tracked = merge(marker, new, sha)
     for f in functions:   # what still fails now and then has not recovered yet, also when that is too little to report
         value = tracked['functions'].get(f['key'])
         if value and f.get('lastFailureAt') and when(f['lastFailureAt']) > when(value['last']):
@@ -279,7 +352,7 @@ def follow_up(issue, marker, members, functions, health, now, deployed_at, run_u
             tracked['functions'][key] = {**value, 'over': True}   # kept: the proof leaves the 24-hour window
     over = all(value.get('over') for value in tracked['functions'].values())
     changed = new or tracked['functions'] != seen
-    text = body(members, tracked, health, deployed_at, run_url, now) if members else with_marker(issue['body'], tracked)
+    text = judged(members, tracked) if members else with_marker(issue['body'], {**marker, **tracked})
     edit = [('edit', number, {'body': text})] if changed and (members or not over) else []
     if over:
         return edit + [('comment', number, {'body': recovered_text(tracked, functions)}), ('edit', number, {'state': 'closed'})]
@@ -292,7 +365,7 @@ def follow_up(issue, marker, members, functions, health, now, deployed_at, run_u
 
 def apply(github, actions):
     if any(action == 'create' for action, _, _ in actions):
-        github.ensure_label(LABEL, 'd93f0b', '核心功能连续失败，自动开的问题单')
+        github.ensure_label(LABEL, 'd93f0b', '功能连续失败，自动开的问题单')
     for action, number, payload in actions:
         if action == 'create':
             close = payload.pop('close')

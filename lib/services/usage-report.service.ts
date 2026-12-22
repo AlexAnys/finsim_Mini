@@ -10,6 +10,7 @@ import {
 import type { AIFeature } from "@/lib/types";
 import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
 import { defaultTemperatureFor, getProviderForFeature, type EvidenceCounts } from "@/lib/services/ai.service";
+import { NOT_USAGE_ACTIONS } from "@/lib/services/server-failure-log";
 
 /**
  * 功能使用汇总：给管理员「功能使用」页和两周一次的功能评审用。
@@ -383,7 +384,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
   const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingAuditRows, gradingRunRows, instanceRows, gradingSettingRows] = await Promise.all([
     prisma.usageEvent.groupBy({
       by: ["feature", "action", "role", "userId"],
-      where: { createdAt: range },
+      where: { action: { notIn: [...NOT_USAGE_ACTIONS] }, createdAt: range },
       _count: { _all: true },
       _min: { createdAt: true },
       _max: { createdAt: true },
