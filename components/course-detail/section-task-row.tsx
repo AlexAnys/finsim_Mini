@@ -90,7 +90,7 @@ export function SectionTaskRow({ task }: SectionTaskRowProps) {
           {task.dueLabel}
         </Badge>
       )}
-      {task.status === "submitted" && (
+      {(task.status === "submitted" || task.status === "failed") && (
         <Badge
           variant="secondary"
           className="bg-paper-alt text-ink-3"
@@ -104,14 +104,6 @@ export function SectionTaskRow({ task }: SectionTaskRowProps) {
           className="bg-brand-soft text-brand"
         >
           批改中
-        </Badge>
-      )}
-      {task.status === "failed" && (
-        <Badge
-          variant="secondary"
-          className="bg-danger-soft text-danger"
-        >
-          批改失败
         </Badge>
       )}
       {task.status === "overdue" && (
