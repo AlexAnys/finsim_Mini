@@ -40,7 +40,7 @@
 
 应用返回 `/api/version`（app、gitSha、environment、非密钥模型路由配置的configHash）和 `/api/health/ready`（数据库及必要schema契约可读才200）。本地未冻结代码标记development；正式QA使用实际候选commit的APP_GIT_SHA。Playwright CI在整套测试前后检查PLAYWRIGHT_EXPECTED_SHA。共享URL的人工作测也要先后看version，不能把旧PR评论当永久版本地址。
 
-运行依赖全部来自package-lock，Prisma CLI来自同一个production依赖树，不再在runner中无锁npm install。Next固定16.3.4、React/ReactDOM19.2.8；Next关闭agentRules自动改写AGENTS。安全依据：[8月官方安全更新](https://nextjs.org/blog/august-2026-security-release)、[16.3.4修补版](https://github.com/vercel/next.js/releases/tag/v16.3.4)。Node镜像/CI使用22 LTS。
+运行依赖全部来自package-lock，Prisma CLI来自同一个production依赖树，不再在runner中无锁npm install。Next固定16.4.6、React/ReactDOM19.2.8；Next关闭agentRules自动改写AGENTS，也关闭agentUpgrade（有新安全通告时它会打断agent的一次构建；通告由每周健康检查跑`npm audit`来看）。安全依据：2026-12-22 `npm audit`对16.3.4报严重漏洞，对16.4.6不再报。Node镜像/CI使用22 LTS。
 
 ## 业务调度、备份与恢复边界
 
