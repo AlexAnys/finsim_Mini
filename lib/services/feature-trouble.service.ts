@@ -26,7 +26,7 @@ export interface FeatureTroubleRow {
   /** 挡住人最多的提示 */
   blocked: Array<{ code: string; count: number }>;
   used: { student: number; teacher: number; returning: number };
-  /** 失败里有人在用：可能一直坏着，所以没人用成 */
+  /** 有人试过：失败了或者被提示挡住了，所以没用成 */
   tried: boolean;
   advice: TroubleAdvice;
   because: string[];
@@ -139,8 +139,8 @@ export async function getFeatureTrouble(options: { features: readonly FeatureUsa
       reasons: [...reasons.values()].sort((a, b) => b.count - a.count).slice(0, 3),
       blocked,
       used: { student: usage?.people.student ?? 0, teacher: usage?.people.teacher ?? 0, returning: usage?.returning ?? 0 },
-      // 有的接口没写是谁调的，也是有人在用；只有定时任务是后台自己跑的
-      tried: entry.failures.some((f) => f.who || (f.route && !f.route.startsWith("/api/cron/"))),
+      // 被提示挡住的、接口没写是谁调的，也是有人在用；只有定时任务是后台自己跑的
+      tried: blocked.length > 0 || entry.failures.some((f) => f.who || (f.route && !f.route.startsWith("/api/cron/"))),
     };
     rows.push({ ...base, ...adviseOn(base, days) });
   }
