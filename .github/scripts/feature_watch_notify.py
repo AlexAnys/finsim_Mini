@@ -248,7 +248,7 @@ def recovered_text(tracked, functions):
         if i and i['recoveredAt']:
             lines.append(function_lines(f))
         elif f and f['lastSuccessAt']:
-            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，之后已经有成功的记录。"
+            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，" + ('之后自动对账已经对上了。' if key == 'feature:stats' else '之后已经有成功的记录。')
                          + ('那次没批成的作业，以老师端的提交列表为准。' if key == 'grading' else ''))
         else:
             lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，之后 24 小时没有再连续失败。")
@@ -266,6 +266,8 @@ def is_over(key, seen, functions, now):
         return not unfinished(f)
     if f and f['lastSuccessAt'] and when(f['lastSuccessAt']) > last:
         return True
+    if key == 'feature:stats':   # wrong numbers do not go away by themselves: only a check that found them right counts
+        return False
     return key.startswith(('feature:', 'api:')) and now - last >= QUIET   # api: is how the first version filed them
 
 

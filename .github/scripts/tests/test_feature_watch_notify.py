@@ -289,6 +289,17 @@ class StatsTests(unittest.TestCase):
         board.check(function(**self.WRONG, failures=1, recovered=1))
         self.assertEqual(board.issues[0]['state'], 'closed')
 
+    def test_a_quiet_day_is_no_proof_that_the_numbers_are_right(self):
+        board = Board()
+        board.check(function(**self.WRONG, failures=1))
+        later = NOW + dt.timedelta(days=2)
+        self.assertEqual(board.check(now=later), [])                       # the check could not run
+        self.assertEqual(board.issues[0]['state'], 'open')
+        right = {**quiet(key='feature:stats', name='统计数字'), 'lastSuccessAt': iso(5, later)}
+        self.assertEqual(board.check(right, now=later), [('comment', 1), ('edit', 1)])
+        self.assertIn('之后自动对账已经对上了', board.comments[-1][1])
+        self.assertEqual(board.issues[0]['state'], 'closed')
+
     def test_a_check_that_crashes_is_not_called_a_wrong_number(self):
         board = Board()
         board.check(function(**{**self.WRONG, 'reason': 'code', 'signature': 'TypeError'}, failures=1))

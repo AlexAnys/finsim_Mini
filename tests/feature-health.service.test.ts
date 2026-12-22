@@ -304,8 +304,8 @@ describe("统计数字对不上", () => {
     });
   });
 
-  it("后来对上了，过两小时算恢复；一直对得上就不出现", async () => {
-    expect(await find("feature:stats")).toBeUndefined();
+  it("后来对上了，过两小时算恢复；失败的记录过了一天，也说得出什么时候对上的", async () => {
+    expect(await find("feature:stats")).toMatchObject({ kind: "check", lastSuccessAt: NOW.toISOString(), incident: null });
     failures = [wrong(180)];
     expect((await find("feature:stats"))?.incident).toMatchObject({ recoveredAt: NOW.toISOString() });
     failures = [wrong(60)];
@@ -313,10 +313,12 @@ describe("统计数字对不上", () => {
   });
 
   it("什么都没对到、或者有几项没对成，不能说恢复", async () => {
-    failures = [wrong(180)];
     for (const result of [{ checked: 0, complete: true }, { checked: 9, complete: false }]) {
       fn(hourlyStatsCheck).mockResolvedValue({ at: NOW, wrong: [], ...result });
+      failures = [wrong(180)];
       expect((await find("feature:stats"))?.incident).toMatchObject({ recoveredAt: null });
+      failures = [];
+      expect(await find("feature:stats")).toBeUndefined();
     }
   });
 

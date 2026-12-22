@@ -483,18 +483,19 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     });
   }
 
+  // 统计对上了要说出来：不能像接口那样，安静一天就当成好了
+  const statsRight = statsCheck && statsCheck.complete && statsCheck.checked > 0 && statsCheck.wrong.length === 0 ? statsCheck.at : null;
+  if (statsRight) push(byOwner, "stats", { at: statsRight, ok: true });
   for (const [feature, outcomes] of byOwner) {
     const isStats = feature === "stats";
-    const statsRight = isStats && statsCheck && statsCheck.complete && statsCheck.checked > 0 && statsCheck.wrong.length === 0 ? statsCheck.at : null;
-    if (statsRight) outcomes.push({ at: statsRight, ok: true });
     const incident = detectIncidents(outcomes, now, ownerRule(feature)).at(-1);
-    if (!incident || onlyOneStudentBrowser(incident)) continue;
+    if (!(isStats && statsRight) && (!incident || onlyOneStudentBrowser(incident))) continue;
     functions.push({
       key: `feature:${feature}`,
       name: ownerName(feature),
       kind: isStats ? "check" : "page",
-      lastSuccessAt: statsRight?.toISOString() ?? null,
-      incident: describe(incident, isStats ? "处" : "人", null),
+      lastSuccessAt: isStats ? statsRight?.toISOString() ?? null : null,
+      incident: incident ? describe(incident, isStats ? "处" : "人", null) : null,
     });
   }
 
