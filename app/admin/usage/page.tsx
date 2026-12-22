@@ -33,6 +33,18 @@ interface AiRow {
   costUSD: number;
 }
 
+interface TroubleRow {
+  key: string;
+  name: string;
+  incidents: number;
+  ownIncidents: number;
+  failures: number;
+  reasons: Array<{ reason: string; signature: string; count: number }>;
+  blocked: Array<{ code: string; count: number }>;
+  advice: "fix" | "redesign" | "drop" | "not_ours";
+  because: string[];
+}
+
 interface Report {
   since: string;
   until: string;
@@ -40,6 +52,7 @@ interface Report {
   totals: { people: { student: number; teacher: number; admin: number }; events: number; aiCalls: number; aiCostUSD: number; feedback: number };
   features: FeatureRow[];
   ai: AiRow[];
+  trouble: TroubleRow[];
   unknownFeatures: Array<{ feature: string; events: number }>;
 }
 
@@ -60,6 +73,33 @@ const TIER_VARIANT: Record<FeatureTier, "default" | "secondary" | "outline"> = {
   core: "default",
   standard: "secondary",
   experiment: "outline",
+};
+
+const ADVICE: Record<TroubleRow["advice"], { label: string; variant: "destructive" | "default" | "secondary" | "outline" }> = {
+  redesign: { label: "建议改设计", variant: "destructive" },
+  drop: { label: "考虑去掉", variant: "destructive" },
+  fix: { label: "留着，修好就行", variant: "secondary" },
+  not_ours: { label: "留着，不是它的问题", variant: "outline" },
+};
+
+/** 和问题单用同一套说法（.github/scripts/feature_watch_notify.py 的 REASON，测试会核对） */
+const REASON: Record<string, string> = {
+  quota: "AI 服务账号的余额或额度用完了",
+  auth: "AI 服务不认我们的钥匙",
+  not_configured: "网站上没有配置好 AI 服务",
+  rate_limit: "AI 服务限流，短时间内请求太多",
+  provider: "AI 服务报错",
+  timeout: "AI 服务在规定时间内没有答完",
+  content_blocked: "AI 服务拒绝处理这段内容",
+  evidence: "AI 引用的学生原话在对话里找不到",
+  format: "AI 返回的内容格式不对",
+  missing_data: "批改需要的作答或任务数据缺失",
+  attachment: "作业附件读不出来",
+  stuck: "处理到一半停住，超过了时限",
+  database: "数据库报错",
+  stats_wrong: "统计数字和数据库里重算的对不上",
+  code: "网站程序出错",
+  other: "暂时归不了类",
 };
 
 async function getJson<T>(url: string): Promise<T> {
@@ -188,6 +228,37 @@ export default function AdminUsagePage() {
               </span>
             </CardContent>
           </Card>
+
+          {report.trouble.length > 0 && (
+            <Card>
+              <CardContent className="space-y-2 py-4">
+                <h2 className="text-[15px] font-semibold text-ink">要看一看的功能</h2>
+                <p className="text-[12px] text-ink-4">
+                  这段时间连续出过问题、或同一个提示反复挡住人的功能（最多看近 30 天）。建议按失败和使用数据算出来，留、改还是去掉由你定。
+                </p>
+                <ul className="divide-y divide-line">
+                  {report.trouble.map((t) => (
+                    <li key={t.key} className="space-y-0.5 py-2 text-[13px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-ink">{t.name}</span>
+                        <Badge variant={ADVICE[t.advice].variant}>{ADVICE[t.advice].label}</Badge>
+                      </div>
+                      <div className="text-ink-3">依据：{t.because.join("；")}。</div>
+                      {t.reasons.length > 0 && (
+                        <div className="text-ink-4">
+                          失败 {t.failures} 次：
+                          {t.reasons.map((r) => `${REASON[r.reason] ?? REASON.other}${r.signature ? `（${r.signature}）` : ""} ${r.count} 次`).join("；")}
+                        </div>
+                      )}
+                      {t.blocked.length > 0 && (
+                        <div className="text-ink-4">挡住人的提示：{t.blocked.map((b) => `${b.code} ${b.count} 次`).join("；")}</div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
 
           {AREAS.map((area) => {
             const rows = report.features.filter((f) => f.area === area);

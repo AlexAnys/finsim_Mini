@@ -4,12 +4,15 @@ vi.mock("@/lib/db/prisma", () => ({ prisma: {
   aiRun: { findMany: vi.fn() },
   asyncJob: { findMany: vi.fn() },
   submission: { count: vi.fn() },
+  usageEvent: { findMany: vi.fn(), create: vi.fn() },
 } }));
+vi.mock("@/lib/services/stats-check.service", () => ({ hourlyStatsCheck: vi.fn() }));
 
 import { prisma } from "@/lib/db/prisma";
 import { handleServiceError } from "@/lib/api-utils";
 import { classifyFailure, detectIncidents, failureSignature, functionOfRun, getFeatureHealth, type Outcome } from "@/lib/services/feature-health.service";
 import { clearServerFailures, listServerFailures, recordServerFailure, routeFromStack } from "@/lib/services/server-failure-log";
+import { hourlyStatsCheck } from "@/lib/services/stats-check.service";
 
 const NOW = new Date("2026-12-22T06:00:00Z");
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
@@ -20,6 +23,7 @@ type Job = { id: string; type: string; status: string; completedAt: Date; entity
 let runs: Run[];
 let gradingRuns: Array<{ model: string; error: string; metadata: unknown }>;
 let jobs: Job[];
+let failures: Array<{ feature: string; userId: string | null; role?: string | null; metadata: unknown; createdAt: Date }>;
 
 const run = (minutes: number, over: Partial<Run> = {}): Run => ({
   feature: "simulation", status: "failed", createdAt: ago(minutes), userId: `student-${minutes}`, model: "deepseek-v4-flash",
@@ -33,7 +37,10 @@ const job = (minutes: number, over: Partial<Job> = {}): Job => ({
 beforeEach(() => {
   vi.clearAllMocks();
   clearServerFailures();
-  runs = []; gradingRuns = []; jobs = [];
+  runs = []; gradingRuns = []; jobs = []; failures = [];
+  fn(prisma.usageEvent.findMany).mockImplementation(async () => failures);
+  fn(prisma.usageEvent.create).mockRejectedValue(new Error("P1001")); // 写不进库的，从内存里补
+  fn(hourlyStatsCheck).mockResolvedValue({ at: NOW, checked: 5, wrong: [], complete: true });
   fn(prisma.aiRun.findMany).mockImplementation(async (args) => (args.where.status === "failed" ? gradingRuns : runs));
   fn(prisma.asyncJob.findMany).mockImplementation(async ({ where }) =>
     jobs.filter((j) => j.completedAt >= where.completedAt.gte && (where.status !== "failed" || j.status === "failed")));
@@ -246,17 +253,105 @@ describe("接口意外报错（以前没有记录）", () => {
     expect(routeFromStack(undefined)).toBe("unknown");
   });
 
-  it("同一个接口 1 小时内 3 次才报；分散的不报", async () => {
+  it("数据库写不进去时，从内存里补；同一个功能 1 小时内 3 次才报，分散的不报", async () => {
     vi.useFakeTimers();
     const stack = "at POST (/app/.next/server/app/api/submissions/route.js:1:1)";
-    const at = (minutes: number) => { vi.setSystemTime(ago(minutes)); recordServerFailure(new TypeError("x"), stack); };
+    const at = (minutes: number) => { vi.setSystemTime(ago(minutes)); recordServerFailure(new TypeError("x"), { feature: "submit" }, stack); };
     at(300); at(200); at(20); at(15);
-    expect(await find("api:/api/submissions")).toMatchObject({ incident: null, lastFailureAt: ago(15).toISOString() }); // 已经开着的单子要靠它知道还没安静
+    expect(await find("feature:submit")).toMatchObject({ incident: null, lastFailureAt: ago(15).toISOString() }); // 已经开着的单子要靠它知道还没安静
     at(10);
-    expect(await find("api:/api/submissions")).toMatchObject({
-      name: "学生交卷", kind: "api", incident: { failures: 3, affected: null, reasons: [{ reason: "code", signature: "TypeError", count: 3 }] },
+    expect(await find("feature:submit")).toMatchObject({
+      name: "学生交卷", kind: "page", incident: { failures: 3, affected: null, reasons: [{ reason: "code", signature: "TypeError", count: 3 }], routes: ["/api/submissions"] },
     });
     vi.useRealTimers();
+  });
+});
+
+describe("页面崩掉、接口报错（存在使用记录表里，重启不丢）", () => {
+  const failed = (minutes: number, over: Partial<{ feature: string; userId: string | null; code: string; route: string }> = {}) => ({
+    feature: over.feature ?? "gradebook", userId: over.userId === undefined ? `t-${minutes}` : over.userId, createdAt: ago(minutes),
+    metadata: { source: "page", code: over.code ?? "TypeError", route: over.route ?? "page:gradebook" },
+  });
+
+  it("同一个功能的接口和页面算在一起：1 小时内 3 次就报，说出几个人、在哪里", async () => {
+    failures = [failed(50, { route: "/api/lms/gradebook" }), failed(30), failed(10, { userId: "t-30" })];
+    expect(await find("feature:gradebook")).toMatchObject({
+      kind: "page", incident: { failures: 3, affected: 2, unit: "人", routes: ["/api/lms/gradebook", "page:gradebook"], recoveredAt: null },
+    });
+  });
+
+  it("分散在一天里，满 5 次也报；4 次不报", async () => {
+    failures = [600, 480, 360, 240].map((m) => failed(m));
+    expect((await find("feature:gradebook"))?.incident).toBeNull();
+    failures.push(failed(120));
+    expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 5 });
+  });
+
+  it("批改接口错一两次不报：一次就算的，只有自动重批 3 次都没成的作业", async () => {
+    failures = [failed(30, { feature: "grading", route: "/api/submissions/[id]/grade" }), failed(20, { feature: "grading", route: "/api/submissions/[id]/release" })];
+    expect((await find("feature:grading"))?.incident).toBeNull();
+    failures.push(failed(10, { feature: "grading", route: "/api/submissions/[id]/grade" }));
+    expect((await find("feature:grading"))?.incident).toMatchObject({ failures: 3 });
+  });
+
+  it("只有一个学生的浏览器报错不开单；两个学生，或者一个老师，就开", async () => {
+    const crash = (role: string, users: string[]) => users.map((userId, i) => ({ ...failed(30 - i, { userId }), role }));
+    failures = crash("student", ["s1", "s1", "s1", "s1"]);
+    expect((await find("feature:gradebook"))?.incident).toBeNull();
+    failures = crash("student", ["s1", "s1", "s2"]);
+    expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 2 });
+    failures = crash("teacher", ["t1", "t1", "t1"]);
+    expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 1 });
+  });
+
+  it("一个接口整天报错攒下几千条，也很快算完", async () => {
+    failures = Array.from({ length: 5_000 }, (_, i) => failed((i * 1_400) / 5_000));
+    const started = performance.now();
+    expect((await find("feature:gradebook"))?.incident?.failures).toBeGreaterThan(4_000);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(fn(prisma.usageEvent.findMany).mock.calls[0][0].take).toBe(5_000);
+  });
+
+  it("只查失败，不查作答和对话", async () => {
+    await getFeatureHealth({ now: NOW });
+    expect(fn(prisma.usageEvent.findMany).mock.calls[0][0].where).toEqual({ action: "failed", createdAt: { gte: ago(24 * 60) } });
+  });
+});
+
+describe("统计数字对不上", () => {
+  const wrong = (minutes: number, code = "STATS_TASK_SCORES") => ({ feature: "stats", userId: null, createdAt: ago(minutes), metadata: { source: "check", code, route: "check:stats" } });
+
+  it("对账错一次就报，说得出是哪个数字", async () => {
+    fn(hourlyStatsCheck).mockResolvedValue({ at: ago(0), checked: 20, wrong: [{ code: "STATS_TASK_SCORES", count: 2 }], complete: true });
+    failures = [wrong(0)];
+    expect(await find("feature:stats")).toMatchObject({
+      name: "统计数字", kind: "check", incident: { failures: 1, recoveredAt: null, reasons: [{ reason: "stats_wrong", signature: "STATS_TASK_SCORES", count: 1 }] },
+    });
+  });
+
+  it("后来对上了，过两小时算恢复；失败的记录过了一天，也说得出什么时候对上的", async () => {
+    expect(await find("feature:stats")).toMatchObject({ kind: "check", lastSuccessAt: NOW.toISOString(), incident: null });
+    failures = [wrong(180)];
+    expect((await find("feature:stats"))?.incident).toMatchObject({ recoveredAt: NOW.toISOString() });
+    failures = [wrong(60)];
+    expect((await find("feature:stats"))?.incident).toMatchObject({ recoveredAt: null });
+  });
+
+  it("什么都没对到、或者有几项没对成，不能说恢复", async () => {
+    for (const result of [{ checked: 0, complete: true }, { checked: 9, complete: false }]) {
+      fn(hourlyStatsCheck).mockResolvedValue({ at: NOW, wrong: [], ...result });
+      failures = [wrong(180)];
+      expect((await find("feature:stats"))?.incident).toMatchObject({ recoveredAt: null });
+      failures = [];
+      expect(await find("feature:stats")).toBeUndefined();
+    }
+  });
+
+  it("对账自己跑不起来，不影响其他功能的检查", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fn(hourlyStatsCheck).mockRejectedValue(new Error("boom"));
+    runs = [run(30), run(20), run(10)];
+    expect((await find("chat"))?.incident).toMatchObject({ failures: 3 });
   });
 });
 
@@ -278,6 +373,11 @@ describe("原因归类和公开特征", () => {
     ["MISSING_SIMULATION_DATA", "missing_data", "MISSING_SIMULATION_DATA"],
     ["ATTACHMENT_EXTRACTION_INCOMPLETE", "attachment", "ATTACHMENT_EXTRACTION_INCOMPLETE"],
     ["P2024", "database", "P2024"],
+    ["UPSTREAM_FETCH_FAILED", "provider", "UPSTREAM_FETCH_FAILED"],
+    ["UPSTREAM_HTTP_503", "provider", "UPSTREAM_HTTP_503"],
+    ["UPSTREAM_HTTP_401", "auth", "UPSTREAM_HTTP_401"],
+    ["STATS_TASK_SCORES", "stats_wrong", "STATS_TASK_SCORES"],
+    ["QuotaExceededError", "code", "QuotaExceededError"],
     ["PrismaClientInitializationError", "database", "PrismaClientInitializationError"],
     ["\nInvalid `prisma.courseKnowledgeSource.update()` invocation:\n\n\nCan't reach database server at `db:5432`", "database", ""],
     ["\nInvalid `tx.submission.update()` invocation in\n/app/x.js:7:38\n\n  4 const a = 429;\n→ 7 await tx.submission.update(", "database", ""],
@@ -311,7 +411,7 @@ describe("原因归类和公开特征", () => {
     for (const error of nasty) for (let i = 0; i < 3; i++) handleServiceError(new Error(error));
     const report = await getFeatureHealth();
     const text = JSON.stringify(await getFeatureHealth({ now: NOW })) + JSON.stringify(report);
-    expect(report.functions.some((f) => f.kind === "api")).toBe(true);
+    expect(report.functions.some((f) => f.kind === "page")).toBe(true);
     for (const secret of secrets) expect(text).not.toContain(secret);
   });
 });

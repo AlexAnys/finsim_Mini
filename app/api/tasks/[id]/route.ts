@@ -22,7 +22,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     if (!task) return notFound("任务不存在");
     return success(user.role === "student" ? studentTaskView(task) : task);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -41,7 +41,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const task = await updateTask(id, result.session.user.id, parsed.data);
     return success(task);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -54,6 +54,6 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     await deleteTask(id, result.session.user.id);
     return success({ deleted: true });
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
