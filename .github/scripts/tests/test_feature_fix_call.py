@@ -89,6 +89,14 @@ class SecondCallTests(unittest.TestCase):
         self.assertEqual(decide(self.once(failed=ago(hours=1, minutes=30)), pulls=[repair]), [])   # live for three hours: an old page still open
         self.assertEqual(decide(self.once(), pulls=[repair], deployed=''), [])         # unknown when it went live
 
+    def test_one_stray_failure_after_the_repair_keeps_the_issue_open_but_calls_nobody(self):
+        repair = pull(state='closed', merged=ago(days=1))
+        quiet = self.once(failed=ago(days=2))
+        marker = watch.read_marker(quiet)
+        marker['functions']['feature:submit']['stray'] = ago(minutes=30)
+        stray = {**quiet, 'body': watch.with_marker(quiet['body'], marker)}
+        self.assertEqual(decide(stray, pulls=[repair], deployed=ago(days=1)), [])
+
     def test_merged_but_not_running_is_told_and_not_repaired_again(self):
         self.assertEqual(decide(self.once(), pulls=[pull(state='closed', merged=ago(hours=2))], live=False), [])
         self.assertEqual(decide(self.once(), pulls=[pull(state='closed', merged=ago(hours=7))], live=False), [('tell', 1, 'not-live:50')])

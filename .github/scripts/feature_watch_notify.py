@@ -238,6 +238,11 @@ def title(functions):
     return f"{names}连续失败：{REASON.get(top_reason(functions[0]), REASON['other'])}（{beijing(start)} 起）"
 
 
+def last_seen(seen):
+    """The newest failure, also one that was too little to report."""
+    return max(when(seen['last']), when(seen.get('stray') or seen['last']))
+
+
 def recovered_text(tracked, functions):
     by_key = {f['key']: f for f in functions}
     lines = []
@@ -251,10 +256,10 @@ def recovered_text(tracked, functions):
         if i and i['recoveredAt']:
             lines.append(function_lines(f))
         elif f and f['lastSuccessAt']:
-            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，" + ('之后自动对账已经对上了。' if key == 'feature:stats' else '之后已经有成功的记录。')
+            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(last_seen(seen))}，" + ('之后自动对账已经对上了。' if key == 'feature:stats' else '之后已经有成功的记录。')
                          + ('那次没批成的作业，以老师端的提交列表为准。' if key == 'grading' else ''))
         else:
-            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(when(seen['last']))}，之后 24 小时没有再连续失败。")
+            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(last_seen(seen))}，之后 24 小时没有再连续失败。")
     note = '恢复不等于原因已经修好；7 天内再出现，会重新打开这张单。' if ours else '7 天内再出现，会重新打开这张单。'
     return '已恢复。\n\n' + '\n'.join(lines) + f'\n\n{note}'
 
@@ -262,7 +267,7 @@ def recovered_text(tracked, functions):
 def is_over(key, seen, functions, now):
     """Has this feature worked again since the last failure we reported? None-like cases (nobody used it) say no."""
     f = next((f for f in functions if f['key'] == key), None)
-    last = when(seen['last'])
+    last = last_seen(seen)
     if f and f.get('ungraded'):   # work that failed days ago still has no score, however well grading works now
         return False
     if f and f['incident']:
@@ -348,8 +353,8 @@ def follow_up(issue, marker, members, functions, sha, now, judged):
     tracked = merge(marker, new, sha)
     for f in functions:   # an endpoint that still fails now and then is not quiet yet, also when that is too little to report
         value = tracked['functions'].get(f['key'])
-        if value and f.get('lastFailureAt') and when(f['lastFailureAt']) > when(value['last']):
-            tracked['functions'][f['key']] = {**value, 'last': f['lastFailureAt']}
+        if value and f.get('lastFailureAt') and when(f['lastFailureAt']) > last_seen(value):
+            tracked['functions'][f['key']] = {**value, 'stray': f['lastFailureAt']}   # not 'last': one more is no reason to call for a repair
     for key, value in tracked['functions'].items():
         if not value.get('over') and is_over(key, value, functions, now):
             tracked['functions'][key] = {**value, 'over': True}   # kept: the proof leaves the 24-hour window
@@ -397,7 +402,7 @@ def tracked_issues(github):
             break
         page += 1
     issues += github.call('GET', f'/issues?labels={LABEL}&state=closed&sort=updated&direction=desc&per_page=100')
-    return [i for i in issues if 'pull_request' not in i]
+    return list({i['number']: i for i in reversed(issues) if 'pull_request' not in i}.values())[::-1]   # one may close in between
 
 
 def main():

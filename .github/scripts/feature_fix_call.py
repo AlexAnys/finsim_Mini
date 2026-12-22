@@ -25,7 +25,7 @@ import re
 import urllib.error
 import urllib.request
 
-from feature_watch_notify import LABEL, MARKER, read_marker, when
+from feature_watch_notify import MARKER, read_marker, tracked_issues, when
 from production_watch_notify import OWNER, GitHub
 
 BOT = 'github-actions[bot]'
@@ -219,7 +219,7 @@ def main():
         raise SystemExit('the site does not say which version it runs')
     now = dt.datetime.now(dt.timezone.utc)
     github = GitHub(os.environ['GITHUB_REPOSITORY'], os.environ['GH_TOKEN'], os.environ.get('GITHUB_API_URL'))
-    issues = [i for i in github.call('GET', f'/issues?labels={LABEL}&state=all&sort=updated&direction=desc&per_page=100') if 'pull_request' not in i]
+    issues = tracked_issues(github)
     pulls = github.call('GET', '/pulls?state=all&sort=updated&direction=desc&per_page=100')
 
     def is_live(commit):
