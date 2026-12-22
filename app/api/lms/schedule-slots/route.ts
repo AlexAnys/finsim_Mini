@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     });
     return created(slot);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -75,6 +75,6 @@ export async function GET(request: NextRequest) {
     const slots = await getScheduleSlots(filters);
     return success(slots);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }

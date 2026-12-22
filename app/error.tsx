@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { ServerErrorState } from "@/components/states/server-error";
+import { useReportCrash } from "@/lib/usage/report-failure";
 
 export default function RootError({
   error,
@@ -13,6 +14,7 @@ export default function RootError({
   useEffect(() => {
     console.error("[root error boundary]", error);
   }, [error]);
+  useReportCrash(error);
 
   return (
     <div className="min-h-screen bg-paper">
