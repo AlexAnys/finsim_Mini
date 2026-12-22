@@ -156,7 +156,8 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(self.board.issues[0]['state'], 'open', days)
         self.board.check({**function(**{**GRADING, 'recovered': 5, 'without_score': 0}), 'ungraded': 1})
         self.assertEqual(self.board.issues[0]['state'], 'open')
-        self.board.check({**quiet('grading', '作业批改'), 'ungraded': 0})
+        later = NOW + dt.timedelta(days=4)
+        self.board.check({**quiet('grading', '作业批改'), 'lastSuccessAt': iso(5, later), 'ungraded': 0}, now=later)
         self.assertEqual(self.board.issues[0]['state'], 'closed')
 
     def test_the_same_failures_filed_under_another_problem_are_not_reported_again(self):
@@ -220,6 +221,18 @@ class LifecycleTests(unittest.TestCase):
         self.board.check(now=third)
         self.assertEqual(self.board.issues[0]['state'], 'closed')
         self.assertIn('最近一次失败是北京时间 12-23 13:00', self.board.comments[-1][1])
+
+    def test_one_success_between_failures_is_no_recovery_even_a_day_later(self):
+        self.board.check(function())
+        later = NOW + dt.timedelta(hours=25)
+        seen = lambda now, ok, failed: {**quiet(), 'lastSuccessAt': iso(ok, now), 'lastFailureAt': iso(failed, now)}  # noqa: E731
+        self.board.check(seen(later, 60, 30), now=later)
+        soon = later + dt.timedelta(hours=1)
+        self.board.check(seen(soon, 5, 90), now=soon)      # it answered again, but only an hour and a half ago it did not
+        self.assertEqual(self.board.issues[0]['state'], 'open')
+        after = later + dt.timedelta(hours=2)
+        self.board.check(seen(after, 5, 150), now=after)
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
 
     def test_only_what_fails_now_holds_a_reopened_issue_open(self):
         buddy = dict(key='buddy', name='学习伙伴')

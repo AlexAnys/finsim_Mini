@@ -20,6 +20,7 @@ from production_watch_notify import OWNER, GitHub, beijing
 LABEL = 'feature-failure'
 REOPEN_DAYS = 7
 API_QUIET = dt.timedelta(hours=24)   # failing endpoints leave no successes to compare with
+SETTLED = dt.timedelta(hours=2)     # RECOVER_QUIET_MS in feature-health.service.ts
 MARKER = re.compile(r'<!-- feature-watch (\{.*\}) -->')
 
 REASON = {
@@ -206,7 +207,7 @@ def is_over(key, seen, functions, now):
         return False
     if f and f['incident']:
         return not unfinished(f)
-    if f and f['lastSuccessAt'] and when(f['lastSuccessAt']) > last:
+    if f and f['lastSuccessAt'] and when(f['lastSuccessAt']) > last and now - last >= SETTLED:
         return True
     return key.startswith('api:') and now - last >= API_QUIET
 
@@ -269,7 +270,7 @@ def follow_up(issue, marker, members, functions, health, now, deployed_at, run_u
     number, seen = issue['number'], marker['functions']
     new = [f for f in members if f['key'] not in seen or when(f['incident']['lastFailureAt']) > when(seen[f['key']]['last'])]
     tracked = merge(marker, new)
-    for f in functions:   # an endpoint that still fails now and then is not quiet yet, also when that is too little to report
+    for f in functions:   # what still fails now and then has not recovered yet, also when that is too little to report
         value = tracked['functions'].get(f['key'])
         if value and f.get('lastFailureAt') and when(f['lastFailureAt']) > when(value['last']):
             tracked['functions'][f['key']] = {**value, 'last': f['lastFailureAt']}
