@@ -87,9 +87,9 @@ class GitHub:
         page = (issue['comments'] - 1) // 100 + 1
         return self.call('GET', f"/issues/{issue['number']}/comments?per_page=100&page={page}")[-1]['body']
 
-    def ensure_label(self):
+    def ensure_label(self, name=LABEL, color='b60205', description='正式站自动值守（先救再报）的记录'):
         try:
-            self.call('POST', '/labels', {'name': LABEL, 'color': 'b60205', 'description': '正式站自动值守（先救再报）的记录'})
+            self.call('POST', '/labels', {'name': name, 'color': color, 'description': description})
         except urllib.error.HTTPError as error:
             if error.code != 422:  # 422: it already exists
                 raise
