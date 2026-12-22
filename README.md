@@ -149,7 +149,7 @@ tests/
   e2e/pilot/           隔离数据库 + 模拟 AI 的浏览器测试（交卷、批改、公布、权限），进 CI
   e2e/smoke/           试用站上的核心主线（教师发布 / 学生提交 / AI 批改 / 学习伙伴 / 一周洞察 / 全页面巡检），进 CI
 agent_docs/            部署、运维、专题文档
-.github/workflows/     CI / Deploy / Deploy-staging / Cleanup-staging
+.github/workflows/     CI、试用站和正式站部署、合并门禁、值守等，完整表见 agent_docs/deployment.md
 ```
 
 ## 技术栈
@@ -196,7 +196,7 @@ npm run dev                  # localhost:3000
 npx tsc --noEmit             # 类型检查
 npm run lint                 # ESLint
 npx vitest run               # 全套单元测试
-BASE_URL=http://localhost:3000 npx playwright test tests/e2e/smoke/   # 本地真浏览器主线
+PLAYWRIGHT_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/smoke/   # 本地真浏览器主线
 
 # 数据库
 npx prisma migrate dev       # 新 migration（开发）
