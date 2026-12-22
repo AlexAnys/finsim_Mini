@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository. The rules every agent follows (branches, checks, tiers, consent) are in AGENTS.md, imported here:
+
+@AGENTS.md
 
 ## 行为底线（不可妥协，所有 session / agent 必须遵守）
 
@@ -12,7 +14,7 @@ FinSim is a financial education platform for Chinese university courses. Core lo
 
 ## Harness
 
-一个会话能做完的改动直接做；要分工并行的大任务才用 coordinator / builder / qa 三角色（`.claude/agents/`）。这类任务的唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口时不启动旧 spec.md 的计划。
+要分工并行的大任务才用 coordinator / builder / qa 三角色（`.claude/agents/`，见 AGENTS.md「九」），唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口时不启动旧 spec.md 的计划。
 
 流程与命令见 `.harness/WORKFLOW.md`。Stop 只做确定性的证据有效性检查，不调用模型，不在讨论/等待用户时阻断，不替代独立 QA。写入报告不会使源码 QA 失效，修改源码会。历史 progress.tsv/交接保留只读；2026-12-05 前的旧报告、计划、截图已移出工作区（`git show faa487f:<路径>` 可查），截图不入库。新结果使用带锁 JSONL ledger；归档默认预览且不删除原件。
 
@@ -164,7 +166,7 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 
 > 老师反馈经飞书机器人整理成私有仓库 `AlexAnys/finsim-feedback` 的 issue，云端任务据此在本仓库改代码、开 PR。
 
-**档位**按 AGENTS.md「十二」定，再和 issue 上 Hermes 初判的 `hermes-tier:N` 比，取更高的。门禁读不到私有 issue，所以定为第三档的要在本仓库 PR 上加 `tier-3`；要负责人定的，在反馈 issue 打 `needs:yangsen`。新功能放在功能开关后面，合并后先只对提需求的人打开。
+**档位**按 AGENTS.md「十二」定，再和 issue 上 Hermes 初判的 `hermes-tier:N` 比，取更高的。门禁读不到私有 issue，所以要落到本仓库 PR 的标签上：第二档加 `tier-2`，第三档加 `tier-3`。哪一档都先改、先提 PR，要负责人定的只是合并，并在反馈 issue 打 `needs:yangsen`。新功能和学生看得到的改动放在功能开关后面，合并后先只对提需求的人打开。
 
 - 写代码的 agent 不批准、不合并自己的 PR，不改 merge-gate 和分支规则，不碰生产数据，不对外发信息。
 - 非代码事项（改某个学生的线上数据、联系人）只在 issue 评论「需要 Yangsen 处理」并打 `needs:yangsen`。

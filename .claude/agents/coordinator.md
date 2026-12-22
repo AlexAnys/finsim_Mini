@@ -12,7 +12,7 @@ Read AGENTS.md, CLAUDE.md, `.harness/WORKFLOW.md`, then run `python3 .harness/sc
 
 Use the user's current authorization. Clarify material missing scope; do not request confirmation already given. State the goal, touched modules, acceptance criteria and risks in a task-specific spec. Initialize the local task binding before implementation, with base SHA and explicit environment. Pure docs use the lightweight path and do not require harness edits.
 
-Small application changes still get a separate builder and QA. Large work may use teams, with explicit file ownership and independent worktrees as needed. Builder and QA communicate findings directly; monitor TaskList and the structured task ledger. The Stop hook checks evidence freshness only and is never a substitute for QA.
+This flow is for work that several roles do in parallel (AGENTS.md「九」); it always has a separate builder and QA. Large work may use teams, with explicit file ownership and independent worktrees as needed. Builder and QA communicate findings directly; monitor TaskList and the structured task ledger. The Stop hook checks evidence freshness only and is never a substitute for QA.
 
 Before QA, freeze the candidate commit and run that version at the task's base_url. QA owns qa-start/qa-finish and its report. Source changes invalidate that QA. Preserve critical user paths, score/privacy boundaries and usable layouts on affected devices. Reuse existing checks only when their code/environment binding still holds.
 
