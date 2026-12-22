@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * 交卷、公布、归属和角色这几道关，一旦有人改掉，单元测试要当场失败。
- * 2026-12 体检时逐条故意去掉，这里的每一条当时都没有单元测试拦住。
+ * 2026-12 体检时逐条故意去掉，这里的大多数当时没有单元测试拦住。
+ * 批量公布只发批完的、需复核的不发，由 simulation-transcript-review.test.ts 守住；
+ * 批改途中老师改了公布设置，由 grading-order.test.ts 守住。
  */
 const { authMock } = vi.hoisted(() => ({ authMock: vi.fn() }));
 
@@ -12,12 +14,14 @@ vi.mock("@/lib/db/prisma", () => ({
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     task: { findUnique: vi.fn(), update: vi.fn() },
+    quizQuestion: { count: vi.fn() },
+    scoringCriterion: { count: vi.fn() },
     taskInstance: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
     course: { findUnique: vi.fn() },
     courseTeacher: { findUnique: vi.fn() },
     studentGroupMember: { findFirst: vi.fn() },
-    submission: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), count: vi.fn(), update: vi.fn(), updateManyAndReturn: vi.fn() },
+    submission: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), count: vi.fn(), update: vi.fn(), updateMany: vi.fn(), updateManyAndReturn: vi.fn() },
     subjectiveSubmission: { create: vi.fn() },
     asyncJob: { create: vi.fn(), findFirst: vi.fn() },
     auditLog: { create: vi.fn() },
@@ -33,7 +37,7 @@ import { requireRole } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db/prisma";
 import { computeReleasedAtForGrading } from "@/lib/services/grading.service";
 import { notifyGradesReleased } from "@/lib/services/notification.service";
-import { batchReleaseSubmissions, releaseSubmission } from "@/lib/services/release.service";
+import { autoReleaseSubmissions, batchReleaseSubmissions, releaseSubmission, unreleaseSubmission } from "@/lib/services/release.service";
 import { createSubmission } from "@/lib/services/submission.service";
 import { updateTask } from "@/lib/services/task.service";
 
@@ -76,6 +80,12 @@ describe("交卷", () => {
     expect(prisma.submission.create).not.toHaveBeenCalled();
   });
 
+  it("老师就算挂在这个班，也不能当学生交卷", async () => {
+    fn(prisma.user.findUnique).mockResolvedValue({ role: "teacher", classId: "class" });
+    await expect(createSubmission("teacher", input)).rejects.toThrow("FORBIDDEN");
+    expect(prisma.submission.create).not.toHaveBeenCalled();
+  });
+
   it("只发给某个小组的任务，组外的同班学生不能交", async () => {
     fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, groupIds: ["group"] });
     fn(prisma.studentGroupMember.findFirst).mockResolvedValue(null);
@@ -101,9 +111,12 @@ describe("公布成绩", () => {
     expect(notifyGradesReleased).toHaveBeenCalledWith(["sub"]);
   });
 
-  it("别的老师不能公布，单份和批量都不行", async () => {
-    await expect(releaseSubmission("sub", outsider)).rejects.toThrow("FORBIDDEN");
-    await expect(batchReleaseSubmissions(["sub"], outsider, true)).rejects.toThrow("FORBIDDEN");
+  it.each([
+    ["公布单份", () => releaseSubmission("sub", outsider)],
+    ["批量公布", () => batchReleaseSubmissions(["sub"], outsider, true)],
+    ["撤回公布", () => unreleaseSubmission("sub", outsider)],
+  ])("别的老师不能%s", async (_name, act) => {
+    await expect(act()).rejects.toThrow("FORBIDDEN");
     expect(prisma.submission.update).not.toHaveBeenCalled();
     expect(prisma.submission.updateManyAndReturn).not.toHaveBeenCalled();
     expect(notifyGradesReleased).not.toHaveBeenCalled();
@@ -124,7 +137,20 @@ describe("公布成绩", () => {
     expect(computeReleasedAtForGrading({ releaseMode: null, autoReleaseAt: null, now })).toBeNull();
     expect(computeReleasedAtForGrading({ releaseMode: "auto", autoReleaseAt: future, now })).toBeNull();
     expect(computeReleasedAtForGrading({ releaseMode: "auto", autoReleaseAt: past, now })).toEqual(now);
+    expect(computeReleasedAtForGrading({ releaseMode: "auto", autoReleaseAt: now, now })).toEqual(now);
     expect(computeReleasedAtForGrading({ releaseMode: "auto", autoReleaseAt: null, now })).toEqual(now);
+  });
+});
+
+describe("到点自动公布", () => {
+  it("查的时候和写的时候都只认「自动公布」且到了时间的任务，手动公布的不碰", async () => {
+    const now = new Date("2026-12-22T08:00:00Z");
+    fn(prisma.submission.findMany).mockResolvedValue([{ id: "sub", taskInstanceId: "instance" }]);
+    fn(prisma.submission.updateMany).mockResolvedValue({ count: 1 });
+    await expect(autoReleaseSubmissions(now)).resolves.toEqual({ released: 1, instances: 1 });
+    const due = { releaseMode: "auto", OR: [{ autoReleaseAt: null }, { autoReleaseAt: { lte: now } }] };
+    expect(fn(prisma.submission.findMany).mock.calls[0][0].where).toMatchObject({ status: "graded", releaseSuppressedAt: null, taskInstance: due });
+    expect(fn(prisma.submission.updateMany).mock.calls[0][0].where).toMatchObject({ status: "graded", releaseSuppressedAt: null, taskInstance: due });
   });
 });
 
@@ -141,13 +167,21 @@ describe("接口的角色检查", () => {
   const signedInAs = (role: string) => authMock.mockResolvedValue({ user: { id: "u", role, classId: null } });
 
   it("没登录返回 401", async () => {
-    authMock.mockResolvedValue(null);
-    expect((await requireRole(["teacher"])).error?.status).toBe(401);
+    for (const session of [null, {}]) {
+      authMock.mockResolvedValue(session);
+      expect((await requireRole(["teacher"])).error?.status).toBe(401);
+    }
   });
 
   it("学生进不了老师和管理员的接口", async () => {
     signedInAs("student");
     expect((await requireRole(["teacher", "admin"])).error?.status).toBe(403);
+  });
+
+  it("管理员也不能走只给学生的接口（比如交卷）", async () => {
+    signedInAs("admin");
+    expect((await requireRole(["student"])).error?.status).toBe(403);
+    expect((await requireRole(["teacher", "admin"])).error).toBeNull();
   });
 
   it("老师进不了只给管理员的接口，进得了老师的接口", async () => {
