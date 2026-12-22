@@ -5,6 +5,7 @@ import { buildAdaptiveState, buildMasteryReport } from "./quiz-adaptive.service"
 import { gradingTaskInclude, resolveGradingTask, freezeTask } from "./task-version";
 import { scheduleAsyncJob } from "./async-job.service";
 import { getCurrentJobLease } from "./async-job-context";
+import { computeReleasedAtForGrading } from "./release-timing";
 import { studentTaskView } from "@/lib/utils/student-task-view";
 import { prisma } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
@@ -346,7 +347,7 @@ export async function updateSubmissionGrade(
     conceptTags?: string[];
     /**
      * PR-SIM-1a D1: 由调用方（grading.service / 教师手动批改）显式传入。
-     * - 显式 Date：写入对应时刻（auto 模式 immediate release / 教师手工公布）
+     * - 显式 Date：批改开始时算出来该当场公布；批改要一两分钟，老师可能已改成手动或推迟，写分前按现在的设置再核对一次
      * - null：显式撤回（unrelease）
      * - undefined：保持现有 releasedAt 值不变（grading 中间态、grading.service 当前默认）
      */
@@ -377,6 +378,11 @@ export async function updateSubmissionGrade(
       if (current.status === "grading") throw new Error("SUBMISSION_GRADING_IN_PROGRESS");
       if (current.status !== data.expectedStatus) throw new Error("SUBMISSION_STATUS_CHANGED");
     }
+    let releasedAt = data.releasedAt;
+    if (releasedAt && current.taskInstanceId) {
+      const instance = await tx.taskInstance.findUnique({ where: { id: current.taskInstanceId }, select: { releaseMode: true, autoReleaseAt: true } });
+      releasedAt = computeReleasedAtForGrading({ releaseMode: instance?.releaseMode, autoReleaseAt: instance?.autoReleaseAt });
+    }
     const submission = await tx.submission.update({
       where: { id: submissionId },
       data: {
@@ -384,7 +390,7 @@ export async function updateSubmissionGrade(
         score: data.score,
         maxScore: data.maxScore,
         gradedAt: data.status === "graded" ? new Date() : undefined,
-        ...(data.releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : data.releasedAt }),
+        ...(releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : releasedAt }),
         ...(data.clearReview && { reviewReason: null }),
         ...(data.reviewReason !== undefined && !data.clearReview && { reviewReason: data.reviewReason?.slice(0, 1000) ?? null }),
       },
@@ -525,8 +531,11 @@ export async function batchDeleteSubmissions(ids: string[], user: UserLike | str
 export async function restoreSubmission(submissionId: string, user: UserLike) {
   await assertSubmissionReadable(submissionId, user);
   return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Submission" WHERE id = ${submissionId} FOR UPDATE`;
     const existing = await tx.submission.findUnique({ where: { id: submissionId } });
     if (!existing) throw new Error("SUBMISSION_NOT_FOUND");
+    // 没被删（比如点了两次恢复）：原样返回，不然会把正在批改的标成失败
+    if (!existing.deletedAt) return existing;
     const restored = await tx.submission.update({ where: { id: submissionId }, data: { deletedAt: null, deletedBy: null, ...(existing.status === "grading" || existing.status === "submitted" ? { status: "failed" } : {}) } });
     await tx.auditLog.create({ data: { action: "submission.restore", actorId: user.id, targetType: "Submission", targetId: submissionId, metadata: { actorRole: user.role } } });
     await invalidateSubmissionInsights(tx, restored);
@@ -534,6 +543,23 @@ export async function restoreSubmission(submissionId: string, user: UserLike) {
   });
 }
 
+
+/**
+ * 批改已经没人在做了（次数用完时进程断掉，或失败状态没写进去），提交却还停在「已提交 / 批改中」：
+ * 标成失败，老师页才会出现「重新批改」和「手动批改」。老师已经重新批改、评过分或删掉的不动。返回有没有改。
+ */
+export async function failAbandonedGrading(submissionId: string): Promise<boolean> {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Submission" WHERE id = ${submissionId} FOR UPDATE`;
+    const submission = await tx.submission.findUnique({ where: { id: submissionId } });
+    if (!submission || submission.deletedAt || (submission.status !== "submitted" && submission.status !== "grading")) return false;
+    const active = await tx.asyncJob.findFirst({ where: { type: "submission_grade", entityId: submissionId, status: { in: ["queued", "running"] } }, select: { id: true } });
+    if (active) return false;
+    await tx.submission.update({ where: { id: submissionId }, data: { status: "failed" } });
+    await invalidateSubmissionInsights(tx, submission);
+    return true;
+  });
+}
 
 export async function retrySubmissionGrading(submissionId: string, user: UserLike) {
   await assertSubmissionReadable(submissionId, user);
