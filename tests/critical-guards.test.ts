@@ -80,6 +80,12 @@ describe("交卷", () => {
     expect(prisma.submission.create).not.toHaveBeenCalled();
   });
 
+  it("还没发布的任务不能交", async () => {
+    fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, status: "draft" });
+    await expect(createSubmission("student", input)).rejects.toThrow("TASK_NOT_PUBLISHED");
+    expect(prisma.submission.create).not.toHaveBeenCalled();
+  });
+
   it("老师就算挂在这个班，也不能当学生交卷", async () => {
     fn(prisma.user.findUnique).mockResolvedValue({ role: "teacher", classId: "class" });
     await expect(createSubmission("teacher", input)).rejects.toThrow("FORBIDDEN");
@@ -115,9 +121,11 @@ describe("公布成绩", () => {
     ["公布单份", () => releaseSubmission("sub", outsider)],
     ["批量公布", () => batchReleaseSubmissions(["sub"], outsider, true)],
     ["撤回公布", () => unreleaseSubmission("sub", outsider)],
+    ["批量撤回", () => batchReleaseSubmissions(["sub"], outsider, false)],
   ])("别的老师不能%s", async (_name, act) => {
     await expect(act()).rejects.toThrow("FORBIDDEN");
     expect(prisma.submission.update).not.toHaveBeenCalled();
+    expect(prisma.submission.updateMany).not.toHaveBeenCalled();
     expect(prisma.submission.updateManyAndReturn).not.toHaveBeenCalled();
     expect(notifyGradesReleased).not.toHaveBeenCalled();
   });
@@ -148,9 +156,13 @@ describe("到点自动公布", () => {
     fn(prisma.submission.findMany).mockResolvedValue([{ id: "sub", taskInstanceId: "instance" }]);
     fn(prisma.submission.updateMany).mockResolvedValue({ count: 1 });
     await expect(autoReleaseSubmissions(now)).resolves.toEqual({ released: 1, instances: 1 });
-    const due = { releaseMode: "auto", OR: [{ autoReleaseAt: null }, { autoReleaseAt: { lte: now } }] };
-    expect(fn(prisma.submission.findMany).mock.calls[0][0].where).toMatchObject({ status: "graded", releaseSuppressedAt: null, taskInstance: due });
-    expect(fn(prisma.submission.updateMany).mock.calls[0][0].where).toMatchObject({ status: "graded", releaseSuppressedAt: null, taskInstance: due });
+    // 已公布过的（releasedAt 不为空）也不再碰，不然每次扫描都会重新公布、重复通知
+    const due = {
+      status: "graded", releasedAt: null, releaseSuppressedAt: null, deletedAt: null, reviewReason: null,
+      taskInstance: { releaseMode: "auto", OR: [{ autoReleaseAt: null }, { autoReleaseAt: { lte: now } }] },
+    };
+    expect(fn(prisma.submission.findMany).mock.calls[0][0].where).toMatchObject(due);
+    expect(fn(prisma.submission.updateMany).mock.calls[0][0].where).toMatchObject(due);
   });
 });
 
