@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { ownerName } from "@/lib/features/api-owners";
 import type { AIFeature } from "@/lib/types";
 import { deploymentIdentity } from "@/lib/services/health.service";
-import { FAILED_ACTION, listUnsavedFailures } from "@/lib/services/server-failure-log";
+import { currentBuild, FAILED_ACTION, listUnsavedFailures } from "@/lib/services/server-failure-log";
 import { hourlyStatsCheck, type StatsCheckResult } from "@/lib/services/stats-check.service";
 import { BROWSER_ERRORS } from "@/lib/usage/browser-errors";
 import { classifyGradingFailure, type GradingFailureReason } from "@/lib/services/usage-report.service";
@@ -324,7 +324,7 @@ function describe(incident: Incident, unit: string, withoutScore: number | null)
     // 模型名老师可以自己填，只留像模型名的
     models: [...new Set(incident.failures.flatMap((f) => (f.model && /^[A-Za-z0-9][\w.:/-]{0,60}$/.test(f.model) ? [f.model] : [])))].slice(0, 5),
     routes: [...new Set(incident.failures.flatMap((f) => (f.route && f.route !== "unknown" ? [f.route] : [])))].slice(0, 5),
-    places: [...new Set(incident.failures.flatMap((f) => (f.place && PLACE.test(f.place) ? [f.place] : [])))].slice(0, 5),
+    places: [...new Set(incident.failures.flatMap((f) => (f.place ?? "").split(" ").filter((p) => PLACE.test(p))))].slice(0, 6),
   };
 }
 
@@ -432,9 +432,9 @@ export async function loadOutcomes(since: Date) {
 
   const byOwner = new Map<string, Outcome[]>();
   for (const row of failureRows) {
-    const { code, route, source, place } = metaOf(row.metadata);
+    const { code, route, source, place, build } = metaOf(row.metadata);
     push(byOwner, row.feature, {
-      at: row.createdAt, ok: false, who: row.userId, error: String(code ?? ""), route: String(route ?? "unknown"), place: typeof place === "string" ? place : null,
+      at: row.createdAt, ok: false, who: row.userId, error: String(code ?? ""), route: String(route ?? "unknown"), place: typeof place === "string" && build === currentBuild() ? place : null,
       studentBrowser: (source === "page" || source === "script") && row.role === "student",
     });
   }

@@ -68,16 +68,27 @@ export function routeFromStack(stack: string | undefined): string {
   return match ? `/${match[1]}` : "unknown";
 }
 
-/** 报错堆栈里第一处我们自己的代码；只取构建产物或源码的文件名和行列 */
+/** 正在运行的版本；出错的位置只对这一版的构建产物有意义 */
+export const currentBuild = () => (process.env.APP_GIT_SHA ?? "").slice(0, 12);
+
+const FRAMES = 3;
+/** 生产构建里的一行堆栈，和源码里的一行。只取文件名和行列 */
+const BUILT_FRAME = /^\s+at .*\/\.next\/server\/((?:app\/[\w./()[\]-]{1,150}|chunks\/[\w-]{1,40})\.js:\d{1,7}:\d{1,7})\)?$/;
+const SOURCE_FRAME = /^\s+at .*\/((?:app|lib)\/[\w./()[\]-]{1,150}\.tsx?:\d{1,7}:\d{1,7})\)?$/;
+
+/**
+ * 报错堆栈里最靠里的几处我们自己的代码，用空格隔开。第一处可能是打包进来的库或公共函数，所以多记两处。
+ * 报错原文会夹着作答，多行的原文还可能写成堆栈的样子，所以先把整段原文切掉；切不掉就不记。
+ */
 export function placeOf(err: unknown): string | null {
-  if (!(err instanceof Error)) return null;
-  for (const line of (err.stack ?? "").replaceAll("\\", "/").split("\n").slice(1)) {
-    if (/node_modules|node:/.test(line)) continue;
-    const built = line.split("/.next/server/")[1];
-    const place = (built ?? line).match(built ? /^((?:chunks|app)\/[\w./()[\]-]{1,150}\.js:\d{1,7}:\d{1,7})/ : /\/((?:app|lib)\/[\w./()[\]-]{1,150}\.tsx?:\d{1,7}:\d{1,7})/)?.[1];
-    if (place) return place;
-  }
-  return null;
+  if (!(err instanceof Error) || !err.stack) return null;
+  const multiline = err.message.includes("\n");
+  if (multiline && !err.stack.includes(err.message)) return null;
+  const lines = (multiline ? err.stack.replaceAll(err.message, "") : err.stack).trimEnd().replaceAll("\\", "/").split("\n");
+  const frames = lines.slice(lines.findLastIndex((line) => !/^\s+at /.test(line)) + 1); // 只看最后连着的那一段
+  const frame = process.env.NODE_ENV === "production" ? BUILT_FRAME : SOURCE_FRAME;
+  const places = frames.flatMap((line) => (/node_modules|node:/.test(line) ? [] : line.match(frame)?.[1] ?? []));
+  return [...new Set(places)].slice(0, FRAMES).join(" ") || null;
 }
 
 /** 请求体不是合法的 JSON 或表单、带了数据库存不了的字符、传到一半断开：是对方发来的东西不对，不是功能坏了 */
@@ -112,7 +123,7 @@ async function save(action: string, row: Omit<ServerFailure, "saved" | "at">): P
         action,
         userId: row.userId ?? undefined,
         role: row.role ?? undefined,
-        metadata: { source: row.source, route: row.route.slice(0, 200), code: row.code, ...(row.place ? { place: row.place } : {}) },
+        metadata: { source: row.source, route: row.route.slice(0, 200), code: row.code, ...(row.place ? { place: row.place, build: currentBuild() } : {}) },
       },
     });
     return true;

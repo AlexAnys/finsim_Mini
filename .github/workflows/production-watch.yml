@@ -9,7 +9,7 @@ name: Production watch
 # accounts. Output is public: states, sizes and times only; IPs masked.
 # It then asks the running site whether core features (chat, grading, handing in, …) keep failing and opens, updates
 # or closes an issue labelled feature-failure (agent_docs/feature-watch.md). That part only reads and reports. For a
-# broken feature it then wakes Claude to repair it (agent_docs/feature-fix.md), through the normal review and gates.
+# broken feature it then wakes Claude to repair it (.github/feature-fix.md), through the normal review and gates.
 
 on:
   schedule:
@@ -19,6 +19,7 @@ on:
 permissions:
   contents: read
   issues: write
+  pull-requests: read
 
 concurrency:
   group: production-watch
@@ -118,7 +119,7 @@ jobs:
           fi
           python3 .github/scripts/feature_watch_notify.py --health health.json --run-url "$RUN_URL"
 
-      # Broken features are repaired without waiting for a person to notice (agent_docs/feature-fix.md). Without the
+      # Broken features are repaired without waiting for a person to notice (.github/feature-fix.md). Without the
       # two secrets this does nothing. It sends the issue number only.
       - name: Call Claude to repair a broken feature
         if: always()

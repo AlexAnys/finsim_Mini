@@ -198,7 +198,7 @@ class LifecycleTests(unittest.TestCase):
         broken = function(key='feature:submit', name='学生交卷', kind='page', reason='code', signature='TypeError', routes=['/api/submissions'])
         broken['incident']['places'] = ['chunks/6149.js:404:40892']
         self.board.check(broken)
-        self.assertIn('学生交卷出错的位置（这一版构建产物里的文件和行列，对回源码的办法见 agent_docs/feature-fix.md）：`chunks/6149.js:404:40892`', self.board.issues[0]['body'])
+        self.assertIn('学生交卷出错的位置（这一版构建产物里的文件和行列，对回源码的办法见 `.github/feature-fix.md`）：`chunks/6149.js:404:40892`', self.board.issues[0]['body'])
 
     def test_issues_filed_by_the_first_version_under_an_endpoint_still_close(self):
         self.board.check(function(key='api:/api/submissions', name='学生交卷', kind='api', reason='code', signature='TypeError'))

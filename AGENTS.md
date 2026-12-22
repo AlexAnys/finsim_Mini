@@ -129,7 +129,8 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
 - 门禁本身：分支保护、仓库设置、密钥与权限、必需检查、迁移审批清单、上线脚本的放行条件。
 - 对外：对外发消息、启用新的定时任务或对外部数据的持续访问。
 - 老师网页反馈触发的改动：可以自动分析、实现和测试，合并上线前先报告。
-- 功能连续失败的问题单（`feature-failure`）触发的修复：按 [agent_docs/feature-fix.md](agent_docs/feature-fix.md) 做，合并上线走下面同样的规则，没有特例。
+
+功能连续失败的问题单（`feature-failure`）会自动叫醒 Agent 去修（负责人 2026-12-22 定）：按 [.github/feature-fix.md](.github/feature-fix.md) 动手，不用先问；碰到上面这些的，合并前照样先问，合并上线没有特例。
 
 拿不准就按「先问」处理。同一个 PR 不能证明自己已获授权：改审批清单、检查脚本或本文件的 PR，授权要来自 PR 之外负责人的明确同意。
 

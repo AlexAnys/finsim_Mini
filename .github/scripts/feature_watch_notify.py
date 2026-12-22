@@ -202,7 +202,7 @@ def body(functions, tracked, health, deployed_at, run_url, now, nature='broken',
     for f in functions:
         clues.append(f"- {f['name']}的代码：{code_of(f)}")
         if f['incident'].get('places'):
-            clues.append(f"- {f['name']}出错的位置（这一版构建产物里的文件和行列，对回源码的办法见 agent_docs/feature-fix.md）："
+            clues.append(f"- {f['name']}出错的位置（这一版构建产物里的文件和行列，对回源码的办法见 `.github/feature-fix.md`）："
                          + '、'.join(f'`{p}`' for p in f['incident']['places']))
     clues.append('- 报错原文不公开：在服务器的 AiRun、AsyncJob 表和网站日志里；网站日志可以用 Server Diagnose 工作流取加密的一份')
     head = f'@{OWNER} ' if any(unfinished(f) for f in functions) else ''
@@ -321,7 +321,8 @@ def merge(marker, functions, sha):
         episodes = dict(sorted(episodes.items(), key=lambda item: item[1])[-10:])
         merged[f['key']] = {'name': f['name'], 'last': f['incident']['lastFailureAt'],
                             'reasons': sorted(set(before.get('reasons', [])) | {top_reason(f)}), 'episodes': episodes}
-    return {'key': marker['key'], 'functions': merged}
+    # calls: what feature_fix_call.py did about this issue. Only it reads them; every rewrite of the body keeps them.
+    return {'key': marker['key'], 'functions': merged, **({'calls': marker['calls']} if marker.get('calls') else {})}
 
 
 def follow_up(issue, marker, members, functions, sha, now, judged):
