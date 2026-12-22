@@ -47,6 +47,18 @@ describe("server-issued adaptive attempt", () => {
     expect(completed).toMatchObject({ done: true, masteryReport: { correctCount: 0, totalQuestions: 1 } });
     expect(attempt.completedAt).toBeInstanceOf(Date);
   });
+  it("starts over when the teacher deleted the submission of the attempt this browser still remembers", async () => {
+    const used = { ...attempt, id: "used", completedAt: new Date(), submission: { deletedAt: new Date() } };
+    fn(prisma.quizAttempt.findUnique).mockResolvedValue(used);
+    fn(prisma.quizAttempt.findFirst).mockResolvedValue(null);
+    fn(prisma.quizAttempt.create).mockImplementation(async () => attempt);
+    expect(await nextQuizQuestion("task", "instance", "student", "used")).toMatchObject({ attemptId: "attempt", done: false });
+    used.submission.deletedAt = null as never;
+    expect(await nextQuizQuestion("task", "instance", "student", "used")).toMatchObject({ attemptId: "used", done: true });
+    await expect(nextQuizQuestion("task", "instance", "other", "used")).rejects.toThrow("FORBIDDEN");
+    fn(prisma.quizAttempt.findUnique).mockResolvedValue(null);
+    await expect(nextQuizQuestion("task", "instance", "student", "gone")).rejects.toThrow("QUIZ_ATTEMPT_NOT_FOUND");
+  });
   it("does not accept another user's attempt or a fixed exam attempt", async () => {
     attempt.issuedQuestionIds = ["q1"];
     await expect(checkQuizAttemptAnswer("attempt", "instance", "other", "q1", { selectedOptionIds: ["A"] })).rejects.toThrow("FORBIDDEN");

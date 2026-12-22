@@ -15,3 +15,11 @@ export function peekSubmissionRequestId(userId: string, instanceId: string): str
 export function finishSubmissionRequest(userId: string, instanceId: string) {
   localStorage.removeItem(keyFor(userId, instanceId));
 }
+/**
+ * 交卷被拒时要抛的错误。编号对应的那份已被老师删掉（多半是让学生重做）时先让页面忘掉这个编号，
+ * 不然回执丢过的浏览器会一直拿旧编号交，刷新多少次都交不上。其他失败保留编号，再交只会取回原来那份。
+ */
+export function submissionRefusal(body: { error?: { code?: string; message?: string } } | null, forget: () => void): Error {
+  if (body?.error?.code === "SUBMISSION_REQUEST_CONFLICT") forget();
+  return new Error(body?.error?.message || "提交失败");
+}
