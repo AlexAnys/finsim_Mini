@@ -30,6 +30,15 @@ describe("种子里有批改的每个状态", () => {
     }
   });
 
+  it("测验的作答和逐题批改结果对得上，重新批改分数不变", () => {
+    const quizzes = rows.filter((r) => r.taskType === "quiz");
+    expect(quizzes.every((r) => r.answers?.length === 4)).toBe(true);
+    for (const { answers, evaluation } of quizzes.filter((r) => r.row.status === "graded")) {
+      const { quizBreakdown } = evaluation as unknown as { quizBreakdown: Array<{ questionId: string; correct: boolean }> };
+      expect(answers).toEqual(quizBreakdown.map((q) => ({ questionId: q.questionId, selectedOptionIds: [q.correct ? "B" : "A"] })));
+    }
+  });
+
   it("自测说明里的一览表和种子一致", () => {
     const skill = readFileSync(".claude/skills/verify/SKILL.md", "utf8");
     for (const { state } of rows) expect(skill).toContain(state);

@@ -21,6 +21,8 @@ export interface StateRow {
   state: string;
   row: Pick<Prisma.SubmissionUncheckedCreateInput, "status" | "score" | "maxScore" | "gradedAt" | "releasedAt" | "releaseSuppressedAt" | "reviewReason" | "deletedAt" | "submittedAt">;
   evaluation?: Prisma.InputJsonObject;
+  /** 测验的作答：和逐题批改结果对得上，重新批改分数不变 */
+  answers?: Array<{ questionId: string; selectedOptionIds: string[] }>;
 }
 
 function evaluate(taskType: TaskType, task: SeedTask, ratio: number) {
@@ -35,6 +37,9 @@ function evaluate(taskType: TaskType, task: SeedTask, ratio: number) {
   return { totalScore: rubricBreakdown.reduce((sum, c) => sum + c.score, 0), maxScore: rubricBreakdown.reduce((sum, c) => sum + c.maxScore, 0), feedback: "思路清楚，配置比例合理。", rubricBreakdown };
 }
 
+const RIGHT = "B", WRONG = "A";
+const answered = (task: SeedTask, right: number) => task.quizQuestions.map((q, i) => ({ questionId: q.id, selectedOptionIds: [i < right ? RIGHT : WRONG] }));
+
 const failed = (taskType: TaskType, task: SeedTask) => ({
   ...evaluate(taskType, task, 0), feedback: "AI 批改暂未完成，请重新批改或手动评分。", failureReason: "AI_TIMEOUT",
 });
@@ -43,7 +48,7 @@ export function gradingStateRows(tasks: Record<TaskType, SeedTask>, now = new Da
   const ago = (hours: number) => new Date(now.getTime() - hours * HOUR);
   const graded = (taskType: TaskType, ratio: number, more: StateRow["row"] | object = {}) => {
     const evaluation = evaluate(taskType, tasks[taskType], ratio);
-    return { evaluation, row: { status: "graded" as const, score: evaluation.totalScore, maxScore: evaluation.maxScore, submittedAt: ago(30), gradedAt: ago(29), ...more } };
+    return { evaluation, ...(taskType === "quiz" && { answers: answered(tasks.quiz, Math.round(tasks.quiz.quizQuestions.length * ratio)) }), row: { status: "graded" as const, score: evaluation.totalScore, maxScore: evaluation.maxScore, submittedAt: ago(30), gradedAt: ago(29), ...more } };
   };
   const late = evaluate("quiz", tasks.quiz, 1);
   const lateScore = Math.round(late.totalScore * 80) / 100, cut = Math.round((late.totalScore - lateScore) * 100) / 100;
@@ -57,10 +62,10 @@ export function gradingStateRows(tasks: Record<TaskType, SeedTask>, now = new Da
     { taskType: "simulation", student: 2, state: "已出分，未公布", ...graded("simulation", 0.75) },
     { taskType: "simulation", student: 3, state: "已公布", ...graded("simulation", 0.95, { releasedAt: ago(20) }) },
     { taskType: "quiz", student: 0, state: "已公布，有错题", ...graded("quiz", 0.5, { releasedAt: ago(20) }) },
-    { taskType: "quiz", student: 1, state: "迟交已扣 20%，未公布", row: { status: "graded", score: lateScore, maxScore: late.maxScore, submittedAt: ago(1), gradedAt: ago(1) },
+    { taskType: "quiz", student: 1, state: "迟交已扣 20%，未公布", answers: answered(tasks.quiz, tasks.quiz.quizQuestions.length), row: { status: "graded", score: lateScore, maxScore: late.maxScore, submittedAt: ago(1), gradedAt: ago(1) },
       evaluation: { ...late, totalScore: lateScore, feedback: `${late.feedback}\n已应用迟交扣分 20%，原始得分 ${late.totalScore}，扣除 ${cut} 分，最终得分 ${lateScore}。`,
         latePenalty: { applied: true, rate: 0.2, originalScore: late.totalScore, penaltyAmount: cut, adjustedScore: lateScore, label: "迟交扣分" } } },
-    { taskType: "quiz", student: 2, state: "批改失败", row: { status: "failed", score: 0, maxScore: late.maxScore, submittedAt: ago(30) }, evaluation: failed("quiz", tasks.quiz) },
+    { taskType: "quiz", student: 2, state: "批改失败", answers: answered(tasks.quiz, 2), row: { status: "failed", score: 0, maxScore: late.maxScore, submittedAt: ago(30) }, evaluation: failed("quiz", tasks.quiz) },
     { taskType: "quiz", student: 3, state: "老师删掉的", ...graded("quiz", 1, { deletedAt: ago(5) }) },
   ];
 }
@@ -71,7 +76,7 @@ const CONFIG: Record<TaskType, Partial<Prisma.TaskCreateInput>> = {
   subjective: { subjectiveConfig: { create: { prompt: "为一位 30 岁的工程师设计一份投资组合，说明理由和风险。", allowTextAnswer: true } }, scoringCriteria: CRITERIA },
   simulation: { simulationConfig: { create: { scenario: "你是王女士，45 岁，想为孩子留学存钱，不想亏本金。", openingLine: TALK[0].text } }, scoringCriteria: CRITERIA },
   quiz: { quizConfig: { create: { mode: "fixed", showCorrectAnswer: true } }, quizQuestions: { create: ["基金", "股票", "债券", "存款"].map((name, order) => ({
-    type: "single_choice" as const, prompt: `${name}一定不会亏损，对吗？`, options: [{ id: "A", text: "对" }, { id: "B", text: "不对" }], correctOptionIds: ["B"], points: 5, order })) } },
+    type: "single_choice" as const, prompt: `${name}一定不会亏损，对吗？`, options: [{ id: WRONG, text: "对" }, { id: RIGHT, text: "不对" }], correctOptionIds: [RIGHT], points: 5, order })) } },
 };
 
 /** 放在单独的课程里、由老师二负责：老师一的仪表盘数字要给对账测试用，不能混进样例。 */
@@ -92,14 +97,14 @@ export async function seedGradingStates(prisma: PrismaClient, ids: { teacherId: 
     instances[taskType] = instance.id;
   }
   const rows = gradingStateRows(tasks, now);
-  for (const { taskType, student, row, evaluation } of rows) {
+  for (const { taskType, student, row, evaluation, answers } of rows) {
     const graded = evaluation === undefined ? {} : { evaluation };
     await prisma.submission.create({ data: {
       ...row, taskId: tasks[taskType].id, taskInstanceId: instances[taskType], taskType, studentId: ids.studentIds[student],
       ...(row.deletedAt ? { deletedBy: ids.teacherId } : {}),
       ...(taskType === "subjective" ? { subjectiveSubmission: { create: { textAnswer: ANSWER, ...graded } } }
         : taskType === "simulation" ? { simulationSubmission: { create: { transcript: TALK, ...graded } } }
-          : { quizSubmission: { create: { answers: tasks.quiz.quizQuestions.map((q, i) => ({ questionId: q.id, selectedOptionIds: [i < 2 ? "B" : "A"] })), ...graded } } }),
+          : { quizSubmission: { create: { answers: answers ?? [], ...graded } } }),
     } });
   }
   return rows.length;
