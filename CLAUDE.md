@@ -86,7 +86,7 @@ const { user } = result.session;
 Configured via env vars. Default provider + per-feature overrides:
 - `AI_PROVIDER` / `AI_FALLBACK_PROVIDER` — default providers
 - `AI_SIMULATION_PROVIDER`, `AI_EVALUATION_PROVIDER`, etc. — feature-specific overrides
-- Providers: `qwen`, `deepseek`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK)
+- Providers: `deepseek` (default), `mimo`, `qwen`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK); per-feature models live in `lib/ai/text-model-policy.json`
 - See `.env.example` for full list
 
 ### Feature Catalog
@@ -121,11 +121,11 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 
 ### Anti-Regression Rules
 
-6. Before modifying function signatures / data structures / API interfaces: search ALL callers, list impact scope, then change
-7. Bug fixes: change only the minimal code that caused the bug — no "drive-by" refactors
-8. When modifying `lib/services/` interfaces (params, return values): update all callers in the same commit
-9. Don't modify files outside the current task scope unless explicitly confirmed
-10. 同一失败重复出现时记录现状和证据，回根因/计划，不做无意义的固定轮数迭代。
+1. Before modifying function signatures / data structures / API interfaces: search ALL callers, list impact scope, then change
+2. Bug fixes: change only the minimal code that caused the bug — no "drive-by" refactors
+3. When modifying `lib/services/` interfaces (params, return values): update all callers in the same commit
+4. Don't modify files outside the current task scope unless explicitly confirmed
+5. 同一失败重复出现时记录现状和证据，回根因/计划，不做无意义的固定轮数迭代。
 
 ### Bug Fix Rule
 
