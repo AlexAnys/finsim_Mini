@@ -3,7 +3,7 @@ import type { AsyncJob } from "@prisma/client";
 
 vi.mock("@/lib/db/prisma", () => ({ prisma: {
   asyncJob: { findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
-  submission: { findUnique: vi.fn() },
+  submission: { findUnique: vi.fn(), findMany: vi.fn() },
 } }));
 vi.mock("@/lib/services/grading.service", () => ({ gradeSubmission: vi.fn() }));
 import { prisma } from "@/lib/db/prisma";
@@ -31,6 +31,7 @@ beforeEach(() => {
     }
     return { count: 1 };
   });
+  vi.mocked(prisma.submission.findMany).mockResolvedValue([]);
   vi.mocked(prisma.submission.findUnique).mockResolvedValue({ id: "sub", status: "graded", score: null, maxScore: null } as never);
   vi.mocked(gradeSubmission).mockResolvedValue(undefined);
 });

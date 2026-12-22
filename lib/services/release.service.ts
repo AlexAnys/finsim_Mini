@@ -64,10 +64,16 @@ export async function releaseSubmission(
   // 对话记录对不上系统记录的作答：老师复核评分前不公布
   if (sub.reviewReason) throw new Error("SUBMISSION_NEEDS_REVIEW");
 
-  const updated = await prisma.submission.update({
-    where: { id: submissionId },
-    data: { releasedAt: new Date(), releaseSuppressedAt: null },
-  });
+  // 写的时候按同样条件再核对一次：读完到写入之间，另一位老师可能撤销了批改或删了这份
+  const updated = await prisma.submission
+    .update({
+      where: { id: submissionId, status: "graded", reviewReason: null, deletedAt: null },
+      data: { releasedAt: new Date(), releaseSuppressedAt: null },
+    })
+    .catch((err: unknown) => {
+      if (err && typeof err === "object" && "code" in err && err.code === "P2025") throw new Error("SUBMISSION_STATUS_CHANGED");
+      throw err;
+    });
 
   await logAuditEvent({
     action: "submission_released",

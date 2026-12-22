@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/prisma", () => ({ prisma: {
   $queryRaw: vi.fn(), $transaction: vi.fn(),
   submission: { findUnique: vi.fn(), update: vi.fn() },
-  subjectiveSubmission: { update: vi.fn() },
+  subjectiveSubmission: { update: vi.fn() }, taskInstance: { findUnique: vi.fn() },
 } }));
 vi.mock("@/lib/services/async-job.service", () => ({ scheduleAsyncJob: vi.fn() }));
 vi.mock("@/lib/services/insight-invalidation", () => ({ invalidateSubmissionInsights: vi.fn(async () => {}) }));
@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   fn(prisma.$transaction).mockImplementation(async (callback: (tx: unknown) => unknown) => callback(prisma));
   fn(prisma.$queryRaw).mockResolvedValue([]);
+  fn(prisma.taskInstance.findUnique).mockResolvedValue({ releaseMode: "auto", autoReleaseAt: null });
 });
 
 describe("updateSubmissionGrade notifies a grade that becomes visible", () => {
