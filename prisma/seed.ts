@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { seedGradingStates } from "./seed-grading-states";
 
 if (process.env.NODE_ENV === "production") {
   throw new Error("禁止在生产环境运行演示 seed");
@@ -590,6 +591,13 @@ async function main() {
   });
 
   console.log("  Schedule slots created");
+
+  // ============================================
+  // 12. 批改每个状态的样例提交
+  // ============================================
+  const samples = await seedGradingStates(prisma, { teacherId: teacher2.id, classId: class1.id, studentIds: students.slice(0, 4).map((s) => s.id) });
+
+  console.log(`  Grading states (${samples} submissions) created`);
   console.log("");
   console.log("Seed complete!");
   console.log("");
