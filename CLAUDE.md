@@ -166,7 +166,7 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 
 > 老师反馈经飞书机器人整理成私有仓库 `AlexAnys/finsim-feedback` 的 issue，云端任务据此在本仓库改代码、开 PR。
 
-**档位**按 AGENTS.md「十二」定，再和 issue 上 Hermes 初判的 `hermes-tier:N` 比，取更高的。门禁读不到私有 issue，所以要落到本仓库 PR 的标签上：第二档加 `tier-2`，第三档加 `tier-3`；碰评分、权限的修补类先走独立审查，不手加 `tier-2`（加了就锁在第二档）。哪一档都先改、先提 PR，要负责人定的只是合并，并在反馈 issue 打 `needs:yangsen`。新功能和学生看得到的改动放在功能开关后面，合并后先只对提需求的人打开。
+**档位**按 AGENTS.md「十二」定，再和 issue 上 Hermes 初判的 `hermes-tier:N` 比，取更高的。门禁读不到私有 issue，所以要落到本仓库 PR 的标签上：第二档加 `tier-2`，第三档加 `tier-3`；碰评分、权限的修补类先走独立审查，不手加 `tier-2`（加了就锁在第二档）。哪一档都先改、先提 PR，要负责人定的只是合并，并在反馈 issue 打 `needs:yangsen`。issue 记明是负责人本人提的，按 AGENTS.md「十」：成绩、评分和合并规则先核实方向再动手，其余做完就合并，不打 `needs:yangsen`。新功能和学生看得到的改动放在功能开关后面，合并后先只对提需求的人打开。
 
 - 写代码的 agent 不批准、不合并自己的 PR，不改 merge-gate 和分支规则，不碰生产数据，不对外发信息。
 - 非代码事项（改某个学生的线上数据、联系人）只在 issue 评论「需要 Yangsen 处理」并打 `needs:yangsen`。
