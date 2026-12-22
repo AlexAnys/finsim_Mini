@@ -232,6 +232,17 @@ describe("POST /api/submissions/[id]/grade", () => {
     expect(res.status).toBe(200);
   });
 
+  it("AI 没批成时的说明和 0 分维度，不跟着老师的分数存下来", async () => {
+    mk(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1));
+    mk(assertSubmissionReadable).mockResolvedValue(undefined);
+    mk(getSubmissionById).mockResolvedValue({ id: SUB_ID, deletedAt: null, subjectiveSubmission: { evaluation: {
+      totalScore: 0, maxScore: 100, feedback: "AI 批改暂未完成，请联系老师手动批改。", failureReason: "AI_TIMEOUT", rubricBreakdown: [{ criterionId: "c", score: 0, maxScore: 100, comment: "批改失败" }] } } });
+    mk(updateSubmissionGrade).mockClear().mockResolvedValue({ id: SUB_ID, score: 85 });
+    const res = await gradePOST(buildJsonRequest(`/api/submissions/${SUB_ID}/grade`, "POST", { score: 85, maxScore: 100 }), makeRouteContext({ id: SUB_ID }));
+    expect(res.status).toBe(200);
+    expect(mk(updateSubmissionGrade).mock.calls[0][1].evaluation).toEqual({ totalScore: 85, maxScore: 100, gradedByTeacher: true });
+  });
+
   it("401: 未登录", async () => {
     mk(requireRole).mockResolvedValue(mockAuthError(401, "UNAUTHORIZED", "未登录"));
     const req = buildJsonRequest(`/api/submissions/${SUB_ID}/grade`, "POST", { score: 1, maxScore: 1 });

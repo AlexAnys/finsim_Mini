@@ -4,6 +4,7 @@ import { compare } from "bcryptjs";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
 import type { NextAuthConfig } from "next-auth";
+import { recordLoginFailure } from "@/lib/auth/login-failure";
 import { resolveAuthSecret } from "./secret";
 
 // 绑定已验证的凭据；JWT 不保存可用于密码校验的 bcrypt 原始 hash。
@@ -23,7 +24,8 @@ const authConfig: NextAuthConfig = {
         const email = credentials?.email as string | undefined;
         const password = credentials?.password as string | undefined;
 
-        if (!email || !password) {
+        // 带控制字符的邮箱数据库存不了，查了只会报错，看起来像登录坏了
+        if (!email || !password || /[\u0000-\u001f]/.test(email)) {
           return null;
         }
 
@@ -53,6 +55,12 @@ const authConfig: NextAuthConfig = {
   ],
   session: {
     strategy: "jwt",
+  },
+  logger: {
+    error(error) {
+      recordLoginFailure(error);
+      console.error(error);
+    },
   },
   pages: {
     signIn: "/login",

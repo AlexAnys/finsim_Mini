@@ -53,9 +53,9 @@ export async function POST(request: NextRequest) {
 
     const submission = await createSubmission(user.id, data);
 
-    return created({ ...stripSubmissionForStudent(submission), gradingJob: submission.gradingJob ? { ...submission.gradingJob, result: null } : null });
+    return created({ ...stripSubmissionForStudent(submission), gradingJob: submission.gradingJob ? { ...submission.gradingJob, result: null, error: null } : null });
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user, feature: "submit" });
   }
 }
 
@@ -126,6 +126,6 @@ export async function GET(request: NextRequest) {
     });
     return success({ ...data, items });
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }

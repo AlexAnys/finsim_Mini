@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isStudentSelfRegistrationEnabled } from "@/lib/auth/secret";
 import { listRegistrationClasses } from "@/lib/services/class.service";
 import { parseListTake } from "@/lib/pagination";
+import { recordServerFailure } from "@/lib/services/server-failure-log";
 
 export async function GET(request: NextRequest) {
   if (!isStudentSelfRegistrationEnabled()) {
@@ -26,6 +27,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, data: classes });
   } catch (error) {
     console.error("获取班级列表失败:", error);
+    recordServerFailure(error);
     return NextResponse.json(
       {
         success: false,

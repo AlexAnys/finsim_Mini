@@ -10,7 +10,8 @@ export async function mockControl(data: Record<string, unknown>) {
   expect(response.ok).toBeTruthy();
 }
 export async function api(request: APIRequestContext, method: "get" | "post" | "patch" | "delete", path: string, data?: unknown) {
-  const response = await request[method](path, data === undefined ? undefined : { data });
+  // The app closes idle connections after 5 s, sometimes just as Playwright reuses one (ECONNRESET); a read is safe to repeat.
+  const response = await request[method](path, { ...(data === undefined ? {} : { data }), maxRetries: method === "get" ? 2 : 0 });
   const body = await response.json();
   expect(response.ok(), `${method} ${path}: ${JSON.stringify(body)}`).toBeTruthy();
   expect(body.success).toBe(true); return body.data;
