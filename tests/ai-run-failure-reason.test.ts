@@ -27,18 +27,18 @@ beforeEach(() => {
 });
 afterEach(() => { process.env = { ...original }; });
 
-const chat = async () => {
-  const { replyStream, meta } = await chatReplyStream("student", { transcript: [{ role: "student", text: "你好" }], scenario: "x" });
+const chat = async (options: { timeoutMs?: number } = {}) => {
+  const { replyStream, meta } = await chatReplyStream("student", { transcript: [{ role: "student", text: "你好" }], scenario: "x" }, options);
   for await (const chunk of replyStream) void chunk;
   return meta();
 };
 
-it("流式对话：上游报错只通知 onError、内容提前结束，也要记下原来的错误和状态码；学生看到的不变", async () => {
+it("流式对话：上游报错只通知 onError、内容提前结束，也要记下原来的错误和状态码", async () => {
   vi.mocked(streamText).mockImplementation(((args: { onError: (event: { error: unknown }) => void }) => {
     args.onError({ error: overloaded() });
     return { textStream: (async function* () {})(), get totalUsage() { return Promise.reject(new Error("no output")); } };
   }) as never);
-  await expect(chat()).resolves.toMatchObject({ degraded: true, reply: "客户暂时没有回应，请稍后再试。" });
+  await expect(chat()).rejects.toThrow("Server Overloaded");
   expect(savedError()).toBe("Server Overloaded (HTTP 503)");
 });
 
@@ -50,9 +50,7 @@ it("流式对话：到了时间上限被我们断流，SDK 不报错只剩半截
     })(),
     get totalUsage() { return Promise.reject(new Error("no output")); },
   })) as never);
-  const { replyStream, meta } = await chatReplyStream("student", { transcript: [{ role: "student", text: "你好" }], scenario: "x" }, { timeoutMs: 30 });
-  for await (const chunk of replyStream) void chunk;
-  await expect(meta()).resolves.toMatchObject({ degraded: true });
+  await expect(chat({ timeoutMs: 30 })).rejects.toThrow("AI_TIMEOUT");
   expect(savedError()).toBe("AI_TIMEOUT");
 });
 
