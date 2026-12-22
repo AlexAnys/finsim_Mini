@@ -23,6 +23,8 @@ describe("老师手动评分后留给学生看的评估", () => {
   it("分维度得分按老师保存的，AI 的点评和引用原话留着", () => {
     const out = mergeManualEvaluation({ totalScore: 70, maxScore: 100, feedback: "不错", rubricBreakdown: dims(30, 40) }, { score: 85, maxScore: 100, feedback: "不错", rubricBreakdown: saved(45, 40) });
     expect(out.rubricBreakdown).toEqual([{ ...dims(45, 40)[0] }, { ...dims(45, 40)[1] }]);
+    // 明确传空的，就是清掉旧的分维度得分
+    expect(mergeManualEvaluation({ rubricBreakdown: dims(30, 40) }, { score: 85, maxScore: 100, rubricBreakdown: [] }).rubricBreakdown).toEqual([]);
   });
 
   it("老师清空评语，学生就看不到 AI 的评语", () => {

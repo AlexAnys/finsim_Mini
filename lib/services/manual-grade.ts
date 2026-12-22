@@ -49,7 +49,7 @@ export function mergeManualEvaluation(
     totalScore: input.score,
     maxScore: input.maxScore,
     ...(feedback !== undefined && { feedback }),
-    ...(items.length > 0 && { rubricBreakdown: items.map((item) => (FOR_TEACHER.test(item.comment) ? { ...item, comment: "" } : item)) }),
+    ...((input.rubricBreakdown || items.length > 0) && { rubricBreakdown: items.map((item) => (FOR_TEACHER.test(item.comment) ? { ...item, comment: "" } : item)) }),
     ...(keepsPenalty && { latePenalty }),
     // 里面的分数是老师给的：批改界面不再标成「AI 建议」
     ...((input.rubricBreakdown || prior?.failureReason !== undefined || input.score !== prior?.totalScore) && { gradedByTeacher: true }),
