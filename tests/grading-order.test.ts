@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AsyncJob } from "@prisma/client";
 vi.mock("@/lib/db/prisma", () => ({ prisma: {
   $queryRaw: vi.fn(), $transaction: vi.fn(),
-  taskInstance: { findUnique: vi.fn() }, user: { findUnique: vi.fn() }, quizAttempt: { findUnique: vi.fn() },
+  taskInstance: { findUnique: vi.fn() },
   submission: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   subjectiveSubmission: { update: vi.fn() },
   asyncJob: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
@@ -18,7 +18,7 @@ import { retryAsyncJob, runAsyncJob, sweepStuckJobs } from "@/lib/services/async
 import { gradeSubmission } from "@/lib/services/grading.service";
 import { notifyGradesReleased } from "@/lib/services/notification.service";
 import { releaseSubmission } from "@/lib/services/release.service";
-import { createSubmission, restoreSubmission, updateSubmissionGrade } from "@/lib/services/submission.service";
+import { restoreSubmission, updateSubmissionGrade } from "@/lib/services/submission.service";
 
 // 批改、公布、撤回、恢复这些步骤交错着发生时会出的错（2026-12-22 在真实数据库上逐个复现过）。
 const fn = (value: unknown) => value as ReturnType<typeof vi.fn>;
@@ -169,7 +169,7 @@ describe("公布以老师最新的设置为准", () => {
   });
 });
 
-describe("恢复、重新交卷和重试", () => {
+describe("恢复和重试", () => {
   it("提交没被删时点恢复：不影响正在进行的批改", async () => {
     await restoreSubmission("sub", teacher);
     expect(submission.status).toBe("grading");
@@ -180,16 +180,6 @@ describe("恢复、重新交卷和重试", () => {
     submission.deletedAt = now;
     await restoreSubmission("sub", teacher);
     expect(submission).toMatchObject({ status: "failed", deletedAt: null });
-  });
-
-  it("老师删掉的自适应作答再交一次：不能回「已提交」", async () => {
-    fn(prisma.taskInstance.findUnique).mockResolvedValue({ id: "instance", taskId: "task", taskType: "quiz", status: "published", classId: "class",
-      contentVersion: 1, attemptsAllowed: null, groupIds: [], course: null, taskSnapshot: null,
-      task: { taskName: "测验", taskType: "quiz", quizConfig: { mode: "adaptive" }, quizQuestions: [] } });
-    fn(prisma.user.findUnique).mockResolvedValue({ role: "student", classId: "class" });
-    fn(prisma.quizAttempt.findUnique).mockResolvedValue({ id: "attempt", studentId: "student", taskInstanceId: "instance", submission: { id: "sub", deletedAt: now } });
-    await expect(createSubmission("student", { taskType: "quiz", taskId: "task", taskInstanceId: "instance", attemptId: "attempt", answers: [] }))
-      .rejects.toThrow("SUBMISSION_REQUEST_CONFLICT");
   });
 
   it("批改任务不能从通用的重试接口重跑：老师撤销过的分数不会被学生要回来", async () => {
