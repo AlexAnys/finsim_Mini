@@ -105,15 +105,11 @@ function appendLatePenaltyFeedback(
   return `${prefix}已应用迟交扣分 20%，原始得分 ${penalty.originalScore}，扣除 ${penalty.penaltyAmount} 分，最终得分 ${penalty.score}。`;
 }
 
-// Fix 6: 批改失败时给学生的中文兜底文案（写进 evaluation.feedback）。
-//
-// 三类任务的失败都进入可恢复状态，不发布错误零分。
-// 失败模式分两类：
-//   - JSON parse / schema 失败 → "AI 模型输出格式异常"（提示老师）
-//   - 其它（网络 / 超时 / provider 报错）→ "AI 批改服务暂未完成"（提示重试 / 联系老师）
-// 评估对象保留 totalScore=0 + 空 rubric，避免前端 evaluation 渲染异常。
-const FAILED_FEEDBACK_MESSAGE = "AI 批改暂未完成，请联系老师手动批改。";
-const FAILED_FEEDBACK_JSON = "AI 批改暂未完成（模型输出格式异常），请联系老师手动批改。";
+// Fix 6: 批改失败时写进 evaluation.feedback 的说明。只有老师看得到：学生看到的仍是「已提交」，
+// 老师手动评分后 mergeManualEvaluation 会把它清掉（负责人 2026-12-18）。三类任务的失败都进入可恢复状态，
+// 不发布错误零分；评估对象保留 totalScore=0 + 空 rubric，避免前端 evaluation 渲染异常。
+const FAILED_FEEDBACK_MESSAGE = "AI 批改暂未完成，请重新批改或手动评分。";
+const FAILED_FEEDBACK_JSON = "AI 批改暂未完成（模型输出格式异常），请重新批改或手动评分。";
 
 function isJsonShapeFailure(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
