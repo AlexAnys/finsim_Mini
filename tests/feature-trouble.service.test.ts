@@ -73,9 +73,9 @@ describe("建议和依据", () => {
 });
 
 describe("要不要去掉", () => {
-  const row = (over: Partial<Parameters<typeof adviseOn>[0]>) => ({ tier: "standard" as const, ownIncidents: 1, blocked: [], used: { student: 1, teacher: 0, returning: 0 }, ...over });
+  const row = (over: Partial<Parameters<typeof adviseOn>[0]>) => ({ tier: "standard" as const, ownIncidents: 1, blocked: [], used: { student: 0, teacher: 0, returning: 0 }, ...over });
 
-  it("普通功能，出过事，两周里最多两个人用过、没人再用第二天：考虑去掉", () => {
+  it("普通功能，出过事，两周里没有一个学生或老师用过：考虑去掉", () => {
     expect(adviseOn(row({}), 14).advice).toBe("drop");
   });
 
@@ -83,8 +83,7 @@ describe("要不要去掉", () => {
     ["核心功能", { tier: "core" as const }, 14],
     ["试做功能（有自己的评审）", { tier: "experiment" as const }, 14],
     ["登录、交卷这些不在目录里的", { tier: null }, 14],
-    ["有人回头用", { used: { student: 1, teacher: 1, returning: 1 } }, 14],
-    ["用的人多", { used: { student: 3, teacher: 0, returning: 0 } }, 14],
+    ["有人在用，哪怕只有一个：先修", { used: { student: 0, teacher: 1, returning: 0 } }, 14],
     ["只看了一周，还说不准", {}, 7],
   ])("不建议去掉：%s", (_name, over, days) => {
     expect(adviseOn(row(over), days).advice).toBe("fix");

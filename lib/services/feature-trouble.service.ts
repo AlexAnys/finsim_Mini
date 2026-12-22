@@ -34,8 +34,10 @@ export interface FeatureTroubleRow {
 export const DESIGN_INCIDENTS = 3;
 /** 同一个提示挡住人这么多次，说明做法或说法可能有问题 */
 export const DESIGN_BLOCKED = 10;
-/** 只有普通功能会建议去掉：核心功能要留着，试做功能有自己的评审 */
-const DROP_MAX_PEOPLE = 2;
+/**
+ * 有人在用的，出了问题先修、先优化，不因为用的人少就建议去掉（两周功能评审的取舍标准）。
+ * 只有普通功能会建议去掉，而且要两周没有一个学生或老师用过：核心功能要留着，试做功能有自己的评审。
+ */
 const DROP_MIN_DAYS = 14;
 /** AI 调用一条条取出来算，时间太长会拖慢服务器 */
 const MAX_DAYS = 30;
@@ -76,7 +78,7 @@ export function adviseOn(
   if (stuck && stuck.count >= DESIGN_BLOCKED) because.push(`同一个提示挡住人 ${stuck.count} 次`);
   if (row.tier) because.push(people === 0 ? "没有学生和老师用过" : `学生 ${row.used.student} 人、老师 ${row.used.teacher} 人用过，${row.used.returning} 人不止用了一天`);
 
-  if (row.tier === "standard" && days >= DROP_MIN_DAYS && people <= DROP_MAX_PEOPLE && row.used.returning === 0) return { advice: "drop", because };
+  if (row.tier === "standard" && days >= DROP_MIN_DAYS && people === 0) return { advice: "drop", because };
   if (row.ownIncidents >= DESIGN_INCIDENTS || (stuck && stuck.count >= DESIGN_BLOCKED)) return { advice: "redesign", because };
   if (row.ownIncidents > 0) return { advice: "fix", because };
   return { advice: "not_ours", because: ["失败都来自 AI 服务或账号，不是功能自己的问题", ...because] };
