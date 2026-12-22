@@ -113,6 +113,8 @@ const JOB_DEFECTS: FailureReason[] = ["stuck", "code", "database"];
 
 const MINUTE = 60_000;
 const WINDOW_HOURS = 24;
+/** 没批成的作业不会因为过了一天就不算：两周内的都等到有成绩为止，单子才关 */
+const UNGRADED_DAYS = 14;
 const OPEN_AFTER = 3;
 /** 时好时坏：最近 10 次里失败 5 次也算出事 */
 const RECENT = 10;
@@ -272,6 +274,8 @@ export interface FunctionHealth {
   /** page：接口报错或页面崩掉，没有成功记录可比，24 小时没再出现才算过去；check：自己对账发现的 */
   kind: "ai" | "job" | "page" | "check";
   lastSuccessAt: string | null;
+  /** 只有批改有：两周里自动重批都失败、现在还没有成绩的份数，这次没出事也算 */
+  ungraded?: number;
   incident: {
     startedAt: string;
     lastFailureAt: string;
@@ -471,6 +475,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
       name: watched.name,
       kind: watched.key === "grading" ? "job" : "ai",
       lastSuccessAt: lastSuccess ? new Date(lastSuccess).toISOString() : null,
+      ...(watched.key === "grading" ? { ungraded: await countUngraded(now) } : {}),
       incident: incident ? describe(incident, watched.unit, withoutScore) : null,
     });
   }
@@ -508,7 +513,19 @@ async function statsCheckResult(now: Date): Promise<StatsCheckResult | null> {
   }
 }
 
-async function countWithoutScore(incident: Incident) {
-  const ids = [...new Set(incident.failures.flatMap((f) => (f.who ? [f.who] : [])))];
+async function countUngraded(now: Date) {
+  const jobs = await prisma.asyncJob.findMany({
+    where: { type: "submission_grade", status: "failed", completedAt: { gte: new Date(now.getTime() - UNGRADED_DAYS * 24 * 60 * MINUTE) } },
+    select: { entityId: true },
+  });
+  return countNotGraded(jobs.flatMap((job) => job.entityId ?? []));
+}
+
+function countWithoutScore(incident: Incident) {
+  return countNotGraded(incident.failures.flatMap((f) => f.who ?? []));
+}
+
+async function countNotGraded(submissionIds: string[]) {
+  const ids = [...new Set(submissionIds)];
   return prisma.submission.count({ where: { id: { in: ids }, deletedAt: null, status: { not: "graded" } } });
 }
