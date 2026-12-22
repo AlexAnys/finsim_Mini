@@ -1,6 +1,6 @@
 "use client";
 
-import { submissionRequestId, finishSubmissionRequest } from "@/lib/utils/submission-request";
+import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
@@ -298,8 +298,7 @@ export function QuizRunner({
       });
 
       if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        throw new Error(errData?.error?.message || "提交失败");
+        throw submissionRefusal(await res.json().catch(() => null), () => finishSubmissionRequest(userId, taskInstanceId));
       }
 
       const data = await res.json();

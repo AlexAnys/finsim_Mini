@@ -1,6 +1,6 @@
 "use client";
 
-import { submissionRequestId, finishSubmissionRequest, peekSubmissionRequestId } from "@/lib/utils/submission-request";
+import { submissionRequestId, finishSubmissionRequest, peekSubmissionRequestId, submissionRefusal } from "@/lib/utils/submission-request";
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -1194,10 +1194,7 @@ export function SimulationRunner({
           studentCard: submitCard,
         }),
       });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        throw new Error(errData?.error?.message || "提交失败");
-      }
+      if (!res.ok) throw submissionRefusal(await res.json().catch(() => null), () => retireRequest(requestId, tab));
       const data = await res.json();
       const receiptAt = typeof data.data?.submittedAt === "string" ? data.data.submittedAt : new Date().toISOString();
 
@@ -1289,10 +1286,7 @@ export function SimulationRunner({
         }),
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        throw new Error(errData?.error?.message || "提交失败");
-      }
+      if (!res.ok) throw submissionRefusal(await res.json().catch(() => null), () => finishSubmissionRequest(userId, taskInstanceId));
 
       const data = await res.json();
       finishSubmissionRequest(userId, taskInstanceId);
