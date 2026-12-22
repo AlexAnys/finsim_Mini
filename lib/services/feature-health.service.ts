@@ -421,16 +421,17 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
       incident = { ...incident, failures: found.flat().flatMap((i) => i.failures) };
       withoutScore = await countWithoutScore(incident);
     }
-    const latest = (ok: boolean) => {
-      const at = Math.max(...lines.flat().filter((o) => o.ok === ok).map((o) => o.at.getTime()), 0);
+    const latest = (outcomes: Outcome[], ok: boolean) => {
+      const at = Math.max(...outcomes.filter((o) => o.ok === ok).map((o) => o.at.getTime()), 0);
       return at ? new Date(at).toISOString() : null;
     };
     functions.push({
       key: watched.key,
       name: watched.name,
       kind: watched.key === "grading" ? "job" : "ai",
-      lastSuccessAt: latest(true),
-      lastFailureAt: latest(false),
+      // 批改以外的后台任务会接住 AI 的失败、照样标成功，所以任务成功证明不了 AI 好了
+      lastSuccessAt: latest((watched.key === "grading" ? byJob : byFunction).get(watched.key) ?? [], true),
+      lastFailureAt: latest(lines.flat(), false),
       ...(watched.key === "grading" ? { ungraded: await countUngraded(now) } : {}),
       incident: incident ? describe(incident, watched.unit, withoutScore) : null,
     });

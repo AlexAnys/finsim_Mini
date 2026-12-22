@@ -194,7 +194,7 @@ describe("一次失败只记在一个功能上", () => {
     const parsed = (minutes: number) => job(minutes, { type: "task_import_parse", status: "succeeded", error: null });
     runs = [30, 20, 10].map((m) => run(m, { feature: "importParse", error: "Insufficient Balance" }));
     jobs = [29, 19, 9].map(parsed);
-    expect((await find("import"))?.incident).toMatchObject({ failures: 3, recoveredAt: null, reasons: [{ reason: "quota" }] });
+    expect(await find("import")).toMatchObject({ lastSuccessAt: null, incident: { failures: 3, recoveredAt: null, reasons: [{ reason: "quota" }] } });
     jobs = [28, 18, 8].map((m) => job(m, { type: "task_import_parse", error: "TypeError" }));
     expect((await find("import"))?.incident).toMatchObject({ failures: 6, startedAt: ago(30).toISOString(), lastFailureAt: ago(8).toISOString() });
   });
