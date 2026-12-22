@@ -1,5 +1,5 @@
 import { ownerOfApi, ownerOfPage } from "@/lib/features/api-owners";
-import { failureCode, recordFailure } from "@/lib/services/server-failure-log";
+import { failureCode, placeOf, recordFailure } from "@/lib/services/server-failure-log";
 
 /** Next.js 给的是文件路径（/app/(student)/sim/[id]/page），去掉分组和文件名就是登记用的地址 */
 export function routeOfFile(routePath: string): string {
@@ -36,5 +36,6 @@ export async function recordRequestError(error: unknown, context: { routePath: s
     feature: isApi ? ownerOfApi(route) : pageOwner(route),
     route,
     code: failureCode(error),
+    place: placeOf(error),
   });
 }
