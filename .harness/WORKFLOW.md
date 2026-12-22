@@ -1,6 +1,6 @@
 # Task → implementation → independent QA
 
-这套流程只用于要分给几个角色并行做的应用任务；一个会话能做完的改动直接做，按 AGENTS.md 分类、检查，由没写这段代码的审查者在 PR 上审。
+这套流程只用于要分给几个角色并行做的应用任务；一个会话能做完的改动直接做，按 AGENTS.md 分类、检查，开 PR 前由没写它的 agent 审。
 
 Coordinator 根据已授权目标写一个独立 spec，再初始化本 worktree 的任务入口：
 
