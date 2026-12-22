@@ -135,7 +135,8 @@ export function classifyFailure(error: string): FailureReason {
   if (error.startsWith("STUCK_TIMEOUT")) return "stuck";
   if (error.startsWith("ATTACHMENT_")) return "attachment";
   if (isFormatError(error)) return "format";
-  if (/^P\d{4}$|^Invalid `.*prisma|^PrismaClient/.test(error)) return "database";
+  // 后台任务只存了 Prisma 的报错原文：开头是换行，写的是代码里的叫法（prisma、tx…）
+  if (/^P\d{4}$|^\s*Invalid `[^`\n]+` invocation|^\s*Transaction API error|^PrismaClient/.test(error)) return "database";
   if (/^(TypeError|ReferenceError|RangeError|SyntaxError)$|^Cannot (read|destructure|access)|is not (a function|defined|iterable)/.test(error)) return "code";
   if (/insufficient.{0,20}balance|quota|\b402\b/i.test(error)) return "quota";
   if (/api.?key|authenticat|unauthorized|\b40[13]\b/i.test(error)) return "auth";
