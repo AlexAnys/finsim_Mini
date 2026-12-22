@@ -35,7 +35,8 @@ beforeEach(() => {
   clearServerFailures();
   runs = []; gradingRuns = []; jobs = [];
   fn(prisma.aiRun.findMany).mockImplementation(async (args) => (args.where.status === "failed" ? gradingRuns : runs));
-  fn(prisma.asyncJob.findMany).mockImplementation(async () => jobs);
+  fn(prisma.asyncJob.findMany).mockImplementation(async ({ where }) =>
+    jobs.filter((j) => j.completedAt >= where.completedAt.gte && (where.status !== "failed" || j.status === "failed")));
   fn(prisma.submission.count).mockResolvedValue(1);
 });
 
@@ -109,6 +110,15 @@ describe("连续失败才算出事", () => {
     jobs = [job(100), ...good(90), job(60), ...good(50)];
     expect((await find("grading"))?.incident).toMatchObject({ startedAt: ago(100).toISOString(), failures: 2, affected: 2, recoveredAt: ago(50).toISOString() });
     expect(fn(prisma.submission.count).mock.calls[0][0].where.id).toEqual({ in: ["sub-100", "sub-60"] });
+  });
+
+  it("前几天没批成、现在还没有成绩的，也要说出来，不因为过了 24 小时就不算", async () => {
+    const DAY = 24 * 60;
+    jobs = [job(15 * DAY), job(3 * DAY), job(2 * DAY), job(10, { status: "succeeded", error: null })];
+    expect(await find("grading")).toMatchObject({ incident: null, lastSuccessAt: ago(10).toISOString(), ungraded: 1 });
+    expect(fn(prisma.submission.count).mock.calls[0][0].where.id).toEqual({ in: [`sub-${3 * DAY}`, `sub-${2 * DAY}`] });
+    runs = [ok(5)];
+    expect(await find("chat")).not.toHaveProperty("ungraded");
   });
 
   it("测验批改只留下「没批完」时，从那份作业的 AI 调用里找真正原因", async () => {
