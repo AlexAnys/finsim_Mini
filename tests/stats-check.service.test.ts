@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { prismaMock, shown, recordFailure } = vi.hoisted(() => ({
-  prismaMock: { $queryRaw: vi.fn(), submission: { findMany: vi.fn(), count: vi.fn() }, usageEvent: { findMany: vi.fn() } },
+  prismaMock: { $queryRaw: vi.fn(), submission: { findMany: vi.fn(), count: vi.fn() }, usageEvent: { findMany: vi.fn() }, user: { findMany: vi.fn() }, course: { findMany: vi.fn() } },
   shown: { computeLiveAnalytics: vi.fn(), countSubmittedStudents: vi.fn(), getStudentDashboard: vi.fn(), getAnalyticsV2Diagnosis: vi.fn() },
   recordFailure: vi.fn(),
 }));
@@ -109,6 +109,30 @@ describe("还没好的，要连同当时的数据一起重对", () => {
     expect(sinceUsed()).toMatchObject({ where: { OR: [{ submittedAt: { gte: hoursAgo(96) } }, { gradedAt: { gte: hoursAgo(96) } }] }, take: 60 });
   });
 
+  /** 上次对不上的已经被新的数据挤出去了：最近的里面没有它们 */
+  const remembered = (...rows: Array<[number, string, string[]]>) => {
+    prismaMock.usageEvent.findMany.mockResolvedValue(rows.map(([hours, code, ids]) => ({ createdAt: hoursAgo(hours), metadata: { source: "check", route: "check:stats", code, ids } })));
+    prismaMock.user.findMany.mockImplementation(async (args: { where: { id: { in: string[] } } }) => args.where.id.in.map((id) => ({ id, classId: "c9" })));
+    prismaMock.course.findMany.mockImplementation(async (args: { where: { id: { in: string[] } } }) => args.where.id.in.map((id) => ({ id })));
+  };
+
+  it("对不上的学生被新公布的成绩挤出去了，也要再对他，没好就还算对不上", async () => {
+    remembered([1, "STATS_STUDENT_AVERAGE", ["s-old"]], [5, "STATS_STUDENT_AVERAGE", ["s-fixed", "s-old"]]);
+    shown.getStudentDashboard.mockImplementation(async (id: string) => ({ gradeStats: { overall: { avgPercent: id === "s-old" ? 60 : 83 } } }));
+    expect((await check()).wrong).toEqual([{ code: "STATS_STUDENT_AVERAGE", count: 1, ids: ["s-old"] }]);
+    expect(shown.getStudentDashboard.mock.calls.map(([id]) => id)).not.toContain("s-fixed"); // 上一次已经对上了
+    shown.getStudentDashboard.mockResolvedValue({ gradeStats: { overall: { avgPercent: 83 } } });
+    expect(await check()).toMatchObject({ wrong: [], complete: true });
+  });
+
+  it("任务和课程也一样；每个数字只再对它自己上次对不上的", async () => {
+    remembered([1, "STATS_TASK_SUBMITTED", ["i-old"]], [1, "STATS_COURSE_INSIGHTS", ["k-old"]]);
+    shown.countSubmittedStudents.mockResolvedValue(new Map([["i1", 4], ["i-old", 2]]));
+    shown.getAnalyticsV2Diagnosis.mockImplementation(async ({ courseId }: { courseId: string }) => ({ instanceDiagnostics: [{ instanceId: "i1", avgNormalizedScore: courseId === "k-old" ? 50 : 71.1, submittedStudents: 4 }] }));
+    expect((await check()).wrong).toEqual([{ code: "STATS_TASK_SUBMITTED", count: 1, ids: ["i-old"] }, { code: "STATS_COURSE_INSIGHTS", count: 1, ids: ["k-old"] }]);
+    expect(shown.computeLiveAnalytics.mock.calls[0][0]).toEqual(["i1"]);
+  });
+
   it("很久以前那次已经好了，不再翻旧账", async () => {
     prismaMock.usageEvent.findMany.mockResolvedValue([{ createdAt: hoursAgo(40) }]);
     await check();
@@ -132,6 +156,16 @@ describe("一小时最多对一次", () => {
     gradedWithoutScore = 0;
     expect((await hourlyStatsCheck(later(56))).wrong).toEqual([]);
     expect(recordFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it("对不上的是哪几个，只记内部编号，下次好再对", async () => {
+    shown.countSubmittedStudents.mockResolvedValue(new Map([["i1", 9]]));
+    vi.useFakeTimers();
+    const first = hourlyStatsCheck(NOW);
+    await vi.runAllTimersAsync();
+    await first;
+    vi.useRealTimers();
+    expect(recordFailure).toHaveBeenCalledWith({ source: "check", feature: "stats", route: "check:stats", code: "STATS_TASK_SUBMITTED", ids: ["i1"] });
   });
 
   it("两个检查同时来，只对一次", async () => {

@@ -29,6 +29,8 @@ export interface ServerFailure {
   code: string;
   userId: string | null;
   role: string | null;
+  /** 只有统计对账用：对不上的是哪几个任务、课程或学生（内部编号），下次好再对它们。不进问题单和页面 */
+  ids?: string[];
   /** 已经写进数据库；没写进去的才需要从内存里补 */
   saved: boolean;
 }
@@ -98,7 +100,7 @@ async function save(action: string, row: Omit<ServerFailure, "saved" | "at">): P
         action,
         userId: row.userId ?? undefined,
         role: row.role ?? undefined,
-        metadata: { source: row.source, route: row.route.slice(0, 200), code: row.code },
+        metadata: { source: row.source, route: row.route.slice(0, 200), code: row.code, ...(row.ids?.length ? { ids: row.ids } : {}) },
       },
     });
     return true;
@@ -114,11 +116,12 @@ export function recordFailure(input: {
   code: string;
   userId?: string | null;
   role?: string | null;
+  ids?: string[];
 }): Promise<void> {
   const { list } = store();
   const entry: ServerFailure = {
     at: Date.now(), feature: input.feature, source: input.source, route: input.route, code: input.code,
-    userId: input.userId ?? null, role: input.role ?? null, saved: false,
+    userId: input.userId ?? null, role: input.role ?? null, ids: input.ids, saved: false,
   };
   list.push(entry);
   if (list.length > LIMIT) list.splice(0, list.length - LIMIT);
