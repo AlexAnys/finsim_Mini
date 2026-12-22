@@ -94,7 +94,7 @@ export function classifyGradingFailure(error: unknown): GradingFailureReason {
   if (/^\s*\[\s*\{[\s\S]*"code"\s*:/.test(msg)) return "format";
   if (/AI_TIMEOUT|timeout|timed out|abort|deadline/i.test(msg)) return "timeout";
   if (/json|unexpected (end|token)|zod|invalid_type/i.test(msg)) return "format";
-  if (/AI_PROVIDER|RATE_LIMIT|AI_EMPTY_RESPONSE|AI_GENERATE_FAILED|fetch failed|ECONN|socket|network|quota|\b[45]\d\d\b/i.test(msg)) return "provider";
+  if (/AI_PROVIDER|RATE_LIMIT|AI_EMPTY_RESPONSE|AI_INCOMPLETE_RESPONSE|AI_GENERATE_FAILED|fetch failed|ECONN|socket|network|quota|\b[45]\d\d\b/i.test(msg)) return "provider";
   return "other";
 }
 

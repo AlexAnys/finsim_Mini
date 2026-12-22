@@ -26,8 +26,8 @@ const json = (content: string): Script => () => Response.json({
   choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
   usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
 });
-/** 流式返回；after：发完之后正常结束、断线，还是一直挂着 */
-const stream = (pieces: string[], after: "end" | "break" | "hang" = "end", gapMs = 0): Script => (signal) => {
+/** 流式返回；after：发完之后正常结束、AI 服务自己中断收尾、断线，还是一直挂着 */
+const stream = (pieces: string[], after: "end" | "cut" | "break" | "hang" = "end", gapMs = 0): Script => (signal) => {
   const encoder = new TextEncoder();
   const line = (delta: object, finish: string | null = null) =>
     encoder.encode(`data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", created: 1, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
@@ -41,7 +41,7 @@ const stream = (pieces: string[], after: "end" | "break" | "hang" = "end", gapMs
       }
       if (after === "hang") return;
       if (after === "break") { await new Promise((resolve) => setTimeout(resolve, 5)); return controller.error(new TypeError("terminated")); }
-      controller.enqueue(line({}, "stop"));
+      controller.enqueue(line({}, after === "cut" ? "insufficient_system_resource" : "stop"));
       controller.enqueue(encoder.encode("data: [DONE]\n\n"));
       controller.close();
     },
@@ -110,6 +110,41 @@ describe("模拟对话 · AI 服务报错", () => {
     upstream = { [FLASH]: stream([]), [PRO]: json(answer("我想先了解风险。")) };
     expect(await talk()).toMatchObject({ saved: "我想先了解风险。", failed: null });
     expect(runs()[0]).toEqual([FLASH, "failed", "AI_EMPTY_RESPONSE"]);
+  });
+
+  it.each([
+    ["话里有引号和逗号", '{"reply":"他们说\\"稳健\\"，我不太懂。",', '他们说"稳健"，我不太懂。'],
+    ["话里有换行", '{"reply":"第一点。\\n第二点。",', "第一点。\n第二点。"],
+    ["刚说完就断", '{"reply":"我想先了解风险。"', "我想先了解风险。"],
+    ["外面包了代码框", '```json\n{"reply":"我想先了解风险。",', "我想先了解风险。"],
+  ])("说完整句后断线（%s）：存下来的就是学生看到的那句", async (_name, raw, said) => {
+    upstream = { [FLASH]: stream([raw, ""], "break") };
+    expect(await talk()).toEqual({ shown: said, saved: said, failed: null });
+  });
+
+  it("AI 服务自己中断、话说到一半就收尾：不把半句话存成客户的话", async () => {
+    upstream = { [FLASH]: stream(['{"reply":"我想先'], "cut"), [PRO]: json(answer("另一个回答。")) };
+    const result = await talk();
+    expect(result.failed?.message).toBe("AI_INCOMPLETE_RESPONSE");
+    expect(result.saved).toBeNull();
+    expect(called).toEqual([FLASH]);
+  });
+
+  it.each(['{"reply":"","mood_score":0.3}', '{"mood_score":0.3}', "{", "[MOOD: HAPPY]"])("返回里没有客户的话（%s）：换备用模型，不把原始内容给学生看", async (raw) => {
+    upstream = { [FLASH]: stream([raw]), [PRO]: json(answer("我想先了解风险。")) };
+    expect(await talk()).toEqual({ shown: "我想先了解风险。", saved: "我想先了解风险。", failed: null });
+    expect(runs()[0]).toEqual([FLASH, "failed", "AI_EMPTY_RESPONSE"]);
+  });
+
+  it("没按 JSON 回、直接说话：照旧当成客户的话", async () => {
+    upstream = { [FLASH]: stream(["我想先了解风险。"]) };
+    expect(await talk()).toMatchObject({ saved: "我想先了解风险。", failed: null });
+  });
+
+  it("换备用模型不多占学生的次数额度", async () => {
+    Object.assign(process.env, { AI_RATE_LIMIT_ENABLED: "true", AI_RATE_LIMIT_MAX_PER_FEATURE: "1" });
+    upstream = { [FLASH]: fail(503), [PRO]: json(answer("我想先了解风险。")) };
+    expect(await talk()).toMatchObject({ saved: "我想先了解风险。", failed: null });
   });
 
   it("客户说到一半断线：不换模型接着说，也不把半句话存成客户的话", async () => {

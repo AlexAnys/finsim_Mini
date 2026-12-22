@@ -36,6 +36,9 @@ test("an upstream error in the conversation uses the backup model, and a full ou
   await expect(student.getByText(/客户暂时没有回应/)).toHaveCount(0);
   await expect(student.getByText(/联系老师/)).toHaveCount(0);
 
+  // 没得到回复的话还在对话里，刷新也不丢
+  await expect(student.getByText(SECOND, { exact: true }).first()).toBeVisible();
+
   // 恢复后点一下发送就接着聊，交上去的对话里每句话只有一次
   await mockControl({ reset: true });
   await send.click();

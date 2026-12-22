@@ -59,6 +59,8 @@ export interface AiCallOptions {
   /** One-off diagnostic settings; never persisted. */
   runtimeSetting?: AiRuntimeSetting;
   allowFallback?: boolean;
+  /** 同一次操作里换备用模型：主模型那次已经算过次数，不再占用户的额度 */
+  alreadyCounted?: boolean;
   /** 本次调用的默认温度；老师在工作台设了温度时仍以设置为准。 */
   temperature?: number;
   onResolved?: (value: { provider: string; model: string; runId: string | null }) => void;
@@ -923,7 +925,7 @@ async function executeAi<T>(
   feature: AIFeature, userId: string, systemPrompt: string, userPrompt: string,
   parse: (text: string) => T, maxRetries: number, options: AiCallOptions,
 ): Promise<T> {
-  if (!checkRateLimit(userId, feature)) throw new Error("RATE_LIMIT_EXCEEDED");
+  if (!options.alreadyCounted && !checkRateLimit(userId, feature)) throw new Error("RATE_LIMIT_EXCEEDED");
   const deadlineAt = aiActionDeadline(feature, options);
   const settingsUserId = options.settingsUserId || userId;
   const setting = options.runtimeSetting ?? await getRuntimeSetting(settingsUserId, feature);
@@ -1401,10 +1403,16 @@ export async function chatReplyStream(
     resolveStreamDone = resolve;
   });
 
-  /** 内容结束了，但其实是失败：上游报错、我们自己到点断流、什么都没返回，SDK 都不会抛出来 */
-  function silentFailure(): unknown {
+  /**
+   * 内容结束了，但其实没有得到客户的话：上游报错、我们自己到点断流、话说到一半就收尾、什么都没说。
+   * 这些 SDK 都不会抛出来。JSON 里客户的话是完整的就不算失败，后面的心情分由 meta() 兜底。
+   */
+  async function silentFailure(): Promise<unknown> {
+    if (await wholeReply(rawAccum)) return null;
     if (abortController.signal.aborted) return new Error("AI_TIMEOUT");
-    return upstreamError ?? (rawAccum.trim() ? null : new Error("AI_EMPTY_RESPONSE"));
+    if (upstreamError) return upstreamError;
+    if (/^\s*(?:```(?:json)?\s*)?\{|"reply"\s*:/.test(rawAccum)) return new Error(lastReplyEmitted ? "AI_INCOMPLETE_RESPONSE" : "AI_EMPTY_RESPONSE");
+    return stripMoodTagFromText(rawAccum) ? null : new Error("AI_EMPTY_RESPONSE");
   }
 
   async function* replyChunks(): AsyncGenerator<string> {
@@ -1422,12 +1430,12 @@ export async function chatReplyStream(
           if (delta) yield delta;
         }
       }
-      const failure = silentFailure();
+      const failure = await silentFailure();
       if (failure) throw failure;
     } catch (err) {
       upstreamError ??= err;
       // 客户的话已经说完，只差后面的心情分：这句话照样算数，交给 meta() 收尾
-      if (hasWholeReply(rawAccum)) return;
+      if (await wholeReply(rawAccum)) return;
       streamError = err;
       await finishAiRun(aiRun?.id, { status: "failed", startedAt, error: err, model });
       // A fallback is safe only before any customer reply has been shown.
@@ -1436,6 +1444,7 @@ export async function chatReplyStream(
           ...options,
           runtimeSetting: { ...setting, provider: streamFallback.provider.name, model: streamFallback.model },
           allowFallback: false,
+          alreadyCounted: true,
           metadata: { ...options.metadata, fallback: true, streamingFallback: true },
         });
         yield recoveredReply.reply;
@@ -1491,38 +1500,27 @@ export async function chatReplyStream(
       });
       // 新教学模式和 chatReply 一样宁可让学生重发：兜底文字没经过角色分工和「只答所问」的处理
       if (data.teaching) throw err;
-      return degradedFallback(rawAccum);
+      // 存下来的就是学生看到的那句；AI 没按 JSON 回时整段都是客户的话
+      return degradedFallback(stripMoodTagFromText((await wholeReply(rawAccum)) ?? rawAccum));
     }
   }
 
   return { replyStream, meta };
 }
 
-/** 「reply」这一栏已经收到结尾引号，客户的话是完整的 */
-function hasWholeReply(raw: string) {
-  return /"reply"\s*:\s*"(?:[^"\\]|\\[\s\S])+"/.test(raw);
+/** 「reply」这一栏已经收到结尾引号、里面确实有话：返回客户说的完整一句；否则返回 null */
+async function wholeReply(raw: string): Promise<string | null> {
+  if (!/"reply"\s*:\s*"(?:[^"\\]|\\[\s\S])+"/.test(raw)) return null;
+  const reply = await tryExtractReplyFromPartial(raw);
+  return reply && stripMoodTagFromText(reply) ? reply : null;
 }
 
-/** Fix 3 · 严格 JSON 解析失败时的兜底。
- *  与 chatReply 失败兜底语义一致：reply=尽量从 raw 拼出来 / stripMoodTag，mood=犹豫 NEUTRAL，studentPerf=0.5。
+/** Fix 3 · 有客户的话、但 JSON 不合格时的兜底。
+ *  与 chatReply 失败兜底语义一致：mood=犹豫 NEUTRAL，studentPerf=0.5。
  */
-function degradedFallback(rawAccum: string) {
-  // 尝试从 raw 抽 reply；抽不到就把整个 raw 当 reply（剥掉 JSON 大括号 / [MOOD:] tag）。
-  let bestReply = "";
-  try {
-    const jsonStr = extractJSON(rawAccum);
-    const obj = JSON.parse(jsonStr);
-    if (obj && typeof obj.reply === "string") bestReply = obj.reply;
-  } catch {
-    // 直接清洗 raw
-    bestReply = stripMoodTagFromText(
-      rawAccum.replace(/^\s*\{[^\}]*"reply"\s*:\s*"/i, "").replace(/"\s*,[\s\S]*$/, "").trim(),
-    );
-  }
-  if (!bestReply) bestReply = stripMoodTagFromText(rawAccum);
-
+function degradedFallback(reply: string) {
   return {
-    reply: bestReply || "客户暂时没有回应，请稍后再试。",
+    reply,
     mood: { score: 0.3, key: "NEUTRAL", label: "犹豫" },
     hint: undefined as string | undefined,
     studentPerf: 0.5,

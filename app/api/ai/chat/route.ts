@@ -111,8 +111,8 @@ export async function POST(request: NextRequest) {
     // (1) runner 初始化把 openingLine 作为 role="ai" 放进 messages[0]，所以学生
     //     第一次发送时 transcript 必然是 [ai, student]，"必须从 student 开始" 这种
     //     检查会把每个 simulation 的第一条消息全拒掉；
-    // (2) 以前的页面在 AI 调用失败时保留学生消息，重发后草稿里会有 [ai, student, student]
-    //     这类合法重试，结构层面无法稳定区分 "失败重试" 与 "伪造连发"；
+    // (2) AI 调用失败时学生消息保留 + 重发，会形成 [ai, student, student] 这类
+    //     合法重试模式，结构层面无法稳定区分 "失败重试" 与 "伪造连发"；
     // (3) role enum 已限制为 ["student","ai"]，能拦下手写 "customer"/"system" 等
     //     乱写的字符串；但学生用 role="ai" 伪造 customer 历史（codex P0#1 描述的
     //     真实攻击路径）光靠结构校验拦不住：每条客户回复都带服务端签的凭证
