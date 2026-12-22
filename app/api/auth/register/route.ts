@@ -6,6 +6,8 @@ import {
   isStudentSelfRegistrationEnabled,
   resolveAdminKey,
 } from "@/lib/auth/secret";
+import { validationError } from "@/lib/api-utils";
+import { isBadRequestBody, recordServerFailure } from "@/lib/services/server-failure-log";
 
 export async function POST(request: NextRequest) {
   try {
@@ -163,7 +165,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (isBadRequestBody(error)) return validationError("请求内容格式不对，请刷新页面后重试");
     console.error("注册失败:", error);
+    recordServerFailure(error);
     return NextResponse.json(
       {
         success: false,

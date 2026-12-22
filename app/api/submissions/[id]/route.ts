@@ -36,7 +36,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       }),
     });
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -55,6 +55,6 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     await deleteSubmission(id, user);
     return success({ deleted: true });
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }

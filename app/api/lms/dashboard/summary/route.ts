@@ -18,6 +18,6 @@ export async function GET() {
       return success(studentTaskView(data));
     }
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }

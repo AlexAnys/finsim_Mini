@@ -28,6 +28,7 @@ exit 0
     'pidof': '#!/bin/bash\necho 123\n',
     'sleep': '#!/bin/bash\nexit 0\n',
     'pkill': '#!/bin/bash\nexit 0\n',
+    'docker-leftovers.sh': '#!/bin/bash\necho "leftovers $1 MIN_MB=${MIN_MB:-}" >> "$CALLS"\n',
 }
 
 
@@ -80,6 +81,19 @@ class DockerCleanupTests(unittest.TestCase):
                 self.assertNotIn('systemctl', calls)
                 self.assertNotIn('docker builder prune', calls)
                 self.assertIn('skipped', out)
+
+    def test_nightly_removes_leftovers_only_when_the_site_is_quiet(self):
+        out, calls = self.run_cleanup(300)
+        self.assertIn('leftovers clean MIN_MB=2048', calls)
+        self.assertLess(calls.index('docker builder prune'), calls.index('leftovers clean'))
+        out, calls = self.run_cleanup(300, active='3')
+        self.assertIn('leftovers report', calls)
+        self.assertNotIn('leftovers clean', calls)
+        self.assertIn('leftovers only counted', out)
+
+    def test_leftovers_are_left_alone_after_a_deploy(self):
+        out, calls = self.run_cleanup(300, nightly=False)
+        self.assertNotIn('leftovers', calls)
 
 
 if __name__ == '__main__':
