@@ -8,7 +8,7 @@ import { handleServiceError } from "@/lib/api-utils";
 import { recordLoginFailure } from "@/lib/auth/login-failure";
 import { __resetClientFailures, recordClientFailure } from "@/lib/services/client-failure.service";
 import { recordRequestError, routeOfFile } from "@/lib/services/request-error";
-import { clearServerFailures, failureCode, listServerFailures, listUnsavedFailures, recordBlocked, recordFailure, recordServerFailure } from "@/lib/services/server-failure-log";
+import { clearServerFailures, failureCode, listServerFailures, listUnsavedFailures, placeOf, recordBlocked, recordFailure, recordServerFailure } from "@/lib/services/server-failure-log";
 
 /** 出错的记录：存进使用记录表（重启不丢），只有功能、地址、错误类别，没有原文。 */
 const STACK = "at POST (/app/.next/server/app/api/submissions/route.js:1:1)";
@@ -17,6 +17,7 @@ const saved = () => prismaMock.usageEvent.create.mock.calls.map(([args]) => args
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
   vi.stubEnv("DATABASE_URL", "postgresql://test");
   vi.spyOn(console, "error").mockImplementation(() => {});
   prismaMock.usageEvent.create.mockResolvedValue({});
@@ -26,11 +27,13 @@ beforeEach(() => {
 
 describe("接口出错", () => {
   it("写进使用记录表，只有功能、地址和错误类别", async () => {
-    recordServerFailure(new TypeError("Cannot read '张三的作答'"), { user: { id: "s1", role: "student" }, feature: "submit" }, STACK);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_GIT_SHA", "c".repeat(40));
+    recordServerFailure(Object.assign(new TypeError("Cannot read '张三的作答'"), { stack: "TypeError\n at x (/app/.next/server/chunks/12.js:3:4)" }), { user: { id: "s1", role: "student" }, feature: "submit" }, STACK);
     await vi.waitFor(() => expect(saved()).toHaveLength(1));
     expect(saved()[0]).toEqual({
       feature: "submit", action: "failed", userId: "s1", role: "student",
-      metadata: { source: "api", route: "/api/submissions", code: "TypeError" },
+      metadata: { source: "api", route: "/api/submissions", code: "TypeError", place: "chunks/12.js:3:4", build: "c".repeat(12) },
     });
     await vi.waitFor(() => expect(listUnsavedFailures(EPOCH)).toEqual([]));
   });
@@ -47,6 +50,36 @@ describe("接口出错", () => {
     vi.useRealTimers();
     expect(saved()).toHaveLength(20);
     expect(listServerFailures(EPOCH)).toHaveLength(500);
+  });
+
+  describe("记下出错的位置：只有构建产物或源码的文件和行列，没有报错原文", () => {
+    const FRAME = "    at c (/app/.next/server/chunks/6149.js:404:40892)";
+    const withStack = (message: string, stack: string) => placeOf(Object.assign(new TypeError(message), { stack }));
+    const at = (frames: string) => withStack("张三的作答", `TypeError: 张三的作答\n${frames}`);
+
+    it("正式构建：最靠里的三处，跳过依赖包和 Node 自己的", () => {
+      vi.stubEnv("NODE_ENV", "production");
+      expect(at(`    at node:internal/x:1:1\n    at y (/app/node_modules/ai/lib/index.js:10:3)\n${FRAME}\n${FRAME}
+    at async GET (/app/.next/server/app/api/lms/tasks/[id]/route.js:1:22)\n    at async /app/.next/server/chunks/12.js:3:4\n    at z (/app/.next/server/chunks/13.js:1:1)`))
+        .toBe("chunks/6149.js:404:40892 app/api/lms/tasks/[id]/route.js:1:22 chunks/12.js:3:4");
+      expect(at("    at getX (/repo/lib/services/a.service.ts:10:3)")).toBeNull();
+    });
+
+    it("本机开发：源码的文件和行列", () => {
+      expect(at("    at getX (/repo/lib/services/a.service.ts:10:3)\n    at y (/repo/lib/b.ts:1:1)")).toBe("lib/services/a.service.ts:10:3 lib/b.ts:1:1");
+      expect([at("    at 张三 (evil)"), placeOf("x"), withStack("x", "")]).toEqual([null, null, null]);
+    });
+
+    it("作答写成堆栈的样子，也带不出来", () => {
+      vi.stubEnv("NODE_ENV", "production");
+      const fake = "    at x (/app/.next/server/chunks/zhangsan-13800138000.js:1:1)";
+      for (const message of [fake, `Invalid value:\n${fake}`, `Invalid value:\n${fake}\n`, `a\n${fake}\nb\n${fake}`]) {
+        expect(withStack(message, `TypeError: ${message}\n${FRAME}`)).toBe("chunks/6149.js:404:40892");
+      }
+      // 原文后来被改过，对不上堆栈里的：不记。改成了一行的，只看最后连着的那一段
+      expect(withStack(`改过的\n${fake}`, `TypeError: 原来的\n${fake}\n${FRAME}`)).toBeNull();
+      expect(withStack("改过的", `TypeError: 原来的\n${fake}\n结尾\n${FRAME}`)).toBe("chunks/6149.js:404:40892");
+    });
   });
 
   it("连不上外部服务记成外部服务的问题，不当成我们的程序错", () => {

@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db/prisma";
 import { z } from "zod";
 import * as aiService from "./ai.service";
 import { updateSubmissionGrade } from "./submission.service";
+import { computeReleasedAtForGrading } from "./release-timing";
 import { isFeaturePaused } from "./feature-flag.service";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { logAuditEvent } from "./audit.service";
@@ -27,6 +28,8 @@ import {
 // ============================================
 // 统一批改入口
 // ============================================
+
+export { computeReleasedAtForGrading };
 
 export const LATE_SUBMISSION_PENALTY_RATE = 0.2;
 
@@ -105,15 +108,11 @@ function appendLatePenaltyFeedback(
   return `${prefix}已应用迟交扣分 20%，原始得分 ${penalty.originalScore}，扣除 ${penalty.penaltyAmount} 分，最终得分 ${penalty.score}。`;
 }
 
-// Fix 6: 批改失败时给学生的中文兜底文案（写进 evaluation.feedback）。
-//
-// 三类任务的失败都进入可恢复状态，不发布错误零分。
-// 失败模式分两类：
-//   - JSON parse / schema 失败 → "AI 模型输出格式异常"（提示老师）
-//   - 其它（网络 / 超时 / provider 报错）→ "AI 批改服务暂未完成"（提示重试 / 联系老师）
-// 评估对象保留 totalScore=0 + 空 rubric，避免前端 evaluation 渲染异常。
-const FAILED_FEEDBACK_MESSAGE = "AI 批改暂未完成，请联系老师手动批改。";
-const FAILED_FEEDBACK_JSON = "AI 批改暂未完成（模型输出格式异常），请联系老师手动批改。";
+// Fix 6: 批改失败时写进 evaluation.feedback 的说明。只有老师看得到：学生看到的仍是「已提交」，
+// 老师手动评分后 mergeManualEvaluation 会把它清掉（负责人 2026-12-18）。三类任务的失败都进入可恢复状态，
+// 不发布错误零分；评估对象保留 totalScore=0 + 空 rubric，避免前端 evaluation 渲染异常。
+const FAILED_FEEDBACK_MESSAGE = "AI 批改暂未完成，请重新批改或手动评分。";
+const FAILED_FEEDBACK_JSON = "AI 批改暂未完成（模型输出格式异常），请重新批改或手动评分。";
 
 function isJsonShapeFailure(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
@@ -121,6 +120,11 @@ function isJsonShapeFailure(err: unknown): boolean {
   if (err.name === "ZodError") return true;
   const msg = err.message.toLowerCase();
   return /unexpected (?:end|token)|json|zod|ai_generate_failed/.test(msg);
+}
+
+function adaptiveReportOf(submission: SubmissionFull): { adaptiveMasteryReport?: unknown } {
+  const report = (submission.quizSubmission?.evaluation as { adaptiveMasteryReport?: unknown } | null | undefined)?.adaptiveMasteryReport;
+  return report ? { adaptiveMasteryReport: report } : {};
 }
 
 async function writeGradingFailureFeedback(
@@ -157,32 +161,13 @@ async function writeGradingFailureFeedback(
         feedback,
         rubricBreakdown: rubric,
         failureReason: err instanceof Error ? err.message : String(err),
+        // 自适应测验的掌握度报告是交卷时算好的，重新批改还要用，不能被失败记录冲掉
+        ...adaptiveReportOf(submission),
       },
     });
   } catch (writeErr) {
     console.error("[grading] 写入失败反馈失败（不阻塞）：", writeErr);
   }
-}
-
-/**
- * PR-SIM-1a D1: AI 批改完成时计算 releasedAt
- *
- * 行为：
- * - releaseMode === "auto" + autoReleaseAt 已到期（<= NOW）→ releasedAt = NOW（立即公布）
- * - releaseMode === "auto" + autoReleaseAt 未到 → releasedAt = null（等 cron 自动公布）
- * - releaseMode === "auto" + autoReleaseAt 为 null → releasedAt = NOW（auto 但教师没设时点 = 立即公布）
- * - releaseMode === "manual" → releasedAt = null（教师手动公布）
- * - 没有 taskInstance（独立任务）→ releasedAt = null（manual 默认行为）
- */
-export function computeReleasedAtForGrading(args: {
-  releaseMode: "auto" | "manual" | null | undefined;
-  autoReleaseAt: Date | null | undefined;
-  now?: Date;
-}): Date | null {
-  const now = args.now ?? new Date();
-  if (args.releaseMode !== "auto") return null;
-  if (!args.autoReleaseAt) return now;
-  return args.autoReleaseAt.getTime() <= now.getTime() ? now : null;
 }
 
 /**
@@ -465,12 +450,6 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
     dueAt: submission.taskInstance?.dueAt,
     submittedAt: submission.submittedAt,
   });
-  // Unit 8: 把 submission 创建时携带的 adaptive masteryReport merge 进 evaluation Json
-  const existingEvaluation = submission.quizSubmission?.evaluation as
-    | { adaptiveMasteryReport?: unknown }
-    | null;
-  const adaptiveMasteryReport = existingEvaluation?.adaptiveMasteryReport ?? null;
-
   const evaluation = {
     totalScore: penalty.score,
     maxScore,
@@ -480,9 +459,8 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
     ),
     quizBreakdown: breakdown,
     latePenalty: latePenaltyMetadata(penalty),
-    ...(adaptiveMasteryReport
-      ? { adaptiveMasteryReport }
-      : {}),
+    // Unit 8: 把 submission 创建时携带的 adaptive masteryReport merge 进 evaluation Json
+    ...adaptiveReportOf(submission),
   };
 
   // PR-FIX-3 C4: quiz 也写 conceptTags（best-effort AI 提取，让 insights aggregate 能聚合 quiz 类）
