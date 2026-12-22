@@ -43,6 +43,13 @@ describe("建议和依据", () => {
     }]);
   });
 
+  it("一直坏着，所以没人用成：先修，不建议去掉；后台自己跑坏、没人试过的才考虑去掉", async () => {
+    failed = burst("announcements", 30);
+    expect(await trouble([])).toMatchObject([{ advice: "fix", because: [expect.any(String), "没有学生和老师用成过，但有人试过"] }]);
+    failed = failed.map((row) => ({ ...row, userId: null }));
+    expect(await trouble([])).toMatchObject([{ advice: "drop" }]);
+  });
+
   it("隔几天又坏，出过 3 次事：建议改设计", async () => {
     failed = [...burst("groups", 300), ...burst("groups", 200), ...burst("groups", 100)];
     expect(await trouble([usage("groups", 0, 3, 2)])).toMatchObject([{ incidents: 3, advice: "redesign" }]);
@@ -73,7 +80,7 @@ describe("建议和依据", () => {
 });
 
 describe("要不要去掉", () => {
-  const row = (over: Partial<Parameters<typeof adviseOn>[0]>) => ({ tier: "standard" as const, ownIncidents: 1, blocked: [], used: { student: 0, teacher: 0, returning: 0 }, ...over });
+  const row = (over: Partial<Parameters<typeof adviseOn>[0]>) => ({ tier: "standard" as const, ownIncidents: 1, blocked: [], used: { student: 0, teacher: 0, returning: 0 }, tried: false, ...over });
 
   it("普通功能，出过事，两周里没有一个学生或老师用过：考虑去掉", () => {
     expect(adviseOn(row({}), 14).advice).toBe("drop");
@@ -84,6 +91,7 @@ describe("要不要去掉", () => {
     ["试做功能（有自己的评审）", { tier: "experiment" as const }, 14],
     ["登录、交卷这些不在目录里的", { tier: null }, 14],
     ["有人在用，哪怕只有一个：先修", { used: { student: 0, teacher: 1, returning: 0 } }, 14],
+    ["没人用成，但有人试过：可能一直坏着", { tried: true }, 14],
     ["只看了一周，还说不准", {}, 7],
   ])("不建议去掉：%s", (_name, over, days) => {
     expect(adviseOn(row(over), days).advice).toBe("fix");

@@ -26,6 +26,8 @@ export interface FeatureTroubleRow {
   /** 挡住人最多的提示 */
   blocked: Array<{ code: string; count: number }>;
   used: { student: number; teacher: number; returning: number };
+  /** 失败里有人在用：可能一直坏着，所以没人用成 */
+  tried: boolean;
   advice: TroubleAdvice;
   because: string[];
 }
@@ -36,7 +38,7 @@ export const DESIGN_INCIDENTS = 3;
 export const DESIGN_BLOCKED = 10;
 /**
  * 有人在用的，出了问题先修、先优化，不因为用的人少就建议去掉（两周功能评审的取舍标准）。
- * 只有普通功能会建议去掉，而且要两周没有一个学生或老师用过：核心功能要留着，试做功能有自己的评审。
+ * 只有普通功能会建议去掉，而且要两周没有一个学生或老师用过、也没人试过（一直坏着就没人用得成）：核心功能要留着，试做功能有自己的评审。
  */
 const DROP_MIN_DAYS = 14;
 /** AI 调用一条条取出来算，时间太长会拖慢服务器 */
@@ -68,7 +70,7 @@ function topReason(failures: Outcome[]): FailureReason {
 }
 
 export function adviseOn(
-  row: Pick<FeatureTroubleRow, "tier" | "ownIncidents" | "blocked" | "used">,
+  row: Pick<FeatureTroubleRow, "tier" | "ownIncidents" | "blocked" | "used" | "tried">,
   days: number,
 ): Pick<FeatureTroubleRow, "advice" | "because"> {
   const because: string[] = [];
@@ -76,9 +78,9 @@ export function adviseOn(
   if (row.ownIncidents > 0) because.push(`近 ${days} 天因为我们自己的原因出过 ${row.ownIncidents} 次事`);
   const stuck = row.blocked[0];
   if (stuck && stuck.count >= DESIGN_BLOCKED) because.push(`同一个提示挡住人 ${stuck.count} 次`);
-  if (row.tier) because.push(people === 0 ? "没有学生和老师用过" : `学生 ${row.used.student} 人、老师 ${row.used.teacher} 人用过，${row.used.returning} 人不止用了一天`);
+  if (row.tier) because.push(people === 0 ? (row.tried ? "没有学生和老师用成过，但有人试过" : "没有学生和老师用过") : `学生 ${row.used.student} 人、老师 ${row.used.teacher} 人用过，${row.used.returning} 人不止用了一天`);
 
-  if (row.tier === "standard" && days >= DROP_MIN_DAYS && people === 0) return { advice: "drop", because };
+  if (row.tier === "standard" && days >= DROP_MIN_DAYS && people === 0 && !row.tried) return { advice: "drop", because };
   if (row.ownIncidents >= DESIGN_INCIDENTS || (stuck && stuck.count >= DESIGN_BLOCKED)) return { advice: "redesign", because };
   if (row.ownIncidents > 0) return { advice: "fix", because };
   return { advice: "not_ours", because: ["失败都来自 AI 服务或账号，不是功能自己的问题", ...because] };
@@ -137,6 +139,7 @@ export async function getFeatureTrouble(options: { features: readonly FeatureUsa
       reasons: [...reasons.values()].sort((a, b) => b.count - a.count).slice(0, 3),
       blocked,
       used: { student: usage?.people.student ?? 0, teacher: usage?.people.teacher ?? 0, returning: usage?.returning ?? 0 },
+      tried: entry.failures.some((f) => f.who),
     };
     rows.push({ ...base, ...adviseOn(base, days) });
   }
