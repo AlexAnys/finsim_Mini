@@ -262,10 +262,17 @@ class LifecycleTests(unittest.TestCase):
         api = dict(key='feature:submit', name='学生交卷', kind='page', reason='code', signature='TypeError', routes=['/api/submissions', 'page:quiz', '/sim/[id]'])
         self.board.check(function(**api))
         self.assertIn('app/api/submissions/route.ts、页面在浏览器里出错，功能 quiz（页面地址见 lib/features/catalog.ts）、页面 /sim/[id]', self.board.issues[0]['body'])
+        self.assertNotIn('出错的位置', self.board.issues[0]['body'])
         self.assertEqual(self.board.check(now=NOW + dt.timedelta(hours=20)), [])  # e.g. the app was redeployed
         self.board.check(now=NOW + dt.timedelta(hours=25))
         self.assertEqual(self.board.issues[0]['state'], 'closed')
         self.assertIn('之后 24 小时没有再连续失败', self.board.comments[0][1])
+
+    def test_the_place_in_the_code_is_given_to_whoever_repairs_it(self):
+        broken = function(key='feature:submit', name='学生交卷', kind='page', reason='code', signature='TypeError', routes=['/api/submissions'])
+        broken['incident']['places'] = ['chunks/6149.js:404:40892']
+        self.board.check(broken)
+        self.assertIn('学生交卷出错的位置（这一版构建产物里的文件和行列，对回源码的办法见 `.github/feature-fix.md`）：`chunks/6149.js:404:40892`', self.board.issues[0]['body'])
 
     def test_issues_filed_by_the_first_version_under_an_endpoint_still_close(self):
         self.board.check(function(key='api:/api/submissions', name='学生交卷', kind='api', reason='code', signature='TypeError'))
