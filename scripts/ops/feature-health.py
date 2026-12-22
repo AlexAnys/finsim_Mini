@@ -38,7 +38,7 @@ def main():
         payload = json.load(response)
     if payload.get('success') is not True:
         raise SystemExit('feature health failed: ' + str(payload.get('error', {}).get('code')))
-    print(json.dumps({'health': payload['data'], 'deployedAt': read(args.root / 'last-deployed-at')}, ensure_ascii=False))
+    print(json.dumps({'health': payload['data'], 'deployedAt': read(args.root / 'last-deployed-at')}))
 
 
 if __name__ == '__main__':

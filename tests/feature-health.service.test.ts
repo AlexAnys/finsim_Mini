@@ -8,7 +8,7 @@ vi.mock("@/lib/db/prisma", () => ({ prisma: {
 
 import { prisma } from "@/lib/db/prisma";
 import { handleServiceError } from "@/lib/api-utils";
-import { classifyFailure, detectIncidents, failureSignature, getFeatureHealth, type Outcome } from "@/lib/services/feature-health.service";
+import { classifyFailure, detectIncidents, failureSignature, functionOfRun, getFeatureHealth, type Outcome } from "@/lib/services/feature-health.service";
 import { clearServerFailures, listServerFailures, recordServerFailure, routeFromStack } from "@/lib/services/server-failure-log";
 
 const NOW = new Date("2026-12-22T06:00:00Z");
@@ -16,7 +16,7 @@ const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
 const fn = (f: unknown) => f as ReturnType<typeof vi.fn>;
 
 type Run = { feature: string; status: string; createdAt: Date; userId: string; model: string; error: string | null; metadata: unknown };
-type Job = { id: string; type: string; status: string; completedAt: Date; entityId: string | null; error: string | null };
+type Job = { id: string; type: string; status: string; completedAt: Date; entityId: string | null; createdBy?: string; error: string | null };
 let runs: Run[];
 let gradingRuns: Array<{ model: string; error: string; metadata: unknown }>;
 let jobs: Job[];
@@ -74,6 +74,23 @@ describe("连续失败才算出事", () => {
     expect((await find("chat"))?.incident).toMatchObject({ failures: 3, reasons: [{ reason: "rate_limit", count: 3 }] });
   });
 
+  it("一个人同时发起几次调用，各自的备用模型都答上了，不算失败", async () => {
+    const at = (seconds: number, over: Partial<Run>) => run(10 - seconds / 60, { userId: "t", feature: "quizDraft", ...over });
+    runs = [
+      ...[0, 1, 2, 3].map((n) => at(n, {})),
+      ...[4, 5, 6, 7].map((n) => at(n, { status: "succeeded", error: null, metadata: { fallback: true } })),
+    ];
+    expect((await find("task_draft"))?.incident).toBeNull();
+  });
+
+  it("学生说到一半关掉页面，留下的「卡住」不算；普通调用卡住照算", async () => {
+    const stuck = (minutes: number, metadata: unknown) => run(minutes, { error: "STUCK_TIMEOUT_GAVE_UP", metadata });
+    runs = [30, 20, 10].map((m) => stuck(m, { streaming: true }));
+    expect(await find("chat")).toBeUndefined();
+    runs = [30, 20, 10].map((m) => stuck(m, {}));
+    expect((await find("chat"))?.incident).toMatchObject({ reasons: [{ reason: "stuck" }] });
+  });
+
   it("老师点「测试连接」填错了，不算学生对话出事", async () => {
     runs = [run(30), run(20), run(10)].map((r) => ({ ...r, metadata: { probe: "test-connection" } }));
     expect(await find("chat")).toBeUndefined();
@@ -87,10 +104,69 @@ describe("连续失败才算出事", () => {
     expect(fn(prisma.submission.count).mock.calls[0][0].where).toEqual({ id: { in: ["sub-10"] }, deletedAt: null, status: { not: "graded" } });
   });
 
+  it("两次检查之间批改坏了又好、好了又坏，每一份没批成的都要算上", async () => {
+    const good = (from: number) => Array.from({ length: 9 }, (_, i) => job(from - i, { status: "succeeded", error: null }));
+    jobs = [job(100), ...good(90), job(60), ...good(50)];
+    expect((await find("grading"))?.incident).toMatchObject({ startedAt: ago(100).toISOString(), failures: 2, affected: 2, recoveredAt: ago(50).toISOString() });
+    expect(fn(prisma.submission.count).mock.calls[0][0].where.id).toEqual({ in: ["sub-100", "sub-60"] });
+  });
+
   it("测验批改只留下「没批完」时，从那份作业的 AI 调用里找真正原因", async () => {
     jobs = [job(10, { error: "QUIZ_GRADING_INCOMPLETE" })];
     gradingRuns = [{ model: "deepseek-v4-flash", error: "Insufficient Balance", metadata: { submissionId: "sub-10" } }];
     expect((await find("grading"))?.incident).toMatchObject({ reasons: [{ reason: "quota" }], models: ["deepseek-v4-flash"] });
+  });
+});
+
+describe("一次失败只记在一个功能上", () => {
+  it.each([
+    ["simulation", {}, "chat"],
+    ["simulation", { probe: "test-connection" }, null],
+    ["studyBuddyReply", { studyBuddyPostId: "p" }, "buddy"],
+    ["studyBuddyReply", { streaming: true }, null],
+    ["taskDraft", {}, "task_draft"],
+    ["taskDraft", { sourceId: "s" }, "import"],
+    ["importParse", {}, "import"],
+    ["questionAnalysis", { tool: "questionBank" }, "import"],
+    ["questionAnalysis", { tool: "workAssistant" }, "prep_tools"],
+    ["questionAnalysis", {}, null],
+    ["examCheck", { tool: "workAssistant" }, "prep_tools"],
+    ["weeklyInsight", null, "insights"],
+    ["evaluation", {}, null],
+  ])("%s %j → %s", (feature, metadata, key) => {
+    expect(functionOfRun({ feature, metadata })).toBe(key);
+  });
+
+  it("对话里的提示失败，不算学习伙伴出事；提示成功也盖不住学习伙伴真的坏了", async () => {
+    const hint = (minutes: number, status: string) => run(minutes, { feature: "studyBuddyReply", status });
+    const reply = (minutes: number) => run(minutes, { feature: "studyBuddyReply", metadata: { studyBuddyPostId: "p" } });
+    runs = [hint(30, "failed"), hint(20, "failed"), hint(10, "failed")];
+    expect(await find("buddy")).toBeUndefined();
+    runs = [reply(40), hint(35, "succeeded"), reply(30), hint(25, "succeeded"), reply(20)];
+    expect((await find("buddy"))?.incident).toMatchObject({ failures: 3 });
+  });
+
+  it("AI 备课工具的任务会把 AI 失败接住、照样标成功，要看 AI 调用", async () => {
+    runs = [30, 20, 10].map((m) => run(m, { feature: "lessonPolish", error: "Insufficient Balance", metadata: { tool: "workAssistant" } }));
+    jobs = [30, 20, 10].map((m) => job(m, { type: "ai_work_assistant", status: "succeeded", error: null }));
+    expect((await find("prep_tools"))?.incident).toMatchObject({ failures: 3, reasons: [{ reason: "quota" }] });
+  });
+
+  it("读一份素材连着调 3 次 AI，只算一次操作", async () => {
+    const read = (minutes: number, sourceId: string) => run(minutes, { feature: "taskDraft", metadata: { sourceId } });
+    runs = [read(12, "a"), read(11, "a"), read(10, "a")];
+    expect(await find("task_draft")).toBeUndefined();
+    expect((await find("import"))?.incident).toBeNull();
+    runs = [read(30, "a"), read(29, "a"), read(20, "b"), read(10, "c")];
+    expect((await find("import"))?.incident).toMatchObject({ failures: 3, affected: 3, unit: "次操作" });
+  });
+
+  it("导入任务只看程序出错和卡住：扫描件读不出字是给老师的提示，不算功能坏了", async () => {
+    const three = (error: string) => [30, 20, 10].map((m) => job(m, { type: "knowledge_source_ingest", error }));
+    jobs = [...three("DOCUMENT_OCR_REQUIRED"), ...three("未从所选素材中识别到可导入题目，请检查素材内容或改用手动添加")];
+    expect(await find("import")).toBeUndefined();
+    jobs = three("STUCK_TIMEOUT_GAVE_UP");
+    expect((await find("import"))?.incident).toMatchObject({ failures: 3, reasons: [{ reason: "stuck" }] });
   });
 });
 
@@ -167,6 +243,7 @@ describe("原因归类和公开特征", () => {
     ["MISSING_SIMULATION_DATA", "missing_data", "MISSING_SIMULATION_DATA"],
     ["ATTACHMENT_EXTRACTION_INCOMPLETE", "attachment", "ATTACHMENT_EXTRACTION_INCOMPLETE"],
     ["P2024", "database", "P2024"],
+    ["PrismaClientInitializationError", "database", "PrismaClientInitializationError"],
     ['[{"code":"too_small","path":["rubricBreakdown",0,"score"],"message":"x"}]', "format", "too_small @ rubricBreakdown[].score"],
     ['[{"code":"custom","path":["zhangsan"],"message":"x"}]', "format", "custom @ *"],
     ['[{"code":"invalid_type","path":["reply"],"message":"被截断的', "format", "invalid"],

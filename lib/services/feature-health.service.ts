@@ -28,29 +28,72 @@ export type FailureReason =
 interface WatchedFunction {
   key: string;
   name: string;
-  aiFeatures?: AIFeature[];
-  jobTypes?: AsyncJobType[];
   /** 连续失败几次算出事，默认 3 */
   openAfter?: number;
-  unit: "人" | "份作业" | "个任务";
+  unit: "人" | "份作业" | "次操作";
+}
+
+/** 盯哪些功能：老师建任务 → 学生作答 → AI 批改 → 结果回到老师这条主线。一次失败只算在一个功能上。 */
+export const WATCHED_FUNCTIONS: readonly WatchedFunction[] = [
+  { key: "chat", name: "学生模拟对话", unit: "人" },
+  // 批改任务标为失败时，已经自动重批满 3 次（async-job.service），一份就算连续失败
+  { key: "grading", name: "作业批改", openAfter: 1, unit: "份作业" },
+  { key: "buddy", name: "学习伙伴", unit: "人" },
+  { key: "task_draft", name: "老师用 AI 出题", unit: "人" },
+  { key: "import", name: "导入题目和素材", unit: "次操作" },
+  { key: "prep_tools", name: "AI 备课工具", unit: "人" },
+  { key: "insights", name: "数据洞察", unit: "人" },
+];
+
+const AI_FEATURES: AIFeature[] = [
+  "simulation", "studyBuddyReply", "taskDraft", "quizDraft", "subjectiveDraft", "importParse",
+  "lessonPolish", "ideologyMining", "questionAnalysis", "examCheck", "insights", "weeklyInsight",
+];
+const GRADING_FEATURES: AIFeature[] = ["evaluation", "quizGrade", "subjectiveGrade"];
+
+/**
+ * 这次 AI 调用算在哪个功能上。同一个 AI 用途会被几个功能共用，只看用途会记错账：
+ * 模拟对话的苏格拉底提示也记成 studyBuddyReply，读课程素材也记成 taskDraft。返回 null 表示不看。
+ */
+export function functionOfRun(run: { feature: string; metadata: unknown }): string | null {
+  const meta = metaOf(run.metadata);
+  if (meta.probe) return null; // 老师在设置里点「测试连接」，填错了失败很正常
+  switch (run.feature) {
+    case "simulation":
+      return "chat";
+    case "studyBuddyReply":
+      return meta.studyBuddyPostId ? "buddy" : null; // 其余是对话里的提示，失败时学生只是看不到提示
+    case "taskDraft":
+    case "quizDraft":
+    case "subjectiveDraft":
+      return meta.sourceId ? "import" : "task_draft";
+    case "importParse":
+      return "import";
+    case "lessonPolish":
+    case "ideologyMining":
+    case "questionAnalysis":
+    case "examCheck":
+      if (meta.tool === "questionBank") return "import";
+      return meta.tool === "workAssistant" ? "prep_tools" : null; // 其余是后台给题目打标签
+    case "insights":
+    case "weeklyInsight":
+      return "insights";
+    default:
+      return null;
+  }
 }
 
 /**
- * 盯哪些功能：老师建任务 → 学生作答 → AI 批改 → 结果回到老师这条主线。
- * 一次失败只算在一个功能上：批改看后台任务，不再重复数它里面的 AI 调用。
+ * 这两类后台任务里的 AI 失败会被接住、任务照样标成功，所以好坏看 AI 调用；
+ * 任务本身只看程序出错和卡住（文件读不出来这类提示是给老师的，不算功能坏了）。
  */
-export const WATCHED_FUNCTIONS: readonly WatchedFunction[] = [
-  { key: "chat", name: "学生模拟对话", aiFeatures: ["simulation"], unit: "人" },
-  // 批改任务标为失败时，已经自动重批满 3 次（async-job.service），一份就算连续失败
-  { key: "grading", name: "作业批改", jobTypes: ["submission_grade"], openAfter: 1, unit: "份作业" },
-  { key: "buddy", name: "学习伙伴", aiFeatures: ["studyBuddyReply"], unit: "人" },
-  { key: "task_draft", name: "老师用 AI 出题", aiFeatures: ["taskDraft", "quizDraft", "subjectiveDraft"], unit: "人" },
-  { key: "import", name: "导入题目和素材", jobTypes: ["task_import_parse", "knowledge_source_ingest"], unit: "个任务" },
-  { key: "prep_tools", name: "AI 备课工具", jobTypes: ["ai_work_assistant"], unit: "个任务" },
-  { key: "insights", name: "数据洞察", aiFeatures: ["insights", "weeklyInsight"], unit: "人" },
-];
-
-const GRADING_FEATURES: AIFeature[] = ["evaluation", "quizGrade", "subjectiveGrade"];
+const JOB_FUNCTION: Partial<Record<AsyncJobType, string>> = {
+  submission_grade: "grading",
+  task_import_parse: "import",
+  knowledge_source_ingest: "import",
+  ai_work_assistant: "prep_tools",
+};
+const JOB_DEFECTS: FailureReason[] = ["stuck", "code", "database"];
 
 /** 接口的中文名；没列出的用路径 */
 const ROUTE_NAMES: Record<string, string> = {
@@ -73,6 +116,8 @@ const RECOVER_QUIET_MS = 120 * MINUTE;
 const API_WITHIN_MS = 60 * MINUTE;
 /** 主模型失败后换备用模型，是同一次操作 */
 const FALLBACK_PAIR_MS = 3 * MINUTE;
+/** 读一份素材会连着调几次 AI（摘要、目录、精简重试），也是同一次操作，以最后一次为准 */
+const SOURCE_PAIR_MS = 10 * MINUTE;
 
 /** AI 输出里允许原样写出来的字段名；其余（例如 AI 自己起的键名）写成 * */
 const SAFE_FIELDS = new Set([
@@ -126,7 +171,7 @@ export function failureSignature(error: string): string {
     const code = typeof issue.code === "string" && /^[a-z_]{1,40}$/.test(issue.code) ? issue.code : "invalid";
     return path ? `${code} @ ${path}` : code;
   }
-  const code = error.match(/^(?:P\d{4}$|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=$|[:\s])|(?:Type|Reference|Range|Syntax)Error$)/)?.[0];
+  const code = error.match(/^(?:P\d{4}$|PrismaClient[A-Za-z]{1,40}Error$|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=$|[:\s])|(?:Type|Reference|Range|Syntax)Error$)/)?.[0];
   if (code) return code.slice(0, 60);
   if (["quota", "auth", "rate_limit", "provider", "timeout"].includes(reason)) {
     const status = error.match(/\b[45]\d\d\b/)?.[0];
@@ -252,23 +297,69 @@ function describe(incident: Incident, unit: string, withoutScore: number | null)
   };
 }
 
-const metaOf = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+function metaOf(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+interface RunRow {
+  feature: string;
+  status: string;
+  createdAt: Date;
+  userId: string;
+  model: string;
+  error: string | null;
+  metadata: unknown;
+}
+
+/** 把一条条 AI 调用合成一次次操作，按功能分开 */
+function outcomesOfRuns(runs: readonly RunRow[]) {
+  const byFunction = new Map<string, Outcome[]>();
+  const bySource = new Map<string, number>();
+  for (const run of runs) {
+    const key = functionOfRun(run);
+    if (!key) continue;
+    const meta = metaOf(run.metadata);
+    const ok = run.status === "succeeded";
+    // 学生说到一半关掉页面，这次调用没人收尾，5 分钟后被标成卡住；真卡住的流式对话 30 秒就会记成超时
+    if (!ok && meta.streaming === true && run.error?.startsWith("STUCK_TIMEOUT")) continue;
+    const list = byFunction.get(key) ?? [];
+    byFunction.set(key, list);
+    const sourceId = typeof meta.sourceId === "string" ? meta.sourceId : null;
+    const outcome: Outcome = { at: run.createdAt, ok, who: key === "import" ? sourceId ?? `${run.userId}|${run.createdAt.getTime()}` : run.userId, error: run.error ?? "", model: run.model };
+
+    if (meta.fallback === true || meta.streamingFallback === true) {
+      const primary = list.findLastIndex((o) => !o.ok && (o.who === outcome.who || o.who?.startsWith(`${run.userId}|`))
+        && run.createdAt.getTime() - o.at.getTime() <= FALLBACK_PAIR_MS);
+      if (primary >= 0) {
+        // 备用模型答上了，这次操作就是成功；也没答上，算一次失败，原因看主模型
+        if (ok) list[primary] = { ...outcome, at: list[primary].at };
+        continue;
+      }
+    }
+    const earlier = sourceId ? bySource.get(sourceId) : undefined;
+    if (earlier !== undefined && run.createdAt.getTime() - list[earlier].at.getTime() <= SOURCE_PAIR_MS) {
+      list[earlier] = { ...outcome, at: list[earlier].at };
+      continue;
+    }
+    if (sourceId) bySource.set(sourceId, list.length);
+    list.push(outcome);
+  }
+  return byFunction;
+}
 
 export async function getFeatureHealth(options: { now?: Date } = {}): Promise<FeatureHealthReport> {
   const now = options.now ?? new Date();
   const since = new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE);
-  const aiFeatures = WATCHED_FUNCTIONS.flatMap((f) => f.aiFeatures ?? []);
-  const jobTypes = WATCHED_FUNCTIONS.flatMap((f) => f.jobTypes ?? []);
 
   const [runs, jobs, gradingRuns] = await Promise.all([
     prisma.aiRun.findMany({
-      where: { feature: { in: aiFeatures }, status: { in: ["succeeded", "failed"] }, createdAt: { gte: since } },
+      where: { feature: { in: AI_FEATURES }, status: { in: ["succeeded", "failed"] }, createdAt: { gte: since } },
       select: { feature: true, status: true, createdAt: true, userId: true, model: true, error: true, metadata: true },
       orderBy: { createdAt: "asc" },
     }),
     prisma.asyncJob.findMany({
-      where: { type: { in: jobTypes }, status: { in: ["succeeded", "failed"] }, completedAt: { gte: since } },
-      select: { id: true, type: true, status: true, completedAt: true, entityId: true, error: true },
+      where: { type: { in: Object.keys(JOB_FUNCTION) as AsyncJobType[] }, status: { in: ["succeeded", "failed"] }, completedAt: { gte: since } },
+      select: { id: true, type: true, status: true, completedAt: true, entityId: true, createdBy: true, error: true },
       orderBy: { completedAt: "asc" },
     }),
     prisma.aiRun.findMany({
@@ -278,20 +369,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     }),
   ]);
 
-  const byFeature = new Map<string, Outcome[]>();
-  for (const run of runs) {
-    const meta = metaOf(run.metadata);
-    if (meta.probe) continue; // 老师在设置里点「测试连接」，填错了失败很正常
-    const list = byFeature.get(run.feature) ?? [];
-    byFeature.set(run.feature, list);
-    const outcome: Outcome = { at: run.createdAt, ok: run.status === "succeeded", who: run.userId, error: run.error ?? "", model: run.model };
-    const primary = meta.fallback === true || meta.streamingFallback === true
-      ? list.findLastIndex((o) => o.who === run.userId && run.createdAt.getTime() - o.at.getTime() <= FALLBACK_PAIR_MS)
-      : -1;
-    // 备用模型答上了，这次操作就是成功；也没答上，算一次失败，原因看主模型
-    if (primary >= 0 && !list[primary].ok) list[primary] = outcome.ok ? { ...outcome, at: list[primary].at } : list[primary];
-    else list.push(outcome);
-  }
+  const byFunction = outcomesOfRuns(runs);
 
   // 测验批改只留下「没批完」，AI 服务的报错在任务里也没有状态码；看不出原因时，去那份作业的 AI 调用记录里找
   const gradingCause = new Map<string, { error: string; model: string }>();
@@ -299,33 +377,37 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     const submissionId = metaOf(run.metadata).submissionId;
     if (typeof submissionId === "string") gradingCause.set(submissionId, { error: run.error ?? "", model: run.model });
   }
+  for (const job of jobs) {
+    const key = JOB_FUNCTION[job.type];
+    if (!key || !job.completedAt) continue;
+    const ok = job.status === "succeeded";
+    let error = job.error ?? "";
+    if (key !== "grading" && (ok || !JOB_DEFECTS.includes(classifyFailure(error)))) continue;
+    const cause = job.entityId ? gradingCause.get(job.entityId) : undefined;
+    if (cause?.error && classifyFailure(error) === "other") error = cause.error;
+    const who = key === "prep_tools" ? job.createdBy : job.entityId ?? job.id;
+    byFunction.set(key, [...(byFunction.get(key) ?? []), { at: job.completedAt, ok, who, error, model: cause?.model }]);
+  }
 
   const functions: FunctionHealth[] = [];
   for (const watched of WATCHED_FUNCTIONS) {
-    const outcomes: Outcome[] = (watched.aiFeatures ?? []).flatMap((f) => byFeature.get(f) ?? []);
-    for (const job of jobs) {
-      if (!watched.jobTypes?.includes(job.type) || !job.completedAt) continue;
-      const cause = job.entityId ? gradingCause.get(job.entityId) : undefined;
-      const error = job.error ?? "";
-      outcomes.push({
-        at: job.completedAt,
-        ok: job.status === "succeeded",
-        who: job.entityId ?? job.id,
-        error: cause?.error && classifyFailure(error) === "other" ? cause.error : error,
-        model: cause?.model,
-      });
+    const outcomes = byFunction.get(watched.key);
+    if (!outcomes) continue;
+    const incidents = detectIncidents(outcomes, now, { openAfter: watched.openAfter });
+    let incident = incidents.at(-1);
+    let withoutScore: number | null = null;
+    if (incident && watched.key === "grading") {
+      // 两次检查之间批改可能坏了又好、好了又坏，每一份没批成的都要交代，不能只说最后一段
+      incident = { ...incident, failures: incidents.flatMap((i) => i.failures) };
+      withoutScore = await countWithoutScore(incident);
     }
-    if (!outcomes.length) continue;
-    const incident = detectIncidents(outcomes, now, { openAfter: watched.openAfter }).at(-1);
     const lastSuccess = Math.max(...outcomes.filter((o) => o.ok).map((o) => o.at.getTime()), 0);
     functions.push({
       key: watched.key,
       name: watched.name,
-      kind: watched.jobTypes ? "job" : "ai",
+      kind: watched.key === "grading" ? "job" : "ai",
       lastSuccessAt: lastSuccess ? new Date(lastSuccess).toISOString() : null,
-      incident: incident
-        ? describe(incident, watched.unit, watched.key === "grading" ? await countWithoutScore(incident) : null)
-        : null,
+      incident: incident ? describe(incident, watched.unit, withoutScore) : null,
     });
   }
 

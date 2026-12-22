@@ -1488,7 +1488,8 @@ export async function chatReplyStream(
       await finishAiRun(aiRun?.id, {
         status: "failed",
         startedAt,
-        error: upstreamError ?? err,
+        // 到了时间上限我们自己断流，SDK 同样不抛错，只剩半截内容
+        error: upstreamError ?? (abortController.signal.aborted ? new Error("AI_TIMEOUT") : err),
         usage: streamUsage,
         model,
       });

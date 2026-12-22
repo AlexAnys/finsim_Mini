@@ -128,16 +128,46 @@ class LifecycleTests(unittest.TestCase):
 
     def test_recovery_is_explained_and_closes_the_issue(self):
         self.board.check(function(**GRADING))
-        taken = self.board.check(function(**{**GRADING, 'recovered': 5}))
+        done = {**GRADING, 'recovered': 5, 'without_score': 0}
+        taken = self.board.check(function(**done))
         self.assertEqual(taken, [('edit', 1), ('comment', 1), ('edit', 1)])
         self.assertEqual(self.board.issues[0]['state'], 'closed')
         text = self.board.comments[0][1]
         self.assertTrue(text.startswith('已恢复。'))
         self.assertIn('北京时间 12-22 13:55 起恢复正常', text)
-        self.assertIn('现在还有 2 份没有成绩', text)
+        self.assertNotIn('没有成绩', text)
         self.assertIn('恢复不等于原因已经修好', text)
         self.assertIn('检查时已经恢复', self.board.issues[0]['body'])
-        self.assertEqual(self.board.check(function(**{**GRADING, 'recovered': 5})), [])
+        self.assertEqual(self.board.check(function(**done)), [])
+
+    def test_grading_that_works_again_stays_open_while_work_has_no_score(self):
+        part = {**GRADING, 'recovered': 5}
+        self.assertEqual(self.board.check(function(**part)), [('create', None)])
+        self.assertEqual(self.board.issues[0]['state'], 'open')
+        self.assertTrue(self.board.issues[0]['body'].startswith('@AlexAnys 核心功能连续失败，已经恢复，但还有作业没有成绩'))
+        self.assertEqual(self.board.check(function(**part)), [])
+        self.board.check(function(**{**part, 'without_score': 0}))
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+
+    def test_the_same_failures_filed_under_another_problem_are_not_reported_again(self):
+        # Older failures leave the 24-hour window and the most frequent cause changes; nothing new happened.
+        self.board.check(function())
+        self.board.check(function(recovered=5))
+        self.assertEqual(self.board.check(function(recovered=5, reason='format')), [])
+        self.board.call('PATCH', '/issues/1', {'state': 'closed'})
+        self.assertEqual(self.board.check(function(reason='format')), [])
+        self.assertEqual(len(self.board.issues), 1)
+
+    def test_two_causes_taking_turns_do_not_comment_every_time(self):
+        self.board.check(function(last=10))
+        for last, reason in ((9, 'format'), (8, 'rate_limit'), (7, 'format'), (6, 'rate_limit')):
+            self.board.check(function(last=last, reason=reason))
+        self.assertEqual(len(self.board.comments), 1)
+
+    def test_a_database_outage_is_one_issue_however_many_endpoints_it_breaks(self):
+        broken = [function(key=f'api:/api/{n}', name=f'接口 /api/{n}', kind='api', reason='database', signature='P1001') for n in 'abcd']
+        self.assertEqual(self.board.check(*broken), [('create', None)])
+        self.assertTrue(self.board.issues[0]['title'].startswith('接口 /api/a、接口 /api/b、接口 /api/c等连续失败：数据库报错'))
 
     def test_shared_issue_closes_only_when_every_feature_works_again(self):
         self.board.check(function(), function(key='buddy', name='学习伙伴'))
