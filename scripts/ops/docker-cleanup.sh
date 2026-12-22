@@ -74,5 +74,15 @@ done
 wait "$pid" 2>/dev/null
 grep -i -E 'total|error' /tmp/finsim-prune.out | tail -1
 rm -f /tmp/finsim-prune.out
+exec 8>&-   # docker-leftovers.sh takes the build lock itself
+# Nightly only: layers no image, container or cache record uses are out of the prune's reach and piled up to
+# 38 GB by 2026-12-21. Remove them when they pass LEFTOVER_MIN_MB and nobody used the site for 10 minutes;
+# the engine stops for a few seconds while every container keeps running (see docker-leftovers.sh).
+if [[ "${RESTART_ENGINE_WHEN_BIG:-0}" == 1 ]]; then
+  leftovers="$(dirname "$0")/docker-leftovers.sh"
+  active="$(timeout 30 docker exec finsim-postgres psql -U finsim -d finsim -tAc "$QUIET_SQL" 2>/dev/null | tr -d '[:space:]')"
+  if [[ "$active" != 0 ]]; then echo "site in use or not answering (${active:-no answer}); leftovers only counted"; timeout 1800 bash "$leftovers" report
+  else MIN_MB="${LEFTOVER_MIN_MB:-2048}" bash "$leftovers" clean; fi   # no timeout: never kill it while the engine is stopped
+fi
 echo "$(date -u +%FT%TZ) cleanup end: disk $(df -h / | awk 'NR==2{print $5}'), engine $(engine_mb)MB"
 exit 0

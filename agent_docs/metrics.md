@@ -32,7 +32,8 @@
 
 - `tests/metrics-reconciliation.test.ts`：同一批成绩（有人交两次、有超过满分的、有没批的）喂给上面每个地方，数字必须和 `taskScoreStats` 一致。新增一个算均分、低分、及格率或分布的地方，就在这里加一段。
 - `tests/e2e/pilot/metric-reconciliation.spec.ts`：真浏览器里对照页面和数据库。
+- 上线后每小时一次：`lib/services/stats-check.service.ts` 用 SQL 直接重算，和页面用的函数比，对不上自动开问题单（[feature-watch.md](feature-watch.md)）。
 
 ## 改口径
 
-只改 `lib/metrics/scores.ts` 和 `tests/metrics-scores.test.ts`，跑对账测试看哪些页面跟着变了，再更新本文。不要在页面或服务里另写 `score / maxScore * 100` 或 `< 60`。
+改 `lib/metrics/scores.ts`、`tests/metrics-scores.test.ts` 和 `lib/services/stats-check.service.ts` 里的 SQL（它故意另写一遍，不改会当成算错开单），跑对账测试看哪些页面跟着变了，再更新本文。不要在页面或服务里另写 `score / maxScore * 100` 或 `< 60`。

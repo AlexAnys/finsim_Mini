@@ -28,7 +28,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     return success(user.role === "student" ? studentTaskView(instance) : instance);
   } catch (err) {
     console.error("[task-instance GET] Error:", err);
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -48,7 +48,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const instance = await updateTaskInstance(id, user.id, parsed.data, user.role);
     return success(instance);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -62,6 +62,6 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     await deleteTaskInstance(id, user.id, user.role);
     return success({ deleted: true });
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
