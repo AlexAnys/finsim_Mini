@@ -7,16 +7,18 @@ type Evaluation = Record<string, unknown>;
 // 这些句子是批改程序自己写进评语的，老师改了分就不再成立
 const LATE_NOTE = /\n?已应用迟交扣分 [\d.]+%，原始得分 [\d.]+，扣除 [\d.]+ 分，最终得分 [\d.]+。/;
 const QUIZ_NOTE = /^测验已完成，原始得分 ([\d.]+)\/[\d.]+\n?/;
-const FAILED_NOTE = /^AI 批改暂未完成(?:（模型输出格式异常）)?，请(?:联系老师手动批改|重新批改或手动评分)。\s*/;
+const FAILED_NOTE = /\s*AI 批改暂未完成(?:（模型输出格式异常）)?，请(?:联系老师手动批改|重新批改或手动评分)。\s*/;
 // 新教学模式没判出来的维度，批改程序写给老师的提醒：老师照常看到，学生不看
 const TEACHER_NOTE = /^(?:部分证据需要教师核对。|对话过长，已交由教师通读原始记录后评阅。|未自动判分，待教师核对|没有可靠分项，需教师补评)\s*/;
+
+const withoutFailedNote = (text: string) => (FAILED_NOTE.test(text) ? text.replace(FAILED_NOTE, "\n").trim() : text);
 
 /** 去掉 AI 没批成时留下的说明、0 分维度和报错原因；老师自己写过的评语和分数留着。 */
 export function withoutFailedGrading(evaluation: Evaluation): Evaluation {
   const { failureReason, ...kept } = evaluation;
   if (failureReason === undefined) return evaluation;
   const { rubricBreakdown, adaptiveMasteryReport } = kept;
-  const feedback = typeof kept.feedback === "string" ? kept.feedback.replace(FAILED_NOTE, "") : "";
+  const feedback = typeof kept.feedback === "string" ? withoutFailedNote(kept.feedback) : "";
   return {
     ...(adaptiveMasteryReport ? { adaptiveMasteryReport } : {}),
     ...(feedback ? { feedback } : {}),
@@ -27,7 +29,7 @@ export function withoutFailedGrading(evaluation: Evaluation): Evaluation {
 /** 公布后学生看到的评估：批改程序写给老师的话都不带，老师自己写的留着。 */
 export function studentEvaluation(evaluation: Evaluation, grade: { score: number; maxScore: number }): Evaluation {
   const seen = evaluation.failureReason === undefined ? evaluation : mergeManualEvaluation(evaluation, grade);
-  const clean = (text: unknown) => (typeof text === "string" ? text.replace(TEACHER_NOTE, "") : text);
+  const clean = (text: unknown) => (typeof text === "string" ? withoutFailedNote(text).replace(TEACHER_NOTE, "") : text);
   return {
     ...seen,
     ...("feedback" in seen && { feedback: clean(seen.feedback) }),
@@ -47,7 +49,8 @@ export function mergeManualEvaluation(
 ): Evaluation {
   const { latePenalty, ...base } = withoutFailedGrading(prior ?? {});
   const keepsPenalty = !input.rubricBreakdown && (latePenalty as { adjustedScore?: unknown } | undefined)?.adjustedScore === input.score;
-  let feedback = input.feedback ?? base.feedback;
+  // 升级前就打开着的批改页，会把 AI 没批成的说明当成老师的评语交回来
+  let feedback = input.feedback === undefined ? base.feedback : withoutFailedNote(input.feedback);
   if (typeof feedback === "string" && !keepsPenalty) {
     feedback = feedback.replace(LATE_NOTE, "").replace(QUIZ_NOTE, (note, score) => (Number(score) === input.score ? note : ""));
   }

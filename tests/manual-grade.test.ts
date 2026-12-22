@@ -65,6 +65,19 @@ describe("老师手动评分后留给学生看的评估", () => {
     expect(mergeManualEvaluation(prior, { score: 70, maxScore: 100, rubricBreakdown: saved(35, 35) }).gradedByTeacher).toBe(true);
   });
 
+  it("升级前就打开着的批改页把失败说明当评语交回来，也不留给学生；老师写在前面、后面的话都留着", () => {
+    const note = "AI 批改暂未完成，请联系老师手动批改。";
+    const save = (feedback: string) => mergeManualEvaluation({ failureReason: "x", feedback: note }, { score: 80, maxScore: 100, feedback }).feedback;
+    expect(save(note)).toBe("");
+    expect(save(`预算列得清楚\n${note}`)).toBe("预算列得清楚");
+    expect(save(`${note}预算列得清楚`)).toBe("预算列得清楚");
+    expect(save(`先肯定。\n\n${note}\n再改进。`)).toBe("先肯定。\n再改进。");
+    expect(save(" 老师的话，前后空格照留 ")).toBe(" 老师的话，前后空格照留 ");
+    // 已经这样存下来的，公布后也不给学生看
+    const row = { status: "graded", releasedAt: new Date(), score: 80, maxScore: 100, subjectiveSubmission: { evaluation: { totalScore: 80, maxScore: 100, feedback: `预算列得清楚\n${note}` } } };
+    expect(stripSubmissionForStudent(row).subjectiveSubmission.evaluation.feedback).toBe("预算列得清楚");
+  });
+
   it("以前留下的失败说明，公布后也不给学生看", () => {
     const row = { status: "graded", releasedAt: new Date(), score: 85, maxScore: 100, subjectiveSubmission: { textAnswer: "答案", evaluation: { totalScore: 85, maxScore: 100, feedback: "AI 批改暂未完成，请联系老师手动批改。", failureReason: "AI_TIMEOUT", rubricBreakdown: dims(0, 0, "批改失败") } } };
     const seen = stripSubmissionForStudent(row);
