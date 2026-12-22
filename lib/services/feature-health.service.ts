@@ -276,8 +276,8 @@ export interface FunctionHealth {
   /** page：接口报错或页面崩掉，没有成功记录可比，24 小时没再出现才算过去；check：自己对账发现的 */
   kind: "ai" | "job" | "page" | "check";
   lastSuccessAt: string | null;
-  /** 只有接口和页面有：最近一次报错，没到开单的次数也算 */
-  lastFailureAt?: string;
+  /** 最近一次失败，没到开单的次数也算 */
+  lastFailureAt: string | null;
   /** 只有批改有：两周里自动重批都失败、现在还没有成绩的份数，这次没出事也算 */
   ungraded?: number;
   incident: {
@@ -490,12 +490,17 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
       incident = { ...incident, failures: found.flat().flatMap((i) => i.failures) };
       withoutScore = await countWithoutScore(incident);
     }
-    const lastSuccess = Math.max(...lines.flat().filter((o) => o.ok).map((o) => o.at.getTime()), 0);
+    const latest = (outcomes: Outcome[], ok: boolean) => {
+      const at = Math.max(...outcomes.filter((o) => o.ok === ok).map((o) => o.at.getTime()), 0);
+      return at ? new Date(at).toISOString() : null;
+    };
     functions.push({
       key: watched.key,
       name: watched.name,
       kind: watched.key === "grading" ? "job" : "ai",
-      lastSuccessAt: lastSuccess ? new Date(lastSuccess).toISOString() : null,
+      // 批改以外的后台任务会接住 AI 的失败、照样标成功，所以任务成功证明不了 AI 好了
+      lastSuccessAt: latest((watched.key === "grading" ? byJob : byFunction).get(watched.key) ?? [], true),
+      lastFailureAt: latest(lines.flat(), false),
       ...(watched.key === "grading" ? { ungraded: await countUngraded(now) } : {}),
       incident: incident ? describe(incident, watched.unit, withoutScore) : null,
     });
@@ -514,7 +519,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
       name: ownerName(feature),
       kind: isStats ? "check" : "page",
       lastSuccessAt: isStats ? statsRight?.toISOString() ?? null : null,
-      ...(failedAt.length && !isStats ? { lastFailureAt: new Date(Math.max(...failedAt)).toISOString() } : {}),
+      lastFailureAt: failedAt.length ? new Date(Math.max(...failedAt)).toISOString() : null,
       incident: told ? describe(told, isStats ? "处" : "人", null) : null,
     });
   }

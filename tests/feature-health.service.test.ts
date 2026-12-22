@@ -201,7 +201,7 @@ describe("一次失败只记在一个功能上", () => {
     const parsed = (minutes: number) => job(minutes, { type: "task_import_parse", status: "succeeded", error: null });
     runs = [30, 20, 10].map((m) => run(m, { feature: "importParse", error: "Insufficient Balance" }));
     jobs = [29, 19, 9].map(parsed);
-    expect((await find("import"))?.incident).toMatchObject({ failures: 3, recoveredAt: null, reasons: [{ reason: "quota" }] });
+    expect(await find("import")).toMatchObject({ lastSuccessAt: null, incident: { failures: 3, recoveredAt: null, reasons: [{ reason: "quota" }] } });
     jobs = [28, 18, 8].map((m) => job(m, { type: "task_import_parse", error: "TypeError" }));
     expect((await find("import"))?.incident).toMatchObject({ failures: 6, startedAt: ago(30).toISOString(), lastFailureAt: ago(8).toISOString() });
   });
@@ -209,6 +209,11 @@ describe("一次失败只记在一个功能上", () => {
 
 describe("恢复", () => {
   const fails = [run(300), run(290), run(280)];
+  it("没到开单的失败也报最近一次的时间，已经开着的单子要靠它", async () => {
+    runs = [run(60, { status: "succeeded", error: null }), run(30)];
+    expect(await find("chat")).toMatchObject({ incident: null, lastSuccessAt: ago(60).toISOString(), lastFailureAt: ago(30).toISOString() });
+  });
+
   it("有成功、而且 2 小时没再失败，就是恢复", async () => {
     runs = [...fails, ok(270)];
     expect((await find("chat"))?.incident).toMatchObject({ recoveredAt: ago(270).toISOString() });
