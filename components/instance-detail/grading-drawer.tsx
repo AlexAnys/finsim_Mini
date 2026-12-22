@@ -34,19 +34,13 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { buildLatePenaltyDisplay, type LatePenalty } from "@/lib/utils/late-penalty";
+import { buildLatePenaltyDisplay } from "@/lib/utils/late-penalty";
 import { countStudentTurns } from "@/lib/utils/transcript-stats";
 import { SpendingCardReview } from "@/components/student-card/spending-card-review";
 import { checkSpendingCard, parseStoredSpendingCard } from "@/lib/student-card/spending";
 import { reportUsage } from "@/lib/hooks/use-feature";
 import { ObjectiveBehaviorCard } from "@/components/instance-detail/objective-behavior-card";
-
-interface ScoringCriterion {
-  id: string;
-  name: string;
-  description?: string | null;
-  maxPoints: number;
-}
+import { gradePayload, gradingForm, type GradeEvaluation, type ScoringCriterion } from "@/components/instance-detail/grading-form";
 
 interface SubmissionDetail {
   id: string;
@@ -64,6 +58,7 @@ interface SubmissionDetail {
     scoringCriteria?: ScoringCriterion[];
     simulationConfig?: { customerProfile?: string | null } | null;
     quizConfig?: unknown;
+    quizQuestions?: Array<{ points?: number }>;
     subjectiveConfig?: { prompt?: string | null } | null;
   };
   simulationSubmission?: {
@@ -84,23 +79,6 @@ interface SubmissionDetail {
     evaluation?: GradeEvaluation | null;
     attachments?: Array<{ id: string; fileName: string; filePath: string; fileSize: number; contentType: string }>;
   } | null;
-}
-
-interface GradeEvaluation {
-  totalScore?: number;
-  maxScore?: number;
-  feedback?: string;
-  rubricBreakdown?: Array<{
-    criterionId: string;
-    score: number;
-    maxScore: number;
-    comment?: string;
-    // Unit 9: 评分依据
-    evidence?: Array<{ sourceId?: string; role?: string; studentText: string; comment: string; unverified?: boolean }>;
-  }>;
-  // S1 (P1): 迟交扣分明细（grading.service 写入；applied=false / 缺失 → 不展示）
-  latePenalty?: LatePenalty;
-  confidence?: number;
 }
 
 function fileDownloadUrl(filePath: string) {
@@ -128,6 +106,10 @@ export function GradingDrawer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [criteriaScores, setCriteriaScores] = useState<Record<string, number>>({});
+  // 没有评分维度的（测验）只填一个总分
+  const [plainScore, setPlainScore] = useState(0);
+  // 老师动过分数才按界面上的合计保存；没动就只改评语，得分不变
+  const [scoreTouched, setScoreTouched] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
   const [showAi, setShowAi] = useState(showAiSuggestion);
@@ -149,6 +131,8 @@ export function GradingDrawer({
       setError(null);
       setNotice(null);
       setCriteriaScores({});
+      setPlainScore(0);
+      setScoreTouched(false);
       setFeedback("");
       return;
     }
@@ -164,17 +148,11 @@ export function GradingDrawer({
         }
         const d = j.data as SubmissionDetail;
         setDetail(d);
-        const evaluation = pickEvaluation(d);
-        const initialScores: Record<string, number> = {};
-        const criteria = d.task.scoringCriteria || [];
-        for (const c of criteria) {
-          const fromAi = evaluation?.rubricBreakdown?.find(
-            (b) => b.criterionId === c.id
-          );
-          initialScores[c.id] = typeof fromAi?.score === "number" ? fromAi.score : 0;
-        }
-        setCriteriaScores(initialScores);
-        setFeedback(evaluation?.feedback || "");
+        const initial = gradingForm(d);
+        setCriteriaScores(initial.scores);
+        setPlainScore(initial.plainScore);
+        setScoreTouched(false);
+        setFeedback(initial.feedback);
       })
       .catch(() => {
         if (!cancelled) setError("网络错误，请稍后重试");
@@ -195,26 +173,26 @@ export function GradingDrawer({
   // AI 正在后台批改：不让人工分数插进去，可以先跳过（只防在途重复处理）
   const gradingNow = detail?.status === "grading";
 
-  const criteria = useMemo(
-    () => detail?.task.scoringCriteria ?? [],
-    [detail?.task.scoringCriteria]
-  );
-  const totalMax = useMemo(
-    () => criteria.reduce((sum, c) => sum + (c.maxPoints || 0), 0) || 100,
-    [criteria]
-  );
+  const form = useMemo(() => (detail ? gradingForm(detail) : null), [detail]);
+  const evaluation = form?.evaluation ?? null;
+  const criteria = useMemo(() => form?.criteria ?? [], [form]);
+  const totalMax = form?.totalMax ?? 100;
   const totalScore = useMemo(
     () =>
-      criteria.reduce((sum, c) => sum + (criteriaScores[c.id] ?? 0), 0),
-    [criteria, criteriaScores]
+      criteria.length === 0
+        ? plainScore
+        : Math.round(criteria.reduce((sum, c) => sum + (criteriaScores[c.id] ?? 0), 0) * 100) / 100,
+    [criteria, criteriaScores, plainScore]
   );
+  const saved = form?.saved ?? null;
+  const showsOtherScore = !!saved && !scoreTouched && (saved.score !== totalScore || saved.maxScore !== totalMax);
 
-  const evaluation = useMemo(() => (detail ? pickEvaluation(detail) : null), [detail]);
   // S1 (P1): AI 评分建议的 totalScore 是扣分后分（85→68），rubric 维度之和是原始分（85）。
   // 展示扣分行解释二者差额；applied=false / 缺失 → null（不渲染）。
   const latePenalty = useMemo(() => buildLatePenaltyDisplay(evaluation), [evaluation]);
 
   const handleScoreChange = (criterionId: string, value: number, max: number) => {
+    setScoreTouched(true);
     setCriteriaScores((prev) => ({
       ...prev,
       [criterionId]: Math.max(0, Math.min(max, value)),
@@ -245,7 +223,7 @@ export function GradingDrawer({
   };
 
   const handleSave = async (afterSave?: "next" | "close") => {
-    if (!detail || gradingNow) return;
+    if (!detail || !form || gradingNow) return;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -255,9 +233,7 @@ export function GradingDrawer({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          score: totalScore,
-          maxScore: totalMax,
-          feedback: feedback.trim() || undefined,
+          ...gradePayload(form, { scores: criteriaScores, total: totalScore, scoreTouched, feedback }),
           expectedStatus: detail.status,
         }),
       });
@@ -341,12 +317,17 @@ export function GradingDrawer({
                     <p className="mt-1 text-ink-4">请看左边的对话核对上面的原因后手动评分（可参考 AI 评分建议）；保存评分后这份作答就可以公布。</p>
                   </div>
                 )}
+                {detail.status === "failed" && (
+                  <p role="status" className="rounded-lg border border-danger/20 bg-danger-soft p-3 text-[12.5px] text-danger">
+                    AI 没批成这一份，没有评分建议。可以在这里手动评分，或回到列表点「重试」。
+                  </p>
+                )}
                 {evaluation && showAiSuggestion && (
                   <div className="rounded-lg border border-line bg-sim-soft/40 p-3">
                     <div className="mb-1.5 flex items-center justify-between">
                       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-sim">
                         <Sparkles className="size-3" />
-                        AI 评分建议
+                        {evaluation.gradedByTeacher ? "上次保存的评分" : "AI 评分建议"}
                         {typeof evaluation.confidence === "number" && (
                           <span
                             className="ml-1 rounded bg-sim/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
@@ -367,7 +348,7 @@ export function GradingDrawer({
                     {showAi && (
                       <div>
                         <div className="text-[12px] text-ink-3">
-                          AI 总分{" "}
+                          {evaluation.gradedByTeacher ? "总分" : "AI 总分"}{" "}
                           <b className="tabular-nums text-ink">
                             {evaluation.totalScore ?? "-"}
                           </b>
@@ -399,7 +380,7 @@ export function GradingDrawer({
                               </span>
                             </div>
                             <div className="mt-0.5 text-[10px] leading-relaxed text-ink-5">
-                              下方各维度为扣分前原始分（合计 = 原始得分）。
+                              下方各维度为扣分前原始分（合计 = 原始得分）。{saved ? "改了分数" : "保存后"}以你给的合计为准，不再扣迟交分。
                             </div>
                           </div>
                         )}
@@ -431,10 +412,33 @@ export function GradingDrawer({
                       <span className="text-ink-5"> / {totalMax}</span>
                     </span>
                   </div>
+                  {showsOtherScore && saved && (
+                    <p role="status" className="mb-2 rounded-md border border-warn/30 bg-warn-soft/60 px-2.5 py-2 text-[11.5px] leading-relaxed text-ink-3">
+                      现在的得分是 <b className="tabular-nums text-ink">{saved.score} / {saved.maxScore}</b>。不改分数直接保存，得分不变；改了任何一项，就以合计为准。
+                      <button type="button" className="ml-1 text-brand underline underline-offset-2" onClick={() => setScoreTouched(true)}>
+                        直接用合计 {totalScore}
+                      </button>
+                    </p>
+                  )}
                   {criteria.length === 0 ? (
-                    <div className="rounded-md border border-dashed border-line p-3 text-center text-[12px] text-ink-5">
-                      该任务未配置评分维度
-                    </div>
+                    <label className="flex items-center justify-between gap-2 rounded-md border border-line p-2.5 text-[12.5px] font-medium text-ink-2">
+                      总分
+                      <span className="flex items-center gap-1">
+                        <Input
+                          type="number"
+                          min={0}
+                          max={totalMax}
+                          step={0.5}
+                          value={plainScore}
+                          onChange={(e) => {
+                            setScoreTouched(true);
+                            setPlainScore(Math.max(0, Math.min(totalMax, parseFloat(e.target.value) || 0)));
+                          }}
+                          className="h-8 w-16 text-right text-sm tabular-nums"
+                        />
+                        <span className="text-[11px] text-ink-5">/ {totalMax}</span>
+                      </span>
+                    </label>
                   ) : (
                     <div className="space-y-2.5">
                       {criteria.map((c) => {
@@ -481,7 +485,7 @@ export function GradingDrawer({
                             {aiScore && showAiSuggestion && showAi && (
                               <div className="mt-1.5 space-y-1">
                                 <div className="text-[10.5px] text-sim">
-                                  AI 建议 {aiScore.score}/{aiScore.maxScore}
+                                  {evaluation?.gradedByTeacher ? "上次保存" : "AI 建议"} {aiScore.score}/{aiScore.maxScore}
                                   {aiScore.comment && ` · ${aiScore.comment}`}
                                 </div>
                                 {aiScore.evidence && aiScore.evidence.length > 0 && (
@@ -630,7 +634,7 @@ export function GradingDrawer({
         <AlertDialogHeader>
           <AlertDialogTitle>撤销批改</AlertDialogTitle>
           <AlertDialogDescription>
-            撤销后此次评分作废，提交回到待批改状态，可重新批改。学生的作答数据 + 之前的 AI 评估草稿都会保留。
+            撤销后此次评分作废，提交回到待批改状态，可重新批改。学生的作答，和现在的评语、分项得分都会保留。
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -653,15 +657,6 @@ export function GradingDrawer({
       </AlertDialogContent>
     </AlertDialog>
     </>
-  );
-}
-
-function pickEvaluation(d: SubmissionDetail): GradeEvaluation | null {
-  return (
-    (d.simulationSubmission?.evaluation as GradeEvaluation | undefined) ||
-    (d.quizSubmission?.evaluation as GradeEvaluation | undefined) ||
-    (d.subjectiveSubmission?.evaluation as GradeEvaluation | undefined) ||
-    null
   );
 }
 
