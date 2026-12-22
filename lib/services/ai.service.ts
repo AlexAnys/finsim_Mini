@@ -1827,7 +1827,10 @@ export async function evaluateSimulation(
   };
 }
 
-/** 新教学模式的评分：先整体评一次，只把不合格的维度重问一次，仍不合格的给 0 分并交老师补评。 */
+/**
+ * 新教学模式的评分：先整体评一次，只把不合格的维度重问一次，仍不合格的给 0 分并交老师补评。
+ * 评语和维度点评公布后学生会看到，这里不写给老师的话；要老师核对什么都在 reviewReasons 里。
+ */
 async function evaluateTeachingSimulation(
   userId: string,
   data: Parameters<typeof evaluateSimulation>[1] & { teaching: { plan: TeachingPlan } },
@@ -1835,12 +1838,9 @@ async function evaluateTeachingSimulation(
 ) {
   const packet = buildReviewPacket({ plan: data.teaching.plan, transcript: data.transcript, rubric: data.rubric, assets: data.assets });
   const active = packet.criteria.filter((c) => c.maxPoints > 0);
-  const pending = (feedback: string) =>
-    resolveMarks(packet, {
-      feedback,
-      rubricBreakdown: active.map((c) => ({ criterionId: c.id, score: 0, comment: "未自动判分，待教师核对", uncertain: true, sources: [] })),
-    });
-  if (packet.oversized) return pending("对话过长，已交由教师通读原始记录后评阅。");
+  if (packet.oversized) {
+    return resolveMarks(packet, { feedback: "", rubricBreakdown: active.map((c) => ({ criterionId: c.id, score: 0, comment: "", uncertain: true, sources: [] })) });
+  }
   if (!active.length) return resolveMarks(packet, { feedback: "没有需要评分的维度。", rubricBreakdown: [] });
   const deadlineAt = aiActionDeadline("evaluation", options);
   const ask = async (criteria: typeof packet.criteria, repair: boolean) => {
@@ -1866,6 +1866,6 @@ async function evaluateTeachingSimulation(
   } catch {
     // 保留已经核对过的分项，没评出来的全部交老师补评
   }
-  for (const c of outstanding) valid.push({ criterionId: c.id, score: 0, comment: "没有可靠分项，需教师补评", uncertain: true, sources: [] });
-  return resolveMarks(packet, { ...first, feedback: outstanding.length ? "部分证据需要教师核对。" : first.feedback, rubricBreakdown: valid });
+  for (const c of outstanding) valid.push({ criterionId: c.id, score: 0, comment: "", uncertain: true, sources: [] });
+  return resolveMarks(packet, { ...first, feedback: outstanding.length ? "" : first.feedback, rubricBreakdown: valid });
 }

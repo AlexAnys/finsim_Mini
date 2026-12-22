@@ -173,7 +173,9 @@ describe("评分服务：只有打开新教学模式的任务换评分方式", (
     expect(retry.prompt).toContain('只重评以下项目。ID及绝对上限 [["c1",10]]');
     expect(retry.system).not.toContain("c2 建议");
     expect(out.totalScore).toBe(10);
-    expect(out.feedback).toBe("部分证据需要教师核对。");
+    // 要老师核对的只写在 reviewReasons：评语和点评公布后学生会看到
+    expect(out.feedback).toBe("");
+    expect(JSON.stringify(out.rubricBreakdown)).not.toMatch(/老师|教师/);
     expect(out.reviewReasons).toEqual(["需求分析需老师核对（评分时拿不准或证据不全）"]);
   });
 
@@ -191,6 +193,7 @@ describe("评分服务：只有打开新教学模式的任务换评分方式", (
     expect(vi.mocked(generateText)).not.toHaveBeenCalled();
     expect(out.totalScore).toBe(0);
     expect(out.reviewReasons).toContain("对话超过完整评阅范围，需老师通读原始记录");
+    expect(out.feedback + JSON.stringify(out.rubricBreakdown)).not.toMatch(/老师|教师/);
   });
 
   it("没打开：走原来的评分，温度和提示词版本不变", async () => {
