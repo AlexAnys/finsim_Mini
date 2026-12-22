@@ -74,7 +74,7 @@ describe("summarizeUsage", () => {
     const since = new Date("2026-11-05T00:00:00Z");
     const summary = await summarizeUsage("student_card", { since });
     expect(prismaMock.usageEvent.groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { feature: "student_card", createdAt: { gte: since } } }),
+      expect.objectContaining({ where: { feature: "student_card", action: { notIn: ["failed", "blocked"] }, createdAt: { gte: since } } }),
     );
     expect(summary.totalEvents).toBe(8);
     expect(summary.users[0]).toEqual({

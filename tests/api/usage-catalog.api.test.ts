@@ -12,12 +12,12 @@ import { NextRequest } from "next/server";
 
 vi.mock("@/lib/auth/guards", () => ({ requireAuth: vi.fn(), requireRole: vi.fn(), getSession: vi.fn() }));
 vi.mock("@/lib/services/usage-tracking.service", () => ({ trackUsage: vi.fn() }));
-vi.mock("@/lib/services/usage-report.service", () => ({ getUsageReport: vi.fn() }));
+vi.mock("@/lib/services/feature-trouble.service", () => ({ getFeatureReview: vi.fn() }));
 vi.mock("@/lib/services/usage.service", () => ({ summarizeUsage: vi.fn() }));
 
 const { requireAuth, requireRole, getSession } = await import("@/lib/auth/guards");
 const tracking = await import("@/lib/services/usage-tracking.service");
-const report = await import("@/lib/services/usage-report.service");
+const report = await import("@/lib/services/feature-trouble.service");
 const usage = await import("@/lib/services/usage.service");
 
 const unauth = () => mockAuthError(401, "UNAUTHORIZED", "未登录") as never;
@@ -84,17 +84,17 @@ describe("GET /api/admin/usage", () => {
     const { GET } = await import("@/app/api/admin/usage/route");
     expect((await GET(buildGetRequest("/api/admin/usage"))).status).toBe(403);
     expect(requireRole).toHaveBeenCalledWith(["admin"]);
-    expect(report.getUsageReport).not.toHaveBeenCalled();
+    expect(report.getFeatureReview).not.toHaveBeenCalled();
   });
 
   it("200 管理员默认看近 14 天，可选天数；天数不合法 400", async () => {
     vi.mocked(requireRole).mockResolvedValue(as(fixtureUsers.admin));
-    vi.mocked(report.getUsageReport).mockResolvedValue(fakeReport);
+    vi.mocked(report.getFeatureReview).mockResolvedValue(fakeReport);
     const { GET } = await import("@/app/api/admin/usage/route");
     expect((await GET(buildGetRequest("/api/admin/usage"))).status).toBe(200);
-    expect(report.getUsageReport).toHaveBeenLastCalledWith({ days: 14 });
+    expect(report.getFeatureReview).toHaveBeenLastCalledWith({ days: 14 });
     await GET(buildGetRequest("/api/admin/usage", { days: "30" }));
-    expect(report.getUsageReport).toHaveBeenLastCalledWith({ days: 30 });
+    expect(report.getFeatureReview).toHaveBeenLastCalledWith({ days: 30 });
     expect((await GET(buildGetRequest("/api/admin/usage", { days: "999" }))).status).toBe(400);
   });
 });
@@ -139,7 +139,7 @@ describe("GET /api/cron/usage-report", () => {
 
   it("200 服务器脚本带 cron token", async () => {
     process.env.CRON_TOKEN = "secret-token";
-    vi.mocked(report.getUsageReport).mockResolvedValue(fakeReport);
+    vi.mocked(report.getFeatureReview).mockResolvedValue(fakeReport);
     const { GET } = await import("@/app/api/cron/usage-report/route");
     expect((await GET(withToken("secret-token"))).status).toBe(200);
     expect(getSession).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe("GET /api/cron/usage-report", () => {
     expect((await GET(withToken("wrong"))).status).toBe(401);
     vi.mocked(getSession).mockResolvedValue(null as never);
     expect((await GET(withToken("wrong"))).status).toBe(401);
-    expect(report.getUsageReport).not.toHaveBeenCalled();
+    expect(report.getFeatureReview).not.toHaveBeenCalled();
   });
 
   it("没设 CRON_TOKEN 时空 token 不放行，管理员可以", async () => {
@@ -161,7 +161,7 @@ describe("GET /api/cron/usage-report", () => {
     const { GET } = await import("@/app/api/cron/usage-report/route");
     expect((await GET(withToken(""))).status).toBe(401);
     vi.mocked(getSession).mockResolvedValue({ user: { ...fixtureUsers.admin, role: "admin" } } as never);
-    vi.mocked(report.getUsageReport).mockResolvedValue(fakeReport);
+    vi.mocked(report.getFeatureReview).mockResolvedValue(fakeReport);
     expect((await GET(withToken(""))).status).toBe(200);
   });
 });
