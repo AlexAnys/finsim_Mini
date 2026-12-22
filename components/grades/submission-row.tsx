@@ -4,7 +4,7 @@
 // - 单行：左 type chip + 课程 tag + 实例标题 + 提交时间；中 分数；右 trend chip + chevron
 // - 选中态：bg-paper-alt + 左 3px 深靛条 + 减少 paddingLeft 视觉对齐
 // - D1 防作弊三态：
-//     pending          → "已提交"
+//     pending          → "等待 AI 分析"
 //     analyzed_unreleased → "已分析 · 等待教师公布"
 //     released         → 显示真实分数 + trend
 // - 课程 tag 色：courseId 不存在则用 taskInstanceId hash（保持可视稳定）
@@ -164,7 +164,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
           </span>
         ) : (
           <span className="inline-block rounded-md border border-line bg-paper-alt px-2 py-0.5 text-[10.5px] font-medium text-ink-4">
-            已提交
+            等待 AI 分析
           </span>
         )}
       </div>

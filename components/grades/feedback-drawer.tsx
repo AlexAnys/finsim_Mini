@@ -279,7 +279,7 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
             <span>
               {view.state === "waiting_release"
                 ? "已批改，等老师公布后就能看到分数、评语和评分依据。"
-                : "已提交，批改完、老师公布后就能看到分数和评语。"}
+                : "正在批改，批改完、老师公布后就能看到分数和评语。"}
             </span>
           </div>
         )}
