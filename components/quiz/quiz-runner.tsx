@@ -433,7 +433,7 @@ export function QuizRunner({
   if (!currentQuestion) {
     return (
       <div className="flex h-full items-center justify-center p-8 text-center text-sm text-ink-4">
-        这个测验还没有题目，教师添加后就能作答，请稍后再来看。
+        暂时没有可以作答的题目。请刷新页面试试，还是没有的话稍后再来看。
       </div>
     );
   }

@@ -126,14 +126,7 @@ export function RecentGrades({ items }: RecentGradesProps) {
                   </div>
                 ) : (
                   <div className="flex w-[140px] shrink-0 justify-end">
-                    {r.status === "failed" ? (
-                      <Badge
-                        variant="outline"
-                        className="border-danger/20 bg-danger-soft text-danger"
-                      >
-                        批改失败
-                      </Badge>
-                    ) : r.status === "grading" ? (
+                    {r.status === "grading" ? (
                       <Badge
                         variant="outline"
                         className="border-brand/20 bg-brand-soft text-brand"

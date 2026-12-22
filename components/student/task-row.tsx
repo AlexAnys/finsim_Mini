@@ -61,7 +61,7 @@ const STUDENT_STATUS_LABELS: Record<string, string> = {
   submitted: "已提交",
   grading: "批改中",
   graded: "已批改",
-  failed: "批改失败",
+  failed: "已提交",
   overdue: "已过期",
 };
 

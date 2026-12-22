@@ -325,8 +325,8 @@ export default function StudentTaskPage() {
     if (error.code === "FORBIDDEN") {
       return (
         <ForbiddenState
-          title="你不在该任务班级"
-          description="这个任务没有发给你所在的班级。你可以返回作业列表，查看发给你的任务。"
+          title="这个任务没有对你开放"
+          description="你可以返回作业列表，查看发给你的任务。"
           primaryAction={{ label: "返回作业列表", href: "/tasks" }}
           secondaryAction={{ label: "查看课程", href: "/courses" }}
           fullPage={false}

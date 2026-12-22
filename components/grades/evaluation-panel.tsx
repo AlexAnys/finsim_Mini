@@ -212,17 +212,6 @@ export function EvaluationPanel({ row, className, check = null, onRetryCheck }: 
               </div>
             </div>
           </div>
-        ) : row.status === "failed" ? (
-          /* Fix 6: AI 批改失败，向学生展示中文兜底提示 + 兜底来自 evaluation.feedback（stripSubmissionForStudent 已保留该字段）。 */
-          <div className="mt-3.5 flex flex-col gap-2 rounded-lg border border-danger/20 bg-danger-soft px-3.5 py-3 text-[12.5px] text-danger">
-            <div className="flex items-center gap-2 font-semibold">
-              <AlertCircle className="size-3.5" aria-hidden="true" />
-              <span>AI 批改未完成</span>
-            </div>
-            <p className="leading-relaxed">
-              {(row.evaluation as { feedback?: string } | null)?.feedback || "你的答案已经保存，等待老师公布成绩。"}
-            </p>
-          </div>
         ) : row.analysisStatus === "analyzed_unreleased" ? (
           <div className="mt-3.5 flex items-center gap-2 rounded-lg border border-ochre/20 bg-ochre-soft px-3.5 py-3 text-[12.5px] text-ochre">
             <Clock3 className="size-3.5" aria-hidden="true" />

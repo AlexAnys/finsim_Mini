@@ -42,7 +42,7 @@ const statusCopy: Record<AsyncJobSnapshot["status"], { label: string; descriptio
   },
   canceled: {
     label: "这次批改已停止",
-    description: "这次作答已不在批改中。你可以返回作业列表，查看这个任务的最新状态。",
+    description: "这次作答已不在批改中。你可以返回任务，查看最新状态。",
   },
 };
 
