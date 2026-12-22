@@ -1,0 +1,305 @@
+"""Issues for core features failing in a row (.github/scripts/feature_watch_notify.py, scripts/ops/feature-health.py)."""
+import contextlib
+import datetime as dt
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPTS = ROOT / '.github/scripts'
+sys.path.insert(0, str(SCRIPTS))
+import feature_watch_notify as watch  # noqa: E402
+
+NOW = dt.datetime(2026, 12, 22, 6, 0, tzinfo=dt.timezone.utc)
+
+
+def iso(minutes_ago, now=NOW):
+    return (now - dt.timedelta(minutes=minutes_ago)).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+
+def function(key='chat', name='学生模拟对话', start=40, last=10, recovered=None, reason='rate_limit', signature='HTTP 429',
+             failures=4, kind='ai', unit='人', without_score=None, success=None, now=NOW):
+    return {'key': key, 'name': name, 'kind': kind, 'lastSuccessAt': None if success is None else iso(success, now), 'incident': {
+        'startedAt': iso(start, now), 'lastFailureAt': iso(last, now), 'recoveredAt': None if recovered is None else iso(recovered, now),
+        'failures': failures, 'affected': 3, 'unit': unit, 'withoutScore': without_score,
+        'reasons': [{'reason': reason, 'signature': signature, 'count': failures}], 'models': ['deepseek-v4-flash']}}
+
+
+def quiet(key='chat', name='学生模拟对话', success=5):
+    return {'key': key, 'name': name, 'kind': 'ai', 'lastSuccessAt': iso(success), 'incident': None}
+
+
+GRADING = dict(key='grading', name='作业批改', kind='job', unit='份作业', reason='format', signature='too_small @ rubricBreakdown[].score', without_score=2)
+
+
+def health(*functions):
+    return {'generatedAt': iso(0), 'windowHours': 24, 'gitSha': 'a' * 40, 'functions': list(functions)}
+
+
+class Board:
+    """GitHub's issues as the real API keeps them, enough to run several checks in a row."""
+
+    def __init__(self):
+        self.issues, self.comments, self.now = [], [], NOW
+
+    def call(self, method, path, body=None):
+        if method == 'GET':
+            return [dict(i) for i in self.issues]
+        if path == '/labels':
+            return {}
+        if method == 'POST' and path == '/issues':
+            issue = {'number': len(self.issues) + 1, 'state': 'open', 'closed_at': None, **body}
+            self.issues.append(issue)
+            return issue
+        number = int(path.split('/')[2])
+        if path.endswith('/comments'):
+            self.comments.append((number, body['body']))
+            return {}
+        issue = self.issues[number - 1]
+        issue.update(body)
+        if 'state' in body:
+            issue['closed_at'] = iso(0, self.now) if body['state'] == 'closed' else None
+        return issue
+
+    def ensure_label(self, *args):
+        pass
+
+    def check(self, *functions, now=None, deployed_at=''):
+        """One run of the watch. Returns the (action, issue) pairs it took."""
+        self.now = now or NOW
+        actions = watch.plan(health(*functions), self.call('GET', ''), self.now, deployed_at, 'https://example/run/1')
+        taken = [(a, n) for a, n, _ in actions]
+        with contextlib.redirect_stdout(io.StringIO()):
+            watch.apply(self, actions)
+        return taken
+
+
+class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.board = Board()
+
+    def test_nothing_wrong_does_nothing(self):
+        self.assertEqual(self.board.check(quiet()), [])
+
+    def test_first_failure_opens_one_issue_and_the_same_failure_is_not_reported_again(self):
+        f = function(**GRADING)
+        self.assertEqual(self.board.check(f), [('create', None)])
+        self.assertEqual(self.board.check(f), [])
+        self.assertEqual(len(self.board.issues), 1)
+        issue = self.board.issues[0]
+        self.assertEqual(issue['title'], '作业批改连续失败：AI 返回的内容格式不对（12-22 13:20 起）')
+        self.assertEqual(issue['labels'], ['feature-failure'])
+        self.assertTrue(issue['body'].startswith('@AlexAnys 核心功能连续失败，还在失败（北京时间 12-22 14:00 检查）'))
+        self.assertIn('**作业批改**：北京时间 12-22 13:20 到 12-22 13:50，3 份作业自动重批 3 次都没成功。', issue['body'])
+        self.assertIn('AI 返回的内容格式不对（too_small @ rubricBreakdown[].score），4 次', issue['body'])
+        self.assertIn('现在还有 2 份没有成绩', issue['body'])
+
+    def test_more_of_the_same_updates_the_issue_quietly(self):
+        self.board.check(function())
+        self.assertEqual(self.board.check(function(last=5, failures=9)), [('edit', 1)])
+        self.assertIn('失败 9 次，影响 3 人。', self.board.issues[0]['body'])
+        self.assertEqual(self.board.comments, [])
+
+    def test_ai_service_trouble_in_several_features_is_one_issue(self):
+        self.board.check(function(), function(key='buddy', name='学习伙伴'))
+        self.assertEqual(self.board.issues[0]['title'], '学生模拟对话、学习伙伴连续失败：AI 服务限流，短时间内请求太多（12-22 13:20 起）')
+        self.assertEqual(self.board.check(function(), function(key='buddy', name='学习伙伴'),
+                                          function(key='grading', name='作业批改', reason='quota')), [('edit', 1), ('comment', 1)])
+        self.assertEqual(len(self.board.issues), 1)
+        self.assertIn('作业批改', self.board.comments[0][1])
+        self.assertNotIn('学习伙伴', self.board.comments[0][1])
+
+    def test_different_problems_get_their_own_issue(self):
+        self.assertEqual(self.board.check(function(), function(**GRADING)), [('create', None), ('create', None)])
+
+    def test_a_new_cause_of_a_tracked_feature_is_a_comment_not_a_second_issue(self):
+        self.board.check(function())
+        self.assertEqual(self.board.check(function(last=5, reason='format')), [('edit', 1), ('comment', 1)])
+        self.assertEqual(len(self.board.issues), 1)
+
+    def test_recovery_is_explained_and_closes_the_issue(self):
+        self.board.check(function(**GRADING))
+        taken = self.board.check(function(**{**GRADING, 'recovered': 5}))
+        self.assertEqual(taken, [('edit', 1), ('comment', 1), ('edit', 1)])
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+        text = self.board.comments[0][1]
+        self.assertTrue(text.startswith('已恢复。'))
+        self.assertIn('北京时间 12-22 13:55 起恢复正常', text)
+        self.assertIn('现在还有 2 份没有成绩', text)
+        self.assertIn('恢复不等于原因已经修好', text)
+        self.assertIn('检查时已经恢复', self.board.issues[0]['body'])
+        self.assertEqual(self.board.check(function(**{**GRADING, 'recovered': 5})), [])
+
+    def test_shared_issue_closes_only_when_every_feature_works_again(self):
+        self.board.check(function(), function(key='buddy', name='学习伙伴'))
+        self.assertEqual(self.board.check(function(recovered=5), function(key='buddy', name='学习伙伴')), [])
+        self.board.check(function(recovered=5), function(key='buddy', name='学习伙伴', recovered=4))
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+
+    def test_recovery_after_the_failures_left_the_24_hour_window(self):
+        self.board.check(function())
+        later = NOW + dt.timedelta(days=2)
+        self.assertEqual(self.board.check(now=later), [])                       # nobody used it: cannot say it works
+        used = {**quiet(), 'lastSuccessAt': iso(10, later)}
+        self.assertEqual(self.board.check(used, now=later), [('comment', 1), ('edit', 1)])
+        self.assertIn('之后已经有成功的记录', self.board.comments[0][1])
+
+    def test_a_failing_endpoint_is_over_after_a_quiet_day(self):
+        api = dict(key='api:/api/submissions', name='学生交卷', kind='api', reason='code', signature='TypeError')
+        self.board.check(function(**api))
+        self.assertIn('app/api/submissions/route.ts', self.board.issues[0]['body'])
+        self.assertEqual(self.board.check(now=NOW + dt.timedelta(hours=20)), [])  # e.g. the app was redeployed
+        self.board.check(now=NOW + dt.timedelta(hours=25))
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+        self.assertIn('之后 24 小时没有再出现', self.board.comments[0][1])
+
+    def test_new_failures_within_a_week_reopen_the_same_issue(self):
+        self.board.check(function())
+        self.board.check(function(recovered=5))
+        soon = NOW + dt.timedelta(days=3)
+        self.assertEqual(self.board.check(function(now=soon), now=soon), [('edit', 1), ('comment', 1)])
+        self.assertEqual((len(self.board.issues), self.board.issues[0]['state']), (1, 'open'))
+        self.assertIn('又出现了，重新打开', self.board.comments[-1][1])
+
+    def test_after_a_week_it_is_a_new_issue(self):
+        self.board.check(function())
+        self.board.check(function(recovered=5))
+        late = NOW + dt.timedelta(days=8)
+        self.assertEqual(self.board.check(function(now=late), now=late), [('create', None)])
+
+    def test_an_issue_a_person_closed_stays_closed_until_it_fails_again(self):
+        self.board.check(function())
+        self.board.call('PATCH', '/issues/1', {'state': 'closed'})
+        self.assertEqual(self.board.check(function()), [])
+        self.board.check(function(last=2))
+        self.assertEqual(self.board.issues[0]['state'], 'open')
+
+    def test_failures_that_ended_between_two_checks_leave_a_closed_record_without_a_mention(self):
+        self.assertEqual(self.board.check(function(recovered=5)), [('create', None)])
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+        self.assertNotIn('@AlexAnys', self.board.issues[0]['body'])
+        self.assertIn('不用处理', self.board.issues[0]['body'])
+        self.assertEqual(self.board.check(function(recovered=5)), [])
+
+
+class AdviceTests(unittest.TestCase):
+    def test_a_recent_release_is_suspected_first(self):
+        text = watch.verdict([function(**GRADING)], iso(52))
+        self.assertEqual(text, '上一次上线后 12 分钟开始失败，先看那次改动。')
+
+    def test_an_old_release_is_not(self):
+        self.assertIn('需要看代码', watch.verdict([function(**GRADING)], iso(5 * 1440)))
+        self.assertIn('不像代码问题', watch.verdict([function()], iso(5 * 1440)))
+        self.assertIn('不像代码问题', watch.verdict([function()], ''))
+
+    def test_money_and_keys_need_the_owner(self):
+        self.assertIn('需要负责人处理', watch.verdict([function(reason='quota')], iso(52)))
+
+
+class ContractTests(unittest.TestCase):
+    """The script and the app must agree, or an issue would lose its cause or point nowhere."""
+    SERVICE = (ROOT / 'lib/services/feature-health.service.ts').read_text()
+
+    def test_every_reason_the_app_reports_has_words(self):
+        union = re.search(r'export type FailureReason =(.*?);', self.SERVICE, re.S).group(1)
+        shared = re.search(r'export type GradingFailureReason = (.*?);', (ROOT / 'lib/services/usage-report.service.ts').read_text()).group(1)
+        reasons = set(re.findall(r'"(\w+)"', union + shared))
+        self.assertGreater(len(reasons), 10)
+        self.assertEqual(reasons, set(watch.REASON))
+
+    def test_every_watched_feature_has_code_pointers_that_exist(self):
+        watched = re.search(r'WATCHED_FUNCTIONS.*?\n\];', self.SERVICE, re.S).group(0)
+        self.assertEqual(set(re.findall(r'\{ key: "(\w+)"', watched)), set(watch.CODE))
+        for paths in watch.CODE.values():
+            for path in paths.split('、'):
+                self.assertTrue((ROOT / path).exists(), path)
+
+    def test_named_endpoints_exist(self):
+        for route in re.findall(r'"(/api/[^"]+)": "', self.SERVICE):
+            self.assertTrue((ROOT / f'app{route}/route.ts').exists(), route)
+
+
+class FakeServices(BaseHTTPRequestHandler):
+    """The app's health endpoint and GitHub's API on one local port."""
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, payload, status=200):
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == '/api/cron/feature-health':
+            good = self.headers.get('x-cron-token') == 'tok'
+            return self.reply({'success': True, 'data': self.server.health} if good else {'success': False, 'error': {'code': 'UNAUTHORIZED'}}, 200 if good else 401)
+        self.server.queries.append(parse_qs(url.query))
+        self.reply(self.server.board.call('GET', url.path))
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        path = self.path[len('/repos/o/r'):]
+        if path == '/labels':
+            return self.reply({'message': 'already_exists'}, 422)
+        self.reply(self.server.board.call(self.command, path, body))
+
+    do_PATCH = do_POST
+
+
+class CommandLineTests(unittest.TestCase):
+    def test_from_the_server_script_to_the_issue(self):
+        server = HTTPServer(('127.0.0.1', 0), FakeServices)
+        server.board, server.queries = Board(), []
+        now = dt.datetime.now(dt.timezone.utc)
+        server.board.now = now
+        server.health = health(function(now=now))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env').write_text('OTHER=1\nCRON_TOKEN="tok"\n')
+            (root / 'last-deployed-at').write_text('2026-12-01T00:00:00Z\n')
+            got = subprocess.run([sys.executable, str(ROOT / 'scripts/ops/feature-health.py'), str(root), 'production', '--port', str(server.server_port)],
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertEqual(json.loads(got.stdout)['deployedAt'], '2026-12-01T00:00:00Z')
+            (root / 'health.json').write_text(got.stdout)
+            env = dict(os.environ, GITHUB_REPOSITORY='o/r', GH_TOKEN='t', GITHUB_API_URL=f'http://127.0.0.1:{server.server_port}')
+            command = [sys.executable, str(SCRIPTS / 'feature_watch_notify.py'), '--health', str(root / 'health.json'), '--run-url', 'u']
+            outputs = [subprocess.run(command, capture_output=True, text=True, timeout=30, env=env) for _ in range(2)]
+        self.assertEqual([o.returncode for o in outputs], [0, 0], outputs[0].stderr)
+        self.assertEqual([o.stdout for o in outputs], ['opened issue #1\n', 'nothing new to report\n'])
+        self.assertEqual(server.queries[0]['labels'], ['feature-failure'])
+        self.assertEqual(server.queries[0]['state'], ['all'])
+
+
+class WorkflowTests(unittest.TestCase):
+    TEXT = (ROOT / '.github/workflows/production-watch.yml').read_text()
+
+    def test_the_check_runs_after_the_rescue_and_before_the_key_is_removed(self):
+        order = [self.TEXT.index(part) for part in ('Check production; rescue it if needed', 'Tell the owner on GitHub',
+                                                    'Core features failing in a row', 'Remove the server key')]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_result_is_kept_in_a_file_and_not_printed(self):
+        step = self.TEXT[self.TEXT.index('Core features failing in a row'):self.TEXT.index('Remove the server key')]
+        self.assertIn('> health.json 2> /dev/null', step)
+        self.assertNotIn('cat health.json', step)
+
+
+if __name__ == '__main__':
+    unittest.main()
