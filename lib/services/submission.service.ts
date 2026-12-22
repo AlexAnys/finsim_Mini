@@ -1,6 +1,7 @@
 import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { checkTranscript } from "@/lib/simulation/transcript-receipt";
 import { invalidateSubmissionInsights } from "./insight-invalidation";
+import { mergeManualEvaluation, studentEvaluation } from "./manual-grade";
 import { buildAdaptiveState, buildMasteryReport } from "./quiz-adaptive.service";
 import { gradingTaskInclude, resolveGradingTask, freezeTask } from "./task-version";
 import { scheduleAsyncJob } from "./async-job.service";
@@ -66,6 +67,13 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
 
   if (analysisStatus === "released") {
     const view = studentTaskView(submission);
+    // 批改程序写给老师的话（没批成的说明、待核对的提醒）和没批成的 0 分维度，不给学生看
+    for (const sub of ["simulationSubmission", "quizSubmission", "subjectiveSubmission"] as const) {
+      const detail = view[sub] as { evaluation?: Record<string, unknown> | null } | null | undefined;
+      if (detail?.evaluation) {
+        (view as Record<string, unknown>)[sub] = { ...detail, evaluation: studentEvaluation(detail.evaluation, { score: Number(submission.score), maxScore: Number(submission.maxScore) }) };
+      }
+    }
     type QuizSettings = { quizConfig?: { showCorrectAnswer?: boolean } };
     type QuizView = { evaluation?: { quizBreakdown?: Array<{ comment?: string }> } & Record<string, unknown> } & Record<string, unknown>;
     const task = (submission.taskSnapshot ?? submission.task) as QuizSettings | undefined;
