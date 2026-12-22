@@ -22,6 +22,7 @@ from production_watch_notify import OWNER, GitHub, beijing
 LABEL = 'feature-failure'
 REOPEN_DAYS = 7
 QUIET = dt.timedelta(hours=24)   # endpoints and pages leave no successes to compare with
+SETTLED = dt.timedelta(hours=2)     # RECOVER_QUIET_MS in feature-health.service.ts
 # The same feature going wrong in this many releases, for reasons of our own, is a design question and not one more patch.
 # Same number as DESIGN_INCIDENTS in lib/services/feature-trouble.service.ts.
 DESIGN_INCIDENTS = 3
@@ -272,7 +273,7 @@ def is_over(key, seen, functions, now):
         return False
     if f and f['incident']:
         return not unfinished(f)
-    if f and f['lastSuccessAt'] and when(f['lastSuccessAt']) > last:
+    if f and f['lastSuccessAt'] and when(f['lastSuccessAt']) > last and now - last >= SETTLED:
         return True
     if key == 'feature:stats':   # wrong numbers do not go away by themselves: only a check that found them right counts
         return False
@@ -351,7 +352,7 @@ def follow_up(issue, marker, members, functions, sha, now, judged):
     number, seen = issue['number'], marker['functions']
     new = [f for f in members if f['key'] not in seen or when(f['incident']['lastFailureAt']) > when(seen[f['key']]['last'])]
     tracked = merge(marker, new, sha)
-    for f in functions:   # an endpoint that still fails now and then is not quiet yet, also when that is too little to report
+    for f in functions:   # what still fails now and then has not recovered yet, also when that is too little to report
         value = tracked['functions'].get(f['key'])
         if value and f.get('lastFailureAt') and when(f['lastFailureAt']) > last_seen(value):
             tracked['functions'][f['key']] = {**value, 'stray': f['lastFailureAt']}   # not 'last': one more is no reason to call for a repair
