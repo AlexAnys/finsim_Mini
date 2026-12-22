@@ -1,13 +1,13 @@
 # Lessons — 失败 → 根因 → 检测 → 预防 滚动池
 
-> 滚动累积。任何 r2+ PASS 必须在此追加一条（"同一坑栽两次"是当前最贵的浪费类型）。
+> 滚动累积。r2 及以后才通过、又没有相关旧条目的，在此追加一条（"同一坑栽两次"是当前最贵的浪费类型）；不为凑记录写新条目。
 >
 > **Schema 5 字段**: `Symptom` / `Root cause` / `Detection` / `Prevention` / `Commit`
 > **Status 三态**: `active` / `superseded-by-L-XXX` / `deprecated-since-{commit}`
 >
-> 写新条目前请先 grep — 看是否已有相关 active 条目可合并或标 superseded。详见 `.harness/STYLE.md`。
+> 写新条目前请先 grep — 看是否已有相关 active 条目可合并或标 superseded。
 >
-> 归档规则: status: superseded 或 6 月未复发 → 由 coordinator 在 append 新条目时标 deprecated + 挪到 `archive/lessons-archive.md`（见 `archive/README.md`）。
+> 归档规则: status: superseded 或 6 月未复发 → 追加新条目时顺手标 deprecated，条目留在本文件里，不另建归档文件。
 
 ---
 
@@ -48,7 +48,7 @@
 - **Symptom**: coordinator 摸底 curl :3000 得 200 判定"dev server 在跑"; product agent 真渲染发现是另一个项目 Multica（本目录无 .env 从未跑过 finsim）; 走查被阻塞半天
 - **Root cause**: 多项目共存的机器上端口随时被别的栈占用; 仅验 HTTP 状态码不验内容; "200 就是活的"与 L-001 家族"tsc 过了就是对的"同型
 - **Detection**: curl 内容指纹（品牌串"灵析"/lingxi 或已知 DOM 标记）; 真渲染
-- **Prevention**: 任何"dev server 就绪"判定必须命中内容指纹, 不是 HTTP 码; 已写进 spec-audit.md 决策记录, QA/audit 章程沿用
+- **Prevention**: 任何"dev server 就绪"判定必须命中内容指纹, 不是 HTTP 码; 现由 task_state.py 核对 `/api/version` 与 expected_sha
 - **Commit**: audit-2026-07 收尾 commit
 - **Status**: active
 
