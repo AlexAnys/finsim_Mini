@@ -153,7 +153,8 @@ export function classifyFailure(error: string): FailureReason {
   const upstream = error.match(/^UPSTREAM_(?:HTTP_(\d{3})|FETCH_FAILED)$/);
   if (upstream) return UPSTREAM_STATUS[upstream[1]] ?? "provider";
   if (isFormatError(error)) return "format";
-  if (/^P\d{4}$|^Invalid `.*prisma|^PrismaClient/.test(error)) return "database";
+  // 后台任务只存了 Prisma 的报错原文：开头是换行，写的是代码里的叫法（prisma、tx…）
+  if (/^P\d{4}$|^\s*Invalid `[^`\n]+` invocation|^\s*Transaction API error|^PrismaClient/.test(error)) return "database";
   if (CODE_ERRORS.has(error) || /^Cannot (read|destructure|access)|is not (a function|defined|iterable)/.test(error)) return "code";
   if (/insufficient.{0,20}balance|quota|\b402\b/i.test(error)) return "quota";
   if (/api.?key|authenticat|unauthorized|\b40[13]\b/i.test(error)) return "auth";
