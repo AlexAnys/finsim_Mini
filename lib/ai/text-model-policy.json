@@ -2,6 +2,7 @@
   "provider": "deepseek",
   "fallbackProvider": "deepseek",
   "fallbackModel": "deepseek-v4-flash",
+  "fallbackWhenSameModel": { "simulationChat": "deepseek-v4-pro" },
   "tools": {
     "simulationChat": "deepseek-v4-flash",
     "simulation": "deepseek-v4-flash",

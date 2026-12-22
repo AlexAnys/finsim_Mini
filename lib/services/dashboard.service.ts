@@ -261,7 +261,7 @@ export async function computeLiveAnalytics(
 }
 
 /** 每个任务有多少名学生交过（同一人交多次算一人；体检 4-8 完成率按人数）。 */
-async function countSubmittedStudents(instanceIds: string[]): Promise<Map<string, number>> {
+export async function countSubmittedStudents(instanceIds: string[]): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   if (instanceIds.length === 0) return counts;
   const rows = await prisma.submission.findMany({

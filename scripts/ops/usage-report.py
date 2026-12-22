@@ -16,6 +16,7 @@ TIER = {'core': '核心', 'standard': '普通', 'experiment': '试做'}
 TASK = {'simulation': '模拟对话', 'quiz': '测验', 'subjective': '主观题'}
 FAILURE = {'evidence': 'AI 引用的学生原话在对话里找不到', 'format': 'AI 输出格式不对', 'timeout': '超时', 'provider': 'AI 服务报错', 'missing_data': '缺少作答数据', 'other': '其他'}
 EVIDENCE = [('exact', '原样找到'), ('loose', '只差标点空格'), ('client', '其实是客户的话'), ('joined', '把几句拼成一句'), ('missing', '都找不到')]
+ADVICE = {'redesign': '建议改设计', 'drop': '考虑去掉', 'fix': '留着，修好就行', 'not_ours': '留着，不是它的问题'}
 THINKING = {'enabled': '开深度思考', 'disabled': '不开深度思考'}
 
 
@@ -63,6 +64,12 @@ def render(report):
             last = (f['lastAt'] or '—')[:10]
             p = f['people']
             lines.append(f"| {f['name']} | {TIER.get(f['tier'], f['tier'])} | {p['student']} | {p['teacher'] + p['admin']} | {f.get('returning', '—')} | {f['opens']} | {actions} | {f['feedback']} | {last} |")
+    if report.get('trouble'):
+        lines += ['', '## 出过问题的功能（最多看近 30 天；建议按失败和使用数据算出来，留、改、去掉由负责人定）', '', '| 功能 | 级别 | 建议 | 依据 | 失败原因 | 挡住人的提示 |', '|---|---|---|---|---|---|']
+        for r in report['trouble']:
+            reasons = '；'.join(f"{x['reason']}{'（' + x['signature'] + '）' if x['signature'] else ''} {x['count']} 次" for x in r['reasons']) or '—'
+            blocked = '；'.join(f"{x['code']} {x['count']} 次" for x in r['blocked']) or '—'
+            lines.append(f"| {r['name']} | {TIER.get(r['tier'], '—')} | {ADVICE.get(r['advice'], r['advice'])} | {'；'.join(r['because'])} | {reasons} | {blocked} |")
     lines += ['', '## AI 用在哪', '', '| 用途 | 用在 | 调用 | 失败 | 人数 | tokens | 费用 |', '|---|---|---|---|---|---|---|']
     for r in report['ai']:
         lines.append(f"| {r['label']} | {'、'.join(r['usedBy']) or '—'} | {r['calls']} | {r['failed']} | {r['people']} | {r.get('tokens', '—')} | {cost(r['costUSD'], r.get('costKnownCalls'))} |")

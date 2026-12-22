@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/guards";
 import { success, error, validationError, handleServiceError } from "@/lib/api-utils";
-import { getUsageReport } from "@/lib/services/usage-report.service";
+import { getFeatureReview } from "@/lib/services/feature-trouble.service";
 import { usageDaysSchema } from "@/lib/validators/usage.schema";
 
 /**
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
   try {
     const days = usageDaysSchema.safeParse(request.nextUrl.searchParams.get("days") ?? undefined);
     if (!days.success) return validationError("天数需在 1 到 180 之间");
-    return success(await getUsageReport({ days: days.data }));
+    return success(await getFeatureReview({ days: days.data }));
   } catch (err) {
     return handleServiceError(err);
   }
