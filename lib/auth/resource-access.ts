@@ -182,6 +182,26 @@ export async function assertTaskReadable(
   throw new Error("FORBIDDEN");
 }
 
+/**
+ * Assert the user may add questions to a quiz Task (题库文件导入).
+ * Teachers follow the same rule as updateTask / deleteTask: only the creator.
+ * Unlike those two, admin may import for a teacher, as admin already could before this check.
+ * Collaborators can read a task (assertTaskReadable) but not change its questions.
+ */
+export async function assertTaskQuestionsWritable(
+  taskId: string,
+  user: UserLike,
+): Promise<void> {
+  if (user.role === "student") throw new Error("FORBIDDEN");
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: { id: true, creatorId: true, taskType: true },
+  });
+  if (!task) throw new Error("TASK_NOT_FOUND");
+  if (user.role !== "admin" && task.creatorId !== user.id) throw new Error("FORBIDDEN");
+  if (task.taskType !== "quiz") throw new Error("TASK_TYPE_MISMATCH");
+}
+
 // ============================================
 // Class (roster)
 // ============================================
