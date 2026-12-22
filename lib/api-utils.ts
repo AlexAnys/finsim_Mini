@@ -210,11 +210,11 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
       case "SUBMISSION_RETRY_NOT_ALLOWED":
         return error("SUBMISSION_RETRY_NOT_ALLOWED", "只有未出分或批改失败的提交可以重新批改", 400);
       case "MISSING_SIMULATION_DATA":
-        return error("MISSING_SIMULATION_DATA", "无法批改：缺少模拟对话数据，请联系老师", 400);
+        return error("MISSING_SIMULATION_DATA", "无法批改：缺少模拟对话数据", 400);
       case "MISSING_QUIZ_DATA":
-        return error("MISSING_QUIZ_DATA", "无法批改：缺少测验作答数据，请联系老师", 400);
+        return error("MISSING_QUIZ_DATA", "无法批改：缺少测验作答数据", 400);
       case "MISSING_SUBJECTIVE_DATA":
-        return error("MISSING_SUBJECTIVE_DATA", "无法批改：缺少主观题作答数据，请联系老师", 400);
+        return error("MISSING_SUBJECTIVE_DATA", "无法批改：缺少主观题作答数据", 400);
       case "JOB_NOT_FOUND":
         return notFound("导入任务不存在");
       case "ASYNC_JOB_NOT_FOUND":

@@ -273,11 +273,6 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
               </section>
             )}
           </>
-        ) : view.state === "failed" ? (
-          <div className="mt-4 flex items-start gap-2 rounded-lg border border-danger/20 bg-danger-soft px-3.5 py-3 text-[12.5px] leading-relaxed text-danger">
-            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span>AI 批改暂未完成，老师会处理后再公布成绩。</span>
-          </div>
         ) : (
           <div className="mt-4 flex items-start gap-2 rounded-lg border border-ochre/20 bg-ochre-soft px-3.5 py-3 text-[12.5px] leading-relaxed text-ochre" data-testid="drawer-unreleased">
             <Clock3 className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

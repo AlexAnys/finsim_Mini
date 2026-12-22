@@ -228,7 +228,7 @@ function renderRunner(
         <div className="space-y-2">
           <p className="text-base font-semibold text-foreground">任务暂不可用</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            {getUnavailableReason(task)}请联系任课教师确认后再试。
+            {getUnavailableReason(task)}教师准备好后就能打开，请稍后再来看。
           </p>
         </div>
         <Link
@@ -325,8 +325,8 @@ export default function StudentTaskPage() {
     if (error.code === "FORBIDDEN") {
       return (
         <ForbiddenState
-          title="你不在该任务班级"
-          description="这个任务不属于你所在的班级。如有疑问，请联系任课教师。"
+          title="这个任务没有对你开放"
+          description="你可以返回作业列表，查看发给你的任务。"
           primaryAction={{ label: "返回作业列表", href: "/tasks" }}
           secondaryAction={{ label: "查看课程", href: "/courses" }}
           fullPage={false}
