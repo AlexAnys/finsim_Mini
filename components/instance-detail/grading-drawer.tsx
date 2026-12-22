@@ -181,7 +181,7 @@ export function GradingDrawer({
     () =>
       criteria.length === 0
         ? plainScore
-        : criteria.reduce((sum, c) => sum + (criteriaScores[c.id] ?? 0), 0),
+        : Math.round(criteria.reduce((sum, c) => sum + (criteriaScores[c.id] ?? 0), 0) * 100) / 100,
     [criteria, criteriaScores, plainScore]
   );
   const saved = form?.saved ?? null;

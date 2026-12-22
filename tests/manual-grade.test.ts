@@ -59,13 +59,6 @@ describe("老师手动评分后留给学生看的评估", () => {
     expect(mergeManualEvaluation({ totalScore: 2 }, { score: 2, maxScore: 4, feedback }).feedback).toBe(feedback);
   });
 
-  it("AI 写给老师的提醒不留给学生", () => {
-    const rubricBreakdown = [{ criterionId: "logic", score: 0, maxScore: 50, comment: "没有可靠分项，需教师补评" }, { criterionId: "style", score: 0, maxScore: 50, comment: "未自动判分，待教师核对" }];
-    for (const input of [{ score: 85, maxScore: 100, rubricBreakdown: saved(40, 45) }, { score: 0, maxScore: 100 }]) {
-      expect(JSON.stringify(mergeManualEvaluation({ totalScore: 0, rubricBreakdown }, input))).not.toMatch(/补评|核对/);
-    }
-  });
-
   it("只改了评语的，仍算 AI 给的分；动过分数的标成老师给的", () => {
     const prior = { totalScore: 70, maxScore: 100, feedback: "不错", rubricBreakdown: dims(30, 40) };
     expect(mergeManualEvaluation(prior, { score: 70, maxScore: 100, feedback: "很好" })).toEqual({ ...prior, feedback: "很好" });

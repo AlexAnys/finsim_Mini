@@ -8,8 +8,6 @@ type Evaluation = Record<string, unknown>;
 const LATE_NOTE = /\n?已应用迟交扣分 [\d.]+%，原始得分 [\d.]+，扣除 [\d.]+ 分，最终得分 [\d.]+。/;
 const QUIZ_NOTE = /^测验已完成，原始得分 ([\d.]+)\/[\d.]+\n?/;
 const FAILED_NOTE = /^AI 批改暂未完成/;
-// ai.service 给拿不准的维度写的点评，是提醒老师的
-const FOR_TEACHER = /待教师核对$|需教师补评$/;
 
 /** 去掉 AI 没批成时留下的说明、0 分维度和报错原因；老师自己写过的评语和分数留着。 */
 export function withoutFailedGrading(evaluation: Evaluation): Evaluation {
@@ -27,7 +25,7 @@ export function withoutFailedGrading(evaluation: Evaluation): Evaluation {
  * 老师手动评分后，学生公布后看到的评语、分维度得分和迟交说明要和老师保存的对得上：
  * - 分维度得分以老师保存的为准，AI 的点评和引用原话留着；
  * - 迟交扣分明细只在老师没改分（得分就是扣分后的分）时留着，评语里自动写的得分说明同理；
- * - 给老师看的提醒（没批成的说明、「需教师补评」）不留给学生。
+ * - AI 没批成时给老师看的说明不留给学生。
  */
 export function mergeManualEvaluation(
   prior: Evaluation | null,
@@ -49,7 +47,7 @@ export function mergeManualEvaluation(
     totalScore: input.score,
     maxScore: input.maxScore,
     ...(feedback !== undefined && { feedback }),
-    ...((input.rubricBreakdown || items.length > 0) && { rubricBreakdown: items.map((item) => (FOR_TEACHER.test(item.comment) ? { ...item, comment: "" } : item)) }),
+    ...((input.rubricBreakdown || items.length > 0) && { rubricBreakdown: items }),
     ...(keepsPenalty && { latePenalty }),
     // 里面的分数是老师给的：批改界面不再标成「AI 建议」
     ...((input.rubricBreakdown || prior?.failureReason !== undefined || input.score !== prior?.totalScore) && { gradedByTeacher: true }),

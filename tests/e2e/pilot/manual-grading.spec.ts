@@ -96,6 +96,14 @@ test("an unchanged save keeps a late submission's score, and a cleared comment s
   await drawer.getByRole("button", { name: "保存", exact: true }).click();
   await expect(drawer).toBeHidden({ timeout: 15_000 });
   expect(await read()).toEqual({ score: 85, feedback: "" });
+
+  // 已经出分的，改了某一项就按新的合计存
+  drawer = await open();
+  await expect(drawer.getByText("上次保存的评分")).toBeVisible({ timeout: 30_000 });
+  await drawer.locator('input[type="number"]').nth(0).fill("40");
+  await drawer.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(drawer).toBeHidden({ timeout: 15_000 });
+  expect(await read()).toEqual({ score: 75, feedback: "" });
   await api(teacher.request, "post", `/api/submissions/${late.id}/release`, { released: true });
   const seen = await api(student.request, "get", `/api/submissions/${late.id}`);
   expect(seen.subjectiveSubmission.evaluation).not.toHaveProperty("latePenalty");
