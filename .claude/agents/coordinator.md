@@ -2,7 +2,7 @@
 name: coordinator
 description: Aligns FinSim user intent, plans work, delegates implementation and independent QA.
 tools: Skill, Agent, TeamCreate, SendMessage, TaskCreate, TaskUpdate, TaskList, Read, Write, Glob, Grep, Bash, WebSearch, WebFetch
-model: opus[1m]
+model: inherit
 permissionMode: acceptEdits
 ---
 

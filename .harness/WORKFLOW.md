@@ -1,8 +1,8 @@
 # Task → implementation → independent QA
 
-每次工作先读 AGENTS.md 的变更分类。纯说明文档不强制建立 harness 记录，不运行应用测试。
+这套流程只用于要分给几个角色并行做的应用任务；一个会话能做完的改动直接做，按 AGENTS.md 分类、检查，由没写这段代码的审查者在 PR 上审。
 
-应用任务由 coordinator 根据已授权目标写一个独立 spec，再初始化本 worktree 的任务入口：
+Coordinator 根据已授权目标写一个独立 spec，再初始化本 worktree 的任务入口：
 
 ```bash
 python3 .harness/scripts/task_state.py init --id pilot-reliability --spec .harness/spec-pilot-reliability.md --base origin/main --url http://localhost:3107 --sha <实际被测commit的完整SHA>
