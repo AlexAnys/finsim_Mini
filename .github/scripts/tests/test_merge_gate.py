@@ -628,6 +628,112 @@ class ReviewedFixTests(unittest.TestCase):
         self.assertIn('不属于第三档', agents)
 
 
+def server_files():
+    for folder in ('app/api', 'lib'):
+        yield from (path.relative_to(ROOT).as_posix() for path in sorted((ROOT / folder).rglob('*.ts')))
+
+
+def tested_fix(name, *added, removed=()):
+    return tier('fix: x', [code(name, *(added or ('const x = 1;',)), removed=removed), TEST])
+
+
+def line_pattern(reason):
+    return next(pattern for pattern, name, _ in gate.RED_LINES if name == reason)
+
+
+class GradeCoverageTests(unittest.TestCase):
+    """Reads the real app code: an API route, service or permission helper the gate does not know fails here instead of
+    being merged on its own. To fix a failure, put the route in a folder the gate already watches or give the helper a name
+    it knows (assertX, teacherXScope, …); only when neither fits, extend the lists in merge_gate.py (a tier-3 change)."""
+
+    # Server files that mention a grade field without deciding a grade, when it is published or who sees it.
+    ONLY_MENTIONS = {
+        'lib/services/notification.service.ts': '成绩公布后发站内提醒，不带分数',
+        'lib/services/usage-report.service.ts': '给管理员数有几份公布了、几份要复核',
+    }
+    # Imported by the grading services, without a say in the result.
+    PLUMBING = {'lib/db/prisma.ts', 'lib/pagination.ts', 'lib/services/audit.service.ts', 'lib/services/usage.service.ts',
+                'lib/services/notification.service.ts', 'lib/services/storage.service.ts'}
+    # In lib/auth but not a permission check: named after what they do, or listed here.
+    OTHER_VERBS = ('load', 'resolve', 'record', 'build', 'format', 'parse', 'log')
+    NOT_A_PERMISSION_CHECK = {'isStudentSelfRegistrationEnabled': '注册开关，只在登录目录里用'}
+
+    def test_grade_and_release_routes(self):
+        routes = ['submissions', 'submissions/batch', 'submissions/batch-release', 'submissions/[id]', 'async-jobs/[id]/retry',
+                  'lms/task-instances/[id]/release-config', 'lms/task-instances/[id]/snapshot', 'lms/quiz-questions/[id]/check']
+        routes += [f'submissions/[id]/{name}' for name in ('grade', 'ungrade', 'retry-grade', 'release', 'restore')]
+        for route in routes:
+            path = f'app/api/{route}/route.ts'
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                result = tested_fix(path)
+                self.assertEqual((result['tier'], result['reviewable']), (2, True))
+        for path in ['app/api/lms/courses/[id]/release-all/route.ts', 'app/api/exams/[id]/grade/route.ts', 'lib/grading/late.ts']:
+            with self.subTest(new=path):
+                self.assertEqual(tested_fix(path)['tier'], 2)
+
+    def test_every_server_file_that_touches_grade_fields_is_watched(self):
+        pattern = line_pattern(gate.GRADE_SURFACE)
+        for name in server_files():
+            if name not in self.ONLY_MENTIONS and gate.re.search(pattern, (ROOT / name).read_text()):
+                with self.subTest(path=name):
+                    self.assertGreaterEqual(tested_fix(name)['tier'], 2)
+
+    def test_what_the_grading_services_import_is_watched(self):
+        for service in ('grading', 'release', 'submission', 'quiz-attempt'):
+            source = ROOT / f'lib/services/{service}.service.ts'
+            for spec_ in gate.re.findall(r'^import (?!type\b)[^;]*?from "([^"]+)"', source.read_text(), gate.re.M):
+                if not spec_.startswith(('@/', './', '../')):
+                    continue
+                target = (ROOT / spec_[2:] if spec_.startswith('@/') else source.parent / spec_).resolve()
+                name = target.relative_to(ROOT).as_posix() + '.ts'
+                with self.subTest(service=service, imports=name):
+                    self.assertTrue((ROOT / name).is_file())
+                    if name not in self.PLUMBING:
+                        self.assertGreaterEqual(tested_fix(name)['tier'], 2)
+
+    def test_every_permission_helper_is_recognised_at_its_callers(self):
+        helpers = set()
+        for path in sorted((ROOT / 'lib/auth').glob('*.ts')):
+            exported = gate.re.findall(r'^export (?:async )?function (\w+)', path.read_text(), gate.re.M)
+            helpers |= {name for name in exported if not name.startswith(self.OTHER_VERBS)}
+        for name in server_files():
+            text = (ROOT / name).read_text()
+            helpers |= set(gate.re.findall(r'\bfunction (assert[A-Z]\w*)', text))
+            helpers |= set(gate.re.findall(r'\bfunction (\w+(?:Scope|Filter|Where))\([^)]*\b(?:user|userId|teacherId|studentId|classId)\b', text))
+        self.assertGreater(len(helpers), 30)
+        for helper in sorted(helpers - set(self.NOT_A_PERMISSION_CHECK)):
+            with self.subTest(helper=helper):
+                removed = tested_fix('components/ordinary.tsx', 'const x = 1;', removed=[f'    await {helper}(id, user);'])
+                self.assertEqual(removed['tier'], 2)
+
+    def test_checks_written_inline(self):
+        for line in ['if (user.role === "student") return success(studentTaskView(task));', 'if (post.studentId !== userId) return null;',
+                     'throw new Error("FORBIDDEN");', 'return success(stripSubmissionForStudent(submission));',
+                     'data: { releasedAt: new Date() },', 'await tx.submission.update({ where, data: { score } });']:
+            for change in ({'added': [line]}, {'added': ['x'], 'removed': [line]}):
+                with self.subTest(line=line, change=sorted(change)):
+                    result = tested_fix('app/api/lms/announcements/route.ts', *change['added'], removed=change.get('removed', ()))
+                    self.assertEqual((result['tier'], result['reviewable']), (2, True))
+
+    def test_ordinary_work_stays_tier_one(self):
+        for path in ['components/instance-detail/progress-board.tsx', 'components/grades/feedback-drawer.tsx', 'app/(student)/grades/page.tsx',
+                     'app/teacher/instances/[id]/page.tsx', 'app/api/lms/announcements/route.ts', 'app/api/notifications/route.ts',
+                     'lib/services/announcement.service.ts', 'lib/utils/transcript-stats.ts']:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertEqual(tested_fix(path)['tier'], 1)
+        docs = tier('docs: x', [code('agent_docs/teaching-mode.md', '公布方式存在 releaseMode，没权限返回 FORBIDDEN')])
+        self.assertEqual(docs['tier'], 1)
+
+    def test_the_wider_lists_only_raise(self):
+        # A feature that only touches the newly watched files waits for the owner as before; a review cannot clear it.
+        feature = tier('feat(stats): x', [code('lib/services/dashboard.service.ts', 'const x = 1;'), TEST])
+        self.assertEqual((feature['tier'], feature['reviewable']), (2, False))
+        deletes = tested_fix('app/api/submissions/batch/route.ts', 'await prisma.submission.deleteMany({ where });')
+        self.assertFalse(deletes['reviewable'])
+
+
 class CaughtUpTests(unittest.TestCase):
     """A review still covers head only when head is exactly the reviewed commit merged with main."""
 

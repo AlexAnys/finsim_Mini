@@ -61,6 +61,12 @@ TYPES = {
     "feat": "默认关闭的新功能", "test": "补测试", "docs": "说明文字", "revert": "撤回",
 }
 
+# Reasons of the rows added on 2026-12-22, which only ever raise a tier. Grade and permission code reached under names
+# the older rows do not see: every API file is called route.ts, and most checks are not called assert…Access.
+# GradeCoverageTests in tests/test_merge_gate.py fails when a new file or helper of these kinds is missed again.
+GRADE_SURFACE = "碰到成绩相关的接口、服务或统计"
+VISIBILITY = "改了权限判断或可见范围"
+
 # (pattern on the path, reason, also for test files, tier). Old paths of renamed files are checked too.
 # Everything but the gate's own files is tier 2 here: the reviewer raises loosened merge rules or changed live
 # grading to tier 3 with the tier-3 label.
@@ -78,6 +84,13 @@ RED_PATHS = [
     (r"^lib/services/(grading|ai-grade-validation|release|submission|quiz-attempt|quiz-adaptive)\b",
      "碰到评分、提交或成绩公布", False, 2),
     (r"^lib/(metrics|student-card|simulation)/|(grading|grade|score|rubric|evaluat)[^/]*$", "碰到评分或成绩口径", False, 2),
+    # API folders by folder name; services that grade, hold grading input or criteria, queue grading, or add up grades.
+    (r"^app/api/(submissions|async-jobs)/|^app/api/lms/(task-instances|quiz-questions|dashboard)/|^app/api/.*/adaptive-quiz/"
+     r"|^(app/api|lib)/(.*/)?[^/]*(grade|grading|release|score)[^/]*/|^lib/learning/|^lib/validators/submission"
+     r"|^lib/services/(task-instance|task-version|async-job|document-ingestion|dashboard|analytics|insight|scope-"
+     r"|weekly-insight|instance-objective-stats|stats-)", GRADE_SURFACE, False, 2),
+    # student-task-view strips answers before students see a task; feature-flag decides who gets a feature.
+    (r"^lib/utils/student-task-view|^lib/services/feature-flag", VISIBILITY, False, 2),
     (r"^lib/ai/|^lib/services/ai[-.]|^\.env", "碰到 AI 调用或配置（花钱）", True, 2),
     (r"^app/api/cron/|^lib/features/entries\.ts$", "碰到定时任务或入口生成（主流程）", False, 2),
 ]
@@ -85,6 +98,14 @@ RED_PATHS = [
 # (pattern on an added or removed line of a non-test file, reason, tier)
 RED_LINES = [
     (r"\b(requireRole|requireAuth|assert\w*Access|canAccess\w*)\(", "改了权限检查", 2),
+    # Any assertX(), the helpers that narrow a query to one person's rows or strip what students may not see, and
+    # checks written inline.
+    (r"\b(assert[A-Z]\w*|isAuthorized\w*|isStudentIn\w*|getSession|getCourseActorRole|studentTaskView|strip\w*ForStudent"
+     r"|(teacher|student|managed|course|unreleased)\w*(Scope|Filter|Where))\("
+     r"|\bFORBIDDEN\b|\buser\??\.role\s*[!=]==?|\b(createdBy|creatorId|ownerId|teacherId|studentId)\s*!==?", VISIBILITY, 2),
+    (r"\b(releasedAt|releaseSuppressedAt|autoReleaseAt|releaseMode|reviewReason)\b"
+     r"|\b(submission|simulationSubmission|quizSubmission|subjectiveSubmission|quizAttempt)\.(create|update|upsert)\w*\(",
+     GRADE_SURFACE, 2),
     (r"\b(prisma|tx)\.\w+\.(delete|deleteMany|updateMany)\(|\$executeRaw|\$queryRawUnsafe|\bTRUNCATE\b|\bDROP\s+TABLE\b",
      "删改已有数据", 2),
     (r"\b(aiGenerateText|aiGenerateJSON|chatReply|chatReplyStream|evaluateSimulation|generateText|generateObject|streamText)\(",
@@ -95,8 +116,10 @@ RED_LINES = [
 # 汇总 with tests become tier 1 once an independent reviewer (Codex, or a Claude session that did not write it)
 # states for this version why it is neither tier-3 class: who may merge or what ships on its own; live grading
 # criteria or how grades are published. Account security, deleting data, migrations, spending, the main flow,
-# the gate and deploy stay tier 2. Every reason of the PR must be one of these.
+# the gate and deploy stay tier 2. Every reason of the PR must be one of these. RAISED_REASONS can be cleared the same
+# way but never make a feature clearable: that still takes one of the first set.
 REVIEWABLE_REASONS = {"碰到评分、提交或成绩公布", "碰到评分或成绩口径", "改了权限检查", "碰到权限或数据范围"}
+RAISED_REASONS = {GRADE_SURFACE, VISIBILITY}
 REVIEWABLE_KINDS = {"fix", "refactor", "perf", "test"}
 STATS_TITLE = re.compile(r"^feat\((usage|metrics|stats)\):")   # 统计汇总: its feature need not sit behind a flag
 NOT_OFF_BY_DEFAULT = "新功能看不出默认关闭（没有新开关，也没有按开关判断）"
@@ -240,6 +263,8 @@ def classify(title, labels, files, catalog_text=None, registry_text=None, change
                 tests_added = True
             continue
         for pattern, reason, level in RED_LINES:
+            if reason in RAISED_REASONS and name.endswith(".md"):   # a document that mentions a field changes no grade
+                continue
             if any(re.search(pattern, t) for _, t in added + removed):
                 reasons.append(f"{reason}：{name}")
                 top = max(top, level)
@@ -265,9 +290,11 @@ def classify(title, labels, files, catalog_text=None, registry_text=None, change
     reasons = list(dict.fromkeys(reasons))
     tier = max(top, 2) if reasons else 1
     stats = bool(STATS_TITLE.match(title))
-    soft = [r for r in reasons if r.split("：")[0] in REVIEWABLE_REASONS or (stats and r == NOT_OFF_BY_DEFAULT)]
+    clearable = REVIEWABLE_REASONS | RAISED_REASONS
+    soft = [r for r in reasons if r.split("：")[0] in clearable or (stats and r == NOT_OFF_BY_DEFAULT)]
+    needed = REVIEWABLE_REASONS if stats else clearable
     reviewable = (tier == 2 and not blocking and tests_added and (kind in REVIEWABLE_KINDS or stats)
-                  and any(r.split("：")[0] in REVIEWABLE_REASONS for r in reasons) and len(soft) == len(reasons))
+                  and any(r.split("：")[0] in needed for r in reasons) and len(soft) == len(reasons))
     return {"tier": tier, "category": "统计汇总" if stats else TYPES.get(kind), "reasons": reasons, "blocking": blocking,
             "gate_self": gate_self, "reviewable": reviewable}
 
