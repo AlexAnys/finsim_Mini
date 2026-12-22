@@ -1,6 +1,6 @@
 "use client";
 
-import { submissionRequestId, finishSubmissionRequest } from "@/lib/utils/submission-request";
+import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
@@ -245,6 +245,13 @@ export function QuizRunner({
     setConfirmedQuestions((prev) => new Set(prev).add(currentQuestion.id));
   }
 
+  // 上次那份已被老师删掉：答案留着给学生改，时间重新算满；不然草稿里剩下的 0 秒会一刷新就自动把旧答案又交上去
+  function startOver() {
+    finishSubmissionRequest(userId, taskInstanceId);
+    setTimeRemaining(timeLimit ? timeLimit * 60 : null);
+    startTimeRef.current = Date.now();
+  }
+
   // Submit all answers
   async function handleSubmit() {
     if (submitted || isSubmitting) return;
@@ -298,8 +305,7 @@ export function QuizRunner({
       });
 
       if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        throw new Error(errData?.error?.message || "提交失败");
+        throw submissionRefusal(await res.json().catch(() => null), startOver);
       }
 
       const data = await res.json();
