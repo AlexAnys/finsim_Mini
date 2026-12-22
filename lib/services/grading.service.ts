@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db/prisma";
 import { z } from "zod";
 import * as aiService from "./ai.service";
 import { updateSubmissionGrade } from "./submission.service";
+import { computeReleasedAtForGrading } from "./release-timing";
 import { isFeaturePaused } from "./feature-flag.service";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { logAuditEvent } from "./audit.service";
@@ -27,6 +28,8 @@ import {
 // ============================================
 // 统一批改入口
 // ============================================
+
+export { computeReleasedAtForGrading };
 
 export const LATE_SUBMISSION_PENALTY_RATE = 0.2;
 
@@ -123,6 +126,11 @@ function isJsonShapeFailure(err: unknown): boolean {
   return /unexpected (?:end|token)|json|zod|ai_generate_failed/.test(msg);
 }
 
+function adaptiveReportOf(submission: SubmissionFull): { adaptiveMasteryReport?: unknown } {
+  const report = (submission.quizSubmission?.evaluation as { adaptiveMasteryReport?: unknown } | null | undefined)?.adaptiveMasteryReport;
+  return report ? { adaptiveMasteryReport: report } : {};
+}
+
 async function writeGradingFailureFeedback(
   submission: SubmissionFull,
   err: unknown,
@@ -157,32 +165,13 @@ async function writeGradingFailureFeedback(
         feedback,
         rubricBreakdown: rubric,
         failureReason: err instanceof Error ? err.message : String(err),
+        // 自适应测验的掌握度报告是交卷时算好的，重新批改还要用，不能被失败记录冲掉
+        ...adaptiveReportOf(submission),
       },
     });
   } catch (writeErr) {
     console.error("[grading] 写入失败反馈失败（不阻塞）：", writeErr);
   }
-}
-
-/**
- * PR-SIM-1a D1: AI 批改完成时计算 releasedAt
- *
- * 行为：
- * - releaseMode === "auto" + autoReleaseAt 已到期（<= NOW）→ releasedAt = NOW（立即公布）
- * - releaseMode === "auto" + autoReleaseAt 未到 → releasedAt = null（等 cron 自动公布）
- * - releaseMode === "auto" + autoReleaseAt 为 null → releasedAt = NOW（auto 但教师没设时点 = 立即公布）
- * - releaseMode === "manual" → releasedAt = null（教师手动公布）
- * - 没有 taskInstance（独立任务）→ releasedAt = null（manual 默认行为）
- */
-export function computeReleasedAtForGrading(args: {
-  releaseMode: "auto" | "manual" | null | undefined;
-  autoReleaseAt: Date | null | undefined;
-  now?: Date;
-}): Date | null {
-  const now = args.now ?? new Date();
-  if (args.releaseMode !== "auto") return null;
-  if (!args.autoReleaseAt) return now;
-  return args.autoReleaseAt.getTime() <= now.getTime() ? now : null;
 }
 
 /**
@@ -465,12 +454,6 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
     dueAt: submission.taskInstance?.dueAt,
     submittedAt: submission.submittedAt,
   });
-  // Unit 8: 把 submission 创建时携带的 adaptive masteryReport merge 进 evaluation Json
-  const existingEvaluation = submission.quizSubmission?.evaluation as
-    | { adaptiveMasteryReport?: unknown }
-    | null;
-  const adaptiveMasteryReport = existingEvaluation?.adaptiveMasteryReport ?? null;
-
   const evaluation = {
     totalScore: penalty.score,
     maxScore,
@@ -480,9 +463,8 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
     ),
     quizBreakdown: breakdown,
     latePenalty: latePenaltyMetadata(penalty),
-    ...(adaptiveMasteryReport
-      ? { adaptiveMasteryReport }
-      : {}),
+    // Unit 8: 把 submission 创建时携带的 adaptive masteryReport merge 进 evaluation Json
+    ...adaptiveReportOf(submission),
   };
 
   // PR-FIX-3 C4: quiz 也写 conceptTags（best-effort AI 提取，让 insights aggregate 能聚合 quiz 类）
