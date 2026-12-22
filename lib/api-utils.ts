@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
+import { isBadRequestBody, recordBlocked, recordServerFailure, type FailureContext } from "@/lib/services/server-failure-log";
 
 export function success<T>(data: T, status = 200) {
   return NextResponse.json({ success: true, data }, { status });
@@ -41,7 +42,17 @@ export function serverError(message = "服务器内部错误") {
   return error("INTERNAL_ERROR", message, 500);
 }
 
-export function handleServiceError(err: unknown) {
+/** by：是谁遇到的、哪个功能；学生和老师共用的接口要传，出错时才说得对是哪个功能坏了 */
+export function handleServiceError(err: unknown, by?: FailureContext) {
+  const response = toErrorResponse(err, by);
+  // 被预期内的提示挡住（4xx）：不算坏了，记下来给功能评审看哪个提示反复挡人
+  if (err instanceof Error && response.status >= 400 && response.status < 500) recordBlocked(err.message, by);
+  return response;
+}
+
+function toErrorResponse(err: unknown, by?: FailureContext) {
+  if (isBadRequestBody(err)) return validationError("请求内容格式不对，请刷新页面后重试");
+
   // Prisma 外键约束失败（P2003）：此前落到 default → 裸 500。映射为带 code 的中文兜底，
   // 便于前端按 code 分支提示。课程归档方案下含内容章节走 Cascade 已不再触发，但其余写路径
   // 仍可能命中（兜底防御）。
@@ -58,6 +69,7 @@ export function handleServiceError(err: unknown) {
 
   if (err instanceof Error) {
     if (err.message.startsWith("AI_PROVIDER_NOT_CONFIGURED")) {
+      recordServerFailure(err, by);
       return error("AI_NOT_CONFIGURED", "AI 服务未配置", 500);
     }
 
@@ -335,10 +347,12 @@ export function handleServiceError(err: unknown) {
         return error("INPUT_TOO_LARGE", "输入内容超出长度限制", 400);
       default:
         console.error("Service error:", err);
+        recordServerFailure(err, by);
         return serverError();
     }
   }
   console.error("Unknown error:", err);
+  recordServerFailure(err, by);
   return serverError();
 }
 

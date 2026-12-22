@@ -9,6 +9,7 @@ import { z } from "zod";
 import { parseSpendingCardConfig, renderCardForClient, spendingCardAnswerSchema, spendingRangeIssue } from "@/lib/student-card/spending";
 import { isFeaturePaused } from "@/lib/services/feature-flag.service";
 import { recordUsage } from "@/lib/services/usage.service";
+import { recordServerFailure } from "@/lib/services/server-failure-log";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { signReply } from "@/lib/simulation/transcript-receipt";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
@@ -265,12 +266,13 @@ function streamChatResponse(
         send("done", {});
       } catch (err) {
         const aborted =
-          err instanceof Error && (err.name === "AbortError" || /abort/i.test(err.message));
+          err instanceof Error && (err.name === "AbortError" || err.message === "AI_TIMEOUT" || /abort/i.test(err.message));
         if (aborted) {
           send("error", { code: "AI_TIMEOUT", message: "AI 回复超时，请稍后再试" });
         } else if (err instanceof Error && err.message === "RATE_LIMIT_EXCEEDED") {
           send("error", { code: "RATE_LIMIT", message: "请求频率超限，请稍后再试" });
         } else if (err instanceof Error && err.message.startsWith("AI_PROVIDER_NOT_CONFIGURED")) {
+          recordServerFailure(err); // 没配置时还没开始调用 AI，不会留下 AiRun
           send("error", { code: "AI_NOT_CONFIGURED", message: "AI 服务未配置" });
         } else {
           send("error", {

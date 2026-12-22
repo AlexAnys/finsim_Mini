@@ -5,6 +5,7 @@ vi.mock("@ai-sdk/openai", () => ({ createOpenAI: vi.fn(() => ({ chat: (model: st
 import { prisma } from "@/lib/db/prisma";
 import { generateText } from "ai";
 import { evaluateSimulation } from "@/lib/services/ai.service";
+import { stripSubmissionForStudent } from "@/lib/services/submission.service";
 import { parsePoints, readDecision } from "@/lib/learning/points";
 import { buildReviewPacket, buildTeachingReview, collectValidMarks, resolveMarks } from "@/lib/learning/review";
 import { rubricPlanCheck, teachingPlanSchema } from "@/lib/learning/plan";
@@ -145,6 +146,16 @@ describe("评分服务：只有打开新教学模式的任务换评分方式", (
   const c1 = { criterionId: "c1", score: 8, comment: "问了奶茶开销", sources: ["T2"] };
   const c2 = { criterionId: "c2", comment: "解释不足", decisions: [{ point: 1, met: true, sources: ["T4"] }, { point: 2, met: false, sources: [] }] };
 
+  /** 写给老师的提醒留在库里给老师看，公布后学生看不到；真的点评照常给 */
+  const seenByStudent = (out: Awaited<ReturnType<typeof evaluateSimulation>>) => {
+    const { feedback, rubricBreakdown } = out;
+    const seen = stripSubmissionForStudent({ status: "graded", releasedAt: new Date(), score: out.totalScore, maxScore: out.maxScore, simulationSubmission: { evaluation: { feedback, rubricBreakdown } } });
+    expect(JSON.stringify({ feedback, rubricBreakdown })).toMatch(/教师/);
+    expect(JSON.stringify(seen)).not.toMatch(/老师|教师/);
+    const kept = rubricBreakdown.map((item) => item.comment).filter((comment) => !comment.includes("教师"));
+    expect(seen.simulationSubmission.evaluation.rubricBreakdown.map((item) => item.comment).filter(Boolean)).toEqual(kept);
+  };
+
   it("打开：温度 0.1、按编号证据评分，全部核对通过就不需要复核", async () => {
     vi.mocked(generateText).mockResolvedValue(answer([c1, c2]));
     const out = await evaluateSimulation("u", { ...base, teaching: { plan: plan() } });
@@ -175,6 +186,7 @@ describe("评分服务：只有打开新教学模式的任务换评分方式", (
     expect(out.totalScore).toBe(10);
     expect(out.feedback).toBe("部分证据需要教师核对。");
     expect(out.reviewReasons).toEqual(["需求分析需老师核对（评分时拿不准或证据不全）"]);
+    seenByStudent(out);
   });
 
   it("重问后合格就采纳，不需要复核", async () => {
@@ -191,6 +203,7 @@ describe("评分服务：只有打开新教学模式的任务换评分方式", (
     expect(vi.mocked(generateText)).not.toHaveBeenCalled();
     expect(out.totalScore).toBe(0);
     expect(out.reviewReasons).toContain("对话超过完整评阅范围，需老师通读原始记录");
+    seenByStudent(out);
   });
 
   it("没打开：走原来的评分，温度和提示词版本不变", async () => {

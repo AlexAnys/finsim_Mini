@@ -110,6 +110,14 @@ describe("normalizeSubmission", () => {
     expect(out.aiScore).toBeNull();
     expect(out.evaluation).toBeNull();
   });
+
+  it("老师改过分数的，不把老师的分当成 AI 分", () => {
+    const row = (gradedByTeacher?: boolean) => normalizeSubmission({
+      id: "s1", status: "graded", score: 85, maxScore: 100, submittedAt: "2026-04-07T10:00:00Z", gradedAt: null, taskType: "subjective",
+      student: { id: "u1", name: "甲" }, subjectiveSubmission: { evaluation: { totalScore: 85, maxScore: 100, gradedByTeacher } },
+    });
+    expect([row().aiScore, row(true).aiScore]).toEqual([85, null]);
+  });
 });
 
 describe("filterSubmissions", () => {
