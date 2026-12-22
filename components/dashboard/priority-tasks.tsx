@@ -277,12 +277,10 @@ function TaskRow({ task }: { task: PriorityTask }) {
             "h-8 min-w-[64px] shrink-0 gap-1 rounded-lg px-3 text-[12px] font-semibold",
             isLate &&
               "border border-warn-soft bg-warn-soft text-warn hover:bg-warn-soft/80",
-            task.studentStatus === "submitted" &&
+            (task.studentStatus === "submitted" || task.studentStatus === "failed") &&
               "bg-paper-alt text-ink-3 hover:bg-surface-tint",
             task.studentStatus === "grading" &&
               "bg-brand-soft text-brand hover:bg-brand-soft/80",
-            task.studentStatus === "failed" &&
-              "border border-danger-soft bg-danger-soft text-danger hover:bg-danger-soft/80",
             task.studentStatus === "graded" &&
               "bg-success-soft text-success hover:bg-success-soft/80",
           )}

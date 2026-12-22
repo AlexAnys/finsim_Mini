@@ -138,7 +138,7 @@ export function RecentGrades({ items }: RecentGradesProps) {
                         variant="outline"
                         className="bg-muted text-muted-foreground border-line-2"
                       >
-                        等待 AI 分析
+                        已提交
                       </Badge>
                     ) : (
                       <Badge

@@ -12,7 +12,7 @@ import { useSearchParams } from "next/navigation";
 import { AlertCircle, Loader2 } from "lucide-react";
 
 // PR-SIM-1c · D1 防作弊：
-//   pending             → "等待 AI 分析"
+//   pending             → "已提交"
 //   analyzed_unreleased → "已分析 · 等待教师公布"
 //   released            → 显示分数 + isReleased && sub.evaluation 才渲染评估详情
 // 派生函数 deriveAnalysisStatus + 类型 SubmissionAnalysisStatus 在 join 阶段使用

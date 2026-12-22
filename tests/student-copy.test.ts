@@ -24,15 +24,22 @@ const STUDENT_UI = [
   "components/student-card",
   "components/study-buddy",
   "components/subjective",
+  "app/error.tsx",
+  "app/not-found.tsx",
 ];
 
-const TEACHER = "(你的|本班|任课|授课|班级)*\\s*(老师|教师)";
+/** 接口报错的文案，学生页面会直接弹出来 */
+const SHARED_ERRORS = ["lib/api-utils.ts"];
+
+/** 中间允许夹几个字：你的老师、任课教师、王老师…… */
+const TEACHER = "[^，。；、,;\"'<>{}]{0,8}?(老师|教师|助教)";
 const ASKS_TO_CONTACT_TEACHER = new RegExp(
-  `(联系|找|询问|咨询|告诉|告知|通知|请教)(一下)?\\s*${TEACHER}|(向|跟|和|与)\\s*${TEACHER}\\s*(反馈|反映|联系|确认|说明|沟通|询问|咨询)`,
+  `(联系|(?<!查)找|询问|咨询|告诉|告知|请教|求助|问问|反馈给)(一下)?${TEACHER}|(向|跟|和|与)${TEACHER}\\s*(反馈|反映|联系|求助|询问|咨询|说一声|说明情况)`,
 );
-const SAYS_GRADING_FAILED = /批改失败|批改未完成|批改暂未完成/;
+const SAYS_GRADING_FAILED = /(批改|评分)[^，。；、,;"'<>{}]{0,6}(失败|出错|异常|未完成|没有成功)/;
 
 function sources(dir: string): string[] {
+  if (!statSync(dir).isDirectory()) return [dir];
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sources(path);
@@ -57,7 +64,7 @@ function hits(dir: string, pattern: RegExp): string[] {
 }
 
 describe("学生界面的文案", () => {
-  it.each(STUDENT_UI)("%s 不让学生去联系老师", (dir) => {
+  it.each([...STUDENT_UI, ...SHARED_ERRORS])("%s 不让学生去联系老师", (dir) => {
     expect(hits(dir, ASKS_TO_CONTACT_TEACHER)).toEqual([]);
   });
 
@@ -66,11 +73,15 @@ describe("学生界面的文案", () => {
   });
 
   it("换一种说法也认得出，正常文案不误报", () => {
-    for (const text of ["请联系任课教师", "请联系 老师", "请向老师反馈", "请与任课教师联系", "请告诉老师", "找你的老师问问"]) {
+    for (const text of ["请联系任课教师", "请联系 老师", "请联系王老师", "请向老师反馈", "请与任课教师联系", "请告诉老师", "找你的老师问问", "问问老师", "反馈给老师", "联系助教"]) {
       expect(text).toMatch(ASKS_TO_CONTACT_TEACHER);
     }
-    for (const text of ["等老师公布成绩", "向老师提问", "教师还没有发布这个任务", "重要概念请以教材和教师讲解为准"]) {
+    for (const text of ["等老师公布成绩", "向老师提问", "教师还没有发布这个任务", "重要概念请以教材和教师讲解为准", "查找教师发布的资料", "任务要求和教师说明"]) {
       expect(text).not.toMatch(ASKS_TO_CONTACT_TEACHER);
     }
+    for (const text of ["批改失败", "AI 批改未完成", "批改暂未完成", "评分出错", "批改没有成功"]) {
+      expect(text).toMatch(SAYS_GRADING_FAILED);
+    }
+    expect("批改完成，等待公布").not.toMatch(SAYS_GRADING_FAILED);
   });
 });

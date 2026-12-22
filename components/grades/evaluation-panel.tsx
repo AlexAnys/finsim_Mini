@@ -220,7 +220,7 @@ export function EvaluationPanel({ row, className, check = null, onRetryCheck }: 
         ) : (
           <div className="mt-3.5 flex items-center gap-2 rounded-lg border border-warn/20 bg-warn-soft px-3.5 py-3 text-[12.5px] text-warn">
             <Clock3 className="size-3.5" aria-hidden="true" />
-            <span>AI 分析中 · 一般 2-5 分钟内完成，刷新即可看到最新进度。</span>
+            <span>已提交 · 批改完、老师公布后就能看到分数与评语。</span>
           </div>
         )}
 
