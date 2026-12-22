@@ -64,6 +64,19 @@ describe("建议和依据", () => {
     expect(await trouble([usage("publish_task", 0, 5, 3)])).toMatchObject([{ advice: "redesign", failures: 0, blocked: [{ code: "TASK_CONFIG_INCOMPLETE", count: 10 }], because: ["同一个提示挡住人 10 次", expect.any(String)] }]);
   });
 
+  it("两周没人用成，是因为一直被同一个提示挡住：建议改设计，不当成没人用", async () => {
+    blocked = Array.from({ length: 10 }, () => ({ feature: "announcements", metadata: { code: "NOT_REMINDABLE" } }));
+    expect(await trouble([])).toMatchObject([{ advice: "redesign", because: ["同一个提示挡住人 10 次", "没有学生和老师用成过，但有人试过"] }]);
+  });
+
+  it("和开单用同一个尺子：一天 5 次才算出事，隔半天坏一次、攒满 5 次不算", async () => {
+    const every = (hours: number) => [0, 1, 2, 3, 4].map((i) => ({ feature: "groups", userId: "t1", createdAt: ago(200 - i * hours), metadata: { code: "TypeError", route: "/api/lms/groups" } }));
+    failed = every(12);
+    expect(await trouble([])).toEqual([]);
+    failed = every(5);
+    expect(await trouble([])).toMatchObject([{ incidents: 1 }]);
+  });
+
   it("都是 AI 服务或账号的问题：不怪功能，也不算进我们自己出的事", async () => {
     runs = [30, 20, 10].map((minutes) => ({ feature: "simulation", status: "failed", createdAt: ago(minutes / 60), userId: `s${minutes}`, model: "m", error: "Insufficient Balance (HTTP 402)", metadata: {} }));
     expect(await trouble([usage("simulation", 20, 0, 9)])).toMatchObject([{ key: "simulation", ownIncidents: 0, advice: "not_ours" }]);

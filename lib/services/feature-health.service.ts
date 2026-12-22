@@ -230,6 +230,8 @@ export function detectIncidents(
   rule: { openAfter?: number; withinMs?: number } = {},
 ): Incident[] {
   const openAfter = rule.openAfter ?? OPEN_AFTER;
+  // 检查只看最近 24 小时；一次看两周的（feature-trouble）也按这个算，才和开单一致
+  const within = (ms: number, at: Date) => (o: Outcome) => at.getTime() - o.at.getTime() <= ms;
   const found: Incident[] = [];
   let open: Incident | null = null;
   let streak: Outcome[] = [];
@@ -255,12 +257,12 @@ export function detectIncidents(
       settle(outcome.at);
       continue;
     }
-    recent = [...recent, outcome].slice(-RECENT);
+    recent = [...recent.filter(within(WINDOW_HOURS * 60 * MINUTE, outcome.at)), outcome].slice(-RECENT);
     if (outcome.ok) {
       streak = [];
       continue;
     }
-    streak = [...streak.filter((o) => !rule.withinMs || outcome.at.getTime() - o.at.getTime() <= rule.withinMs), outcome];
+    streak = [...streak.filter(within(rule.withinMs ?? WINDOW_HOURS * 60 * MINUTE, outcome.at)), outcome];
     const recentFailures = recent.filter((o) => !o.ok);
     const failures = streak.length >= openAfter ? streak : recentFailures.length >= RECENT_FAILED ? recentFailures : null;
     if (failures) {
