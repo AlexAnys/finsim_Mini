@@ -117,7 +117,7 @@ describe("POST /api/ai/speech-to-text", () => {
 
   it("连不上或 30 秒没有结果：也改用浏览器语音，不再一直转圈或报服务器错误", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit): Promise<Response> => { throw new TypeError("fetch failed"); });
+    const fetchMock = vi.fn(async (...args: [string, RequestInit]): Promise<Response> => { void args; throw new TypeError("fetch failed"); });
     vi.stubGlobal("fetch", fetchMock);
     const response = await POST(buildAudioRequest());
     expect(response.status).toBe(200);
