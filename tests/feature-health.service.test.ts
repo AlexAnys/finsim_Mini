@@ -185,6 +185,26 @@ describe("一次失败只记在一个功能上", () => {
     jobs = three("STUCK_TIMEOUT_GAVE_UP");
     expect((await find("import"))?.incident).toMatchObject({ failures: 3, reasons: [{ reason: "stuck" }] });
   });
+
+  it("导入任务不用 AI 也能成功：中间有成功就不算连续失败，后来都成功就算恢复", async () => {
+    const parse = (minutes: number, error: string | null) => job(minutes, { type: "task_import_parse", status: error ? "failed" : "succeeded", error });
+    const broken = [70, 60, 50].map((m) => parse(m, "TypeError"));
+    jobs = [broken[0], parse(65, null), broken[1], parse(55, null), broken[2]];
+    expect((await find("import"))?.incident).toBeNull();
+    jobs = broken;
+    expect((await find("import"))?.incident).toMatchObject({ failures: 3, recoveredAt: null });
+    jobs = [...broken, ...Array.from({ length: 8 }, (_, i) => parse(40 - i, null))];
+    expect((await find("import"))?.incident).toMatchObject({ failures: 3, recoveredAt: ago(40).toISOString() });
+  });
+
+  it("AI 失败和任务自己出错都看：任务标成功盖不住 AI 的失败，两边都坏就一起说", async () => {
+    const parsed = (minutes: number) => job(minutes, { type: "task_import_parse", status: "succeeded", error: null });
+    runs = [30, 20, 10].map((m) => run(m, { feature: "importParse", error: "Insufficient Balance" }));
+    jobs = [29, 19, 9].map(parsed);
+    expect((await find("import"))?.incident).toMatchObject({ failures: 3, recoveredAt: null, reasons: [{ reason: "quota" }] });
+    jobs = [28, 18, 8].map((m) => job(m, { type: "task_import_parse", error: "TypeError" }));
+    expect((await find("import"))?.incident).toMatchObject({ failures: 6, startedAt: ago(30).toISOString(), lastFailureAt: ago(8).toISOString() });
+  });
 });
 
 describe("恢复", () => {
@@ -233,7 +253,7 @@ describe("接口意外报错（以前没有记录）", () => {
     const stack = "at POST (/app/.next/server/app/api/submissions/route.js:1:1)";
     const at = (minutes: number) => { vi.setSystemTime(ago(minutes)); recordServerFailure(new TypeError("x"), { feature: "submit" }, stack); };
     at(300); at(200); at(20); at(15);
-    expect(await find("feature:submit")).toBeUndefined();
+    expect(await find("feature:submit")).toMatchObject({ incident: null, lastFailureAt: ago(15).toISOString() }); // 已经开着的单子要靠它知道还没安静
     at(10);
     expect(await find("feature:submit")).toMatchObject({
       name: "学生交卷", kind: "page", incident: { failures: 3, affected: null, reasons: [{ reason: "code", signature: "TypeError", count: 3 }], routes: ["/api/submissions"] },
@@ -257,14 +277,14 @@ describe("页面崩掉、接口报错（存在使用记录表里，重启不丢�
 
   it("分散在一天里，满 5 次也报；4 次不报", async () => {
     failures = [600, 480, 360, 240].map((m) => failed(m));
-    expect(await find("feature:gradebook")).toBeUndefined();
+    expect((await find("feature:gradebook"))?.incident).toBeNull();
     failures.push(failed(120));
     expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 5 });
   });
 
   it("批改接口错一两次不报：一次就算的，只有自动重批 3 次都没成的作业", async () => {
     failures = [failed(30, { feature: "grading", route: "/api/submissions/[id]/grade" }), failed(20, { feature: "grading", route: "/api/submissions/[id]/release" })];
-    expect(await find("feature:grading")).toBeUndefined();
+    expect((await find("feature:grading"))?.incident).toBeNull();
     failures.push(failed(10, { feature: "grading", route: "/api/submissions/[id]/grade" }));
     expect((await find("feature:grading"))?.incident).toMatchObject({ failures: 3 });
   });
@@ -272,7 +292,7 @@ describe("页面崩掉、接口报错（存在使用记录表里，重启不丢�
   it("只有一个学生的浏览器报错不开单；两个学生，或者一个老师，就开", async () => {
     const crash = (role: string, users: string[]) => users.map((userId, i) => ({ ...failed(30 - i, { userId }), role }));
     failures = crash("student", ["s1", "s1", "s1", "s1"]);
-    expect(await find("feature:gradebook")).toBeUndefined();
+    expect((await find("feature:gradebook"))?.incident).toBeNull();
     failures = crash("student", ["s1", "s1", "s2"]);
     expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 2 });
     failures = crash("teacher", ["t1", "t1", "t1"]);

@@ -276,6 +276,8 @@ export interface FunctionHealth {
   /** page：接口报错或页面崩掉，没有成功记录可比，24 小时没再出现才算过去；check：自己对账发现的 */
   kind: "ai" | "job" | "page" | "check";
   lastSuccessAt: string | null;
+  /** 只有接口和页面有：最近一次报错，没到开单的次数也算 */
+  lastFailureAt?: string;
   /** 只有批改有：两周里自动重批都失败、现在还没有成绩的份数，这次没出事也算 */
   ungraded?: number;
   incident: {
@@ -324,6 +326,18 @@ function describe(incident: Incident, unit: string, withoutScore: number | null)
     // 模型名老师可以自己填，只留像模型名的
     models: [...new Set(incident.failures.flatMap((f) => (f.model && /^[A-Za-z0-9][\w.:/-]{0,60}$/.test(f.model) ? [f.model] : [])))].slice(0, 5),
     routes: [...new Set(incident.failures.flatMap((f) => (f.route && f.route !== "unknown" ? [f.route] : [])))].slice(0, 5),
+  };
+}
+
+/** 同一个功能有两条线（AI 调用、后台任务）时合成一次：有没好的只说没好的 */
+function mergeIncidents(incidents: Incident[]): Incident | undefined {
+  const open = incidents.filter((i) => !i.recoveredAt);
+  const told = open.length ? open : incidents;
+  if (told.length < 2) return told[0];
+  return {
+    failures: told.flatMap((i) => i.failures).sort((a, b) => a.at.getTime() - b.at.getTime()),
+    successes: [],
+    recoveredAt: open.length ? null : new Date(Math.max(...told.map((i) => i.recoveredAt!.getTime()))),
   };
 }
 
@@ -417,16 +431,18 @@ export async function loadOutcomes(since: Date) {
     const submissionId = metaOf(run.metadata).submissionId;
     if (typeof submissionId === "string") gradingCause.set(submissionId, { error: run.error ?? "", model: run.model });
   }
+  /** 后台任务单独一条线：成功的也要算，不然几次不相干的程序错会被当成连续失败；放进 AI 那条线又会盖住 AI 的失败 */
+  const byJob = new Map<string, Outcome[]>();
   for (const job of jobs) {
     const key = JOB_FUNCTION[job.type];
     if (!key || !job.completedAt) continue;
     const ok = job.status === "succeeded";
     let error = job.error ?? "";
-    if (key !== "grading" && (ok || !JOB_DEFECTS.includes(classifyFailure(error)))) continue;
+    if (key !== "grading" && !ok && !JOB_DEFECTS.includes(classifyFailure(error))) continue;
     const cause = job.entityId ? gradingCause.get(job.entityId) : undefined;
     if (cause?.error && classifyFailure(error) === "other") error = cause.error;
     const who = key === "prep_tools" ? job.createdBy : job.entityId ?? job.id;
-    push(byFunction, key, { at: job.completedAt, ok, who, error, model: cause?.model });
+    push(byJob, key, { at: job.completedAt, ok, who, error, model: cause?.model });
   }
 
   const byOwner = new Map<string, Outcome[]>();
@@ -444,7 +460,7 @@ export async function loadOutcomes(since: Date) {
       studentBrowser: (failure.source === "page" || failure.source === "script") && failure.role === "student",
     });
   }
-  return { byFunction, byOwner };
+  return { byFunction, byJob, byOwner };
 }
 
 /** AI 调用和后台任务的开单条件 */
@@ -460,21 +476,21 @@ export function ownerRule(feature: string): { openAfter?: number; withinMs?: num
 export async function getFeatureHealth(options: { now?: Date } = {}): Promise<FeatureHealthReport> {
   const now = options.now ?? new Date();
   const statsCheck = await statsCheckResult(now);
-  const { byFunction, byOwner } = await loadOutcomes(new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE));
+  const { byFunction, byJob, byOwner } = await loadOutcomes(new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE));
 
   const functions: FunctionHealth[] = [];
   for (const watched of WATCHED_FUNCTIONS) {
-    const outcomes = byFunction.get(watched.key);
-    if (!outcomes) continue;
-    const incidents = detectIncidents(outcomes, now, functionRule(watched.key));
-    let incident = incidents.at(-1);
+    const lines = [byFunction.get(watched.key), byJob.get(watched.key)].flatMap((o) => (o ? [o] : []));
+    if (!lines.length) continue;
+    const found = lines.map((o) => detectIncidents(o, now, functionRule(watched.key)));
+    let incident = mergeIncidents(found.flatMap((incidents) => incidents.slice(-1)));
     let withoutScore: number | null = null;
     if (incident && watched.key === "grading") {
       // 两次检查之间批改可能坏了又好、好了又坏，每一份没批成的都要交代，不能只说最后一段
-      incident = { ...incident, failures: incidents.flatMap((i) => i.failures) };
+      incident = { ...incident, failures: found.flat().flatMap((i) => i.failures) };
       withoutScore = await countWithoutScore(incident);
     }
-    const lastSuccess = Math.max(...outcomes.filter((o) => o.ok).map((o) => o.at.getTime()), 0);
+    const lastSuccess = Math.max(...lines.flat().filter((o) => o.ok).map((o) => o.at.getTime()), 0);
     functions.push({
       key: watched.key,
       name: watched.name,
@@ -491,13 +507,15 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
   for (const [feature, outcomes] of byOwner) {
     const isStats = feature === "stats";
     const incident = detectIncidents(outcomes, now, ownerRule(feature)).at(-1);
-    if (!(isStats && statsRight) && (!incident || onlyOneStudentBrowser(incident))) continue;
+    const told = incident && !onlyOneStudentBrowser(incident) ? incident : null;
+    const failedAt = outcomes.filter((o) => !o.ok).map((o) => o.at.getTime());
     functions.push({
       key: `feature:${feature}`,
       name: ownerName(feature),
       kind: isStats ? "check" : "page",
       lastSuccessAt: isStats ? statsRight?.toISOString() ?? null : null,
-      incident: incident ? describe(incident, isStats ? "处" : "人", null) : null,
+      ...(failedAt.length && !isStats ? { lastFailureAt: new Date(Math.max(...failedAt)).toISOString() } : {}),
+      incident: told ? describe(told, isStats ? "处" : "人", null) : null,
     });
   }
 
