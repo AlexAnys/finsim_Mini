@@ -4,6 +4,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -626,6 +627,182 @@ class ReviewedFixTests(unittest.TestCase):
         agents = (ROOT / 'AGENTS.md').read_text()
         self.assertIn('独立审查：', agents)
         self.assertIn('不属于第三档', agents)
+
+
+def tested_fix(name, *added, removed=()):
+    return tier('fix: x', [code(name, *(added or ('const x = 1;',)), removed=removed), TEST])
+
+
+def server_code():
+    """(path, text without whole-line comments) of the app's server code."""
+    for folder in ('app/api', 'lib'):
+        for path in sorted((ROOT / folder).rglob('*.ts')) + sorted((ROOT / folder).rglob('*.tsx')):
+            name = path.relative_to(ROOT).as_posix()
+            if not name.startswith('lib/types/'):
+                yield name, re.sub(r'^\s*(//|/?\*).*$', '', path.read_text(), flags=re.M)
+
+
+def functions(text, exported=''):
+    """(name, parameters) of functions, declared or assigned."""
+    declared = re.findall(rf'^\s*{exported}(?:async )?function (\w+)(?:<[^>]*>)?\(([^)]*)', text, re.M)
+    return declared + re.findall(rf'^\s*{exported}const (\w+)\s*=\s*(?:async\s*)?\(([^)]*)', text, re.M)
+
+
+class GradeCoverageTests(unittest.TestCase):
+    """Reads the real app code, so that a route, service or permission helper the gate does not know fails here instead of
+    being merged on its own. To fix a failure, put the route in a folder the gate already watches or give the helper a
+    name it knows (assertX, teacherXScope, …); only when neither fits, extend the lists in merge_gate.py (tier 3). It
+    cannot see everything: a changed number or condition on a line without any of these words is left to the reviewer."""
+
+    # Server files that mention grades or criteria without deciding a grade, when it is published or who sees it.
+    ONLY_MENTIONS = {
+        'lib/services/notification.service.ts': '成绩公布后发站内提醒，不带分数',
+        'lib/services/usage-report.service.ts': '给管理员数有几份公布了、几份要复核',
+        'lib/services/course.service.ts': '彻底删除课程时一并删提交；删数据另有规则',
+        'lib/services/roster.service.ts': '名单里只显示交了几份',
+        'lib/services/feature-health.service.ts': '数批改有没有连着失败，好开问题单（PR 101 加进来）',
+        'app/api/ai/task-draft/from-context/route.ts': 'AI 起草，老师改过、发布时才成为题目',
+        'app/api/ai/task-draft/quiz/route.ts': 'AI 起草，老师改过、发布时才成为题目',
+        'app/api/ai/task-draft/subjective/route.ts': 'AI 起草，老师改过、发布时才成为题目',
+    }
+    # Imported by the grading services, without a say in the result.
+    PLUMBING = {'lib/db/prisma.ts', 'lib/pagination.ts', 'lib/utils.ts', 'lib/services/audit.service.ts',
+                'lib/services/usage.service.ts', 'lib/services/notification.service.ts', 'lib/services/storage.service.ts'}
+    # In lib/auth but not a permission check: named after what they do, or listed here.
+    OTHER_VERBS = ('load', 'resolve', 'record', 'build', 'format', 'parse', 'log')
+    NOT_A_PERMISSION_CHECK = {'isStudentSelfRegistrationEnabled': '注册开关，只在登录目录里用'}
+
+    def assertWatched(self, result, reviewable=True):
+        self.assertEqual((result['tier'], result['reviewable']), (2, reviewable), result['reasons'])
+
+    def test_known_routes_and_services(self):
+        paths = [f'app/api/{route}/route.ts' for route in (
+            'submissions', 'submissions/batch', 'submissions/batch-release', 'submissions/[id]', 'submissions/[id]/grade',
+            'submissions/[id]/ungrade', 'submissions/[id]/retry-grade', 'submissions/[id]/release', 'submissions/[id]/restore',
+            'async-jobs/[id]/retry', 'tasks/[id]', 'ai/chat', 'lms/task-instances/[id]/release-config', 'lms/task-instances/[id]/snapshot',
+            'lms/quiz-questions/[id]/check', 'lms/dashboard/summary', 'lms/tasks/[id]/adaptive-quiz/next')]
+        paths += [f'lib/{name}.ts' for name in (
+            'validators/submission.schema', 'validators/task.schema', 'learning/review', 'utils/student-task-view', 'utils/task-points',
+            'utils/quiz-question-payload', 'services/task.service', 'services/task-instance.service', 'services/task-version',
+            'services/async-job.service', 'services/question-bank.service', 'services/import-job.service', 'services/dashboard.service',
+            'services/document-ingestion.service', 'services/analytics-v2.service', 'services/insights.service',
+            'services/scope-insights.service', 'services/weekly-insight.service', 'services/instance-objective-stats.service',
+            'services/feature-flag.service')]
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertWatched(tested_fix(path))
+        for path in ['app/api/lms/courses/[id]/release-all/route.ts', 'app/api/exams/[id]/grade/route.ts', 'lib/grading/late.ts']:
+            with self.subTest(new=path):
+                self.assertWatched(tested_fix(path))
+
+    def test_who_may_register_waits_for_the_owner(self):
+        self.assertIn('role: z.enum(', (ROOT / 'lib/validators/auth.schema.ts').read_text())
+        for path in ['lib/validators/auth.schema.ts', 'proxy.ts']:
+            with self.subTest(path=path):
+                self.assertWatched(tested_fix(path), reviewable=False)
+
+    def test_lines_that_decide_grades_or_visibility(self):
+        """One sample for each word the line rows know, added or removed in a file that is otherwise ordinary."""
+        lines = ['await assertSubmissionReadable(id, user);', 'if (!isAuthorizedForInstance(instance, user)) return;',
+                 'if (!isStudentInInstanceGroups(ids, id)) return;', 'const session = await getSession();',
+                 'const role = await getCourseActorRole(id, user);', 'return success(studentTaskView(task));',
+                 'return success(stripSubmissionForStudent(row));', 'const scope = teacherCourseScope(id);',
+                 'const mine = studentInstanceFilter(id, classId);', 'const classes = managedClassWhere(user);',
+                 'const scope = courseClassFilter(id);', 'const rows = unreleasedWhere(id);', 'throw new Error("FORBIDDEN");',
+                 'if (user.role === "student") return;', 'const student = viewer?.role === "student";', 'filters.classId = user.classId;',
+                 'filters.teacherId = user.id;', 'filters.createdBy = user.id;', 'filters.studentId = user.id;', 'filters.userId = user.id;',
+                 'filters.status = "published";', 'return { teachers: { some: { teacherId } } };', 'return { classes: { some: { classId } } };',
+                 'name: post.anonymous ? "匿名学生" : post.name,', 'data: { releasedAt: new Date() },', 'releaseSuppressedAt: null,',
+                 'autoReleaseAt: null,', 'releaseMode: "auto",', 'reviewReason: null,', 'submissions: { select: { score: true } },']
+        lines += [f'if (row.{owner} !== me) return;' for owner in ('createdBy', 'creatorId', 'ownerId', 'teacherId', 'studentId')]
+        lines += [f'where: {{ id, {owner}: me }},' for owner in ('createdBy', 'creatorId', 'ownerId', 'teacherId', 'studentId', 'classId', 'userId')]
+        lines += [f'await tx.{model}.update({{ data }});' for model in (
+            'submission', 'simulationSubmission', 'quizSubmission', 'subjectiveSubmission', 'quizAttempt')]
+        lines += [f'await prisma.submission.{call}({{}});' for call in (
+            'findMany', 'findUnique', 'count', 'aggregate', 'groupBy', 'create', 'updateManyAndReturn', 'upsert')]
+        for line in lines:
+            with self.subTest(line=line):
+                self.assertWatched(tested_fix('lib/services/ordinary.service.ts', line))
+                self.assertWatched(tested_fix('lib/services/ordinary.service.ts', removed=[line]))
+
+    def test_new_server_files_about_grades_are_watched(self):
+        fields = re.compile(next(pattern for pattern, reason, _ in gate.RED_LINES if reason == gate.GRADE_SURFACE)
+                            + r'|\b(scoringCriteria|correctOptionIds|maxPoints|strictnessLevel)\b')
+        found = {name for name, text in server_code() if fields.search(text)}
+        self.assertGreater(len(found), 40)
+        for name in sorted(found - set(self.ONLY_MENTIONS)):
+            with self.subTest(path=name):
+                self.assertGreaterEqual(tested_fix(name)['tier'], 2)
+        stale = {name for name in self.ONLY_MENTIONS if name not in found and (ROOT / name).exists()}
+        self.assertEqual(stale, set(), '不再提到成绩的文件从名单里删掉')
+
+    def test_what_the_grading_services_import_is_watched(self):
+        seen = 0
+        for service in ('grading', 'release', 'submission', 'quiz-attempt'):
+            source = ROOT / f'lib/services/{service}.service.ts'
+            for target in re.findall(r'^import (?!type\b)[^;]*?from "((?:@/|\.\.?/)[^"]+)"', source.read_text(), re.M):
+                base = ROOT / target[2:] if target.startswith('@/') else (source.parent / target).resolve()
+                path = next((p for p in (base, Path(f'{base}.ts'), Path(f'{base}.tsx'), base / 'index.ts') if p.is_file()), None)
+                with self.subTest(service=service, imports=target):
+                    self.assertIsNotNone(path)
+                    name, seen = path.relative_to(ROOT).as_posix(), seen + 1
+                    if name not in self.PLUMBING and not name.startswith('lib/types/'):
+                        self.assertGreaterEqual(tested_fix(name)['tier'], 2)
+        self.assertGreater(seen, 25)
+
+    def test_every_permission_helper_is_recognised_at_its_callers(self):
+        helpers = set()
+        for path in sorted((ROOT / 'lib/auth').rglob('*.ts')):
+            helpers |= {name for name, _ in functions(path.read_text(), 'export ') if not name.startswith(self.OTHER_VERBS)}
+        for _, text in server_code():
+            for name, params in functions(text, '(?:export )?'):
+                person = re.search(r'\b(user|userId|teacherId|studentId|classId)\b', params)
+                if re.match('assert[A-Z]', name) or (person and re.search('(Scope|Filter|Where)$', name)):
+                    helpers.add(name)
+        self.assertGreater(len(helpers), 30)
+        for helper in sorted(helpers - set(self.NOT_A_PERMISSION_CHECK)):
+            with self.subTest(helper=helper):
+                removed = tested_fix('lib/services/ordinary.service.ts', removed=[f'    await {helper}(id, user);'])
+                self.assertEqual(removed['tier'], 2)
+
+    def test_screens_and_ordinary_work_stay_tier_one(self):
+        shown = ['<Card releaseMode={releaseMode} className="p-4" />', '{row.reviewReason && <Badge>要复核</Badge>}',
+                 'if (code === "FORBIDDEN") return "没有权限";']
+        for path in ['components/instance-detail/progress-board.tsx', 'components/grades/feedback-drawer.tsx', 'app/(student)/grades/page.tsx',
+                     'app/teacher/instances/[id]/page.tsx']:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertEqual(tier('style: 间距', [code(path, *shown)])['tier'], 1)
+        for path in ['app/api/lms/announcements/route.ts', 'app/api/notifications/route.ts', 'lib/services/announcement.service.ts',
+                     'lib/services/schedule.service.ts', 'lib/utils/transcript-stats.ts']:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                self.assertEqual(tested_fix(path)['tier'], 1)
+        self.assertEqual(tier('docs: x', [code('agent_docs/teaching-mode.md', 'releaseMode，没权限返回 FORBIDDEN')])['tier'], 1)
+
+    def test_only_layouts_check_entry_among_the_screens(self):
+        checks = re.compile(r'^import (?!type\b)[^;]*?from "@/lib/(auth/(?!client-session)[^"]*|db/prisma)"', re.M)
+        screens = [path for folder in ('app', 'components') for path in (ROOT / folder).rglob('*.tsx')]
+        entry = {path for path in screens if checks.search(path.read_text())}
+        self.assertGreater(len(entry), 2)
+        for path in sorted(entry):
+            name = path.relative_to(ROOT).as_posix()
+            with self.subTest(path=name):
+                self.assertEqual(tested_fix(name, removed=['  if (session?.user.role !== "teacher") redirect("/");'])['tier'], 2)
+
+    def test_the_new_rows_only_raise(self):
+        service = code('lib/services/dashboard.service.ts', 'const x = 1;')
+        # Tier 1 before these rows: now a review is enough, whatever the kind of change.
+        for title in ['Revert "fix(dashboard): x"', 'perf: x', 'style: x']:
+            with self.subTest(title=title):
+                self.assertWatched(tier(title, [service]))
+        self.assertWatched(tier('feat(board): x', [code(gate.REGISTRY, '  key: "board",'), service]))
+        # Already waiting for the owner before these rows: a review still cannot clear it.
+        self.assertWatched(tier('feat(stats): x', [service, TEST]), reviewable=False)
+        self.assertWatched(tier('fix: 没带测试', [service]), reviewable=False)
+        deletes = tested_fix('app/api/submissions/batch/route.ts', 'await prisma.submission.deleteMany({ where });')
+        self.assertWatched(deletes, reviewable=False)
 
 
 class CaughtUpTests(unittest.TestCase):
