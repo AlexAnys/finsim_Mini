@@ -119,6 +119,13 @@ class SecondCallTests(unittest.TestCase):
         self.assertEqual(decide(quiet), [('tell', 1, 'no-repair')])
         self.assertEqual(decide(self.once(days=0.9, failed=ago(days=2))), [])
 
+    def test_a_quiet_day_closes_the_issue_but_the_owner_still_hears_that_nobody_repaired_it(self):
+        closed = self.once(days=1.1, failed=ago(days=2), state='closed')
+        self.assertEqual(decide(closed), [('tell', 1, 'no-repair')])
+        self.assertEqual(decide(issue(calls=[called(days=1.1), {'at': ago(hours=1), 'told': 'no-repair'}], failed=ago(days=2), state='closed')), [])
+        proven = {**closed, 'body': closed['body'].replace('feature:submit', 'chat')}   # closed because it answered again
+        self.assertEqual(decide(proven), [])
+
     def test_a_repair_written_for_several_issues_covers_them_all(self):
         issues = [issue(n) for n in (5, 7, 9)]
         for text in ('#5、#7、#9', '：#5, #7, #9', '[#5](x) 和 #7 和 #9'):

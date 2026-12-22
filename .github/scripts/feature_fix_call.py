@@ -58,6 +58,11 @@ def repair_of(number, pulls, since):
     return max(still_open, key=lambda p: p['number']) if still_open else max(merged, key=lambda p: when(p['merged_at']), default=None)
 
 
+def closed_unproven(marker):
+    """A quiet day closes issues about endpoints and pages: they leave no successes, so nothing shows that it works again."""
+    return any(key.startswith(('feature:', 'api:')) and key != 'feature:stats' for key in marker['functions'])
+
+
 def needs_consent(pull):
     """merge-gate put it in a tier that waits for the owner, and no consent is on record yet."""
     labels = {label['name'] for label in pull.get('labels', [])}
@@ -108,8 +113,9 @@ def decide(issues, pulls, is_live, deployed_at, now):
         if not step:
             continue
         action, what = step
-        # Closed means it works again, so nothing is left to repair. What waits for the owner still does.
-        if issue['state'] != 'open' and (action == 'call' or not what.startswith(('design', 'consent:'))):
+        # Closed means it works again, so nothing is left to repair. What waits for the owner still does,
+        # and so does a call nobody answered when only a quiet day closed the issue.
+        if issue['state'] != 'open' and (action == 'call' or not (what.startswith(('design', 'consent:')) or (what == 'no-repair' and closed_unproven(marker)))):
             continue
         if action == 'call':
             if may_call:
@@ -127,7 +133,7 @@ def message(what):
     return f'@{OWNER} ' + {
         'consent': f'修复写好了，在等你同意：#{pull}。改了什么写在那边开头。',
         'not-live': f'修复 #{pull} 合并了，但正式站上跑的还是没修好的版本，可能是上线时被拦下或退回了。要有人看一下为什么没上去。',
-        'no-repair': '叫过 Claude，一天了还没有修复；这之后也没人再用这个功能，看不出好了没有。要你定：要不要换个人看。',
+        'no-repair': '叫过 Claude，一天了还没有修复；这之后没有再失败，但可能只是没人再用，看不出好了没有。要你定：要不要换个人看。',
         'give-up': f'为这个问题叫过 {MAX_REPAIRS} 次 Claude，还是在失败，不再自动叫了。要你定：换个人看，还是先把这个功能停下来。',
         'design': '这个功能的做法要你定：留、改还是去掉。Claude 看完会把依据和建议写在上面；上面没有的话，就是没看成。',
         'refused': '叫不醒负责修的 Claude：触发地址或令牌不对，或者那个云端任务停用了。修好之前，坏了的功能不会自动去修。',
