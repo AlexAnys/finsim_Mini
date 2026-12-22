@@ -46,7 +46,9 @@ describe("建议和依据", () => {
   it("一直坏着，所以没人用成：先修，不建议去掉；后台自己跑坏、没人试过的才考虑去掉", async () => {
     failed = burst("announcements", 30);
     expect(await trouble([])).toMatchObject([{ advice: "fix", because: [expect.any(String), "没有学生和老师用成过，但有人试过"] }]);
-    failed = failed.map((row) => ({ ...row, userId: null }));
+    failed = failed.map((row) => ({ ...row, userId: null, metadata: { code: "TypeError", route: "/api/lms/announcements" } }));
+    expect(await trouble([])).toMatchObject([{ advice: "fix" }]); // 接口没写是谁调的，也是有人在用
+    failed = failed.map((row) => ({ ...row, metadata: { code: "TypeError", route: "/api/cron/announcements" } }));
     expect(await trouble([])).toMatchObject([{ advice: "drop" }]);
   });
 

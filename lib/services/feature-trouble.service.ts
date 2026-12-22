@@ -139,7 +139,8 @@ export async function getFeatureTrouble(options: { features: readonly FeatureUsa
       reasons: [...reasons.values()].sort((a, b) => b.count - a.count).slice(0, 3),
       blocked,
       used: { student: usage?.people.student ?? 0, teacher: usage?.people.teacher ?? 0, returning: usage?.returning ?? 0 },
-      tried: entry.failures.some((f) => f.who),
+      // 有的接口没写是谁调的，也是有人在用；只有定时任务是后台自己跑的
+      tried: entry.failures.some((f) => f.who || (f.route && !f.route.startsWith("/api/cron/"))),
     };
     rows.push({ ...base, ...adviseOn(base, days) });
   }
