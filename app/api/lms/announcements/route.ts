@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     });
     return created(announcement);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -79,6 +79,6 @@ export async function GET(request: NextRequest) {
     const announcements = await getAnnouncements(filters);
     return success(announcements);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }

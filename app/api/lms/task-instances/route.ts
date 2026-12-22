@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     const instance = await createTaskInstance(user.id, data);
     return created(instance);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }
 
@@ -89,6 +89,6 @@ export async function GET(request: NextRequest) {
     }
     return success(user.role === "student" ? studentTaskView(instances) : instances);
   } catch (err) {
-    return handleServiceError(err);
+    return handleServiceError(err, { user: result.session.user });
   }
 }

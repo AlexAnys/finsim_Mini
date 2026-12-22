@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { ServerErrorState } from "@/components/states/server-error";
+import { useReportCrash } from "@/lib/usage/report-failure";
 
 export default function StudentError({
   error,
@@ -13,6 +14,7 @@ export default function StudentError({
   useEffect(() => {
     console.error("[student error boundary]", error);
   }, [error]);
+  useReportCrash(error);
 
   return (
     <ServerErrorState
