@@ -191,6 +191,8 @@ def is_over(key, seen, functions, now):
     """Has this feature worked again since the last failure we reported? None-like cases (nobody used it) say no."""
     f = next((f for f in functions if f['key'] == key), None)
     last = when(seen['last'])
+    if f and f.get('ungraded'):   # work that failed days ago still has no score, however well grading works now
+        return False
     if f and f['incident']:
         return not unfinished(f)
     if f and f['lastSuccessAt'] and when(f['lastSuccessAt']) > last:
