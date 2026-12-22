@@ -207,6 +207,20 @@ class LifecycleTests(unittest.TestCase):
         self.board.check({**quiet(), **unused}, {**quiet(**buddy), 'lastSuccessAt': iso(5, third)}, now=third)
         self.assertEqual(self.board.issues[0]['state'], 'closed')
 
+    def test_an_endpoint_that_still_fails_now_and_then_is_not_quiet_yet(self):
+        submit = dict(key='api:/api/submissions', name='学生交卷', kind='api')
+        self.board.check(function(**submit))
+        once = lambda now, minutes: {**quiet(**submit_quiet), 'lastSuccessAt': None, 'lastFailureAt': iso(minutes, now)}  # noqa: E731
+        submit_quiet = {k: submit[k] for k in ('key', 'name')}
+        second = NOW + dt.timedelta(hours=25)
+        self.assertEqual(self.board.check(once(second, 120), now=second), [('edit', 1)])   # one more, two hours ago
+        self.assertEqual(self.board.check(once(second, 120), now=second), [])
+        self.assertEqual(self.board.issues[0]['state'], 'open')
+        third = second + dt.timedelta(hours=22, minutes=5)
+        self.board.check(now=third)
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+        self.assertIn('最近一次失败是北京时间 12-23 13:00', self.board.comments[-1][1])
+
     def test_only_what_fails_now_holds_a_reopened_issue_open(self):
         buddy = dict(key='buddy', name='学习伙伴')
         self.board.check(function(), function(**buddy))
@@ -323,8 +337,9 @@ class FakeServices(BaseHTTPRequestHandler):
         if url.path == '/api/cron/feature-health':
             good = self.headers.get('x-cron-token') == 'tok'
             return self.reply({'success': True, 'data': self.server.health} if good else {'success': False, 'error': {'code': 'UNAUTHORIZED'}}, 200 if good else 401)
-        self.server.queries.append(parse_qs(url.query))
-        self.reply(self.server.board.call('GET', url.path))
+        query = parse_qs(url.query)
+        self.server.queries.append(query)
+        self.reply([i for i in self.server.board.call('GET', url.path) if i['state'] == query['state'][0]])
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -360,8 +375,21 @@ class CommandLineTests(unittest.TestCase):
             outputs = [subprocess.run(command, capture_output=True, text=True, timeout=30, env=env) for _ in range(2)]
         self.assertEqual([o.returncode for o in outputs], [0, 0], outputs[0].stderr)
         self.assertEqual([o.stdout for o in outputs], ['opened issue #1\n', 'nothing new to report\n'])
-        self.assertEqual(server.queries[0]['labels'], ['feature-failure'])
-        self.assertEqual(server.queries[0]['state'], ['all'])
+        self.assertEqual({q['labels'][0] for q in server.queries}, {'feature-failure'})
+        self.assertEqual([q['state'][0] for q in server.queries[:2]], ['open', 'closed'])
+
+    def test_an_open_issue_is_never_lost_among_many(self):
+        asked = []
+
+        class Many:
+            def call(self, method, path):
+                query = {k: v[0] for k, v in parse_qs(urlparse(path).query).items()}
+                asked.append((query['state'], query.get('page')))
+                count = {'1': 100, '2': 100, '3': 0}[query['page']] if query['state'] == 'open' else 1
+                return [{'number': len(asked) * 1000 + i, **({'pull_request': {}} if i == 5 else {})} for i in range(count)]
+
+        self.assertEqual(len(watch.tracked_issues(Many())), 199)
+        self.assertEqual(asked, [('open', '1'), ('open', '2'), ('open', '3'), ('closed', None)])
 
 
 class WorkflowTests(unittest.TestCase):
