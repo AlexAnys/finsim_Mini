@@ -33,6 +33,16 @@ describe("pilot submission transaction boundaries", () => {
     expect((await createSubmission("student", input)).id).toBe("old");
     expect(prisma.submission.create).not.toHaveBeenCalled(); expect(prisma.asyncJob.create).not.toHaveBeenCalled();
   });
+  it("a quiz attempt whose submission the teacher deleted is refused, so the page starts a new one", async () => {
+    fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, taskType: "quiz", task: { ...instance.task, taskType: "quiz", quizConfig: { mode: "adaptive" } } });
+    const handIn = (deletedAt: Date | null) => {
+      fn(prisma.quizAttempt.findUnique).mockResolvedValue({ id: "attempt", studentId: "student", taskInstanceId: "instance", submission: { id: "old", deletedAt } });
+      return createSubmission("student", { requestId: "new-request", taskId: "task", taskInstanceId: "instance", taskType: "quiz", answers: [], attemptId: "attempt" });
+    };
+    await expect(handIn(new Date())).rejects.toThrow("SUBMISSION_REQUEST_CONFLICT");
+    expect((await handIn(null)).id).toBe("old"); // 没删的照旧取回原来那份
+    expect(prisma.submission.create).not.toHaveBeenCalled();
+  });
   it("a stale runner version is rejected instead of receiving a score for another version", async () => {
     await expect(createSubmission("student", { ...input, taskVersion: 2 })).rejects.toThrow("TASK_VERSION_CHANGED");
     expect(prisma.submission.create).not.toHaveBeenCalled();

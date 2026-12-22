@@ -29,6 +29,8 @@ export interface SubmissionEvaluation {
   feedback?: string;
   rubricBreakdown?: RubricBreakdownEntry[];
   confidence?: number;
+  /** 分数是老师改过的：里面的总分不再是 AI 的 */
+  gradedByTeacher?: boolean;
 }
 
 export interface NormalizedSubmission {
@@ -110,7 +112,7 @@ export function normalizeSubmission(s: RawSubmission): NormalizedSubmission {
     status: s.status as SubmissionStatus,
     score: s.score !== null && s.score !== undefined ? Number(s.score) : null,
     maxScore: s.maxScore !== null && s.maxScore !== undefined ? Number(s.maxScore) : null,
-    aiScore: typeof evaluation?.totalScore === "number" ? evaluation.totalScore : null,
+    aiScore: typeof evaluation?.totalScore === "number" && !evaluation.gradedByTeacher ? evaluation.totalScore : null,
     submittedAt: s.submittedAt,
     gradedAt: s.gradedAt,
     durationSeconds: s.quizSubmission?.durationSeconds ?? null,

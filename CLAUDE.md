@@ -14,7 +14,7 @@ FinSim is a financial education platform for Chinese university courses. Core lo
 
 保留 coordinator / builder / qa 三角色，定义在 `.claude/agents/`。当前任务唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口时不启动旧 spec.md 的计划。
 
-流程与命令见 `.harness/WORKFLOW.md`。Stop 只做确定性的证据有效性检查，不调用模型，不在讨论/等待用户时阻断，不替代独立 QA。写入报告不会使源码 QA 失效，修改源码会。历史 progress.tsv/交接保留只读；2026-12-05 前的旧报告、计划、截图已移出工作区（`git show faa487f:<路径>` 可查），截图不入库。新结果使用带锁 JSONL ledger；归档默认预览且不删除原件。
+流程与命令见 `.harness/WORKFLOW.md`。Stop 只做确定性的证据有效性检查，不调用模型，不在讨论/等待用户时阻断，不替代独立 QA。写入报告不会使源码 QA 失效，修改源码会。历史 progress.tsv 保留只读；做完的旧报告、计划、交接、截图已移出工作区（`git show faa487f:<路径>` 可查），截图不入库。新结果使用带锁 JSONL ledger；归档默认预览且不删除原件。
 
 ## Commands
 
@@ -86,7 +86,7 @@ const { user } = result.session;
 Configured via env vars. Default provider + per-feature overrides:
 - `AI_PROVIDER` / `AI_FALLBACK_PROVIDER` — default providers
 - `AI_SIMULATION_PROVIDER`, `AI_EVALUATION_PROVIDER`, etc. — feature-specific overrides
-- Providers: `qwen`, `deepseek`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK)
+- Providers: `deepseek` (default), `mimo`, `qwen`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK); per-feature models live in `lib/ai/text-model-policy.json`
 - See `.env.example` for full list
 
 ### Feature Catalog
@@ -121,11 +121,11 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 
 ### Anti-Regression Rules
 
-6. Before modifying function signatures / data structures / API interfaces: search ALL callers, list impact scope, then change
-7. Bug fixes: change only the minimal code that caused the bug — no "drive-by" refactors
-8. When modifying `lib/services/` interfaces (params, return values): update all callers in the same commit
-9. Don't modify files outside the current task scope unless explicitly confirmed
-10. 同一失败重复出现时记录现状和证据，回根因/计划，不做无意义的固定轮数迭代。
+1. Before modifying function signatures / data structures / API interfaces: search ALL callers, list impact scope, then change
+2. Bug fixes: change only the minimal code that caused the bug — no "drive-by" refactors
+3. When modifying `lib/services/` interfaces (params, return values): update all callers in the same commit
+4. Don't modify files outside the current task scope unless explicitly confirmed
+5. 同一失败重复出现时记录现状和证据，回根因/计划，不做无意义的固定轮数迭代。
 
 ### Bug Fix Rule
 
