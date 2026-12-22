@@ -202,6 +202,11 @@ describe("一次失败只记在一个功能上", () => {
 
 describe("恢复", () => {
   const fails = [run(300), run(290), run(280)];
+  it("没到开单的失败也报最近一次的时间，已经开着的单子要靠它", async () => {
+    runs = [run(60, { status: "succeeded", error: null }), run(30)];
+    expect(await find("chat")).toMatchObject({ incident: null, lastSuccessAt: ago(60).toISOString(), lastFailureAt: ago(30).toISOString() });
+  });
+
   it("有成功、而且 2 小时没再失败，就是恢复", async () => {
     runs = [...fails, ok(270)];
     expect((await find("chat"))?.incident).toMatchObject({ recoveredAt: ago(270).toISOString() });
