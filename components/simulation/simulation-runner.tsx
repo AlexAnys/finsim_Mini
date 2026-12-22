@@ -535,7 +535,12 @@ export function SimulationRunner({
         objectives,
       },
       aiMsgId,
-      onError: (msg) => toast.error(msg || "发送消息失败，请重试"),
+      onError: (msg) => {
+        // 没等到回复：这句话放回输入框，点一下发送就能重试；对话记录里不留没人回应、重发后又重复的一句
+        setMessages((prev) => prev.filter((m) => m.id !== studentMsg.id));
+        setInputValue((prev) => (prev ? `${text}\n${prev}` : text));
+        toast.error(msg || "发送消息失败，请重试", { description: "你刚才写的话已放回输入框，可以直接再发一次。" });
+      },
     });
     setIsSending(false);
   }

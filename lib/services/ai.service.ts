@@ -893,8 +893,10 @@ function requestFallback(feature: AIFeature, primary: ProviderConfig, primaryMod
   if (!provider?.apiKey) return null;
   const requestedModel = process.env[`${prefix}_FALLBACK_MODEL`] || process.env.AI_FALLBACK_MODEL || (provider.name === "deepseek" ? textModelPolicy.fallbackModel : "");
   const model = resolveModelForProvider(provider, requestedModel);
-  if (provider.name === primary.name && model === primaryModel) return null;
-  return { provider, model };
+  if (provider.name !== primary.name || model !== primaryModel) return { provider, model };
+  // 主用和备用配成了同一个模型，等于没有备用。策略里另给了模型的功能（目前只有模拟对话）就换那个。
+  const other = (textModelPolicy.fallbackWhenSameModel as Partial<Record<string, string>>)[FEATURE_TOOL_KEYS[feature]];
+  return other && other !== primaryModel && isModelCompatible(provider, other) ? { provider, model: other } : null;
 }
 
 /** A timer bounds even a misbehaving adapter; abort also stops the HTTP request. */
@@ -1289,7 +1291,8 @@ export const CHAT_STREAM_TIMEOUT_MS = 30_000;
 
 /** Fix 3 · 流式 chat 返回值。
  *  - `replyStream`: 逐 chunk 解出来的 reply 文本流（剥离 JSON 包装），前端 SSE 边收边渲染。
- *  - `meta()`: 等 stream 跑完后返回 mood / hint / studentPerf。失败回退 NEUTRAL/0.5/degraded=true。
+ *  - `meta()`: 等 stream 跑完后返回 mood / hint / studentPerf。有客户的话、只是 JSON 不合格时回退 NEUTRAL/0.5/degraded=true。
+ *  - AI 服务报错、超时、什么都没返回，而且备用模型也没答上：两者都抛错，调用方提示重试，不编客户的话。
  */
 export interface ChatReplyStreamResult {
   replyStream: AsyncIterable<string>;
@@ -1310,7 +1313,8 @@ export interface ChatReplyStreamResult {
  * 流式版 chatReply。
  * - 用 `streamText` 拉 raw text 流，本质是模型输出的 JSON。
  * - 边读边用 `parsePartialJson` 取 reply 增量，吐给调用方做 SSE 渲染。
- * - 流结束后用 chatReplySchema 严格校验，校验失败 / 超时 → 走 chatReply 同款 NEUTRAL 兜底。
+ * - 流结束后用 chatReplySchema 严格校验，校验失败 → 走 chatReply 同款 NEUTRAL 兜底。
+ * - 上游报错 / 超时 / 空内容：客户还没开口就换备用模型，换不了就抛错让学生重试。
  *
  * 不破坏 chatReply 任何契约：调用方（chat route）若 stream 渠道不可用可继续走 chatReply。
  */
@@ -1348,10 +1352,15 @@ export async function chatReplyStream(
   // Fix 3 · 30s AbortController 上限。模型卡死时主动断流，前端走中文超时分支。
   const abortController = new AbortController();
   const streamFallback = options.allowFallback === false ? null : requestFallback("simulation", provider, model);
-  const timeoutHandle = setTimeout(() => abortController.abort(), Math.max(1, (options.deadlineAt! - Date.now()) * (streamFallback ? 0.65 : 1)));
+  const remainingMs = Math.max(1, options.deadlineAt! - Date.now());
+  const timeoutHandle = setTimeout(() => abortController.abort(), remainingMs);
+  // 有备用模型时，主模型过了 65% 的时间还没让客户开口就断开，把剩下的时间留给备用；已经开口就让它说完。
+  const handoverHandle = streamFallback
+    ? setTimeout(() => { if (!lastReplyEmitted) abortController.abort(); }, Math.max(1, remainingMs * 0.65)) : undefined;
+  const clearTimers = () => { clearTimeout(timeoutHandle); clearTimeout(handoverHandle); };
 
-  // 流式调用时上游报错不会从 textStream 抛出来，只会让内容提前结束；不留住它，AiRun 里记的就是
-  // 「JSON 读不出来」，真正的原因（限流、欠费）就没了。这里只用来记录，学生看到的不变。
+  // 流式调用时上游报错不会从 textStream 抛出来，只会让内容提前结束；要从 onError 留住它，
+  // 否则既不会换备用模型，AiRun 里记的也是「JSON 读不出来」，看不出是限流还是欠费。
   let upstreamError: unknown = null;
   let result: ReturnType<typeof streamText>;
   try {
@@ -1370,7 +1379,7 @@ export async function chatReplyStream(
       maxRetries: 0,
     });
   } catch (err) {
-    clearTimeout(timeoutHandle);
+    clearTimers();
     await finishAiRun(aiRun?.id, { status: "failed", startedAt, error: err, model });
     throw err;
   }
@@ -1386,13 +1395,20 @@ export async function chatReplyStream(
   let lastReplyEmitted = "";
   let streamError: unknown = null;
   let recoveredReply: ChatReplyResult | null = null;
-  let streamFinished = false;
+  let streamStarted = false;
   let resolveStreamDone: () => void = () => {};
   const streamDone: Promise<void> = new Promise((resolve) => {
     resolveStreamDone = resolve;
   });
 
+  /** 内容结束了，但其实是失败：上游报错、我们自己到点断流、什么都没返回，SDK 都不会抛出来 */
+  function silentFailure(): unknown {
+    if (abortController.signal.aborted) return new Error("AI_TIMEOUT");
+    return upstreamError ?? (rawAccum.trim() ? null : new Error("AI_EMPTY_RESPONSE"));
+  }
+
   async function* replyChunks(): AsyncGenerator<string> {
+    streamStarted = true;
     try {
       for await (const chunk of result.textStream) {
         rawAccum += chunk;
@@ -1406,8 +1422,12 @@ export async function chatReplyStream(
           if (delta) yield delta;
         }
       }
-      streamFinished = true;
+      const failure = silentFailure();
+      if (failure) throw failure;
     } catch (err) {
+      upstreamError ??= err;
+      // 客户的话已经说完，只差后面的心情分：这句话照样算数，交给 meta() 收尾
+      if (hasWholeReply(rawAccum)) return;
       streamError = err;
       await finishAiRun(aiRun?.id, { status: "failed", startedAt, error: err, model });
       // A fallback is safe only before any customer reply has been shown.
@@ -1418,56 +1438,33 @@ export async function chatReplyStream(
           allowFallback: false,
           metadata: { ...options.metadata, fallback: true, streamingFallback: true },
         });
-        streamFinished = true;
         yield recoveredReply.reply;
         return;
       }
-      streamFinished = true;
       throw err;
     } finally {
-      clearTimeout(timeoutHandle);
+      clearTimers();
       resolveStreamDone();
     }
   }
 
+  const replyStream = replyChunks();
+
   async function meta() {
-    if (recoveredReply) return { ...recoveredReply, degraded: false };
-    if (!streamFinished) {
-      // generator 没被消费完 → 主动拉一遍剩余 textStream（极端 case：caller 直接调 meta 没拿 replyChunks）
-      try {
-        for await (const chunk of result.textStream) rawAccum += chunk;
-        streamFinished = true;
-      } catch (err) {
-        streamError = err;
-      } finally {
-        clearTimeout(timeoutHandle);
-        resolveStreamDone();
-      }
-    }
-    // 等 generator 真正跑完（finally 里 resolveStreamDone() 已触发；为了"先调 meta"
-    // 的极端用法 await 一下保证 rawAccum 不被并发竞争）
+    // 调用方没读回复流就直接要结果：自己读完，走同一套失败处理；有人在读就等它读完
+    if (!streamStarted) for await (const chunk of replyStream) void chunk;
     await streamDone;
+    if (recoveredReply) return { ...recoveredReply, degraded: false };
+    if (streamError) throw streamError;
 
     // Stream 已结束：从 result.totalUsage 拉 token usage（Vercel AI SDK 在 onFinish 后 resolve）。
+    // 中途断掉的流不会给用量，等它会一直挂着。
     let streamUsage: { inputTokens?: number; outputTokens?: number } | undefined;
     try {
-      const u = await result.totalUsage;
-      streamUsage = { inputTokens: u.inputTokens, outputTokens: u.outputTokens };
+      const u = upstreamError ? null : await result.totalUsage;
+      if (u) streamUsage = { inputTokens: u.inputTokens, outputTokens: u.outputTokens };
     } catch {
       // usage 拉不到不阻塞主流程（AiRun 留 null tokens）。
-    }
-
-    if (streamError) {
-      await finishAiRun(aiRun?.id, {
-        status: "failed",
-        startedAt,
-        error: streamError,
-        usage: streamUsage,
-        model,
-      });
-      // 新教学模式和 chatReply 一样宁可让学生重发：兜底文字没经过角色分工和「只答所问」的处理
-      if (data.teaching) throw streamError;
-      return degradedFallback(rawAccum);
     }
 
     // 严格 parse → 失败兜底
@@ -1488,17 +1485,22 @@ export async function chatReplyStream(
       await finishAiRun(aiRun?.id, {
         status: "failed",
         startedAt,
-        // 到了时间上限我们自己断流，SDK 同样不抛错，只剩半截内容
-        error: upstreamError ?? (abortController.signal.aborted ? new Error("AI_TIMEOUT") : err),
+        error: upstreamError ?? err,
         usage: streamUsage,
         model,
       });
+      // 新教学模式和 chatReply 一样宁可让学生重发：兜底文字没经过角色分工和「只答所问」的处理
       if (data.teaching) throw err;
       return degradedFallback(rawAccum);
     }
   }
 
-  return { replyStream: replyChunks(), meta };
+  return { replyStream, meta };
+}
+
+/** 「reply」这一栏已经收到结尾引号，客户的话是完整的 */
+function hasWholeReply(raw: string) {
+  return /"reply"\s*:\s*"(?:[^"\\]|\\[\s\S])+"/.test(raw);
 }
 
 /** Fix 3 · 严格 JSON 解析失败时的兜底。
@@ -1539,8 +1541,10 @@ async function tryExtractReplyFromPartial(raw: string): Promise<string | null> {
   // 简单 substring 匹配 `"reply": "...` 取已经收到的 reply 字符。
   const fastIdx = raw.indexOf('"reply"');
   if (fastIdx < 0) return null;
-  // 找到 reply 字段之后的第一个 `"`（值开头）
-  const valueOpen = raw.indexOf('"', raw.indexOf(':', fastIdx) + 1);
+  // 找到 reply 字段之后的第一个 `"`（值开头）；冒号还没到就再等，不然会把字段名当成客户说的话
+  const colon = raw.indexOf(':', fastIdx);
+  if (colon < 0) return null;
+  const valueOpen = raw.indexOf('"', colon + 1);
   if (valueOpen < 0) return null;
   // 沿值字符串前进，遇到未转义的 `"` 即终止；否则到 raw 末尾（部分输出）。
   let i = valueOpen + 1;
