@@ -358,7 +358,6 @@ async function gradeSimulation(submission: SubmissionFull, releasedAt: Date | nu
     },
     conceptTags: evaluation.conceptTags ?? [],
     releasedAt: held ? null : releasedAt,
-    recheckRelease: true,
   });
   // 写进 ai_grading.complete 留痕，供使用汇总统计「引用对不上」是哪一类、几份交了老师复核
   return {
@@ -484,7 +483,6 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
     evaluation: evaluation as unknown as Record<string, unknown>,
     conceptTags,
     releasedAt,
-    recheckRelease: true,
   });
 }
 
@@ -611,7 +609,6 @@ async function gradeSubjective(submission: SubmissionFull, releasedAt: Date | nu
         })),
       },
       releasedAt,
-      recheckRelease: true,
     });
     /* eslint-enable @typescript-eslint/no-explicit-any */
     return;
@@ -692,7 +689,6 @@ async function gradeSubjective(submission: SubmissionFull, releasedAt: Date | nu
     },
     conceptTags,
     releasedAt,
-    recheckRelease: true,
   });
 }
 

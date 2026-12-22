@@ -39,7 +39,7 @@ beforeEach(() => {
   fn(prisma.submission.findUnique).mockImplementation(async () => ({ ...submission }));
   fn(prisma.submission.findMany).mockImplementation(async ({ where }) => (submission.status === where.status && !submission.deletedAt ? [{ id: "sub" }] : []));
   fn(prisma.submission.update).mockImplementation(async ({ where, data }) => {
-    if ("status" in where && where.status !== submission.status) throw Object.assign(new Error("not found"), { code: "P2025" });
+    if (Object.entries(where).some(([key, value]) => key !== "id" && submission[key] !== value)) throw Object.assign(new Error("not found"), { code: "P2025" });
     return Object.assign(submission, data);
   });
   fn(prisma.asyncJob.findUnique).mockImplementation(async () => ({ ...job }));
@@ -92,6 +92,33 @@ describe("批改没人在做了，提交不能一直停在「批改中」", () =
     }
   });
 
+  it("批了很久但任务还在跑、或排着队等重批的，清扫不动", async () => {
+    for (const live of [{ status: "running", startedAt: new Date(now.getTime() - 60_000) }, { status: "queued", startedAt: null }]) {
+      Object.assign(submission, { status: "grading" });
+      Object.assign(job, live, { attempts: 1, createdAt: now });
+      fn(gradeSubmission).mockImplementation(async () => ({}));
+      expect((await sweepStuckJobs({ now })).abandoned).toBe(0);
+      expect(submission.status).toBe("grading");
+    }
+  });
+
+  it("批改途中任务已被取消（老师评过分又撤回）：迟到的失败不改提交", async () => {
+    Object.assign(job, { status: "queued", attempts: 2, startedAt: null });
+    fn(gradeSubmission).mockImplementation(async () => {
+      job.status = "canceled"; submission.status = "submitted";
+      throw new Error("AI_TIMEOUT");
+    });
+    await runAsyncJob("job");
+    expect(submission.status).toBe("submitted");
+  });
+
+  it("有一份写不进去，不耽误其他排队的重批", async () => {
+    Object.assign(job, { status: "queued", attempts: 1, startedAt: null, createdAt: new Date(now.getTime() - 20 * 60_000) });
+    fn(prisma.asyncJob.findFirst).mockRejectedValue(new Error("Transaction already closed"));
+    fn(gradeSubmission).mockImplementation(async () => ({}));
+    expect(await sweepStuckJobs({ now })).toMatchObject({ abandoned: 0, triggered: 1, succeeded: 1 });
+  });
+
   it("老师撤销批改后等着手动评分的，不会被当成卡住", async () => {
     Object.assign(submission, { status: "submitted", releaseSuppressedAt: now });
     job.status = "succeeded";
@@ -101,7 +128,7 @@ describe("批改没人在做了，提交不能一直停在「批改中」", () =
 });
 
 describe("公布以老师最新的设置为准", () => {
-  const graded = { status: "graded" as const, score: 8, maxScore: 10, releasedAt: now, recheckRelease: true };
+  const graded = { status: "graded" as const, score: 8, maxScore: 10, releasedAt: now };
 
   it("AI 批改途中老师改成手动公布，或把时间推后：出分但不公布", async () => {
     for (const setting of [{ releaseMode: "manual", autoReleaseAt: null }, { releaseMode: "auto", autoReleaseAt: new Date(Date.now() + 86_400_000) }]) {
@@ -124,6 +151,17 @@ describe("公布以老师最新的设置为准", () => {
     fn(prisma.submission.findUnique).mockImplementationOnce(async () => {
       const seen = { ...submission };
       submission.status = "submitted";
+      return seen;
+    });
+    await expect(releaseSubmission("sub", teacher)).rejects.toThrow("SUBMISSION_STATUS_CHANGED");
+    expect(submission.releasedAt).toBeNull();
+  });
+
+  it.each([["转为需复核", { reviewReason: "对话里有 1 处与系统记录不符" }], ["被删掉", { deletedAt: now }]])("点公布的同时提交%s：公布不成", async (_name, change) => {
+    Object.assign(submission, { status: "graded" });
+    fn(prisma.submission.findUnique).mockImplementationOnce(async () => {
+      const seen = { ...submission };
+      Object.assign(submission, change);
       return seen;
     });
     await expect(releaseSubmission("sub", teacher)).rejects.toThrow("SUBMISSION_STATUS_CHANGED");

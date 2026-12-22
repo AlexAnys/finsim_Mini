@@ -349,13 +349,11 @@ export async function updateSubmissionGrade(
     conceptTags?: string[];
     /**
      * PR-SIM-1a D1: 由调用方（grading.service / 教师手动批改）显式传入。
-     * - 显式 Date：写入对应时刻（auto 模式 immediate release / 教师手工公布）
+     * - 显式 Date：批改开始时算出来该当场公布；批改要一两分钟，老师可能已改成手动或推迟，写分前按现在的设置再核对一次
      * - null：显式撤回（unrelease）
      * - undefined：保持现有 releasedAt 值不变（grading 中间态、grading.service 当前默认）
      */
     releasedAt?: Date | null;
-    /** AI 批改传入：批改开始后老师可能改成了手动公布或推迟了时间，写分前按现在的设置再核对一次 */
-    recheckRelease?: boolean;
     /** 老师手动评分：清掉「需复核」标记 */
     clearReview?: boolean;
     /** AI 评分自己拿不准：标「需复核」、成绩先不出；null 清掉上次 AI 评分留下的标记；不传就不动 */
@@ -383,7 +381,7 @@ export async function updateSubmissionGrade(
       if (current.status !== data.expectedStatus) throw new Error("SUBMISSION_STATUS_CHANGED");
     }
     let releasedAt = data.releasedAt;
-    if (releasedAt && data.recheckRelease && current.taskInstanceId) {
+    if (releasedAt && current.taskInstanceId) {
       const instance = await tx.taskInstance.findUnique({ where: { id: current.taskInstanceId }, select: { releaseMode: true, autoReleaseAt: true } });
       releasedAt = computeReleasedAtForGrading({ releaseMode: instance?.releaseMode, autoReleaseAt: instance?.autoReleaseAt });
     }

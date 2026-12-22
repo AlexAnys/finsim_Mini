@@ -192,15 +192,20 @@ export async function sweepStuckJobs(opts?: { now?: Date }): Promise<SweepStuckJ
   };
 }
 
-/** 批改任务不会再跑了：提交还没出分的标成失败，别停在「批改中」。写不进去只记日志，等下次清扫。 */
-async function endGradingOf(job: Pick<AsyncJob, "type" | "entityId">) {
-  if (job.type !== "submission_grade" || !job.entityId) return;
+/** 没人在批了：还没出分的提交标成失败，别停在「批改中」。写不进去只记日志，不耽误别的提交，下次清扫再试。 */
+async function markAbandoned(submissionId: string): Promise<boolean> {
   const { failAbandonedGrading } = await import("@/lib/services/submission.service");
-  await failAbandonedGrading(job.entityId).catch((err) => console.error("[async-job] 标记批改失败没写进去：", err));
+  return failAbandonedGrading(submissionId).catch((err) => {
+    console.error("[async-job] 标记批改失败没写进去：", err);
+    return false;
+  });
+}
+
+async function endGradingOf(job: Pick<AsyncJob, "type" | "entityId">) {
+  if (job.type === "submission_grade" && job.entityId) await markAbandoned(job.entityId);
 }
 
 async function failAbandonedSubmissions(cutoff: Date): Promise<number> {
-  const { failAbandonedGrading } = await import("@/lib/services/submission.service");
   const stuck = await prisma.submission.findMany({
     where: { status: "grading", deletedAt: null, updatedAt: { lt: cutoff } },
     select: { id: true },
@@ -208,7 +213,7 @@ async function failAbandonedSubmissions(cutoff: Date): Promise<number> {
     orderBy: { updatedAt: "asc" },
   });
   let count = 0;
-  for (const { id } of stuck) if (await failAbandonedGrading(id)) count++;
+  for (const { id } of stuck) if (await markAbandoned(id)) count++;
   return count;
 }
 
@@ -248,14 +253,14 @@ export async function runAsyncJob(jobId: string) {
     // 批改是后台的事：没到次数上限就放回队列，由每 2 分钟一次的 sweepStuckJobs 再批
     // （负责人 2026-12-18 卡片「自动重批并放宽核对」）；其他任务失败即止，照旧。
     const retry = job.type === "submission_grade" && job.attempts < job.maxAttempts;
-    await prisma.asyncJob.updateMany({
+    const ended = await prisma.asyncJob.updateMany({
       where: { id: jobId, status: "running", attempts: job.attempts },
       data: retry
         ? { status: "queued", progress: 0, startedAt: null, completedAt: null, error: message }
         : { status: "failed", error: message, completedAt: new Date() },
     });
-    // 批改里写失败状态那一步自己也可能出错，这里再确认一次
-    if (!retry) await endGradingOf(job);
+    // 批改里写失败状态那一步自己也可能出错，这里再确认一次；任务已被取消（老师在这期间评过分）就不动
+    if (!retry && ended.count > 0) await endGradingOf(job);
     return prisma.asyncJob.findUnique({ where: { id: jobId } });
   }
 }
