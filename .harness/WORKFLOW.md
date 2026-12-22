@@ -5,7 +5,7 @@
 应用任务由 coordinator 根据已授权目标写一个独立 spec，再初始化本 worktree 的任务入口：
 
 ```bash
-python3 .harness/scripts/task_state.py init --id pilot-reliability --spec .harness/spec-<任务id>.md --base origin/main --url http://localhost:3107 --sha <实际被测commit的完整SHA>
+python3 .harness/scripts/task_state.py init --id <任务id> --spec .harness/spec-<任务id>.md --base origin/main --url http://localhost:3107 --sha <实际被测commit的完整SHA>
 python3 .harness/scripts/task_state.py show
 ```
 
