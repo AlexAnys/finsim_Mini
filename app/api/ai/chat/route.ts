@@ -266,7 +266,7 @@ function streamChatResponse(
         send("done", {});
       } catch (err) {
         const aborted =
-          err instanceof Error && (err.name === "AbortError" || /abort/i.test(err.message));
+          err instanceof Error && (err.name === "AbortError" || err.message === "AI_TIMEOUT" || /abort/i.test(err.message));
         if (aborted) {
           send("error", { code: "AI_TIMEOUT", message: "AI 回复超时，请稍后再试" });
         } else if (err instanceof Error && err.message === "RATE_LIMIT_EXCEEDED") {
