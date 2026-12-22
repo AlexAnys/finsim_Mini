@@ -280,6 +280,15 @@ describe("页面崩掉、接口报错（存在使用记录表里，重启不丢�
     });
   });
 
+  it("出错的位置给修的人看：只要正在运行的这一版的；不像「文件:行:列」的不放出去", async () => {
+    vi.stubEnv("APP_GIT_SHA", "b".repeat(40));
+    const at = (minutes: number, place: string, build = "b".repeat(12)) =>
+      ({ ...failed(minutes), metadata: { source: "api", code: "TypeError", route: "/api/lms/gradebook", place, build } });
+    failures = [at(40, "chunks/1.js:1:1", "a".repeat(12)), at(30, "chunks/6149.js:404:40892 app/api/lms/gradebook/route.js:1:2"), at(20, "chunks/6149.js:404:40892"), at(10, "张三的作答 student@x.cn")];
+    expect((await find("feature:gradebook"))?.incident?.places).toEqual(["chunks/6149.js:404:40892", "app/api/lms/gradebook/route.js:1:2"]);
+    vi.unstubAllEnvs();
+  });
+
   it("分散在一天里，满 5 次也报；4 次不报", async () => {
     failures = [600, 480, 360, 240].map((m) => failed(m));
     expect((await find("feature:gradebook"))?.incident).toBeNull();
