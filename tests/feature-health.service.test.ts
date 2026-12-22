@@ -271,6 +271,13 @@ describe("页面崩掉、接口报错（存在使用记录表里，重启不丢�
     expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 5 });
   });
 
+  it("批改接口错一两次不报：一次就算的，只有自动重批 3 次都没成的作业", async () => {
+    failures = [failed(30, { feature: "grading", route: "/api/submissions/[id]/grade" }), failed(20, { feature: "grading", route: "/api/submissions/[id]/release" })];
+    expect(await find("feature:grading")).toBeUndefined();
+    failures.push(failed(10, { feature: "grading", route: "/api/submissions/[id]/grade" }));
+    expect((await find("feature:grading"))?.incident).toMatchObject({ failures: 3 });
+  });
+
   it("只有一个学生的浏览器报错不开单；两个学生，或者一个老师，就开", async () => {
     const crash = (role: string, users: string[]) => users.map((userId, i) => ({ ...failed(30 - i, { userId }), role }));
     failures = crash("student", ["s1", "s1", "s1", "s1"]);

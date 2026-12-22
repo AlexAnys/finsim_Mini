@@ -452,11 +452,14 @@ export async function loadOutcomes(since: Date) {
   return { byFunction, byOwner };
 }
 
-/** 每个功能的开单条件；对账一次就准，不用等连着错 3 次 */
-export function ruleOf(key: string): { openAfter?: number; withinMs?: number } {
-  const watched = WATCHED_FUNCTIONS.find((f) => f.key === key);
-  if (watched) return { openAfter: watched.openAfter };
-  return key === "stats" ? { openAfter: 1 } : { withinMs: API_WITHIN_MS };
+/** AI 调用和后台任务的开单条件 */
+export function functionRule(key: string): { openAfter?: number } {
+  return { openAfter: WATCHED_FUNCTIONS.find((f) => f.key === key)?.openAfter };
+}
+
+/** 接口和页面失败的开单条件，和上面分开：批改接口偶尔错一次，不等于一份作业自动重批 3 次都没成。对账一次就准 */
+export function ownerRule(feature: string): { openAfter?: number; withinMs?: number } {
+  return feature === "stats" ? { openAfter: 1 } : { withinMs: API_WITHIN_MS };
 }
 
 export async function getFeatureHealth(options: { now?: Date } = {}): Promise<FeatureHealthReport> {
@@ -468,7 +471,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
   for (const watched of WATCHED_FUNCTIONS) {
     const outcomes = byFunction.get(watched.key);
     if (!outcomes) continue;
-    const incidents = detectIncidents(outcomes, now, ruleOf(watched.key));
+    const incidents = detectIncidents(outcomes, now, functionRule(watched.key));
     let incident = incidents.at(-1);
     let withoutScore: number | null = null;
     if (incident && watched.key === "grading") {
@@ -491,7 +494,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     const isStats = feature === "stats";
     const statsRight = isStats && statsCheck && statsCheck.complete && statsCheck.checked > 0 && statsCheck.wrong.length === 0 ? statsCheck.at : null;
     if (statsRight) outcomes.push({ at: statsRight, ok: true });
-    const incident = detectIncidents(outcomes, now, ruleOf(feature)).at(-1);
+    const incident = detectIncidents(outcomes, now, ownerRule(feature)).at(-1);
     if (!incident || onlyOneStudentBrowser(incident)) continue;
     functions.push({
       key: `feature:${feature}`,

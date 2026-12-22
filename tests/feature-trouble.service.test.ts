@@ -70,6 +70,8 @@ describe("建议和依据", () => {
   it("只失败一两次的不列；只看失败和被挡住的记录，不取作答", async () => {
     failed = burst("groups", 30).slice(0, 2);
     expect(await trouble([])).toEqual([]);
+    failed = burst("grading", 30).slice(0, 2); // 接口偶尔错，不等于作业自动重批 3 次都没成
+    expect(await trouble([])).toEqual([]);
     for (const [args] of prismaMock.usageEvent.findMany.mock.calls) expect(Object.keys(args.select).sort().join()).toMatch(/^(createdAt,feature,metadata,role,userId|feature,metadata)$/);
   });
 
