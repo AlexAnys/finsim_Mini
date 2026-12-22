@@ -1,13 +1,13 @@
 # Lessons — 失败 → 根因 → 检测 → 预防 滚动池
 
-> 滚动累积。任何 r2+ PASS 必须在此追加一条（"同一坑栽两次"是当前最贵的浪费类型）。
+> 滚动累积。r2 及以后才通过、又没有相关旧条目的，在此追加一条（"同一坑栽两次"是当前最贵的浪费类型）；不为凑记录写新条目。
 >
 > **Schema 5 字段**: `Symptom` / `Root cause` / `Detection` / `Prevention` / `Commit`
 > **Status 三态**: `active` / `superseded-by-L-XXX` / `deprecated-since-{commit}`
 >
 > 写新条目前请先 grep — 看是否已有相关 active 条目可合并或标 superseded。
 >
-> 归档规则: status: superseded 或 6 月未复发 → 追加新条目时顺手标 deprecated；旧条目靠 git 历史查，不另建归档文件。
+> 归档规则: status: superseded 或 6 月未复发 → 追加新条目时顺手标 deprecated，条目留在本文件里，不另建归档文件。
 
 ---
 
