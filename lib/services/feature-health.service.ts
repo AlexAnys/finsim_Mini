@@ -1,14 +1,17 @@
 import type { AsyncJobType } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { ownerName } from "@/lib/features/api-owners";
 import type { AIFeature } from "@/lib/types";
 import { deploymentIdentity } from "@/lib/services/health.service";
-import { listServerFailures } from "@/lib/services/server-failure-log";
+import { FAILED_ACTION, listUnsavedFailures } from "@/lib/services/server-failure-log";
+import { hourlyStatsCheck, type StatsCheckResult } from "@/lib/services/stats-check.service";
 import { classifyGradingFailure, type GradingFailureReason } from "@/lib/services/usage-report.service";
 
 /**
- * 核心功能是不是在连续失败（负责人 2026-12-22 同意先做的最小一版：连续失败就自动开问题单并附原因）。
+ * 主要功能是不是在连续失败（负责人 2026-12-22：连续失败就自动开问题单并附原因；影响学生和老师的功能都要有这样的机制）。
  *
- * 数据来自已有的记录：AI 调用（AiRun）、后台任务（AsyncJob）、接口意外报错（server-failure-log）。
+ * 数据来自已有的记录：AI 调用（AiRun）、后台任务（AsyncJob）、接口和页面出错（server-failure-log，存在 UsageEvent），
+ * 以及每小时一次的统计对账（stats-check.service）。
  * 结果会写进公开仓库的问题单，所以只出功能名、次数、时间、原因类别和错误代码；
  * 报错原文可能夹着学生作答，姓名、邮箱、id 和原文一律不出这个文件。
  * 开单、补充、恢复后关单由 .github/scripts/feature_watch_notify.py 做，规则见 agent_docs/feature-watch.md。
@@ -23,7 +26,18 @@ export type FailureReason =
   | "stuck"
   | "attachment"
   | "database"
+  | "stats_wrong"
   | "code";
+
+/**
+ * 出事的性质，决定下一步谁来做：account 要负责人去充值或换钥匙；upstream 等 AI 服务恢复；ours 是我们自己的功能，要修或要改设计。
+ * 分成「坏了」还是「设计有问题」看它是不是反复出事（feature_watch_notify.py、feature-trouble.service.ts）。
+ */
+export type FailureNature = "account" | "upstream" | "ours";
+export function natureOf(reason: FailureReason): FailureNature {
+  if (reason === "quota" || reason === "auth" || reason === "not_configured") return "account";
+  return reason === "rate_limit" || reason === "provider" || reason === "timeout" ? "upstream" : "ours";
+}
 
 interface WatchedFunction {
   key: string;
@@ -46,7 +60,7 @@ export const WATCHED_FUNCTIONS: readonly WatchedFunction[] = [
 ];
 
 const AI_FEATURES: AIFeature[] = [
-  "simulation", "studyBuddyReply", "taskDraft", "quizDraft", "subjectiveDraft", "importParse",
+  "simulation", "studyBuddyReply", "studyBuddySummary", "taskDraft", "quizDraft", "subjectiveDraft", "importParse",
   "lessonPolish", "ideologyMining", "questionAnalysis", "examCheck", "insights", "weeklyInsight",
 ];
 const GRADING_FEATURES: AIFeature[] = ["evaluation", "quizGrade", "subjectiveGrade"];
@@ -75,6 +89,7 @@ export function functionOfRun(run: { feature: string; metadata: unknown }): stri
     case "examCheck":
       if (meta.tool === "questionBank") return "import";
       return meta.tool === "workAssistant" ? "prep_tools" : null; // 其余是后台给题目打标签
+    case "studyBuddySummary": // 老师看的「学生提问归纳」，失败时页面只少一段话，不会报错
     case "insights":
     case "weeklyInsight":
       return "insights";
@@ -95,14 +110,6 @@ const JOB_FUNCTION: Partial<Record<AsyncJobType, string>> = {
 };
 const JOB_DEFECTS: FailureReason[] = ["stuck", "code", "database"];
 
-/** 接口的中文名；没列出的用路径 */
-const ROUTE_NAMES: Record<string, string> = {
-  unknown: "没认出来的接口",
-  "/api/submissions": "学生交卷",
-  "/api/ai/chat": "学生模拟对话的接口",
-  "/api/lms/tasks/[id]/adaptive-quiz/next": "自适应测验取下一题",
-};
-
 const MINUTE = 60_000;
 const WINDOW_HOURS = 24;
 const OPEN_AFTER = 3;
@@ -112,7 +119,7 @@ const RECENT_FAILED = 5;
 /** 恢复：连着成功 8 次，或者有成功而且 2 小时没再失败 */
 const RECOVER_SUCCESSES = 8;
 const RECOVER_QUIET_MS = 120 * MINUTE;
-/** 接口报错没有对应的成功记录，只数 1 小时内的 */
+/** 接口和页面出错没有对应的成功记录：同一个功能 1 小时内 3 次，或一天里 5 次 */
 const API_WITHIN_MS = 60 * MINUTE;
 /** 主模型失败后换备用模型，是同一次操作 */
 const FALLBACK_PAIR_MS = 3 * MINUTE;
@@ -127,11 +134,16 @@ const SAFE_FIELDS = new Set([
   "summary", "chapters", "sections", "commonIssues", "highlights",
 ]);
 
+const UPSTREAM_STATUS: Record<string, FailureReason> = { "401": "auth", "403": "auth", "402": "quota", "429": "rate_limit" };
+
 /** 报错原文归类。先认夹着用户内容的格式错误，免得作答里的「余额」「429」被当成 AI 服务的报错。 */
 export function classifyFailure(error: string): FailureReason {
   if (error.startsWith("AI_PROVIDER_NOT_CONFIGURED")) return "not_configured";
   if (error.startsWith("STUCK_TIMEOUT")) return "stuck";
   if (error.startsWith("ATTACHMENT_")) return "attachment";
+  if (error.startsWith("STATS_")) return "stats_wrong";
+  const upstream = error.match(/^UPSTREAM_(?:HTTP_(\d{3})|FETCH_FAILED)$/);
+  if (upstream) return UPSTREAM_STATUS[upstream[1]] ?? "provider";
   if (isFormatError(error)) return "format";
   if (/^P\d{4}$|^Invalid `.*prisma|^PrismaClient/.test(error)) return "database";
   if (/^(TypeError|ReferenceError|RangeError|SyntaxError)$|^Cannot (read|destructure|access)|is not (a function|defined|iterable)/.test(error)) return "code";
@@ -188,6 +200,7 @@ export interface Outcome {
   who?: string | null;
   error?: string;
   model?: string | null;
+  route?: string;
 }
 
 export interface Incident {
@@ -235,7 +248,7 @@ export function detectIncidents(
     }
     streak = [...streak.filter((o) => !rule.withinMs || outcome.at.getTime() - o.at.getTime() <= rule.withinMs), outcome];
     const recentFailures = recent.filter((o) => !o.ok);
-    const failures = streak.length >= openAfter ? streak : !rule.withinMs && recentFailures.length >= RECENT_FAILED ? recentFailures : null;
+    const failures = streak.length >= openAfter ? streak : recentFailures.length >= RECENT_FAILED ? recentFailures : null;
     if (failures) {
       open = { failures: [...failures], successes: [], recoveredAt: null };
       found.push(open);
@@ -248,8 +261,8 @@ export function detectIncidents(
 export interface FunctionHealth {
   key: string;
   name: string;
-  /** api：接口报错，没有成功记录可比，24 小时没再出现才算过去 */
-  kind: "ai" | "job" | "api";
+  /** page：接口报错或页面崩掉，没有成功记录可比，24 小时没再出现才算过去；check：自己对账发现的 */
+  kind: "ai" | "job" | "page" | "check";
   lastSuccessAt: string | null;
   incident: {
     startedAt: string;
@@ -263,6 +276,8 @@ export interface FunctionHealth {
     withoutScore: number | null;
     reasons: Array<{ reason: FailureReason; signature: string; count: number }>;
     models: string[];
+    /** 出错的接口（/api/…）或页面（page:功能）；只有接口和页面出错时有 */
+    routes: string[];
   } | null;
 }
 
@@ -294,14 +309,15 @@ function describe(incident: Incident, unit: string, withoutScore: number | null)
     reasons: [...reasons.values()].sort((a, b) => b.count - a.count).slice(0, 5),
     // 模型名老师可以自己填，只留像模型名的
     models: [...new Set(incident.failures.flatMap((f) => (f.model && /^[A-Za-z0-9][\w.:/-]{0,60}$/.test(f.model) ? [f.model] : [])))].slice(0, 5),
+    routes: [...new Set(incident.failures.flatMap((f) => (f.route && f.route !== "unknown" ? [f.route] : [])))].slice(0, 5),
   };
 }
 
-function metaOf(value: unknown): Record<string, unknown> {
+export function metaOf(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-interface RunRow {
+export interface RunRow {
   feature: string;
   status: string;
   createdAt: Date;
@@ -312,7 +328,7 @@ interface RunRow {
 }
 
 /** 把一条条 AI 调用合成一次次操作，按功能分开 */
-function outcomesOfRuns(runs: readonly RunRow[]) {
+export function outcomesOfRuns(runs: readonly RunRow[]) {
   const byFunction = new Map<string, Outcome[]>();
   const bySource = new Map<string, number>();
   for (const run of runs) {
@@ -347,11 +363,9 @@ function outcomesOfRuns(runs: readonly RunRow[]) {
   return byFunction;
 }
 
-export async function getFeatureHealth(options: { now?: Date } = {}): Promise<FeatureHealthReport> {
-  const now = options.now ?? new Date();
-  const since = new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE);
-
-  const [runs, jobs, gradingRuns] = await Promise.all([
+/** 从 since 起每个功能的一次次操作：AI 调用和后台任务按 WATCHED_FUNCTIONS 的 key 分，接口和页面出错按归属的功能分 */
+export async function loadOutcomes(since: Date) {
+  const [runs, jobs, gradingRuns, failureRows] = await Promise.all([
     prisma.aiRun.findMany({
       where: { feature: { in: AI_FEATURES }, status: { in: ["succeeded", "failed"] }, createdAt: { gte: since } },
       select: { feature: true, status: true, createdAt: true, userId: true, model: true, error: true, metadata: true },
@@ -365,6 +379,11 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     prisma.aiRun.findMany({
       where: { feature: { in: GRADING_FEATURES }, status: "failed", createdAt: { gte: since } },
       select: { model: true, error: true, metadata: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.usageEvent.findMany({
+      where: { action: FAILED_ACTION, createdAt: { gte: since } },
+      select: { feature: true, userId: true, metadata: true, createdAt: true },
       orderBy: { createdAt: "asc" },
     }),
   ]);
@@ -389,11 +408,36 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     byFunction.set(key, [...(byFunction.get(key) ?? []), { at: job.completedAt, ok, who, error, model: cause?.model }]);
   }
 
+  const byOwner = new Map<string, Outcome[]>();
+  const add = (feature: string, outcome: Outcome) => byOwner.set(feature, [...(byOwner.get(feature) ?? []), outcome]);
+  for (const row of failureRows) {
+    const { code, route } = metaOf(row.metadata);
+    add(row.feature, { at: row.createdAt, ok: false, who: row.userId, error: String(code ?? ""), route: String(route ?? "unknown") });
+  }
+  // 数据库写不进去的那些，从内存里补
+  for (const failure of listUnsavedFailures(since)) {
+    add(failure.feature, { at: new Date(failure.at), ok: false, who: failure.userId, error: failure.code, route: failure.route });
+  }
+  return { byFunction, byOwner };
+}
+
+/** 每个功能的开单条件；对账一次就准，不用等连着错 3 次 */
+export function ruleOf(key: string): { openAfter?: number; withinMs?: number } {
+  const watched = WATCHED_FUNCTIONS.find((f) => f.key === key);
+  if (watched) return { openAfter: watched.openAfter };
+  return key === "stats" ? { openAfter: 1 } : { withinMs: API_WITHIN_MS };
+}
+
+export async function getFeatureHealth(options: { now?: Date } = {}): Promise<FeatureHealthReport> {
+  const now = options.now ?? new Date();
+  const statsCheck = await statsCheckResult(now);
+  const { byFunction, byOwner } = await loadOutcomes(new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE));
+
   const functions: FunctionHealth[] = [];
   for (const watched of WATCHED_FUNCTIONS) {
     const outcomes = byFunction.get(watched.key);
     if (!outcomes) continue;
-    const incidents = detectIncidents(outcomes, now, { openAfter: watched.openAfter });
+    const incidents = detectIncidents(outcomes, now, ruleOf(watched.key));
     let incident = incidents.at(-1);
     let withoutScore: number | null = null;
     if (incident && watched.key === "grading") {
@@ -411,23 +455,32 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     });
   }
 
-  const byRoute = new Map<string, Outcome[]>();
-  for (const failure of listServerFailures(since)) {
-    byRoute.set(failure.route, [...(byRoute.get(failure.route) ?? []), { at: new Date(failure.at), ok: false, error: failure.code }]);
-  }
-  for (const [route, outcomes] of byRoute) {
-    const incident = detectIncidents(outcomes, now, { withinMs: API_WITHIN_MS }).at(-1);
+  for (const [feature, outcomes] of byOwner) {
+    const isStats = feature === "stats";
+    const statsRight = isStats && statsCheck?.wrong.length === 0 ? statsCheck.at : null;
+    if (statsRight) outcomes.push({ at: statsRight, ok: true });
+    const incident = detectIncidents(outcomes, now, ruleOf(feature)).at(-1);
     if (!incident) continue;
     functions.push({
-      key: `api:${route}`,
-      name: ROUTE_NAMES[route] ?? `接口 ${route}`,
-      kind: "api",
-      lastSuccessAt: null,
-      incident: describe(incident, "人", null),
+      key: `feature:${feature}`,
+      name: ownerName(feature),
+      kind: isStats ? "check" : "page",
+      lastSuccessAt: statsRight?.toISOString() ?? null,
+      incident: describe(incident, isStats ? "处" : "人", null),
     });
   }
 
   return { generatedAt: now.toISOString(), windowHours: WINDOW_HOURS, gitSha: deploymentIdentity().gitSha, functions };
+}
+
+/** 对账自己出问题时不能连累其他功能的检查 */
+async function statsCheckResult(now: Date): Promise<StatsCheckResult | null> {
+  try {
+    return await hourlyStatsCheck(now);
+  } catch (error) {
+    console.error("[feature-health] 统计对账没跑成:", error);
+    return null;
+  }
 }
 
 async function countWithoutScore(incident: Incident) {

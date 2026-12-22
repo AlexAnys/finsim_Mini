@@ -6,6 +6,7 @@ import {
   isStudentSelfRegistrationEnabled,
   resolveAdminKey,
 } from "@/lib/auth/secret";
+import { recordServerFailure } from "@/lib/services/server-failure-log";
 
 export async function POST(request: NextRequest) {
   try {
@@ -164,6 +165,7 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     console.error("注册失败:", error);
+    recordServerFailure(error);
     return NextResponse.json(
       {
         success: false,

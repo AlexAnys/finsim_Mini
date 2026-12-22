@@ -2,6 +2,10 @@ import { NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth/guards";
 import { handleServiceError, success, validationError } from "@/lib/api-utils";
 import { resolveMimoBaseUrl } from "@/lib/services/ai.service";
+import { recordServerFailure } from "@/lib/services/server-failure-log";
+
+/** 语音最长几分钟，转写通常几秒；等到 30 秒还没有结果，就让学生改用浏览器语音或打字 */
+const TIMEOUT_MS = 30_000;
 
 export async function POST(request: NextRequest) {
   const result = await requireAuth();
@@ -41,6 +45,7 @@ export async function POST(request: NextRequest) {
 
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -63,9 +68,18 @@ export async function POST(request: NextRequest) {
         ],
         asr_options: { language: "zh" },
       }),
+    }).catch((err: unknown) => {
+      console.error("[speech-to-text] mimo unreachable", err);
+      recordServerFailure(err);
+      return null;
     });
+    if (!res) {
+      return success({ text: "", provider: "mimo", model, canFallback: true, message: "云端语音识别暂不可用，可改用浏览器语音或手动输入。" });
+    }
 
     if (!res.ok) {
+      // 页面会换成浏览器语音，学生照样能用，所以这里不报错；但要留下记录，不然一直坏着没人知道
+      if (res.status !== 400 && res.status !== 415) recordServerFailure(new Error(`UPSTREAM_HTTP_${res.status}`));
       const body = await res.text().catch(() => "");
       console.error("[speech-to-text] mimo returned", res.status, body.slice(0, 400));
       const canFallback = res.status >= 400;

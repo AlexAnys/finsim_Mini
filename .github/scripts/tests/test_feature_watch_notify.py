@@ -27,11 +27,12 @@ def iso(minutes_ago, now=NOW):
 
 
 def function(key='chat', name='学生模拟对话', start=40, last=10, recovered=None, reason='rate_limit', signature='HTTP 429',
-             failures=4, kind='ai', unit='人', without_score=None, success=None, now=NOW):
+             failures=4, kind='ai', unit='人', without_score=None, success=None, routes=(), now=NOW):
     return {'key': key, 'name': name, 'kind': kind, 'lastSuccessAt': None if success is None else iso(success, now), 'incident': {
         'startedAt': iso(start, now), 'lastFailureAt': iso(last, now), 'recoveredAt': None if recovered is None else iso(recovered, now),
         'failures': failures, 'affected': 3, 'unit': unit, 'withoutScore': without_score,
-        'reasons': [{'reason': reason, 'signature': signature, 'count': failures}], 'models': ['deepseek-v4-flash']}}
+        'reasons': [{'reason': reason, 'signature': signature, 'count': failures}], 'models': ['deepseek-v4-flash'],
+        'routes': list(routes)}}
 
 
 def quiet(key='chat', name='学生模拟对话', success=5):
@@ -98,7 +99,7 @@ class LifecycleTests(unittest.TestCase):
         issue = self.board.issues[0]
         self.assertEqual(issue['title'], '作业批改连续失败：AI 返回的内容格式不对（12-22 13:20 起）')
         self.assertEqual(issue['labels'], ['feature-failure'])
-        self.assertTrue(issue['body'].startswith('@AlexAnys 核心功能连续失败，还在失败（北京时间 12-22 14:00 检查）'))
+        self.assertTrue(issue['body'].startswith('@AlexAnys 功能连续失败，还在失败（北京时间 12-22 14:00 检查）'))
         self.assertIn('**作业批改**：北京时间 12-22 13:20 到 12-22 13:50，3 份作业自动重批 3 次都没成功。', issue['body'])
         self.assertIn('AI 返回的内容格式不对（too_small @ rubricBreakdown[].score），4 次', issue['body'])
         self.assertIn('现在还有 2 份没有成绩', issue['body'])
@@ -144,7 +145,7 @@ class LifecycleTests(unittest.TestCase):
         part = {**GRADING, 'recovered': 5}
         self.assertEqual(self.board.check(function(**part)), [('create', None)])
         self.assertEqual(self.board.issues[0]['state'], 'open')
-        self.assertTrue(self.board.issues[0]['body'].startswith('@AlexAnys 核心功能连续失败，已经恢复，但还有作业没有成绩'))
+        self.assertTrue(self.board.issues[0]['body'].startswith('@AlexAnys 功能连续失败，已经恢复，但还有作业没有成绩'))
         self.assertEqual(self.board.check(function(**part)), [])
         self.board.check(function(**{**part, 'without_score': 0}))
         self.assertEqual(self.board.issues[0]['state'], 'closed')
@@ -165,9 +166,9 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(len(self.board.comments), 1)
 
     def test_a_database_outage_is_one_issue_however_many_endpoints_it_breaks(self):
-        broken = [function(key=f'api:/api/{n}', name=f'接口 /api/{n}', kind='api', reason='database', signature='P1001') for n in 'abcd']
+        broken = [function(key=f'feature:{n}', name=n, kind='page', reason='database', signature='P1001') for n in ('课程管理', '发布任务', '学生交卷', '我的成绩')]
         self.assertEqual(self.board.check(*broken), [('create', None)])
-        self.assertTrue(self.board.issues[0]['title'].startswith('接口 /api/a、接口 /api/b、接口 /api/c等连续失败：数据库报错'))
+        self.assertTrue(self.board.issues[0]['title'].startswith('课程管理、发布任务、学生交卷等连续失败：数据库报错'))
 
     def test_shared_issue_closes_only_when_every_feature_works_again(self):
         self.board.check(function(), function(key='buddy', name='学习伙伴'))
@@ -184,9 +185,9 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('之后已经有成功的记录', self.board.comments[0][1])
 
     def test_a_failing_endpoint_is_over_after_a_quiet_day(self):
-        api = dict(key='api:/api/submissions', name='学生交卷', kind='api', reason='code', signature='TypeError')
+        api = dict(key='feature:submit', name='学生交卷', kind='page', reason='code', signature='TypeError', routes=['/api/submissions', 'page:quiz', '/sim/[id]'])
         self.board.check(function(**api))
-        self.assertIn('app/api/submissions/route.ts', self.board.issues[0]['body'])
+        self.assertIn('app/api/submissions/route.ts、页面在浏览器里出错，功能 quiz（页面地址见 lib/features/catalog.ts）、页面 /sim/[id]', self.board.issues[0]['body'])
         self.assertEqual(self.board.check(now=NOW + dt.timedelta(hours=20)), [])  # e.g. the app was redeployed
         self.board.check(now=NOW + dt.timedelta(hours=25))
         self.assertEqual(self.board.issues[0]['state'], 'closed')
@@ -221,6 +222,72 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.board.check(function(recovered=5)), [])
 
 
+class StatsTests(unittest.TestCase):
+    WRONG = dict(key='feature:stats', name='统计数字', kind='check', unit='处', reason='stats_wrong', signature='STATS_TASK_SCORES', routes=['check:stats'])
+
+    def test_wrong_numbers_are_told_in_words_and_closed_when_they_match_again(self):
+        board = Board()
+        self.assertEqual(board.check(function(**self.WRONG, failures=1)), [('create', None)])
+        issue = board.issues[0]
+        self.assertEqual(issue['title'], '统计数字对不上（12-22 13:20 起）')
+        self.assertTrue(issue['body'].startswith('@AlexAnys 统计数字对不上，还没好（北京时间 12-22 14:00 检查）'))
+        self.assertIn('自动对账发现 1 次对不上', issue['body'])
+        self.assertIn('统计数字和数据库里重算的对不上（老师仪表盘和任务页的均分、有成绩人数、低于 60% 的人数）', issue['body'])
+        self.assertIn('lib/metrics/scores.ts', issue['body'])
+        board.check(function(**self.WRONG, failures=1, recovered=1))
+        self.assertEqual(board.issues[0]['state'], 'closed')
+
+
+class TriageTests(unittest.TestCase):
+    """Who acts next: the owner, nobody, a repair, or a decision about the design."""
+
+    def nature(self, issue):
+        return watch.read_marker(issue)['triage']
+
+    def test_account_upstream_and_broken(self):
+        for reason, nature in (('quota', 'account'), ('timeout', 'upstream'), ('format', 'broken')):
+            board = Board()
+            board.check(function(reason=reason))
+            self.assertEqual(self.nature(board.issues[0]), nature)
+        self.assertIn('像是功能坏了', board.issues[0]['body'])
+
+    def test_the_third_separate_time_in_two_weeks_is_a_design_question(self):
+        board = Board()
+        for day in (0, 4, 8):
+            now = NOW + dt.timedelta(days=day)
+            board.check(function(**GRADING, now=now), now=now)
+            self.assertEqual(self.nature(board.issues[-1]), 'design' if day == 8 else 'broken')
+            board.check(function(**{**GRADING, 'without_score': 0}, recovered=5, now=now), now=now)
+        text = board.issues[-1]['body']
+        self.assertIn('近 14 天第 3 次出事，像是设计的问题', text)
+        self.assertIn('再由负责人定留、改还是去掉', text)
+
+    def test_going_on_for_days_is_one_time(self):
+        board = Board()
+        for hours in range(0, 24 * 5, 6):   # the 24-hour window slides, so the start moves too
+            now = NOW + dt.timedelta(hours=hours)
+            board.check(function(**GRADING, start=min(24 * 60 - 1, 40 + hours * 60), now=now), now=now)
+        self.assertEqual(len(board.issues), 1)
+        self.assertEqual(self.nature(board.issues[0]), 'broken')
+        self.assertEqual(len(watch.read_marker(board.issues[0])['functions']['grading']['episodes']), 1)
+
+    def test_the_ai_service_failing_often_says_nothing_about_our_design(self):
+        board = Board()
+        for day in (0, 3, 6, 9):
+            now = NOW + dt.timedelta(days=day)
+            board.check(function(now=now), now=now)
+            self.assertEqual(self.nature(board.issues[-1]), 'upstream')
+            board.check(function(recovered=5, now=now), now=now)
+
+    def test_times_long_ago_do_not_count(self):
+        board = Board()
+        for day in (0, 9, 18):
+            now = NOW + dt.timedelta(days=day)
+            board.check(function(**GRADING, now=now), now=now)
+            self.assertEqual(self.nature(board.issues[-1]), 'broken')
+            board.check(function(**{**GRADING, 'without_score': 0}, recovered=5, now=now), now=now)
+
+
 class AdviceTests(unittest.TestCase):
     def test_a_recent_release_is_suspected_first(self):
         text = watch.verdict([function(**GRADING)], iso(52))
@@ -253,9 +320,21 @@ class ContractTests(unittest.TestCase):
             for path in paths.split('、'):
                 self.assertTrue((ROOT / path).exists(), path)
 
-    def test_named_endpoints_exist(self):
-        for route in re.findall(r'"(/api/[^"]+)": "', self.SERVICE):
-            self.assertTrue((ROOT / f'app{route}/route.ts').exists(), route)
+    def test_the_app_and_the_script_agree_on_who_acts_next(self):
+        nature = re.search(r'function natureOf.*?\n\}', self.SERVICE, re.S).group(0)
+        account, upstream = (set(re.findall(r'"(\w+)"', line)) for line in nature.split('\n')[1:3])
+        self.assertEqual(account, set(watch.NEEDS_OWNER) | {'account'})
+        self.assertEqual(upstream, watch.UPSTREAM | {'upstream', 'ours'})
+        trouble = (ROOT / 'lib/services/feature-trouble.service.ts').read_text()
+        self.assertIn(f'DESIGN_INCIDENTS = {watch.DESIGN_INCIDENTS};', trouble)
+
+    def test_every_statistic_checked_has_the_same_words(self):
+        block = re.search(r'STATS_METRICS = \{(.*?)\}', (ROOT / 'lib/services/stats-check.service.ts').read_text(), re.S).group(1)
+        self.assertEqual(dict(re.findall(r'(\w+): "([^"]+)"', block)), watch.STATS)
+
+    def test_the_admin_page_uses_the_same_words(self):
+        block = re.search(r'const REASON.*?\};', (ROOT / 'app/admin/usage/page.tsx').read_text(), re.S).group(0)
+        self.assertEqual(dict(re.findall(r'(\w+): "([^"]+)"', block)), watch.REASON)
 
 
 class FakeServices(BaseHTTPRequestHandler):
