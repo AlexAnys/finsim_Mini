@@ -150,6 +150,16 @@ class LifecycleTests(unittest.TestCase):
         self.board.check(function(**{**part, 'without_score': 0}))
         self.assertEqual(self.board.issues[0]['state'], 'closed')
 
+    def test_grading_stays_open_for_work_that_failed_days_ago_and_still_has_no_score(self):
+        self.board.check(function(**GRADING))
+        for days, ungraded in ((2, 2), (3, 1)):   # out of the 24-hour window, other work was graded since
+            self.board.check({**quiet('grading', '作业批改'), 'ungraded': ungraded})
+            self.assertEqual(self.board.issues[0]['state'], 'open', days)
+        self.board.check({**function(**{**GRADING, 'recovered': 5, 'without_score': 0}), 'ungraded': 1})
+        self.assertEqual(self.board.issues[0]['state'], 'open')
+        self.board.check({**quiet('grading', '作业批改'), 'ungraded': 0})
+        self.assertEqual(self.board.issues[0]['state'], 'closed')
+
     def test_the_same_failures_filed_under_another_problem_are_not_reported_again(self):
         # Older failures leave the 24-hour window and the most frequent cause changes; nothing new happened.
         self.board.check(function())
