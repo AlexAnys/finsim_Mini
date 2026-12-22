@@ -66,6 +66,51 @@ test("a deleted quiz can be handed in again after one refresh", async ({ pilot }
   await expect.poll(() => live(pilot, instance.id)).toBe(1);
 });
 
+test("a deleted timed quiz gives the full time back instead of handing the old answers in again by itself", async ({ pilot }) => {
+  const { student } = pilot;
+  const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "fixed", timeLimitMinutes: 10 }, quizQuestions: [objectiveQuestion("分散投资的作用？")] });
+  const submit = student.getByRole("button", { name: "提交答卷" }).first();
+  await student.goto(`/tasks/${instance.id}`);
+  await student.getByRole("radio", { name: /分散风险/ }).check();
+  await handInButLoseReceipt(student, () => submit.click());
+  await teacherDeletes(pilot, instance.id);
+  // 学生离开时只剩 1 秒：刷新后马上到点，会自动交一次
+  await student.evaluate((id) => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("finsim_quiz_draft_") && k.endsWith(id))!;
+    const saved = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), timeRemaining: 1 });
+    addEventListener("pagehide", () => localStorage.setItem(key, saved));
+  }, instance.id);
+
+  await student.reload();
+  await expect(student.getByText("上次交的那份已被老师删除，请刷新页面后重新提交")).toBeVisible();
+  await student.reload();
+  await expect(student.getByText(/(09:5|10:0)\d/).first()).toBeVisible();
+  expect(await live(pilot, instance.id)).toBe(0);
+  await submit.click();
+  await expect.poll(() => live(pilot, instance.id)).toBe(1);
+});
+
+test("a deleted essay can be handed in again after one refresh", async ({ pilot }) => {
+  const { student } = pilot;
+  const instance = await createPublished(pilot, { taskType: "subjective", subjectiveConfig: { prompt: "说明应急储备的作用" }, scoringCriteria: [{ name: "内容", maxPoints: 100, order: 0 }] });
+  const press = () => student.getByRole("button", { name: "提交", exact: true }).first().click();
+  await student.goto(`/tasks/${instance.id}`);
+  await student.getByPlaceholder("请在此输入你的答案...").fill("先留出六个月的生活费，再考虑投资。");
+  await handInButLoseReceipt(student, press);
+  await teacherDeletes(pilot, instance.id);
+
+  await student.reload();
+  for (let i = 0; i < 2 && (await live(pilot, instance.id)) === 0; i++) {
+    if (i) await student.reload();
+    const box = student.getByPlaceholder("请在此输入你的答案...");
+    if (!(await box.inputValue())) await box.fill("先留出六个月的生活费，再考虑投资。");
+    const answered = student.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/submissions"));
+    await press();
+    await answered;
+  }
+  await expect.poll(() => live(pilot, instance.id)).toBe(1);
+});
+
 test("a deleted simulation can be handed in again after one refresh", async ({ pilot }) => {
   const { student } = pilot;
   const instance = await createPublished(pilot, { taskType: "simulation", simulationConfig: { scenario: "为客户配置应急储备", openingLine: "我有一笔存款，希望先了解风险。" }, scoringCriteria: [{ name: "风险解释", maxPoints: 100, order: 0 }] });

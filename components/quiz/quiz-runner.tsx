@@ -245,6 +245,13 @@ export function QuizRunner({
     setConfirmedQuestions((prev) => new Set(prev).add(currentQuestion.id));
   }
 
+  // 上次那份已被老师删掉：答案留着给学生改，时间重新算满；不然草稿里剩下的 0 秒会一刷新就自动把旧答案又交上去
+  function startOver() {
+    finishSubmissionRequest(userId, taskInstanceId);
+    setTimeRemaining(timeLimit ? timeLimit * 60 : null);
+    startTimeRef.current = Date.now();
+  }
+
   // Submit all answers
   async function handleSubmit() {
     if (submitted || isSubmitting) return;
@@ -298,7 +305,7 @@ export function QuizRunner({
       });
 
       if (!res.ok) {
-        throw submissionRefusal(await res.json().catch(() => null), () => finishSubmissionRequest(userId, taskInstanceId));
+        throw submissionRefusal(await res.json().catch(() => null), startOver);
       }
 
       const data = await res.json();
