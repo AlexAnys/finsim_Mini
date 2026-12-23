@@ -327,6 +327,7 @@ interface SubmissionDetail {
 
 interface DiagnosisSubmission extends AttemptSubmission {
   gradedAt?: Date | null;
+  releasedAt?: Date | null;
   taskSnapshot?: unknown;
   taskType: TaskType;
   student: { id: string; name: string };
@@ -749,7 +750,7 @@ export async function getAnalyticsV2Diagnosis(
     .map((inst) => ({ id: inst.id, title: inst.title, dueAt: toIso(inst.dueAt) }));
   const weeklyMetrics = buildWeeklyHistory(instanceMetrics, now);
   kpis.weeklyHistory = weeklyMetrics.history;
-  const lastWeek = kpisAsOf(instanceMetrics, beijingWeekStart(now), scorePolicy);
+  const lastWeek = await kpisAsOf(instanceMetrics, beijingWeekStart(now), scorePolicy);
   kpis.previousWeekCompletionRate = lastWeek.completionRate;
   kpis.previousWeekAvgScore = lastWeek.avgScore;
   kpis.recentTasksTrend = buildRecentTasksTrend(instanceMetrics);
@@ -2279,10 +2280,23 @@ export function beijingWeekStart(now: Date): Date {
 /**
  * 到某个时刻为止的完成率和均分，算法和页面上的「现在」完全一样，只是不看那之后发布的任务和之后交的作业。
  * 「较上周」= 现在 − 截至上周日的同一个数。以前拿「上周一周交的份数 ÷ 应交人数」来减，两个数不是一回事。
+ *
+ * 上周交、这周才批的，上周那时还没有分数：算交过，不算成绩。但老师这周重新保存一次也会把批改时间改成这周，
+ * 所以还要看上周是不是已经公布过，或者自动批改上周就完成了；是的话照样算上周的成绩（按现在的分数）。
  */
-function kpisAsOf(metrics: InstanceMetrics[], at: Date, scorePolicy: AnalyticsV2ScorePolicy) {
+async function kpisAsOf(metrics: InstanceMetrics[], at: Date, scorePolicy: AnalyticsV2ScorePolicy) {
   const before = (value: Date | string | null | undefined) => !!value && new Date(value).getTime() < at.getTime();
   const existing = metrics.filter(({ instance }) => before(instance.publishedAt ?? instance.createdAt));
+  const touchedSince = existing
+    .flatMap(({ instance }) => instance.submissions)
+    .filter((s) => before(s.submittedAt) && s.gradedAt && !before(s.gradedAt) && !before(s.releasedAt))
+    .map((s) => s.id);
+  const doneThen = touchedSince.length === 0 ? [] : await prisma.asyncJob.findMany({
+    where: { type: "submission_grade", status: "succeeded", entityId: { in: touchedSince }, completedAt: { lt: at } },
+    select: { entityId: true },
+  });
+  const ungradedThen = new Set(touchedSince);
+  for (const job of doneThen) if (job.entityId) ungradedThen.delete(job.entityId);
   let assigned = 0;
   let submitted = 0;
   const scores: number[] = [];
@@ -2291,8 +2305,7 @@ function kpisAsOf(metrics: InstanceMetrics[], at: Date, scorePolicy: AnalyticsV2
     const attempts = buildStudentInstanceAttempts(
       metric.instance.submissions
         .filter((s) => assignedIds.has(s.studentId) && before(s.submittedAt))
-        // 上周交、这周才批的，上周那时还没有分数：算交过，不算成绩
-        .map((s) => (s.gradedAt && !before(s.gradedAt) ? { ...s, status: "submitted", score: null } : s)),
+        .map((s) => (ungradedThen.has(s.id) ? { ...s, status: "submitted", score: null } : s)),
       scorePolicy,
     );
     assigned += metric.assignedCount;

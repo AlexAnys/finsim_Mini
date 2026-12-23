@@ -30,6 +30,8 @@ export interface CriterionStat {
   description: string | null;
   /** 还没有人按这一项批过时是 null */
   avgScore: number | null;
+  /** 得分率 0 到 100，和「维度短板排名」同一个数 */
+  scoreRate: number | null;
   scores: CriterionScore[];
   weakStudents: CriterionScore[];
 }
@@ -116,7 +118,7 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
           <h2 className="mb-3 text-sm font-semibold text-ink">各维度得分</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {data.criteriaStats.map((cs) => {
-              const ratio = cs.maxPoints > 0 ? (cs.avgScore ?? 0) / cs.maxPoints : 0;
+              const ratio = (cs.scoreRate ?? 0) / 100;
               const tone = ratioTone(ratio);
               return (
                 <div key={cs.criterionId} className="space-y-2 rounded-lg border p-3">
@@ -151,13 +153,12 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
           <p className="mb-3 text-[11px] text-ink-5">点学生名字看这一项的 AI 评语和对话记录</p>
           <div className="divide-y">
             {data.weaknessByDimension.map((ws) => {
-              const ratio = ws.maxPoints > 0 ? (ws.avgScore ?? 0) / ws.maxPoints : 0;
               return (
                 <div key={ws.criterionId} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium">{ws.criterionName}</span>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      均分 {ws.avgScore}/{ws.maxPoints}（{Math.round(ratio * 100)}%）
+                      均分 {ws.avgScore}/{ws.maxPoints}（{Math.round(ws.scoreRate ?? 0)}%）
                     </span>
                   </div>
                   {ws.weakStudents.map((student) => (

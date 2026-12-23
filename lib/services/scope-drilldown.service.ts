@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
-import { LOW_SCORE_PERCENT, latestGradedPerStudent, roundTo, scorePercent } from "@/lib/metrics/scores";
+import { LOW_SCORE_PERCENT, roundTo } from "@/lib/metrics/scores";
 import {
   getAnalyticsV2Diagnosis,
   isRiskChapter,

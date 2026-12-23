@@ -179,7 +179,7 @@ function RenderList({ kind, items }: { kind: RiskDrawerKind; items: unknown[] })
             secondary={`${item.taskTitle} · 截止 ${formatDate(item.dueAt)}`}
             links={[
               insightsLink(item.taskInstanceId),
-              gradeLink(item.taskInstanceId),
+              gradeLink(item.taskInstanceId, "去公布"),
             ]}
           />
         ))}
@@ -300,7 +300,7 @@ function insightsLink(taskInstanceId: string | null) {
   );
 }
 
-function gradeLink(taskInstanceId: string | null) {
+function gradeLink(taskInstanceId: string | null, label = "去批改") {
   if (!taskInstanceId) return null;
   return (
     <Link
@@ -308,7 +308,7 @@ function gradeLink(taskInstanceId: string | null) {
       className="flex items-center gap-1 text-xs text-brand hover:underline"
     >
       <ExternalLink className="size-3" />
-      去批改
+      {label}
     </Link>
   );
 }
@@ -371,7 +371,7 @@ function headerDescription(kind: RiskDrawerKind): string {
     score_bin: "与成绩分布图当前所选范围一致",
     completion_rate: "当前范围内还没交的，同一人缺几个任务会有几条 · 限 50 行",
     avg_score: "最近一次成绩的得分率低于 60%，同一人在几个任务里偏低会有几条 · 限 50 行",
-    pending_release: "已截止、批好了但还没公布的，不受时间范围影响 · 限 50 行",
+    pending_release: "已截止、批好了但还没公布的，不含你撤回的，不受时间范围影响 · 限 50 行",
     risk_chapter: "完成率低于 60% 或均分低于 60（百分制）的章节",
     risk_student: "未提交 / 低掌握 / 退步学生（每人一行，最要紧的排前面）",
   };
