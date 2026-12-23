@@ -231,6 +231,7 @@ interface SimulationFormState {
 interface QuizFormState {
   mode: string;
   timeLimitMinutes?: number;
+  /** 这里不提供修改（改它等于改学生什么时候看到答案），只原样带回去，免得保存一次就被关掉 */
   showCorrectAnswer?: boolean;
   maxQuestions?: number;
   startDifficulty?: number;
@@ -449,22 +450,6 @@ function QuizForm({
             }
           />
         </div>
-      </div>
-      <div className="space-y-2">
-        <Label>提交后显示正确答案</Label>
-        <Select
-          value={state.showCorrectAnswer ? "yes" : "no"}
-          onValueChange={(v) => onChange({ showCorrectAnswer: v === "yes" })}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="yes">是</SelectItem>
-            <SelectItem value="no">否</SelectItem>
-          </SelectContent>
-        </Select>
-        <p className="text-xs text-muted-foreground">只对改完以后交卷的学生生效。</p>
       </div>
       {state.mode === "adaptive" && (
         <div className="grid grid-cols-2 gap-3">
