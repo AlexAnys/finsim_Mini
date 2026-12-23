@@ -5,6 +5,8 @@ import {
   getProviderOptions,
   resolveMimoBaseUrl,
 } from "@/lib/services/ai.service";
+import { AI_MODEL_OPTIONS } from "@/lib/services/ai-tool-settings.service";
+import policy from "@/lib/ai/text-model-policy.json";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -65,7 +67,32 @@ describe("AI provider selection", () => {
 
     expect(provider.name).toBe("deepseek");
     expect(model).toBe("deepseek-v4-pro");
-    expect(getProviderForFeature("simulation").model).toBe("deepseek-v4-flash");
+    expect(getProviderForFeature("simulation").model).toBe("deepseek-flash");
+  });
+
+  // DeepSeek 2026-09-10 起停用 deepseek-v4-flash 这个名字，暂时转到 deepseek-flash 现在用的同一个模型
+  it("老师存过的、服务器配置里的停用模型名，都按新名请求", () => {
+    process.env.DEEPSEEK_API_KEY = "deepseek-key";
+    process.env.AI_QUIZ_GRADE_PROVIDER = "deepseek";
+    process.env.AI_QUIZ_GRADE_MODEL = "deepseek-v4-flash";
+
+    expect(getProviderForFeature("quizGrade").model).toBe("deepseek-flash");
+    // 老师给「复杂评分」选过 Flash 的，换名后仍是 Flash，不会变成默认的 Pro
+    expect(getProviderForFeature("evaluation", { provider: "deepseek", model: "deepseek-v4-flash" }).model).toBe("deepseek-flash");
+    expect(getProviderForFeature("evaluation", { provider: "deepseek", model: "deepseek-v4-pro" }).model).toBe("deepseek-v4-pro");
+  });
+
+  it("DEEPSEEK_MODEL 里写着旧名也按新名请求", () => {
+    Object.assign(process.env, { DEEPSEEK_API_KEY: "deepseek-key", DEEPSEEK_MODEL: "deepseek-v4-flash" });
+    expect(getProviderConfig("deepseek")!.defaultModel).toBe("deepseek-flash");
+    // 批改默认是 Pro；写了 DEEPSEEK_MODEL 就按它，换名后仍是 Flash
+    expect(getProviderForFeature("evaluation").model).toBe("deepseek-flash");
+  });
+
+  it("程序自己的配置里不再出现停用的模型名", () => {
+    const retired = Object.keys(policy.renamedModels);
+    const used = [policy.fallbackModel, ...Object.values(policy.fallbackWhenSameModel), ...Object.values(policy.tools), ...AI_MODEL_OPTIONS.map((option) => option.value)];
+    expect(used.filter((model) => retired.includes(model))).toEqual([]);
   });
 
   it("routes MiMo token-plan keys to the token-plan OpenAI-compatible base", () => {

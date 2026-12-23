@@ -59,3 +59,34 @@ exports[`simulation-evaluate prompt builder (PR-1 E) > default → userPrompt sn
 - evidence 数组每项 1-3 条；studentText 必须能在上方对话中找到完全相同的子串（包括标点和空格）。
 - conceptTags 输出本次答卷涉及的 3-5 个金融教学核心概念标签（如"CAPM""资产配置""风险偏好"等），用于后续班级薄弱点聚合。"
 `;
+
+exports[`simulation-evaluate prompt builder (PR-1 E) > 交了资产配置：最终方案和配比变化原样附在后面；没交就什么都不加 1`] = `
+{
+  "finalAllocations": "最终资产配置方案（提交时刻）:
+{
+  "sections": [
+    {
+      "label": "配置",
+      "items": [
+        {
+          "label": "存款",
+          "value": 60
+        },
+        {
+          "label": "基金",
+          "value": 40
+        }
+      ]
+    }
+  ]
+}
+
+",
+  "snapshotsBlock": "资产配置演变（共 1 次"记录当前配比"快照）:
+[第 2 轮 · 2026-01-05T02:02:00.000Z] 存款=60%, 基金=40%
+
+请参考资产配置演变：留意学生在对话中根据客户偏好/顾虑的变化是否调整了配置（积极信号），或反复在风险/保守之间摇摆（潜在问题）。把"是否随对话信息更新配置决策"作为"专业度/方案完整性"维度的判分依据之一。
+
+",
+}
+`;
