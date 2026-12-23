@@ -15,7 +15,8 @@ export async function getTeacherDashboard(teacherId: string) {
     // 课程列表
     prisma.course.findMany({
       where: teacherCourseFilter(teacherId),
-      include: { class: { select: { id: true, name: true } } },
+      // 新建的课只在 classes 里记班级（course.class 已弃用），少了它「在教班级」会显示 0
+      include: { class: { select: { id: true, name: true } }, classes: { select: { class: { select: { id: true, name: true, _count: { select: { students: true } } } } } } },
       orderBy: { createdAt: "desc" },
     }),
     // 任务实例统计（含 standalone 实例，即 courseId=null 的实例）
@@ -73,6 +74,7 @@ export async function getTeacherDashboard(teacherId: string) {
             courseTitle: true,
             semesterStartDate: true,
             class: { select: { id: true, name: true } },
+            classes: { select: { class: { select: { id: true, name: true } } } },
           },
         },
       },

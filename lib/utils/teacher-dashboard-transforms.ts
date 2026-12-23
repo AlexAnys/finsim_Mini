@@ -2,6 +2,8 @@
 // Kept framework-free so they can be unit-tested without React / Next.
 
 import { LOW_SCORE_PERCENT, scorePercent } from "@/lib/metrics/scores";
+import { getCurrentWeekNumber, isSlotActiveForWeek } from "@/lib/utils/schedule-dates";
+import { courseClassLabel } from "@/lib/utils/teacher-courses-transforms";
 
 export type TeacherTaskType = "simulation" | "quiz" | "subjective";
 
@@ -67,6 +69,13 @@ export function buildKpiSummary(args: {
   // Sum student counts across distinct classes (User.classId is single-valued,
   // so each class's _count.students is disjoint and can be summed).
   const classSizeById = new Map<string, number>();
+  // 还没发过任务的班也算，和「我的课程」页的学生总数一致
+  for (const c of args.courses) {
+    for (const cc of Array.isArray(c.classes) ? c.classes : []) {
+      const n = Number(cc?.class?._count?.students);
+      if (cc?.class?.id && Number.isFinite(n)) classSizeById.set(String(cc.class.id), n);
+    }
+  }
   for (const ti of args.taskInstances) {
     const cid = ti.class?.id ? String(ti.class.id) : null;
     if (!cid) continue;
@@ -524,8 +533,7 @@ export function buildTodaySchedule(
         id: String(s.id),
         courseId: String(s.course?.id ?? s.courseId ?? ""),
         courseTitle: s.course?.courseTitle ?? "未知课程",
-        className:
-          s.course?.class?.name ?? s.course?.classes?.[0]?.name ?? null,
+        className: courseClassLabel(s.course),
         timeLabel: s.timeLabel ?? "",
         classroom: s.classroom ?? null,
         inProgress,
@@ -608,20 +616,8 @@ export function buildUpcomingSchedule(
       const candDayOfWeek = candidateDate.getDay() === 0 ? 7 : candidateDate.getDay();
       if (candDayOfWeek !== slotDayOfWeek) continue;
 
-      // 计算该日期是第几教学周
-      let weekNumber = 0;
-      if (semesterStart) {
-        const diffMs = candidateDate.getTime() - semesterStart.getTime();
-        if (diffMs < 0) continue;
-        weekNumber = Math.floor(diffMs / (7 * 24 * 60 * 60 * 1000)) + 1;
-      }
-
-      // 学期内 + week 范围 + weekType 约束（无 semesterStart 的不约束 fallback 接受当天）
-      if (semesterStart) {
-        if (weekNumber < startWeek || weekNumber > endWeek) continue;
-        if (weekType === "odd" && weekNumber % 2 !== 1) continue;
-        if (weekType === "even" && weekNumber % 2 !== 0) continue;
-      }
+      // 起止周和单双周按上课那天算（没填开学日的不约束），和课表页、课程卡片用同一个算法
+      if (semesterStart && !isSlotActiveForWeek(getCurrentWeekNumber(semesterStart, candidateDate), startWeek, endWeek, weekType)) continue;
 
       // 今天的时段如果起始时间已过，跳过（避免显示已结束的课）
       if (dayOffset === 0 && startTime != null && startTime < nowMin) {
@@ -629,7 +625,7 @@ export function buildUpcomingSchedule(
         if (endTime == null || endTime <= nowMin) continue;
       }
 
-      const dateIso = candidateDate.toISOString().slice(0, 10);
+      const dateIso = [candidateDate.getFullYear(), candidateDate.getMonth() + 1, candidateDate.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
       const dateLabel = `${candidateDate.getMonth() + 1}/${candidateDate.getDate()}`;
       const weekdayLabel = WEEKDAY_LABELS_FULL[candidateDate.getDay()];
       const isToday = dayOffset === 0;
@@ -640,8 +636,7 @@ export function buildUpcomingSchedule(
         id: String(slot.id),
         courseId: String(slot.course?.id ?? slot.courseId ?? ""),
         courseTitle: slot.course?.courseTitle ?? "未知课程",
-        className:
-          slot.course?.class?.name ?? slot.course?.classes?.[0]?.name ?? null,
+        className: courseClassLabel(slot.course),
         timeLabel: slot.timeLabel ?? "",
         startTime: startTimeLabel,
         classroom: slot.classroom ?? null,
