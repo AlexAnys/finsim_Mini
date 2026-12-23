@@ -1,5 +1,6 @@
 import { cardPlanCheck, readPlan, rubricPlanCheck } from "@/lib/learning/plan";
 import { parseSpendingCardConfig } from "@/lib/student-card/spending";
+import { getCourseActorRole } from "@/lib/auth/actor-role";
 import { assertGroupsInClass, studentInstanceFilter } from "@/lib/auth/instance-groups";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
 import { loadInstanceGradingTask, freezeTask } from "./task-version";
@@ -88,6 +89,12 @@ async function isAuthorizedForInstance(
   // 课程负责人也能管协作老师在这门课里发布的任务（和 assertCourseAccess 一致）
   const course = await prisma.course.findUnique({ where: { id: instance.courseId }, select: { createdBy: true } });
   return course?.createdBy === userId;
+}
+
+/** 操作记录里写这个人在这门课是什么身份（负责人、协作老师、管理员），不是看任务是不是自己发的 */
+async function instanceActorRole(instance: { courseId: string | null }, userId: string, userRole = "teacher") {
+  if (instance.courseId) return getCourseActorRole(instance.courseId, userId, userRole);
+  return userRole === "admin" ? "admin" : "owner";
 }
 
 // Slice 1 (B1): patch 中某 key=null 表示"清空"，service 显式删除该 key。
@@ -344,7 +351,7 @@ export async function updateTaskInstance(
   // PR-1 D: 教师改 instance（title / dueAt / status 等）需 audit — PR #13 path 之前漏掉
   await logAuditEvent({
     action: "task_instance.update",
-    actorRole: existing.createdBy === createdBy ? "owner" : "collaborator",
+    actorRole: await instanceActorRole(existing, createdBy, userRole),
     actorId: createdBy,
     targetId: instanceId,
     targetType: "TaskInstance",
@@ -383,7 +390,7 @@ export async function deleteTaskInstance(
   const deleted = await prisma.taskInstance.delete({ where: { id: instanceId } });
   await logAuditEvent({
     action: "task_instance.delete",
-    actorRole: existing.createdBy === createdBy ? "owner" : "collaborator",
+    actorRole: await instanceActorRole(existing, createdBy, userRole),
     actorId: createdBy,
     targetId: instanceId,
     targetType: "TaskInstance",
@@ -418,7 +425,7 @@ export async function reopenTaskInstance(
   });
   await logAuditEvent({
     action: "task_instance.reopen",
-    actorRole: existing.createdBy === actorId ? "owner" : "collaborator",
+    actorRole: await instanceActorRole(existing, actorId, userRole),
     actorId,
     targetId: instanceId,
     targetType: "TaskInstance",
@@ -452,7 +459,7 @@ export async function closeTaskInstance(
   });
   await logAuditEvent({
     action: "task_instance.close",
-    actorRole: existing.createdBy === actorId ? "owner" : "collaborator",
+    actorRole: await instanceActorRole(existing, actorId, userRole),
     actorId,
     targetId: instanceId,
     targetType: "TaskInstance",
@@ -567,7 +574,7 @@ export async function updateTaskInstanceSnapshot(
   // 含 gradedCount > 0 时标 force=true（review-pr13 F-7 提到的"我知道，仍然保存"高危场景）
   await logAuditEvent({
     action: "task_instance.snapshot_update",
-    actorRole: existing.createdBy === createdBy ? "owner" : "collaborator",
+    actorRole: await instanceActorRole(existing, createdBy, userRole),
     actorId: createdBy,
     targetId: instanceId,
     targetType: "TaskInstance",
