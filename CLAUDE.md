@@ -133,6 +133,7 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 
 - **Fix root causes, never bypass**: trace the failing code path, repair it, verify the original path works. Workarounds (e.g. replacing `router.push` with `window.location.href`) are not fixes.
 - 若走不通，做结构化根因追查（有 gstack `/investigate` 就用，没有就按复现 → 定位 → 验证假设的步骤手工做），不用 workaround。
+- 同一种错会在别处再犯的，修完按 `agent_docs/lint-rules.md` 做成自动检查；机器拦得住的不再写进文字规则。
 
 ### Code Standards
 
@@ -151,7 +152,7 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 ### Testing Strategy
 
 - Service layer: at least one happy path + one edge case per public method
-- API layer: at least test 200 + 401 + 403 per endpoint
+- API layer: every endpoint has a sign-in check that `.github/scripts/tests/test_api_guards.py` recognises and a row in `tests/e2e/pilot/outsiders.spec.ts` saying who may use it (CI fails without either); both only cover access, so the endpoint's behaviour still needs its own test
 - After each milestone: create smoke tests verifying core end-to-end flows
 - Smoke tests are never deleted — all sessions must ensure they pass
 - TDD: write test → confirm failure → write implementation → test passes — never modify tests to accommodate implementation
