@@ -1,28 +1,30 @@
 name: Deploy Staging
 
+# Every push, draft or not: a draft can be checked before anyone reviews it, and the required staging-deploy
+# result always belongs to the commit it ran on.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
     branches: [main]
-
-# Only full deployments take the shared staging lock; docs checks run immediately.
 
 permissions:
   contents: read
-  pull-requests: write
-  checks: read
 
-# 部署到 /opt/finsim-staging/，反代 staging.finsim.anlanai.cn → 127.0.0.1:3001
-# Caddy 在 host network，独立 stack 不污染生产容器
+concurrency:
+  group: staging-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# Staging is this run's own GitHub runner, thrown away afterwards (.github/scripts/rehearse-release.sh). Until
+# 2026-12 it was one shared stack on the production server: PRs queued for it, unreviewed code ran beside
+# production, and it held old copies of real teacher and student data.
 jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
-      mode: ${{ steps.route.outputs.mode }}
       # Tests, CI rules and agent tooling never reach a server, so there is nothing to try on staging
       # (change_policy.needs_staging). quality still runs all of its checks on them. Whatever ships always deploys.
-      deploy: ${{ steps.route.outputs.mode == 'deploy' && steps.scope.outputs.docs_only != 'true' && (steps.scope.outputs.shipped != 'false' || steps.scope.outputs.staging != 'false') }}
+      deploy: ${{ steps.scope.outputs.docs_only != 'true' && (steps.scope.outputs.shipped != 'false' || steps.scope.outputs.staging != 'false') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,156 +33,49 @@ jobs:
       - name: Select validation scope
         id: scope
         uses: ./.github/actions/change-scope
-      # Last, so the live PR state is read as late as possible.
-      - name: Decide whether this run deploys staging
-        id: route
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/staging_gate.py --event "$GITHUB_EVENT_PATH" --repo "$GITHUB_REPOSITORY" --github-output "$GITHUB_OUTPUT"
 
   staging-deploy:
     needs: changes
     # Never skipped: GitHub counts a skipped required check as passing (PR #61 merged without staging).
-    # A draft run, or one whose commit another run already covers, reports under a name that cannot satisfy it.
-    name: ${{ needs.changes.outputs.mode == 'draft' && 'staging (draft PR, not deployed)' || needs.changes.outputs.mode == 'covered' && 'staging (commit covered by another run)' || 'staging-deploy' }}
     if: ${{ always() }}
     # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.60 cannot install browsers on.
     runs-on: ubuntu-24.04
-    concurrency:
-      group: ${{ needs.changes.outputs.deploy != 'true' && format('docs-staging-{0}', github.run_id) || 'staging-shared' }}
-      cancel-in-progress: false
+    timeout-minutes: 60
+    env:
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:3001
     steps:
       - name: Require successful scope and documentation checks
         if: needs.changes.result != 'success'
         run: exit 1
-      - name: Nothing to deploy in this run
-        if: needs.changes.outputs.mode == 'draft' || needs.changes.outputs.mode == 'covered'
-        run: echo 'Draft PR, or another run deploys or already passed this commit. The required staging-deploy check comes from that run.'
       - name: Documentation-only check complete
-        if: needs.changes.outputs.mode == 'deploy' && needs.changes.outputs.docs_only == 'true'
+        if: needs.changes.outputs.docs_only == 'true'
         run: echo 'Documentation checks passed. No app dependencies, build, deployment or browser tests required.'
       - name: Nothing in this change reaches a server
-        if: needs.changes.outputs.mode == 'deploy' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.deploy != 'true'
+        if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.deploy != 'true'
         run: echo 'Only tests, CI rules or agent tooling changed. Production is not rebuilt for them either; quality runs the full test suite.'
+
       - uses: actions/checkout@v4
         if: needs.changes.outputs.deploy == 'true'
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-
-      - name: Create source tarball
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
         if: needs.changes.outputs.deploy == 'true'
-        run: |
-          python3 scripts/ops/archive-source.py --ref HEAD --output finsim-staging-src.tar.gz
-          ls -lh finsim-staging-src.tar.gz
-
-      - name: Copy source tarball to server
-        if: needs.changes.outputs.deploy == 'true'
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-
-          ssh_opts=(
-            -i ~/.ssh/deploy_key
-            -o StrictHostKeyChecking=accept-new
-            -o ConnectTimeout=90
-            -o ConnectionAttempts=3
-            -o ServerAliveInterval=15
-            -o ServerAliveCountMax=4
-          )
-
-          for attempt in 1 2 3 4; do
-            if ssh "${ssh_opts[@]}" "$SERVER_USER@$SERVER_HOST" 'mkdir -p /opt/finsim-staging' \
-              && scp "${ssh_opts[@]}" finsim-staging-src.tar.gz "$SERVER_USER@$SERVER_HOST:/opt/finsim-staging/finsim-staging-src.tar.gz"; then
-              exit 0
-            fi
-            sleep $((attempt * 30))
-          done
-
-          echo "staging source upload failed after 4 attempts" >&2
-          exit 1
-
-      - name: Build and deploy staging on server
-        if: needs.changes.outputs.deploy == 'true'
-        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
-        env:
-          GIT_SHA: ${{ github.event.pull_request.head.sha }}
-          CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
-          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
-          AI_FALLBACK_PROVIDER: ${{ vars.AI_FALLBACK_PROVIDER }}
-          AI_SIMULATION_PROVIDER: ${{ vars.AI_SIMULATION_PROVIDER }}
-          AI_SIMULATION_MODEL: ${{ vars.AI_SIMULATION_MODEL }}
-          AI_EVALUATION_PROVIDER: ${{ vars.AI_EVALUATION_PROVIDER }}
-          AI_EVALUATION_MODEL: ${{ vars.AI_EVALUATION_MODEL }}
-          AI_EVALUATION_FALLBACK_PROVIDER: ${{ vars.AI_EVALUATION_FALLBACK_PROVIDER }}
-          AI_EVALUATION_FALLBACK_MODEL: ${{ vars.AI_EVALUATION_FALLBACK_MODEL }}
-          AI_QUIZ_GRADE_PROVIDER: ${{ vars.AI_QUIZ_GRADE_PROVIDER }}
-          AI_QUIZ_GRADE_MODEL: ${{ vars.AI_QUIZ_GRADE_MODEL }}
-          AI_SUBJECTIVE_GRADE_PROVIDER: ${{ vars.AI_SUBJECTIVE_GRADE_PROVIDER }}
-          AI_SUBJECTIVE_GRADE_MODEL: ${{ vars.AI_SUBJECTIVE_GRADE_MODEL }}
-          AI_TASK_DRAFT_PROVIDER: ${{ vars.AI_TASK_DRAFT_PROVIDER }}
-          AI_TASK_DRAFT_MODEL: ${{ vars.AI_TASK_DRAFT_MODEL }}
-          AI_QUIZ_DRAFT_PROVIDER: ${{ vars.AI_QUIZ_DRAFT_PROVIDER }}
-          AI_QUIZ_DRAFT_MODEL: ${{ vars.AI_QUIZ_DRAFT_MODEL }}
-          AI_SUBJECTIVE_DRAFT_PROVIDER: ${{ vars.AI_SUBJECTIVE_DRAFT_PROVIDER }}
-          AI_SUBJECTIVE_DRAFT_MODEL: ${{ vars.AI_SUBJECTIVE_DRAFT_MODEL }}
-          AI_LESSON_POLISH_PROVIDER: ${{ vars.AI_LESSON_POLISH_PROVIDER }}
-          AI_LESSON_POLISH_MODEL: ${{ vars.AI_LESSON_POLISH_MODEL }}
-          AI_IDEOLOGY_MINING_PROVIDER: ${{ vars.AI_IDEOLOGY_MINING_PROVIDER }}
-          AI_IDEOLOGY_MINING_MODEL: ${{ vars.AI_IDEOLOGY_MINING_MODEL }}
-          AI_QUESTION_ANALYSIS_PROVIDER: ${{ vars.AI_QUESTION_ANALYSIS_PROVIDER }}
-          AI_QUESTION_ANALYSIS_MODEL: ${{ vars.AI_QUESTION_ANALYSIS_MODEL }}
-          AI_EXAM_CHECK_PROVIDER: ${{ vars.AI_EXAM_CHECK_PROVIDER }}
-          AI_EXAM_CHECK_MODEL: ${{ vars.AI_EXAM_CHECK_MODEL }}
-          AI_STUDY_BUDDY_PROVIDER: ${{ vars.AI_STUDY_BUDDY_PROVIDER }}
-          AI_STUDY_BUDDY_MODEL: ${{ vars.AI_STUDY_BUDDY_MODEL }}
-          AI_IMPORT_PROVIDER: ${{ vars.AI_IMPORT_PROVIDER }}
-          AI_IMPORT_MODEL: ${{ vars.AI_IMPORT_MODEL }}
-          AI_INSIGHTS_PROVIDER: ${{ vars.AI_INSIGHTS_PROVIDER }}
-          AI_INSIGHTS_MODEL: ${{ vars.AI_INSIGHTS_MODEL }}
-          AI_WEEKLY_INSIGHT_PROVIDER: ${{ vars.AI_WEEKLY_INSIGHT_PROVIDER }}
-          AI_WEEKLY_INSIGHT_MODEL: ${{ vars.AI_WEEKLY_INSIGHT_MODEL }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          DEEPSEEK_BASE_URL: ${{ secrets.DEEPSEEK_BASE_URL }}
-          MIMO_API_KEY: ${{ secrets.MIMO_API_KEY }}
-          MIMO_BASE_URL: ${{ secrets.MIMO_BASE_URL }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          envs: GIT_SHA,PR_NUMBER,CRON_TOKEN,MIMO_API_KEY,MIMO_BASE_URL,DEEPSEEK_API_KEY,DEEPSEEK_BASE_URL,AI_PROVIDER,AI_FALLBACK_PROVIDER,AI_SIMULATION_PROVIDER,AI_SIMULATION_MODEL,AI_EVALUATION_PROVIDER,AI_EVALUATION_MODEL,AI_EVALUATION_FALLBACK_PROVIDER,AI_EVALUATION_FALLBACK_MODEL,AI_QUIZ_GRADE_PROVIDER,AI_QUIZ_GRADE_MODEL,AI_SUBJECTIVE_GRADE_PROVIDER,AI_SUBJECTIVE_GRADE_MODEL,AI_TASK_DRAFT_PROVIDER,AI_TASK_DRAFT_MODEL,AI_QUIZ_DRAFT_PROVIDER,AI_QUIZ_DRAFT_MODEL,AI_SUBJECTIVE_DRAFT_PROVIDER,AI_SUBJECTIVE_DRAFT_MODEL,AI_LESSON_POLISH_PROVIDER,AI_LESSON_POLISH_MODEL,AI_IDEOLOGY_MINING_PROVIDER,AI_IDEOLOGY_MINING_MODEL,AI_QUESTION_ANALYSIS_PROVIDER,AI_QUESTION_ANALYSIS_MODEL,AI_EXAM_CHECK_PROVIDER,AI_EXAM_CHECK_MODEL,AI_STUDY_BUDDY_PROVIDER,AI_STUDY_BUDDY_MODEL,AI_IMPORT_PROVIDER,AI_IMPORT_MODEL,AI_INSIGHTS_PROVIDER,AI_INSIGHTS_MODEL,AI_WEEKLY_INSIGHT_PROVIDER,AI_WEEKLY_INSIGHT_MODEL
-          command_timeout: 60m
-          script: |
-            set -euo pipefail
-            cd /opt/finsim-staging
-            bootstrap=$(mktemp -d)
-            trap 'rm -rf "$bootstrap"' EXIT
-            tar -xzf finsim-staging-src.tar.gz -C "$bootstrap" scripts/ops
-            bash "$bootstrap/scripts/ops/deploy-release.sh" /opt/finsim-staging staging "/opt/finsim-staging/finsim-staging-src.tar.gz" "$GIT_SHA" "${PR_NUMBER:-}"
-
-      - name: Verify deployed revision and database readiness
-        if: needs.changes.outputs.deploy == 'true'
-        env:
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 scripts/ops/verify-ready.py https://staging.finsim.anlanai.cn "$EXPECTED_SHA"
-
-      # PR-1 A: Playwright 主线 smoke (5 specs) 真浏览器跑 staging.
-      # 用 seeded baseline 账号（teacher1/student1，见 CLAUDE.md）—
-      # 不依赖 molly 演示数据；smoke 内自造 task/instance 并自清理.
-      # fail-on-error 硬阻塞 PR merge；零重试，首次失败保留证据并排查。
-      - name: Install Node for Playwright
-        if: needs.changes.outputs.deploy == 'true'
-        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: Create the current version's database with demo data
+        if: needs.changes.outputs.deploy == 'true'
+        run: bash .github/scripts/rehearse-release.sh database
+
+      - name: Release this change onto it like production
+        if: needs.changes.outputs.deploy == 'true'
+        env:
+          REPOSITORY_VARIABLES: ${{ toJSON(vars) }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_BASE_URL: ${{ secrets.DEEPSEEK_BASE_URL }}
+        run: bash .github/scripts/rehearse-release.sh release
 
       - name: Install dependencies (Playwright only needed)
         if: needs.changes.outputs.deploy == 'true'
@@ -190,72 +85,26 @@ jobs:
         if: needs.changes.outputs.deploy == 'true'
         run: npx playwright install --with-deps chromium
 
-      - name: Playwright 5 主线 smoke (staging)
+      # 主线 smoke 用演示账号真点一遍，调真的 AI。零重试：首次失败就保留证据并排查。
+      - name: Browser checks with the real AI
         if: needs.changes.outputs.deploy == 'true'
         env:
-          PLAYWRIGHT_BASE_URL: https://staging.finsim.anlanai.cn
           CI: "true"
           PLAYWRIGHT_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: npx playwright test
 
-      # staging 的数据最初来自生产库，截图、视频和 trace 可能含真实师生信息，而 artifact 是公开的。
-      # 所以失败证据先用 .github/certs/ops-evidence.crt 加密，只上传密文（私钥只在私有项目文件里）。
-      - name: Encrypt Playwright failure evidence
+      # Demo data only, and GitHub blanks the AI key in this log.
+      - name: Show the app's last log lines
         if: failure() && needs.changes.outputs.deploy == 'true'
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p evidence
-          trap 'rm -f evidence/raw.tgz' EXIT
-          dirs=()
-          for dir in playwright-report test-results; do
-            if [ -d "$dir" ]; then dirs+=("$dir"); fi
-          done
-          if [ "${#dirs[@]}" -eq 0 ]; then
-            echo "No Playwright evidence to encrypt."
-            exit 0
-          fi
-          tar -czf evidence/raw.tgz "${dirs[@]}"
-          openssl cms -encrypt -binary -aes256 -outform DER -in evidence/raw.tgz \
-            -out evidence/playwright-evidence.cms .github/certs/ops-evidence.crt
+        run: bash .github/scripts/rehearse-release.sh log
 
-      - name: Upload encrypted failure evidence
+      - name: Upload failure evidence
         if: failure() && needs.changes.outputs.deploy == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-evidence-${{ github.event.pull_request.number }}-encrypted
-          path: evidence/playwright-evidence.cms
+          name: playwright-evidence-${{ github.event.pull_request.number }}
+          path: |
+            playwright-report/
+            test-results/
           if-no-files-found: ignore
           retention-days: 7
-
-      - name: Comment staging URL on PR
-        if: success() && needs.changes.outputs.deploy == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-          GIT_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          BODY=$(cat <<EOF
-          ✅ **Staging deployed**
-
-          - URL: https://staging.finsim.anlanai.cn
-          - Commit: \`${GIT_SHA:0:7}\`
-          - 版本核验: https://staging.finsim.anlanai.cn/api/version（实测前后须与本 PR commit 一致）
-          - Stack: \`docker compose -p finsim-staging\`
-
-          测试账号见 CLAUDE.md 的 Test Accounts，这里不贴密码。
-
-          合并会推到正式站。涉及成绩评分、权限与数据、删改数据、账号安全、主流程或花钱的改动，合并前先问负责人。
-          EOF
-          )
-
-          # 找已有 staging deploy 评论编辑掉，避免每次 push 刷屏
-          EXISTING=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
-            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("✅ **Staging deployed**")))][0].id // empty')
-
-          if [ -n "$EXISTING" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$EXISTING" -f body="$BODY"
-          else
-            gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$BODY"
-          fi

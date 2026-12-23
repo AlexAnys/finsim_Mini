@@ -36,12 +36,15 @@ PROMOTED=false
 SUCCESS=false
 COMPOSE_CMD=(docker compose --project-directory "$ROOT" --env-file "$CANDIDATE" -f "$RELEASE/$COMPOSE" -p "$PROJECT")
 compose() { "${COMPOSE_CMD[@]}" "$@"; }
+REHEARSING=false
+drop_rehearsal() { compose exec -T "$DB" dropdb -U finsim --if-exists --force finsim_rehearsal; }
 # The new image is checked on a side port before it replaces the live container, then watched after.
 CHECK_NAME="$PROJECT-candidate"
 if [[ "$ENVIRONMENT" == production ]]; then CHECK_PORT=3002; WATCH_SECONDS=300; else CHECK_PORT=3003; WATCH_SECONDS=60; fi
 rollback() {
   result=$?
   docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
+  [[ "$REHEARSING" != true ]] || drop_rehearsal || true
   if [[ "$SUCCESS" != true ]]; then
     echo 'Deployment failed; preserving database/uploads and restoring prior app configuration.' >&2
     if [[ "$PROMOTED" == true ]]; then
@@ -136,6 +139,16 @@ if [[ "$ENVIRONMENT" == production ]]; then
 fi
 # A verified full backup is required before the new code can apply migrations.
 FINSIM_BACKUP_SOURCE="$RELEASE" bash "$SCRIPT_DIR/backup.sh" "$ROOT" "$ENVIRONMENT" "$CANDIDATE" > "$HISTORY/backup-path"
+# Staging only holds demo data, and a migration can fail on real rows alone (a duplicate, an empty field). So it runs
+# on a copy restored from the backup just made first; failing there leaves the live database as it was.
+REHEARSING=true
+drop_rehearsal
+compose exec -T "$DB" createdb -U finsim finsim_rehearsal
+compose exec -T "$DB" pg_restore -U finsim -d finsim_rehearsal --no-owner --exit-on-error < "$(cat "$HISTORY/backup-path")/database.dump"
+compose run --rm --no-deps --entrypoint sh "$APP" -c \
+  '[ "${DATABASE_URL##*/}" = finsim ] || exit 1; DATABASE_URL="${DATABASE_URL}_rehearsal" exec node_modules/.bin/prisma migrate deploy'
+drop_rehearsal
+REHEARSING=false
 compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
 # Start the new image beside the live one; if it is not healthy, nothing is switched.
 docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true

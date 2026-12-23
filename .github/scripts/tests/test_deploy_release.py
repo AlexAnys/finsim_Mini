@@ -6,6 +6,7 @@ release when the first minutes go wrong. These tests pin that order and those re
 """
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -31,7 +32,9 @@ case "$*" in
     esac ;;
   *" exec -T "*psql*)
     if [ -s "$ACTIVITY" ]; then head -n1 "$ACTIVITY"; sed -i 1d "$ACTIVITY"; else echo 0; fi ;;
+  *" run --rm "*_rehearsal*"migrate deploy"*) [ "$FAIL" = rehearsal ] && exit 1 ;;
   *" run --rm "*"migrate deploy"*) [ "$FAIL" = migrate ] && exit 1 ;;
+  *pg_restore*) echo "restored $(cat)" >> "$CALLS" ;;
   *" run -d "*) echo candidate-id ;;
 esac
 exit 0
@@ -61,7 +64,7 @@ shutil.copy(sys.argv[1], sys.argv[2])
 open(sys.argv[2], 'a').write('APP_GIT_SHA=%s\n' % sys.argv[4])
 open(os.environ['CALLS'], 'a').write('sync-env\n')
 ''',
-    'backup.sh': 'echo backup >> "$CALLS"; [ "$FAIL" = backup ] && exit 1; echo /backups/x\n',
+    'backup.sh': 'echo backup >> "$CALLS"; [ "$FAIL" = backup ] && exit 1; mkdir -p "$1/backups/x"; echo dump > "$1/backups/x/database.dump"; echo "$1/backups/x"\n',
     'live-check.py': r'''import os, sys
 open(os.environ['CALLS'], 'a').write('live-check %s\n' % sys.argv[1])
 sys.exit(1 if os.environ.get('FAIL') == sys.argv[1] else 0)
@@ -135,7 +138,7 @@ class DeployReleaseTests(unittest.TestCase):
     def test_production_order_backup_migrate_check_switch_watch(self):
         result, calls, root, _ = self.deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
-        order = ['compose', ' build ', 'pg_isready', 'psql', 'backup', 'migrate deploy', 'live-check candidate',
+        order = ['compose', ' build ', 'pg_isready', 'psql', 'backup', 'prisma migrate deploy', 'live-check candidate',
                  'verify-ready', 'live-check watch', 'health-guard', 'install-schedule', 'docker-cleanup']
         positions = [self.index(calls, step) for step in order]
         self.assertNotIn(None, positions, dict(zip(order, positions)))
@@ -143,6 +146,36 @@ class DeployReleaseTests(unittest.TestCase):
         self.assertEqual((root / 'last-deployed-sha').read_text().strip(), SHA)
         self.assertEqual(os.readlink(root / 'current'), str(root / 'releases' / SHA))
         self.assertIn(f'APP_GIT_SHA={SHA}', (root / '.env').read_text())
+
+    def test_migrations_run_on_the_restored_backup_before_the_live_database(self):
+        result, calls, _, _ = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        order = ['createdb -U finsim finsim_rehearsal', 'restored dump', '_rehearsal" exec', '--entrypoint node_modules/.bin/prisma app migrate deploy']
+        positions = [self.index(calls, step) for step in order]
+        self.assertNotIn(None, positions, dict(zip(order, positions)))
+        self.assertEqual(positions, sorted(positions), dict(zip(order, positions)))
+        drops = [i for i, call in enumerate(calls) if 'dropdb' in call]
+        self.assertEqual(len(drops), 2)
+        self.assertTrue(drops[0] < positions[0] and positions[2] < drops[1] < positions[3])
+        self.assertTrue(all(calls[i].endswith(' finsim_rehearsal') for i in drops))
+
+    def test_migration_failing_on_the_copy_never_reaches_the_live_database(self):
+        result, calls, root, old = self.deploy(fail='rehearsal')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIsNone(self.index(calls, '--entrypoint node_modules/.bin/prisma app migrate deploy'))
+        self.assertIn('dropdb', [call for call in calls if 'finsim_rehearsal' in call][-1])
+        self.assertIsNone(self.index(calls, 'live-check'))
+        self.assertEqual(os.readlink(root / 'current'), str(old))
+
+    def test_the_copy_is_reached_only_from_the_live_address(self):
+        """The rehearsal appends to DATABASE_URL, which would point at the live database if it ended in anything else."""
+        for name in ['docker-compose.yml', 'docker-compose.staging.yml']:
+            self.assertRegex((ROOT / name).read_text(), r'(?m)^      - DATABASE_URL=.+:5432/finsim$')
+        command = re.search(r"-c \\\n  '(\[ .*?)'\n", SCRIPT.read_text()).group(1).replace('exec node_modules/.bin/prisma', 'echo "$DATABASE_URL"')
+        for url, expected in [('postgresql://u:p@db:5432/finsim', 'postgresql://u:p@db:5432/finsim_rehearsal migrate deploy\n'),
+                              ('postgresql://u:p@db:5432/finsim?schema=public', '')]:
+            run = subprocess.run(['sh', '-c', command], env={**os.environ, 'DATABASE_URL': url}, stdout=subprocess.PIPE, text=True)
+            self.assertEqual(run.stdout, expected)
 
     def test_short_of_disk_clears_cache_then_refuses_to_build(self):
         result, calls, root, _ = self.deploy(free_gb=3, free_after_cleanup=5)
