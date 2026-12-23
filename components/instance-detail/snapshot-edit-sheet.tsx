@@ -32,6 +32,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { attachmentExtensions, toggleAttachmentType } from "@/lib/utils/task-attachment-types";
 
 type TaskTypeKey = "simulation" | "quiz" | "subjective";
 
@@ -279,7 +280,7 @@ function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string, unkno
   return {
     prompt: asString(sub.prompt),
     allowTextAnswer: sub.allowTextAnswer !== false,
-    allowedAttachmentTypes: asArray<string>(sub.allowedAttachmentTypes),
+    allowedAttachmentTypes: attachmentExtensions(asArray<string>(sub.allowedAttachmentTypes)),
     strictnessLevel: asString(sub.strictnessLevel, "MODERATE"),
     scoringCriteria,
   };
@@ -488,14 +489,8 @@ function SubjectiveForm({
   state: SubjectiveFormState;
   onChange: (patch: Partial<SubjectiveFormState>) => void;
 }) {
-  const toggleAttachment = (type: string) => {
-    const list = state.allowedAttachmentTypes;
-    onChange({
-      allowedAttachmentTypes: list.includes(type)
-        ? list.filter((t) => t !== type)
-        : [...list, type],
-    });
-  };
+  const toggleAttachment = (type: string) =>
+    onChange({ allowedAttachmentTypes: toggleAttachmentType(state.allowedAttachmentTypes, type) });
   const ATTACHMENT_TYPES = [
     { value: "image", label: "图片" },
     { value: "pdf", label: "PDF" },
@@ -531,7 +526,7 @@ function SubjectiveForm({
         <Label>允许的附件类型</Label>
         <div className="flex flex-wrap gap-2">
           {ATTACHMENT_TYPES.map((t) => {
-            const active = state.allowedAttachmentTypes.includes(t.value);
+            const active = attachmentExtensions([t.value]).some((ext) => state.allowedAttachmentTypes.includes(ext));
             return (
               <Button
                 key={t.value}
