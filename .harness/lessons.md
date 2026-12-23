@@ -1,6 +1,6 @@
 # Lessons — 失败 → 根因 → 检测 → 预防 滚动池
 
-> 滚动累积。r2 及以后才通过、又没有相关旧条目的，在此追加一条（"同一坑栽两次"是当前最贵的浪费类型）；不为凑记录写新条目。
+> 滚动累积。r2 及以后才通过、机器拦不住（先看 `agent_docs/lint-rules.md`）、又没有相关旧条目的，在此追加一条（"同一坑栽两次"是当前最贵的浪费类型）；不为凑记录写新条目。
 >
 > **Schema 5 字段**: `Symptom` / `Root cause` / `Detection` / `Prevention` / `Commit`
 > **Status 三态**: `active` / `superseded-by-L-XXX` / `deprecated-since-{commit}`
@@ -66,11 +66,11 @@
 
 ---
 
-## L-006 · 权限测试应拥有被修改的数据
+## L-006 · 权限测试只动自己建的数据
 
-- **Symptom**: staging旧smoke删除既有课程的班级关系后，恢复关联被403拒绝，遗留基线变化。
-- **Root cause**: 老测试借用业务课程，且清理动作依赖刚刚被自己删除的授权关系；正确封堵自行挂班授权后，这种清理方式不再成立。
-- **Detection**: 保留删除成功和恢复403的trace/audit证据，核对当前staging版本与精确courseId/classId，不把权限限制放松为测试绿灯。
-- **Prevention**: 关联删除测试只操作本次创建且可彻底清理的空课程；恢复使用具有独立授权的管理员；finally核验创建者、唯一标题和精确关联集合后清理，不能修改其他既有课程来寻找测试条件。
-- **Commit**: PR #40 的staging隔离测试夹具修复。
+- **Symptom**: 试用站的老测试借用业务课程，删掉班级关系后自己也没权限恢复（403），留下脏数据。
+- **Root cause**: 清理动作依赖刚被自己删掉的授权。
+- **Detection**: 跑完核对原来就有的数据一个字没变。
+- **Prevention**: 只改、只删本次自己建的数据；清理不靠刚删掉的授权（直连测试库，或用另有授权的管理员）；不为了测试变绿放松权限。隔离环境的写法照 `tests/e2e/pilot/outsiders.spec.ts`。
+- **Commit**: PR #40
 - **Status**: active
