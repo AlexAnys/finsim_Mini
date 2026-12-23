@@ -68,22 +68,58 @@ test("a released quiz never shows the correct answer when the teacher turned it 
   expect(await (await teacher.request.get(`/api/submissions/${row.id}`)).text()).toMatch(/正确答案[:：]\s*A/);
 });
 
-test("an adaptive quiz whose time runs out mid-question ends cleanly and can still be handed in", async ({ pilot }) => {
+test("an adaptive quiz whose time runs out mid-question ends cleanly and is handed in by itself", async ({ pilot }) => {
   const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions: 2, startDifficulty: 1, difficultyStep: 1, timeLimitMinutes: 5 }, quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(`限时第${i + 1}题：分散投资的作用？`, i)) });
   await pilot.student.goto(`/tasks/${instance.id}`);
   await pilot.student.getByRole("radio", { name: /分散风险/ }).check();
   await pilot.student.getByRole("button", { name: "提交本题", exact: true }).click();
   await expect(pilot.student.getByText(/第 2 题/)).toBeVisible();
-  // 做第二题时时间到了
+  // 做第二题时时间到了：不用学生再点「提交答卷」，到时间自动交
   await pilot.db.quizAttempt.updateMany({ where: { taskInstanceId: instance.id }, data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
   await pilot.student.getByRole("radio", { name: /分散风险/ }).check();
   await pilot.student.getByRole("button", { name: "提交本题", exact: true }).click();
-  await pilot.student.getByRole("button", { name: "提交答卷", exact: true }).click();
+  await expect(pilot.student.getByText("测验已提交")).toBeVisible();
   const row = await gradeRow(pilot, instance.id);
   expect(row.status).toBe("graded");
   const attempt = await pilot.db.quizAttempt.findFirstOrThrow({ where: { taskInstanceId: instance.id } });
   expect(attempt.completedAt).not.toBeNull();
   expect(attempt.answers as unknown[]).toHaveLength(1);
+});
+
+test("when the countdown reaches zero the current answer is sent, even if the network drops once, and the quiz is handed in", async ({ pilot }) => {
+  const { student, db } = pilot;
+  const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions: 2, startDifficulty: 1, difficultyStep: 1, timeLimitMinutes: 5 }, quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(`到点第${i + 1}题：分散投资的作用？`, i)) });
+  await student.goto(`/tasks/${instance.id}`);
+  await expect(student.getByRole("radio", { name: /分散风险/ })).toBeVisible();
+  // 只剩 20 秒
+  await db.quizAttempt.updateMany({ where: { taskInstanceId: instance.id }, data: { createdAt: new Date(Date.now() - 5 * 60_000 + 20_000) } });
+  await student.reload();
+  let dropped = 0;
+  await student.route("**/api/lms/quiz-questions/*/check", (route) => { dropped++; return route.abort(); }, { times: 1 });
+  await student.getByRole("radio", { name: /分散风险/ }).check();
+  // 之后学生什么都不点
+  await expect(student.getByText("测验已提交")).toBeVisible({ timeout: 60_000 });
+  expect(dropped).toBe(1);
+  const attempt = await db.quizAttempt.findFirstOrThrow({ where: { taskInstanceId: instance.id }, include: { submission: true } });
+  expect(attempt.answers).toMatchObject([{ correct: true }]);
+  expect(attempt.submission).not.toBeNull();
+
+  // 交过以后再开一次、答一题就走：时间过了也不会自动交上去盖掉原来的成绩
+  await student.goto(`/tasks/${instance.id}`);
+  const redo = student.getByRole("button", { name: "再做一次", exact: true });
+  const radio = student.getByRole("radio", { name: /分散风险/ });
+  await expect(redo.or(radio)).toBeVisible();
+  if (await redo.isVisible()) {
+    await redo.click();
+    await student.getByRole("alertdialog").getByRole("link", { name: "再做一次", exact: true }).click();
+  }
+  await radio.check();
+  await student.getByRole("button", { name: "提交本题", exact: true }).click();
+  await expect(student.getByText(/第 2 题/)).toBeVisible();
+  await db.quizAttempt.updateMany({ where: { taskInstanceId: instance.id, submission: null }, data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
+  await student.reload();
+  await expect(student.getByText(/你之前交过一份/)).toBeVisible();
+  expect(await db.submission.count({ where: { taskInstanceId: instance.id, deletedAt: null } })).toBe(1);
 });
 
 test("a one-attempt adaptive quiz finished but not handed in can still be handed in from another device", async ({ pilot }) => {

@@ -4,7 +4,8 @@ import { requireAuth } from "@/lib/auth/guards";
 import { assertTaskInstanceReadable } from "@/lib/auth/resource-access";
 import { checkQuizAttemptAnswer } from "@/lib/services/quiz-attempt.service";
 import { success, validationError, handleServiceError } from "@/lib/api-utils";
-const schema = z.object({ taskInstanceId: z.string().uuid(), attemptId: z.string().uuid(), selectedOptionIds: z.array(z.string().max(120)).max(20).optional(), textAnswer: z.string().max(2000).optional() });
+import { SHORT_ANSWER_MAX } from "@/lib/utils/task-answer-limits";
+const schema = z.object({ taskInstanceId: z.string().uuid(), attemptId: z.string().uuid(), selectedOptionIds: z.array(z.string().max(120)).max(20).optional(), textAnswer: z.string().max(SHORT_ANSWER_MAX).optional() });
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAuth();
   if (auth.error) return auth.error;

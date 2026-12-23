@@ -167,7 +167,8 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
       }
       if (!attempt.completedAt) throw new Error("QUIZ_ATTEMPT_INCOMPLETE");
       task = resolveGradingTask(attempt.taskSnapshot, task);
-      const checkedHistory = attempt.answers as unknown as Array<{ questionId: string; correct: boolean }>;
+      // 到点时 AI 没判成、先存着的那题还不知道对错，不算进掌握报告
+      const checkedHistory = (attempt.answers as unknown as Array<{ questionId: string; correct: boolean; ungraded?: boolean }>).filter((a) => !a.ungraded);
       const adaptiveConfig = { maxQuestions: task.quizConfig?.maxQuestions ?? 8, startDifficulty: task.quizConfig?.startDifficulty ?? 5, difficultyStep: task.quizConfig?.difficultyStep ?? 1 };
       masteryReport = buildMasteryReport(buildAdaptiveState(checkedHistory, task.quizQuestions, adaptiveConfig), checkedHistory) as unknown as Prisma.InputJsonValue;
       // Only issued, server-recorded answers can contribute to this sitting.
