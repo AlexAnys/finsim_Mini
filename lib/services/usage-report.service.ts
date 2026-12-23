@@ -338,19 +338,31 @@ export function summarizeTaskOutcomes(
   });
 }
 
-/** 判断题选对却记了 0 分的（#118 以前的作答页把答案写死成 true / false，和选项名 A / B 比不上） */
+/**
+ * 判断题选对却记了 0 分的：#118 以前普通测验的作答页把答案写死成 true / false，和选项名 A / B 比不上。
+ * 不含：自适应测验里标准答案写成 true、选项却是 A/B 的（现在的出题和导入都直接写 A/B，应该很少）。
+ */
 export interface MisjudgedTrueFalseSummary {
-  /** 用旧写法答过判断题、已批改的份数，也就是查过多少份 */
+  /** 查过的份数：已批改、答案里有 true / false 的 */
   checked: number;
+  /** 其中题目对不上的份数（老师后来重建过题目），看不出判没判错 */
+  unmatched: number;
   submissions: number;
   questions: number;
   students: number;
   tasks: number;
   released: number;
-  /** 老师手动改过总分的份数：可能已经补过分，不能直接再加 */
-  gradedByTeacher: number;
+  /** 总分和批改明细对不上，或标着老师评过：老师可能已经补过分，不能直接再加 */
+  changedByTeacher: number;
+  /** 少给的题目分值。没算迟交扣分；同一人交过几次的，每份都算 */
   missingPoints: number;
 }
+
+type GradedTask = {
+  taskName: string;
+  taskType: string;
+  quizQuestions: Array<{ id: string; type: string; options: unknown; correctOptionIds: string[]; points: number }>;
+};
 
 interface OldTrueFalseRow {
   answers: unknown;
@@ -358,29 +370,53 @@ interface OldTrueFalseRow {
   submission: {
     taskId: string;
     studentId: string;
+    score: NumericLike;
+    maxScore: NumericLike;
     releasedAt: Date | null;
     taskSnapshot: unknown;
     taskInstance: { taskSnapshot: unknown } | null;
-    task: {
-      taskName: string;
-      taskType: string;
-      quizQuestions: Array<{ id: string; type: string; options: unknown; correctOptionIds: string[]; points: number }>;
-    };
+    task: GradedTask;
   };
 }
 
-/** 题目按批改时用的那一版取，对错用现在批改的同一套读法重新比；原来就选错的、批改当时判对的都不算 */
-export function summarizeMisjudgedTrueFalse(rows: readonly OldTrueFalseRow[]): MisjudgedTrueFalseSummary {
+interface QuizEvaluation {
+  quizBreakdown?: Array<{ questionId?: string; score?: number; maxScore?: number; correct?: boolean }>;
+  latePenalty?: { adjustedScore?: number };
+  gradedByTeacher?: boolean;
+}
+
+/** 12-23 以前老师手动改分不留标记，只能看总分和批改明细加起来还对不对得上（有迟交扣分的比扣完的分） */
+function changedByTeacher(evaluation: QuizEvaluation, score: NumericLike, maxScore: NumericLike): boolean {
+  if (evaluation.gradedByTeacher) return true;
+  const total = (key: "score" | "maxScore") => (evaluation.quizBreakdown ?? []).reduce((sum, b) => sum + (b[key] ?? 0), 0);
+  const differs = (stored: NumericLike, computed: number) => Math.abs(Number(stored ?? 0) - computed) > 0.01;
+  return differs(score, evaluation.latePenalty?.adjustedScore ?? total("score")) || differs(maxScore, total("maxScore"));
+}
+
+/**
+ * 对错用现在批改的同一套读法重新比；原来就选错的、批改当时判对的都不算。
+ * 题目和批改时一样取：先这份提交自己的那一版，没有就用发布时的；9-09 以前按现行题目作答，题号对不上时改看现行的。
+ */
+async function summarizeMisjudgedTrueFalse(rows: AsyncIterable<OldTrueFalseRow>): Promise<MisjudgedTrueFalseSummary> {
   const students = new Set<string>();
   const tasks = new Set<string>();
-  const summary = { checked: rows.length, submissions: 0, questions: 0, released: 0, gradedByTeacher: 0, missingPoints: 0 };
-  for (const { answers, evaluation, submission } of rows) {
-    const picks = (Array.isArray(answers) ? answers : []) as Array<{ questionId?: string; selectedOptionIds?: string[] }>;
-    const graded = (evaluation ?? {}) as { quizBreakdown?: Array<{ questionId?: string; score?: number; correct?: boolean }>; gradedByTeacher?: boolean };
-    const task = resolveGradingTask(submission.taskSnapshot ?? submission.taskInstance?.taskSnapshot, submission.task);
-    const wronged = (task.quizQuestions ?? []).filter((q) => {
+  const summary = { checked: 0, unmatched: 0, submissions: 0, questions: 0, released: 0, changedByTeacher: 0, missingPoints: 0 };
+  for await (const { answers, evaluation, submission } of rows) {
+    summary.checked += 1;
+    const graded = (evaluation ?? {}) as QuizEvaluation;
+    const picks = new Map(
+      (Array.isArray(answers) ? (answers as Array<{ questionId: string; selectedOptionIds?: string[] }>) : []).map((a) => [a.questionId, a.selectedOptionIds]),
+    );
+    const questions = [submission.taskSnapshot ?? submission.taskInstance?.taskSnapshot, null]
+      .map((snapshot) => resolveGradingTask(snapshot, submission.task).quizQuestions ?? [])
+      .find((version) => [...picks.keys()].every((id) => version.some((q) => q.id === id)));
+    if (!questions) {
+      summary.unmatched += 1;
+      continue;
+    }
+    const wronged = questions.filter((q) => {
       if (q.type !== "true_false") return false;
-      const [picked] = answerLabels(q.type, picks.find((a) => a.questionId === q.id)?.selectedOptionIds, q.options);
+      const [picked] = answerLabels(q.type, picks.get(q.id), q.options);
       const [key] = answerLabels(q.type, q.correctOptionIds, q.options);
       return !!picked && picked === key && graded.quizBreakdown?.find((b) => b.questionId === q.id)?.correct === false;
     });
@@ -389,7 +425,7 @@ export function summarizeMisjudgedTrueFalse(rows: readonly OldTrueFalseRow[]): M
     summary.questions += wronged.length;
     summary.missingPoints += wronged.reduce((sum, q) => sum + q.points, 0);
     if (submission.releasedAt) summary.released += 1;
-    if (graded.gradedByTeacher) summary.gradedByTeacher += 1;
+    if (changedByTeacher(graded, submission.score, submission.maxScore)) summary.changedByTeacher += 1;
     students.add(submission.studentId);
     tasks.add(submission.taskId);
   }
@@ -427,12 +463,15 @@ const OUTCOME_SELECT = {
 } as const;
 
 const OLD_TRUE_FALSE_SELECT = {
+  id: true,
   answers: true,
   evaluation: true,
   submission: {
     select: {
       taskId: true,
       studentId: true,
+      score: true,
+      maxScore: true,
       releasedAt: true,
       taskSnapshot: true,
       taskInstance: { select: { taskSnapshot: true } },
@@ -446,6 +485,27 @@ const OLD_TRUE_FALSE_SELECT = {
     },
   },
 } as const;
+
+const OLD_TRUE_FALSE_BATCH = 100;
+
+/** 每份都带着题目，一次全读会占很多内存：先在库里挑出答案是 true / false 的，再一批一批读 */
+async function* oldTrueFalseRows() {
+  for (let after = ""; ; ) {
+    const rows = await prisma.quizSubmission.findMany({
+      where: {
+        OR: ["true", "false"].map((id) => ({ answers: { array_contains: [{ selectedOptionIds: [id] }] } })),
+        submission: { status: "graded", deletedAt: null },
+        ...(after && { id: { gt: after } }),
+      },
+      select: OLD_TRUE_FALSE_SELECT,
+      orderBy: { id: "asc" },
+      take: OLD_TRUE_FALSE_BATCH,
+    });
+    yield* rows;
+    if (rows.length < OLD_TRUE_FALSE_BATCH) return;
+    after = rows[rows.length - 1].id;
+  }
+}
 
 function pathOf(pageUrl: string): string | null {
   try {
@@ -461,7 +521,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
   const since = new Date(until.getTime() - days * DAY_MS);
   const range = { gte: since, lte: until };
 
-  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingAuditRows, gradingRunRows, instanceRows, gradingSettingRows, oldTrueFalseRows] = await Promise.all([
+  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingAuditRows, gradingRunRows, instanceRows, gradingSettingRows] = await Promise.all([
     prisma.usageEvent.groupBy({
       by: ["feature", "action", "role", "userId"],
       where: { action: { notIn: [...NOT_USAGE_ACTIONS] }, createdAt: range },
@@ -494,14 +554,6 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     prisma.aiToolSetting.findMany({
       where: { toolKey: "simulationGrading" },
       select: { provider: true, model: true, thinking: true, temperature: true, systemPromptSuffix: true },
-    }),
-    // 只有旧作答页会把答案存成 true / false，先在库里按这个挑，不把全部测验读出来
-    prisma.quizSubmission.findMany({
-      where: {
-        OR: ["true", "false"].map((id) => ({ answers: { array_contains: [{ selectedOptionIds: [id] }] } })),
-        submission: { status: "graded", deletedAt: null },
-      },
-      select: OLD_TRUE_FALSE_SELECT,
     }),
   ]);
 
@@ -640,7 +692,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     gradingChecks: summarizeGradingChecks(gradingAuditRows.filter((r) => r.action === "ai_grading.complete")),
     gradingSettings: summarizeGradingSettings(gradingSettingRows),
     releaseModes: summarizeReleaseModes(instanceRows),
-    misjudgedTrueFalse: summarizeMisjudgedTrueFalse(oldTrueFalseRows),
+    misjudgedTrueFalse: await summarizeMisjudgedTrueFalse(oldTrueFalseRows()),
     unknownFeatures: [...unknown.entries()].map(([feature, n]) => ({ feature, events: n })),
   };
 }
