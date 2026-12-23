@@ -307,7 +307,7 @@ function TrailingPendingList({
           <li
             key={item.id}
             className="truncate text-[11px] leading-tight"
-            title={`${item.title} · DDL 过 ${days} 天`}
+            title={`${item.title} · 截止已过 ${days} 天`}
           >
             <span className="font-medium">{item.title}</span>
             <span className="text-muted-foreground"> 过 {days} 天</span>

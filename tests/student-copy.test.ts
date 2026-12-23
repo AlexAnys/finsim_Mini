@@ -90,3 +90,22 @@ describe("学生界面的文案", () => {
     expect("批改完成，等待公布").not.toMatch(SAYS_GRADING_FAILED);
   });
 });
+
+// 12 月体检 3-5：开发时的说法不该出现在给人看的文字里。只看夹着中文的行和标签之间的字，代码本身不算
+const DEV_WORDS = /\b(UUID|DDL|Phase \d|Task ID)\b|Task 模板|Hero ?区|DB ?仍|[\u4e00-\u9fff；，。]\s*regex\b|\bregex\s*[\u4e00-\u9fff]|Study Buddy (频道|帖子)|原始 prompt/;
+const isCopy = (line: string) => /[\u4e00-\u9fff]|>\s*(UUID|DDL|Task ID)\s*</.test(line);
+
+describe("界面文案", () => {
+  it.each(["app", "components", "lib/api-utils.ts", "lib/services/ai-tool-settings.service.ts", "lib/services/scope-insights.service.ts"])("%s 里没有开发用语", (dir) => {
+    expect(hits(dir, DEV_WORDS).filter(isCopy)).toEqual([]);
+  });
+
+  it("以前的说法认得出，正常文案不误报", () => {
+    const old = [
+      "点击 Hero 区右上「添加章节」按钮开始", "题库文件不会被走 AI 大纲解析；regex 可直接识别的题目", "题库直抽 regex 路径不变。", "（软删，DB 仍保留记录）",
+      "将此小节的内容指向一个 quiz 类型的 Task 模板。", "Task UUID（从任务列表复制）", "<Label>Task ID</Label>", "截止 DDL 已到", "Phase 6 学习伙伴会接上", "在 Study Buddy 频道挂 1 个点评帖",
+    ];
+    for (const text of old) expect([text, DEV_WORDS.test(text) && isCopy(text)]).toEqual([text, true]);
+    for (const text of ["截止 12/23 18:00", "把这一小节连到一个测验任务。", "const DDL = 1;", "任务编号"]) expect([text, DEV_WORDS.test(text) && isCopy(text)]).toEqual([text, false]);
+  });
+});

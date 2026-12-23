@@ -18,18 +18,18 @@ interface Props {
 const COPY = {
   simulation: {
     title: "关联模拟任务",
-    desc: "将此小节的内容指向一个 simulation 类型的 Task 模板。",
-    placeholderId: "Task UUID（从任务列表复制）",
+    desc: "把这一小节连到一个模拟对话任务。",
+    placeholderId: "任务编号",
   },
   quiz: {
     title: "关联测验任务",
-    desc: "将此小节的内容指向一个 quiz 类型的 Task 模板。",
-    placeholderId: "Task UUID（从任务列表复制）",
+    desc: "把这一小节连到一个测验任务。",
+    placeholderId: "任务编号",
   },
   subjective: {
     title: "关联主观题任务",
-    desc: "将此小节的内容指向一个 subjective 类型的 Task 模板。",
-    placeholderId: "Task UUID（从任务列表复制）",
+    desc: "把这一小节连到一个主观题任务。",
+    placeholderId: "任务编号",
   },
 };
 
@@ -80,7 +80,7 @@ export function TaskRefEditor({ block, handlers, variant }: Props) {
       </div>
 
       <div>
-        <Label className="text-[11px] font-semibold text-ink-2">Task ID</Label>
+        <Label className="text-[11px] font-semibold text-ink-2">任务编号</Label>
         <div className="mt-1 flex items-center gap-1.5">
           <Input
             value={taskId}
@@ -100,7 +100,7 @@ export function TaskRefEditor({ block, handlers, variant }: Props) {
           )}
         </div>
         <p className="mt-1 text-[10px] text-ink-5">
-          在教师 → 任务列表找到目标任务后复制其 ID。留空则仅存教师备注。
+          在「任务」→「我建的任务」里打开那个任务，网址里 /teacher/tasks/ 后面那一段就是编号。留空只存备注。
         </p>
       </div>
 

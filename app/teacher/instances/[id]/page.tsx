@@ -36,6 +36,8 @@ import {
   type InstanceTabKey,
 } from "@/components/instance-detail/tabs-nav";
 import { OverviewTab } from "@/components/instance-detail/overview-tab";
+import { overviewStats, type OverviewStats } from "@/components/instance-detail/overview-utils";
+import { gradesCsv } from "@/components/instance-detail/grades-csv";
 import { SubmissionsTab, type SubmissionsView } from "@/components/instance-detail/submissions-tab";
 import { ProgressSummaryPanel } from "@/components/instance-detail/progress-summary";
 import {
@@ -137,13 +139,6 @@ interface ClassMember {
   id: string;
   name: string;
 }
-
-const subStatusLabels: Record<string, string> = {
-  submitted: "待批改",
-  grading: "批改中",
-  graded: "已批改",
-  failed: "批改失败",
-};
 
 const roleLabels: Record<string, string> = {
   teacher: "教师",
@@ -547,33 +542,27 @@ export default function InstanceDetailPage() {
     return submissions.items.map(normalizeSubmission);
   }, [submissions]);
 
+  // 按分组布置时本页拿不到准确名单，不列未交的人
+  const groupAssigned = (instance?.groupIds?.length ?? 0) > 0;
+  const progressMembers = groupAssigned ? null : classMembers;
+
   const exportGrades = useCallback(() => {
     if (!submissions || submissions.items.length === 0) {
       toast.error("暂无成绩可导出");
       return;
     }
 
-    const headers = ["学生姓名", "状态", "分数", "满分", "提交时间", "批改时间"];
-    const rows = submissions.items.map((sub) => [
-      sub.student.name,
-      subStatusLabels[sub.status] || sub.status,
-      sub.score !== null && sub.score !== undefined ? String(sub.score) : "-",
-      sub.maxScore !== null && sub.maxScore !== undefined ? String(sub.maxScore) : "-",
-      new Date(sub.submittedAt).toLocaleString("zh-CN"),
-      sub.gradedAt ? new Date(sub.gradedAt).toLocaleString("zh-CN") : "-",
-    ]);
-
-    const csv = [headers, ...rows].map((row) => row.join(",")).join("\n");
-    const BOM = "﻿";
-    const blob = new Blob([BOM + csv], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob([gradesCsv(submissions.items, progressMembers)], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = `成绩导出_${instance?.title || instanceId}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("导出成功");
-  }, [submissions, instance?.title, instanceId]);
+    // 名单没加载出来，或任务是按分组布置的：表里没有「未提交」的人，要说一声，别当成全班都交了
+    if (progressMembers) toast.success("导出成功");
+    else toast.success("导出成功", { description: "这份表只有交过的学生，没交的没列出来。" });
+  }, [submissions, progressMembers, instance?.title, instanceId]);
 
   // 催交：给还没交的学生发站内通知（铃铛里能看到），10 分钟内不重复提醒同一个人（体检 1-2）
   const handleRemind = useCallback(async () => {
@@ -766,28 +755,16 @@ export default function InstanceDetailPage() {
     }
   }
 
-  const stats = useMemo(() => {
-    const total = normalizedRows.length;
-    const graded = normalizedRows.filter((s) => s.status === "graded").length;
-    const grading = normalizedRows.filter(
-      (s) => s.status === "grading" || s.status === "submitted"
-    ).length;
+  const stats = useMemo<OverviewStats>(() => {
     // 指派人数：按分组布置时本页拿不到，名单没取全也不知道；不拿全班人数或提交份数顶替
-    const groupScoped = (instance?.groupIds?.length ?? 0) > 0;
-    const assigned = groupScoped ? null : (classMembers?.length ?? null);
-    return {
-      assigned,
-      submitted: submissionsError ? null : total,
-      grading: submissionsError ? null : grading,
-      graded: submissionsError ? null : graded,
-    };
-  }, [normalizedRows, classMembers, instance?.groupIds, submissionsError]);
+    if (submissionsError) return { assigned: progressMembers?.length ?? null, submitted: null, grading: null, graded: null };
+    return overviewStats(normalizedRows, progressMembers);
+  }, [normalizedRows, progressMembers, submissionsError]);
 
-  // TEACH-B 顶部处理进度：按分组布置时本页拿不到准确名单，不列未交的人
-  const groupAssigned = (instance?.groupIds?.length ?? 0) > 0;
+  // TEACH-B 顶部处理进度
   const progressSummary = useMemo(
-    () => summarizeProgress(normalizedRows, groupAssigned ? null : classMembers),
-    [normalizedRows, classMembers, groupAssigned],
+    () => summarizeProgress(normalizedRows, progressMembers),
+    [normalizedRows, progressMembers],
   );
 
   const handleViewGroup = useCallback((key: ProgressGroupKey) => {
@@ -895,7 +872,7 @@ export default function InstanceDetailPage() {
         <InstanceTabsNav
           value={tab}
           onChange={setTab}
-          submittedCount={stats.submitted}
+          submittedCount={submissionsError ? null : normalizedRows.length}
         />
       </div>
 
@@ -1157,11 +1134,6 @@ export default function InstanceDetailPage() {
         {tab === "insights" && (
           <InsightsTab
             instanceId={instance.id}
-            onExplainConcept={(tag) => {
-              toast.message(`待办：生成 "${tag}" 讲解卡片`, {
-                description: "Phase 6 学习伙伴会接上",
-              });
-            }}
           />
         )}
 
@@ -1243,7 +1215,7 @@ export default function InstanceDetailPage() {
             | "subjective") ?? "simulation"
         }
         snapshot={instance.taskSnapshot ?? null}
-        gradedCount={stats.graded ?? 0}
+        gradedCount={normalizedRows.filter((row) => row.status === "graded").length}
         onSaved={() => {
           void handleSnapshotSaved();
         }}
