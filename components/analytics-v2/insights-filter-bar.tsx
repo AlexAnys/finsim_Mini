@@ -274,7 +274,7 @@ function ChapterSelect({
         <SelectItem value={ALL}>全部章节</SelectItem>
         {chapters.map((chapter) => (
           <SelectItem key={chapter.id} value={chapter.id}>
-            {chapter.order}. {chapter.title}
+            {chapter.order + 1}. {chapter.title}
           </SelectItem>
         ))}
       </SelectContent>
@@ -467,7 +467,7 @@ function DetailedFilterPopover({
                   <SelectItem value={ALL}>全部小节</SelectItem>
                   {sections.map((section) => (
                     <SelectItem key={section.id} value={section.id}>
-                      {section.order}. {section.title}
+                      {section.order + 1}. {section.title}
                     </SelectItem>
                   ))}
                 </SelectContent>

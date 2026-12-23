@@ -67,6 +67,13 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
     );
   }
 
+  // 唯一约束（P2002）：两个人同时加、或重复提交，同一个位置已经有了。
+  // 照旧记进故障记录：每次都撞上，就是程序给错了序号，得有人去修
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    recordServerFailure(err, by);
+    return error("ALREADY_EXISTS", "这一项已经添加过了，请刷新页面看看", 409);
+  }
+
   if (err instanceof Error) {
     if (err.message.startsWith("AI_PROVIDER_NOT_CONFIGURED")) {
       recordServerFailure(err, by);

@@ -6,6 +6,7 @@ import { TEACHING_FEATURE } from "@/lib/learning/plan";
 import { recordUsage } from "@/lib/services/usage.service";
 import type { CreateTaskInput, UpdateTaskInput } from "@/lib/validators/task.schema";
 import { Prisma } from "@prisma/client";
+import { sameQuestionContent } from "@/lib/utils/quiz-question-payload";
 
 // ============================================
 // PR-FIX-4 D1: 兼容旧 5 档 [MOOD:] 模板
@@ -57,10 +58,11 @@ export function stripLegacyMoodBlock(prompt: string | null | undefined): string 
 function sanitizeSimulationConfig<
   T extends { systemPrompt?: string | null } | undefined,
 >(config: T): T {
-  if (!config) return config;
+  // null 是老师清空了提示，要原样留着才清得掉（undefined 会被当成「没改」）
+  if (!config?.systemPrompt) return config;
   const cleaned = stripLegacyMoodBlock(config.systemPrompt);
   if (cleaned === config.systemPrompt) return config;
-  return { ...config, systemPrompt: cleaned };
+  return { ...config, systemPrompt: cleaned ?? null };
 }
 
 type SimConfigInput = NonNullable<CreateTaskInput["simulationConfig"]>;
@@ -358,6 +360,18 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
 
     // 更新测验题目（全量替换）
     if (patchData.quizQuestions) {
+      // 编辑页不显示难度和知识点标签：原来的题重建时把这两项带过来，不能因为改了别的题就丢了。
+      // 题目内容改过的，难度留着，标签清掉，下面会重新打（带着旧标签就不会重打，一直是错的）
+      const previous = new Map(
+        (await tx.quizQuestion.findMany({
+          where: { taskId },
+          select: { id: true, difficulty: true, knowledgeTagIds: true, type: true, prompt: true, options: true, correctOptionIds: true, correctAnswer: true },
+        })).map((q) => [q.id, q]),
+      );
+      const keptTags = (q: NonNullable<typeof patchData.quizQuestions>[number]) => {
+        const old = q.id ? previous.get(q.id) : undefined;
+        return old && sameQuestionContent(old, q) ? old.knowledgeTagIds : [];
+      };
       await tx.quizQuestion.deleteMany({ where: { taskId } });
       if (patchData.quizQuestions.length > 0) {
         await tx.quizQuestion.createMany({
@@ -369,7 +383,8 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
             correctOptionIds: q.correctOptionIds ?? [],
             correctAnswer: q.correctAnswer,
             points: q.points,
-            difficulty: q.difficulty,
+            difficulty: q.difficulty ?? (q.id ? previous.get(q.id)?.difficulty : undefined),
+            knowledgeTagIds: keptTags(q),
             explanation: q.explanation,
             order: q.order,
           })),
@@ -410,9 +425,8 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
     },
   });
 
-  // Phase3-A · Root cause 2: updateTask 重建 quizQuestions（line 319 deleteMany）后，
-  // 所有 knowledgeTagIds 都被清空。仅当 patchData.quizQuestions 真改 + adaptive 模式 + 有题时
-  // 才 re-enqueue tagger（避免改无关字段也烧 AI cost）。
+  // Phase3-A · Root cause 2: updateTask 会重建 quizQuestions。内容没变的题带着旧标签，新加的和改过的没有标签，
+  // 自适应测验要给它们打上（打标签时会跳过已经有的，不多花 AI 费用）。
   const quizQuestionsChanged =
     patchData.quizQuestions !== undefined && patchData.quizQuestions.length > 0;
   if (existing.taskType === "quiz" && quizQuestionsChanged) {
