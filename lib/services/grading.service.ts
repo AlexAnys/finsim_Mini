@@ -1,5 +1,6 @@
 import { withAiDeadline } from "./ai-deadline-context";
 import { captureAiRuns, summarizeAiRuns } from "./ai-run-context";
+import { answerLabels, answerText } from "@/lib/utils/task-quiz-options";
 import { resolveGradingTask } from "./task-version";
 import { createRubricEvaluationSchema } from "./ai-grade-validation";
 import { readStoredFile } from "./storage.service";
@@ -407,8 +408,8 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
 
     // 选择题和判断题：精确匹配
     if (question.type === "single_choice" || question.type === "multiple_choice" || question.type === "true_false") {
-      const selected = (answer.selectedOptionIds || []).sort();
-      const correct = (question.correctOptionIds || []).sort();
+      const selected = answerLabels(question.type, answer.selectedOptionIds, question.options).sort();
+      const correct = answerLabels(question.type, question.correctOptionIds, question.options).sort();
       const isCorrect = JSON.stringify(selected) === JSON.stringify(correct);
 
       const score = isCorrect ? question.points : 0;
@@ -419,7 +420,7 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
         score,
         maxScore: question.points,
         correct: isCorrect,
-        comment: isCorrect ? "回答正确" : `正确答案: ${correct.join(", ")}`,
+        comment: isCorrect ? "回答正确" : `正确答案: ${answerText(question.type, correct, question.options)}`,
       });
     }
     // 简答题：AI 批改

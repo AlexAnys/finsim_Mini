@@ -28,6 +28,7 @@ import {
   editedQuestionProblem,
   editedQuestions,
   optionsForType,
+  questionForEdit,
   retypeQuestion,
   type EditedQuizQuestion,
 } from "@/lib/utils/quiz-question-payload";
@@ -158,7 +159,7 @@ describe("改已建好的任务", () => {
     const noKey = { ...question, id: "old-1", correctOptionIds: [] };
     const oddKey = { ...question, id: "old-2", type: "true_false", options: null, correctOptionIds: ["true"] };
     const saved = [noKey, oddKey];
-    const opened = saved.map((q) => ({ ...q, options: optionsForType(q.type, q.options) }));
+    const opened = saved.map(questionForEdit);
     const same = editedQuestions(opened, saved);
     expect(same.problem).toBeNull();
     expect(same.payload[0]).toMatchObject({ id: "old-1", correctOptionIds: [] });
@@ -167,6 +168,18 @@ describe("改已建好的任务", () => {
     expect(editedQuestions([{ ...opened[0], points: 9 }], saved)).toMatchObject({ problem: null, payload: [{ points: 9 }] });
     expect(editedQuestions([opened[1], { ...opened[0], prompt: "新题干" }], saved).problem).toBe("第 2 题还没选正确答案");
     expect(editedQuestions([{ ...opened[0], id: "new-1" }], saved).problem).toBe("第 1 题还没选正确答案");
+  });
+
+  it("旧判断题的答案写 true / false：打开就看得到原来定的是哪个，改题干不用重选", () => {
+    const options = [{ id: "A", text: "正确" }, { id: "B", text: "错误" }];
+    const old = { ...question, id: "old-3", type: "true_false", options, correctOptionIds: ["false"] };
+    const opened = questionForEdit(old);
+    expect(opened.correctOptionIds).toEqual(["B"]);
+    expect(editedQuestions([opened], [old]).payload[0]).toMatchObject({ correctOptionIds: ["false"] });
+    expect(editedQuestions([{ ...opened, prompt: "新题干" }], [old])).toMatchObject({ problem: null, payload: [{ prompt: "新题干", correctOptionIds: ["B"] }] });
+    expect(editedQuestions([{ ...opened, correctOptionIds: ["A"] }], [old]).payload[0]).toMatchObject({ correctOptionIds: ["A"] });
+    // 选择题的答案不动
+    expect(questionForEdit({ ...question, correctOptionIds: ["true"] }).correctOptionIds).toEqual(["true"]);
   });
 
   it("多选换成单选，只留第一个正确答案，老师点得动", () => {
