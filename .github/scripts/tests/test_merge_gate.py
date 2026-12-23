@@ -846,7 +846,8 @@ class SecondReaderTests(unittest.TestCase):
         needs = gate.needs_second_reader
         for name in ['components/simulation/simulation-runner.tsx', 'app/layout.tsx', 'instrumentation.ts', 'lib/services/storage.service.ts',
                      'public/x.svg', 'scripts/ops/backup.sh', '.gitignore', '.github/scripts/change_policy.py', 'playwright.config.ts',
-                     'AGENTS.md', 'CLAUDE.md', '.github/AGENTS.md', '.claude/skills/verify/SKILL.md', 'docs/AGENTS.md', '.harness/lessons.md']:
+                     'AGENTS.md', 'CLAUDE.md', '.github/AGENTS.md', '.claude/skills/verify/SKILL.md', 'docs/AGENTS.md', '.harness/lessons.md',
+                     'tests/CLAUDE.md', 'agent_docs/deployment.md', 'agent_docs/validation-routing.md']:
             with self.subTest(path=name):
                 self.assertTrue(needs([code(name, 'x'), TEST]))
         self.assertFalse(needs([TEST, code('lib/a.test.ts', 'x'), code('README.md', 'x'), code('agent_docs/a.md', 'x')]))
