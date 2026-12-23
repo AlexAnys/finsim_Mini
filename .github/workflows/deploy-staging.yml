@@ -166,8 +166,34 @@ jobs:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ops/verify-ready.py https://staging.finsim.anlanai.cn "$EXPECTED_SHA"
 
+      # 试用站对公网开放：每次部署后管理员换成这次运行的随机密码，只有下面的浏览器测试知道；
+      # 演示老师和学生之外的已有账号都换成没人知道的密码。先遮住再往下传，日志里不会出现。
+      - name: Pick this run's administrator password
+        id: admin
+        if: needs.changes.outputs.deploy == 'true'
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "password=$password" >> "$GITHUB_OUTPUT"
+
+      - name: Close staging to published passwords
+        if: needs.changes.outputs.deploy == 'true'
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
+        env:
+          SMOKE_ADMIN_PASSWORD: ${{ steps.admin.outputs.password }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          envs: SMOKE_ADMIN_PASSWORD
+          command_timeout: 5m
+          script: |
+            set -euo pipefail
+            docker exec -i -e SMOKE_ADMIN_PASSWORD finsim-staging-app node --input-type=module - \
+              < /opt/finsim-staging/current/scripts/ops/staging-accounts.mjs
+
       # PR-1 A: Playwright 主线 smoke (5 specs) 真浏览器跑 staging.
-      # 用 seeded baseline 账号（teacher1/student1，见 CLAUDE.md）—
+      # 用 seeded baseline 账号（teacher1/student1，见 CLAUDE.md；管理员的密码是上一步的）—
       # 不依赖 molly 演示数据；smoke 内自造 task/instance 并自清理.
       # fail-on-error 硬阻塞 PR merge；零重试，首次失败保留证据并排查。
       - name: Install Node for Playwright
@@ -189,6 +215,7 @@ jobs:
         if: needs.changes.outputs.deploy == 'true'
         env:
           PLAYWRIGHT_BASE_URL: https://staging.finsim.anlanai.cn
+          SMOKE_ADMIN_PASSWORD: ${{ steps.admin.outputs.password }}
           CI: "true"
           PLAYWRIGHT_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: npx playwright test
@@ -239,7 +266,7 @@ jobs:
           - 版本核验: https://staging.finsim.anlanai.cn/api/version（实测前后须与本 PR commit 一致）
           - Stack: \`docker compose -p finsim-staging\`
 
-          测试账号见 CLAUDE.md 的 Test Accounts，这里不贴密码。
+          用演示老师和演示学生登录，账号见 CLAUDE.md 的 Test Accounts，这里不贴密码。管理员的密码每次部署随机换掉。
 
           合并会推到正式站。涉及成绩评分、权限与数据、删改数据、账号安全、主流程或花钱的改动，合并前先问负责人。
           EOF

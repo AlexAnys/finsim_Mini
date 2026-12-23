@@ -3,6 +3,7 @@
  * 严格用 seeded baseline 账号 (npm run db:seed):
  *   teacher1@finsim.edu.cn / password123
  *   student1@finsim.edu.cn / password123 (Class A)
+ * 管理员在本机也是种子密码；staging 每次部署随机换掉，由 deploy-staging.yml 经 SMOKE_ADMIN_PASSWORD 传进来。
  */
 import { expect, type Browser, type Page, type APIRequestContext } from "@playwright/test";
 
@@ -11,7 +12,7 @@ export const SMOKE_ACCOUNTS = {
   teacher2: { email: "teacher2@finsim.edu.cn", password: "password123" },
   student1: { email: "student1@finsim.edu.cn", password: "password123" },
   student5: { email: "student5@finsim.edu.cn", password: "password123" },
-  admin: { email: "admin@finsim.edu.cn", password: "password123" },
+  admin: { email: "admin@finsim.edu.cn", password: process.env.SMOKE_ADMIN_PASSWORD || "password123" },
 } as const;
 
 export type AccountKey = keyof typeof SMOKE_ACCOUNTS;

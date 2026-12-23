@@ -101,6 +101,8 @@ Reload 命令：`docker exec finsim-caddy caddy reload --config /etc/caddy/Caddy
 - Volumes：`staging-pgdata` + `staging-uploads`（独立于生产）
 - DNS：`staging.finsim.anlanai.cn` A → `8.153.77.17` TTL 600（阿里云 alidns）
 - 数据：首次从生产 `pg_dump | psql` 灌入，之后 PR 部署只跑 `prisma migrate deploy`（增量），不 reseed。共享单一栈，不同 PR 之间通过 `concurrency: staging-shared` 串行排队。
+- 账号：试用站对公网开放，每次部署后（`scripts/ops/staging-accounts.mjs`）管理员换成那次运行的随机密码，只给浏览器测试用；种子里的演示老师和学生密码不变；其余已有账号换成没人知道的密码。
+- 撤回这一步时，先在服务器上让试用站管理员变回种子密码，否则旧版浏览器测试登不进去：`docker exec finsim-staging-postgres psql -U finsim -d finsim -c "UPDATE \"User\" SET \"passwordHash\" = (SELECT \"passwordHash\" FROM \"User\" WHERE email = 'teacher1@finsim.edu.cn') WHERE email = 'admin@finsim.edu.cn'"`
 
 ### Staging 重置（数据偏离生产太远时）
 
@@ -112,6 +114,8 @@ docker exec finsim-staging-postgres psql -U finsim -d postgres -c "SELECT pg_ter
 docker exec -i finsim-staging-postgres psql -U finsim -d finsim < /tmp/dump.sql
 docker start finsim-staging-app
 rm /tmp/dump.sql
+# 灌进来的账号密码要马上重新关上（见上面「账号」），等应用起来后执行：
+docker exec -i -e SMOKE_ADMIN_PASSWORD="$(openssl rand -hex 16)" finsim-staging-app node --input-type=module - < /opt/finsim-staging/current/scripts/ops/staging-accounts.mjs
 ```
 
 ## 日常开发部署流程
