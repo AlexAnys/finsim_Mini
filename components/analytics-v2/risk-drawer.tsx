@@ -124,6 +124,8 @@ function RenderState({
   );
 }
 
+const PENDING_STATUS: Record<string, string> = { graded: "已批好", failed: "批改没成功" };
+
 function RenderList({ kind, items }: { kind: RiskDrawerKind; items: unknown[] }) {
   if (kind === "score_bin") {
     return (
@@ -176,7 +178,7 @@ function RenderList({ kind, items }: { kind: RiskDrawerKind; items: unknown[] })
           <Row
             key={`${item.submissionId}-${idx}`}
             primary={`${item.studentName} · ${item.className}`}
-            secondary={`${item.taskTitle} · DDL ${formatDate(item.dueAt)} · 状态 ${item.status}`}
+            secondary={`${item.taskTitle} · 截止 ${formatDate(item.dueAt)} · ${PENDING_STATUS[item.status] ?? "还没批完"}`}
             links={[
               insightsLink(item.taskInstanceId),
               gradeLink(item.taskInstanceId),
@@ -371,9 +373,9 @@ function headerDescription(kind: RiskDrawerKind): string {
     score_bin: "与成绩分布图当前所选范围一致",
     completion_rate: "尚未提交当前范围任务的学生 · 限 50 行",
     avg_score: "得分率低于 60% 的提交 · 限 50 行",
-    pending_release: "DDL 已到但分数尚未发布给学生 · 限 50 行",
+    pending_release: "已截止、还没公布的 · 限 50 行",
     risk_chapter: "完成率低于 60% 或均分低于 60（百分制）的章节",
-    risk_student: "未提交 / 低掌握 / 退步学生（按学生去重，按 reason 严重度排序）",
+    risk_student: "未提交 / 低掌握 / 退步学生（每人一行，最要紧的排前面）",
   };
   return map[kind];
 }
