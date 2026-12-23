@@ -24,18 +24,28 @@ function transcriptOf(sample: SimulationSample, openingLine: string) {
     .map(([role, text], i) => ({ id: `m${i}`, role, text, timestamp: new Date(start + i * 60_000).toISOString() }));
 }
 
+/** 每份的平均分在不在合理范围、该高的有没有更高；记下来的基准和新批的分数用同一把尺子 */
+function outOfLine(averages: Record<string, number>): string[] {
+  return [
+    ...ALL_SAMPLES.filter(({ id, expect: [min, max] }) => !(averages[id] >= min && averages[id] <= max)).map(({ id, expect: [min, max] }) => `${id} 平均 ${averages[id]}，应在 ${min} 到 ${max} 之间`),
+    ...MUST_RANK_ABOVE.filter(([higher, lower]) => !(averages[higher] > averages[lower])).map(([higher, lower]) => `${higher}（${averages[higher]}）应该比 ${lower}（${averages[lower]}）高`),
+  ];
+}
+
 test("评分提示词或批改模型变了，用固定样本比一遍分数", async ({ baseURL }) => {
   const fingerprint = gradingFingerprint();
   if (fingerprint === baseline.fingerprint) {
     console.log(`评分提示词和批改模型没变（${fingerprint}），不用重批样本`);
+    expect(outOfLine(baseline.averages)).toEqual([]);
     return;
   }
   test.setTimeout(30 * 60_000); // 最慢 5 轮 × 每轮等 4 分钟，再留出收尾删除的时间
   const student = await apiLoginAs(baseURL!, "student1");
   const teacher = await apiLoginAs(baseURL!, "teacher1");
   const classId = await getOwnClassId(student);
-  const courses = await data<{ items?: Array<{ id: string; classId: string | null }> } & Array<{ id: string; classId: string | null }>>(await teacher.get("/api/lms/courses?take=50"));
-  const course = (courses.items ?? courses).find((item) => item.classId === classId);
+  type Course = { id: string; classId: string | null; classes?: Array<{ classId: string }> };
+  const courses = await data<{ items?: Course[] } & Course[]>(await teacher.get("/api/lms/courses?take=50"));
+  const course = (courses.items ?? courses).find((item) => item.classId === classId || item.classes?.some((link) => link.classId === classId));
   if (!course) throw new Error("teacher1 没有 student1 所在班级的课程");
 
   const created: Array<{ taskId: string; instanceId: string; submissionIds: string[] }> = [];
@@ -110,14 +120,11 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
   };
   const before = baseline.averages as Record<string, number>;
   const averages = Object.fromEntries(ALL_SAMPLES.map(({ id }) => [id, average(id)]));
-  console.log(["", `批改设定：${used.map(({ key, provider, model }) => `${key} = ${provider} ${model}`).join("；")}`, "样本 | 上次平均 | 这次平均 | 这次每次的分（百分制）", ...ALL_SAMPLES.map(({ id }) => `${id} | ${before[id] ?? "没有"} | ${averages[id]} | ${scores.get(id)!.join("、")}`),
-    "", "这次的分数和上次差不多，或负责人认可了这样变，就把下面这段写进 tests/grading-samples/baseline.json：",
-    JSON.stringify({ fingerprint, recordedAt: new Date().toISOString().slice(0, 10), averages })].join("\n"));
-
-  for (const { id, expect: [min, max] } of ALL_SAMPLES) {
-    if (!(averages[id] >= min && averages[id] <= max)) problems.push(`${id} 平均 ${averages[id]}，应在 ${min} 到 ${max} 之间`);
-  }
-  for (const [higher, lower] of MUST_RANK_ABOVE) if (!(averages[higher] > averages[lower])) problems.push(`${higher}（${averages[higher]}）应该比 ${lower}（${averages[lower]}）高`);
+  problems.push(...outOfLine(averages));
+  console.log(["", `批改设定：${used.map(({ key, provider, model }) => `${key} = ${provider} ${model}`).join("；")}`, "样本 | 上次平均 | 这次平均 | 这次每次的分（百分制）",
+    ...ALL_SAMPLES.map(({ id }) => `${id} | ${before[id] ?? "没有"} | ${averages[id]} | ${scores.get(id)!.join("、")}`), "",
+    ...(problems.length ? ["这次的分数有问题（见下面的报错），不能当基准"] : ["这次的分数和上次差不多，或负责人认可了这样变，就把下面这段写进 tests/grading-samples/baseline.json：",
+      JSON.stringify({ fingerprint, recordedAt: new Date().toISOString().slice(0, 10), averages })])].join("\n"));
   problems.push("评分提示词或批改模型变了，这次的分数还没写进 baseline.json（见上面的表）；写进去再推一次，这项检查才会通过");
   expect(problems).toEqual([]);
 });
