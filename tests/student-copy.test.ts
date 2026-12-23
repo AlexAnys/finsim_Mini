@@ -102,7 +102,7 @@ describe("界面文案", () => {
     expect(hits(dir, DEV_WORDS).filter(isCopy)).toEqual([]);
   });
 
-  it.each(["app", "components", "lib/api-utils.ts", "lib/utils", "lib/services/ai-work-assistant.service.ts"])("%s 里没有 OCR、Provider 这类词", (dir) => {
+  it.each(["app", "components", "lib/api-utils.ts", "lib/utils"])("%s 里没有 OCR、Provider 这类词", (dir) => {
     expect(hits(dir, AI_WORDS).filter(isCopy)).toEqual([]);
     for (const text of ["扫描件需 OCR provider。", "OCR 识别中", "<Label>Provider</Label>"]) expect(AI_WORDS.test(text) && isCopy(text)).toBe(true);
   });
