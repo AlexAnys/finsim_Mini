@@ -92,6 +92,7 @@ import {
   type BlockType,
   type SlotType,
 } from "@/lib/utils/course-editor-transforms";
+import { buildClassNames } from "@/lib/utils/teacher-courses-transforms";
 import {
   isKnowledgeSourceProcessing,
   isKnowledgeSourceRetryable,
@@ -1145,7 +1146,7 @@ export default function TeacherCourseDetailPage() {
         description={course.description}
         primaryClassId={course.class?.id ?? null}
         courseClasses={courseClasses}
-        fallbackClassName={course.class?.name ?? null}
+        fallbackClassName={buildClassNames(course)[0] ?? null}
         teachers={courseTeachers.map((ct) => ({
           id: ct.id,
           teacherId: ct.teacherId,

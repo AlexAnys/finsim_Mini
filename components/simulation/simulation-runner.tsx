@@ -56,6 +56,7 @@ import {
   type SubmitPlan,
 } from "@/lib/simulation/submit-review";
 import { currentTabId, holdTabPresence, openTabIds, withHandInLock } from "@/lib/simulation/tab-presence";
+import { isSendKey } from "@/lib/utils/send-key";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -2199,7 +2200,7 @@ function SimChat({
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (isSendKey(e)) {
                 e.preventDefault();
                 onSend();
               }

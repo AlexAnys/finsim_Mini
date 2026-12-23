@@ -12,6 +12,7 @@ import {
 } from "@/components/dashboard/course-summary-strip";
 import { deriveNextLesson, type NextLessonSlot } from "@/lib/utils/next-lesson";
 import { LoadError } from "@/components/states/load-error";
+import { buildClassNames } from "@/lib/utils/teacher-courses-transforms";
 
 interface CourseClassItem {
   id: string;
@@ -117,14 +118,7 @@ export default function StudentCoursesPage() {
       const avgScore =
         courseStat && courseStat.releasedCount > 0 ? courseStat.avgPercent : null;
 
-      const classNames: string[] = [];
-      if (c.classes && c.classes.length > 0) {
-        for (const cc of c.classes) {
-          if (cc.class?.name) classNames.push(cc.class.name);
-        }
-      } else if (c.class?.name) {
-        classNames.push(c.class.name);
-      }
+      const classNames = buildClassNames(c);
 
       const nextLesson = deriveNextLesson(c.id, scheduleSlots);
 

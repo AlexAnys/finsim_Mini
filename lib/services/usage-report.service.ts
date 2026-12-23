@@ -11,6 +11,7 @@ import type { AIFeature } from "@/lib/types";
 import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
 import { currentModelName, defaultTemperatureFor, getProviderForFeature, type EvidenceCounts } from "@/lib/services/ai.service";
 import { NOT_USAGE_ACTIONS } from "@/lib/services/server-failure-log";
+import { beijingDate } from "@/lib/utils/beijing-date";
 
 /**
  * 功能使用汇总：给管理员「功能使用」页和两周一次的功能评审用。
@@ -120,7 +121,7 @@ export function summarizeGradingFailures(
     }
     entry.events++;
     events++;
-    const day = dayOf(row.createdAt);
+    const day = beijingDate(row.createdAt);
     byDay.set(day, (byDay.get(day) ?? 0) + 1);
   }
   return {
@@ -362,11 +363,6 @@ const OUTCOME_SELECT = {
   submittedAt: true, releasedAt: true, reviewReason: true,
 } as const;
 
-/** 北京时间的日期，用来判断是不是不同的两天 */
-function dayOf(d: Date): string {
-  return new Date(d.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
 function pathOf(pageUrl: string): string | null {
   try {
     return new URL(pageUrl, "http://local").pathname;
@@ -486,7 +482,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
       usedWhen: def.usedWhen,
       flag: def.flag ?? null,
       people,
-      returning: [...(entry?.span.values() ?? [])].filter((s) => dayOf(s.first) !== dayOf(s.last)).length,
+      returning: [...(entry?.span.values() ?? [])].filter((s) => beijingDate(s.first) !== beijingDate(s.last)).length,
       opens: entry?.opens ?? 0,
       actions: entry?.actions ?? {},
       actionLabels: { ...(def.actions ?? {}) },

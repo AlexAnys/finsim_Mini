@@ -30,6 +30,7 @@ export function useSpendingCardDraft(config: SpendingCardConfig | null, storageK
   });
 
   useEffect(() => {
+    // eslint-disable-next-line finsim/storage-key-needs-user -- 键由调用方拼好，里面有用户编号
     if (answer && typeof window !== "undefined") localStorage.setItem(storageKey, JSON.stringify(answer));
   }, [answer, storageKey]);
 
