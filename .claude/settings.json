@@ -1,5 +1,4 @@
 {
-  "agent": "coordinator",
   "hooks": {
     "Stop": [
       {
