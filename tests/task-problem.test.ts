@@ -22,10 +22,10 @@ describe("任务没通过检查时，告诉老师是哪一题、哪里不对", (
   it("一次最多说三处，剩下的说还有几处；从新建任务发布时也一样", () => {
     const questions = [1, 2, 3, 4, 5].map(() => question({ points: 9 }));
     expect(problem(quiz({}, questions))).toBe("第 1 题：分值只能是 1、2 或 3 分；第 2 题：分值只能是 1、2 或 3 分；第 3 题：分值只能是 1、2 或 3 分；还有 2 处");
-    const parsed = createPublishedTaskWithInstanceSchema.safeParse({ task: quiz({ taskName: "" }), instance: { title: "x", classId: "11111111-1111-4111-8111-111111111111", dueAt: "2026-12-24T00:00:00Z" } });
+    const parsed = createPublishedTaskWithInstanceSchema.safeParse({ task: quiz({ taskName: "" }), instance: { title: "x", classId: "11111111-1111-4111-8111-111111111111", courseId: "22222222-2222-4222-8222-222222222222", dueAt: "2026-12-24T00:00:00Z" } });
     expect(taskProblem(parsed.error!)).toBe("任务名称不能为空，最多 200 字");
     // 任务名和发布标题是同一栏，太长时只说一遍
-    const long = createPublishedTaskWithInstanceSchema.safeParse({ task: quiz({ taskName: "长".repeat(201) }), instance: { title: "长".repeat(201), classId: "11111111-1111-4111-8111-111111111111", dueAt: "2026-12-24T00:00:00Z" } });
+    const long = createPublishedTaskWithInstanceSchema.safeParse({ task: quiz({ taskName: "长".repeat(201) }), instance: { title: "长".repeat(201), classId: "11111111-1111-4111-8111-111111111111", courseId: "22222222-2222-4222-8222-222222222222", dueAt: "2026-12-24T00:00:00Z" } });
     expect(taskProblem(long.error!)).toBe("任务名称不能为空，最多 200 字");
   });
 

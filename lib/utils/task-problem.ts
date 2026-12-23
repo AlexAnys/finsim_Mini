@@ -25,6 +25,7 @@ const FIELDS: Record<string, string> = {
   maxQuestions: "出题数至少 1 题，要是整数",
   difficultyStep: "难度步长至少 1，要是整数",
   classId: "没选中班级，请刷新页面后再试",
+  courseId: "没认出是哪门课，请刷新页面后再试",
 };
 
 export function taskProblem(error: ZodError): string {
