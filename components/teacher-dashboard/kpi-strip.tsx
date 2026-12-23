@@ -150,7 +150,7 @@ export function KpiStrip({ data, onReviewClick }: { data: KpiStripData; onReview
             align="start"
             className="max-w-[280px] whitespace-normal text-left leading-relaxed"
           >
-            完成率 = 交过的学生人次 ÷ 应交的学生人次（已发布任务逐个按班级人数累计，同一学生交多次只算一次），与「数据洞察」口径一致。
+            完成率 = 交过的学生人次 ÷ 应交的学生人次（全部课程里进行中的任务，逐个按班级人数累计，同一学生交多次只算一次）。「数据洞察」只看一门课，也包括已关闭的任务，两个数可能不一样。
           </TooltipContent>
         </Tooltip>
       </span>

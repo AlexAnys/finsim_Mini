@@ -53,7 +53,8 @@ export async function POST(request: NextRequest) {
 
     const submission = await createSubmission(user.id, data);
 
-    return created({ ...stripSubmissionForStudent(submission), gradingJob: submission.gradingJob ? { ...submission.gradingJob, result: null, error: null } : null });
+    // 回执里也不带批改任务：公布前学生分不出批到哪一步（负责人 2026-12-18）
+    return created({ ...stripSubmissionForStudent(submission), gradingJob: null });
   } catch (err) {
     return handleServiceError(err, { user: result.session.user, feature: "submit" });
   }
@@ -67,11 +68,12 @@ export async function GET(request: NextRequest) {
   const taskInstanceId = searchParams.get("taskInstanceId") || undefined;
   const studentId = searchParams.get("studentId") || undefined;
   const taskId = searchParams.get("taskId") || undefined;
-  const status = searchParams.get("status") || undefined;
   const page = clampPage(searchParams.get("page"));
   const pageSize = parseListTake(searchParams, 20, 100);
 
   const { user } = result.session;
+  // 学生按状态筛会问出后台批到哪一步，不接受
+  const status = (user.role !== "student" && searchParams.get("status")) || undefined;
 
   // 学生只能看自己的
   const effectiveStudentId =

@@ -15,7 +15,8 @@ export async function getTeacherDashboard(teacherId: string) {
     // 课程列表
     prisma.course.findMany({
       where: teacherCourseFilter(teacherId),
-      include: { class: { select: { id: true, name: true } } },
+      // 新建的课只在 classes 里记班级（course.class 已弃用），少了它「在教班级」会显示 0
+      include: { class: { select: { id: true, name: true } }, classes: { select: { class: { select: { id: true, name: true, _count: { select: { students: true } } } } } } },
       orderBy: { createdAt: "desc" },
     }),
     // 任务实例统计（含 standalone 实例，即 courseId=null 的实例）
@@ -48,11 +49,11 @@ export async function getTeacherDashboard(teacherId: string) {
       orderBy: { submittedAt: "desc" },
       take: 10,
     }),
-    // 近 9 周的全部提交，只取计数和算分需要的字段
+    // 近 9 周的全部提交，只取计数和算分需要的字段；还等着处理的不管多久都要，不然顶上写着「待批改 1 份」、卡片上却找不到
     prisma.submission.findMany({
       where: {
         deletedAt: null,
-        AND: [teacherSubmissionScope(teacherId), { OR: [{ submittedAt: { gte: periodStart } }, { gradedAt: { gte: periodStart } }] }],
+        AND: [teacherSubmissionScope(teacherId), { OR: [{ submittedAt: { gte: periodStart } }, { gradedAt: { gte: periodStart } }, { status: { in: ["submitted", "grading", "failed"] } }] }],
       },
       select: { taskInstanceId: true, status: true, score: true, maxScore: true, submittedAt: true, gradedAt: true },
     }),
@@ -73,6 +74,7 @@ export async function getTeacherDashboard(teacherId: string) {
             courseTitle: true,
             semesterStartDate: true,
             class: { select: { id: true, name: true } },
+            classes: { select: { class: { select: { id: true, name: true } } } },
           },
         },
       },
@@ -89,8 +91,9 @@ export async function getTeacherDashboard(teacherId: string) {
     prisma.submission.count({
       where: { deletedAt: null, ...submissionFilter, status: "graded" },
     }),
+    // 批改失败的（后台自动重批三次都没成）要老师处理，也算待批改，不然首页上看不出来
     prisma.submission.count({
-      where: { deletedAt: null, ...submissionFilter, status: { in: ["submitted", "grading"] } },
+      where: { deletedAt: null, ...submissionFilter, status: { in: ["submitted", "grading", "failed"] } },
     }),
     // 体检 D7：已批改、还没公布给学生的（老师主动撤回过的不算，那是有意不公布）
     prisma.submission.count({ where: { ...unreleasedWhere(teacherId) } }),
@@ -367,14 +370,10 @@ export async function getStudentDashboard(studentId: string, classId: string) {
     const now = new Date();
     const isOverdue = now > ti.dueAt;
 
-    let studentStatus: "todo" | "submitted" | "grading" | "graded" | "failed" | "overdue" = "todo";
+    let studentStatus: "todo" | "submitted" | "graded" | "overdue" = "todo";
     if (latestSub) {
-      // 老师公布前，学生看到的一律是「已提交、等待公布」，不能一处写已批改、一处写等待公布（审计 4-7）
-      if (latestSub.status === "graded" && latestSub.releasedAt) studentStatus = "graded";
-      else if (latestSub.status === "graded") studentStatus = "submitted";
-      else if (latestSub.status === "grading") studentStatus = "grading";
-      // 批改失败是后台的事（自动重批、三次都失败才交老师），学生看到的就是「已提交」（负责人 2026-12-18）
-      else studentStatus = "submitted";
+      // 老师公布前，学生看到的一律是「已提交、等待公布」：批改中、批改失败、批完没公布都一样（审计 4-7，负责人 2026-12-18）
+      studentStatus = latestSub.status === "graded" && latestSub.releasedAt ? "graded" : "submitted";
     } else if (isOverdue) {
       studentStatus = "overdue";
     }
@@ -415,7 +414,7 @@ export async function getStudentDashboard(studentId: string, classId: string) {
     recentSubmissions: visible.slice(0, 10).map((sub) => {
       const s = { ...sub, taskInstance: undefined }; // 只供上面统计用，不下发
       if (s.status === "graded" && s.releasedAt) return s;
-      return { ...s, status: s.status === "failed" ? ("submitted" as const) : s.status, score: null, maxScore: null };
+      return { ...s, status: "submitted" as const, gradedAt: null, score: null, maxScore: null };
     }),
     gradeStats: {
       overall: { releasedCount: released.length, avgPercent: averagePercent(toNumbers(released)) },

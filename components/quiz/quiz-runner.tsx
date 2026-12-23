@@ -1,6 +1,7 @@
 "use client";
 
 import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
+import { trueFalseDraft, trueFalseOptions } from "@/lib/utils/task-quiz-options";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
@@ -24,10 +25,7 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { RunnerMetaProgress, RunnerMetaTimer } from "@/components/runner/runner-meta";
-import {
-  SubmissionProcessingCard,
-  type AsyncJobSnapshot,
-} from "@/components/runner/submission-processing-card";
+import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
 
 // ---------- Types ----------
 
@@ -140,7 +138,7 @@ export function QuizRunner({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return parsed.answers || {};
+        return trueFalseDraft(parsed.answers, rawQuestions);
       } catch {
         return {};
       }
@@ -174,7 +172,6 @@ export function QuizRunner({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
-  const [gradingJob, setGradingJob] = useState<AsyncJobSnapshot | null>(null);
 
   // Timer countdown
   useEffect(() => {
@@ -311,14 +308,13 @@ export function QuizRunner({
       const data = await res.json();
       finishSubmissionRequest(userId, taskInstanceId);
       setSubmitted(true);
-      setGradingJob(data.data?.gradingJob ?? null);
       localStorage.removeItem(buildDraftKey(userId, isPreview, taskInstanceId));
 
       if (showResult && data.data?.evaluation) {
         setQuizResult(data.data.evaluation);
       }
 
-      toast.success("提交成功，系统正在后台批改");
+      toast.success("提交成功，等待成绩公布");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "提交失败，请重试");
     } finally {
@@ -421,9 +417,8 @@ export function QuizRunner({
     return (
       <SubmissionProcessingCard
         title={taskName}
-        job={gradingJob}
-        pendingLabel={isPreview ? "预览已完成" : undefined}
-        pendingDescription={
+        label={isPreview ? "预览已完成" : undefined}
+        description={
           isPreview ? "这是教师预览，不会生成学生提交或批改记录。" : undefined
         }
         onBack={() => router.back()}
@@ -601,7 +596,7 @@ export function QuizRunner({
                       </div>
                     )}
 
-                  {/* True/False */}
+                  {/* True/False：选项用题目自己的（A/B、T/F 等），交上去的才和答案对得上 */}
                   {currentQuestion.type === "true_false" && (
                     <RadioGroup
                       value={(currentAnswer as string) || ""}
@@ -610,30 +605,17 @@ export function QuizRunner({
                       }
                       disabled={isConfirmed}
                     >
-                      <div className="flex items-center gap-3 rounded-md border p-3">
-                        <RadioGroupItem
-                          value="true"
-                          id={`${currentQuestion.id}-true`}
-                        />
-                        <Label
-                          htmlFor={`${currentQuestion.id}-true`}
-                          className="flex-1 cursor-pointer text-sm"
-                        >
-                          正确
-                        </Label>
-                      </div>
-                      <div className="flex items-center gap-3 rounded-md border p-3">
-                        <RadioGroupItem
-                          value="false"
-                          id={`${currentQuestion.id}-false`}
-                        />
-                        <Label
-                          htmlFor={`${currentQuestion.id}-false`}
-                          className="flex-1 cursor-pointer text-sm"
-                        >
-                          错误
-                        </Label>
-                      </div>
+                      {trueFalseOptions(currentQuestion.options).map((opt) => {
+                        const optionDomId = `${currentQuestion.id}-${opt.label}`;
+                        return (
+                          <div key={opt.label} className="flex items-center gap-3 rounded-md border p-3">
+                            <RadioGroupItem value={opt.label} id={optionDomId} />
+                            <Label htmlFor={optionDomId} className="flex-1 cursor-pointer text-sm">
+                              {opt.content || opt.label}
+                            </Label>
+                          </div>
+                        );
+                      })}
                     </RadioGroup>
                   )}
 

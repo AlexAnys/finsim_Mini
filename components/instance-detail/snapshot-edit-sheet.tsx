@@ -32,10 +32,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { attachmentExtensions, toggleAttachmentType } from "@/lib/utils/task-attachment-types";
 
 type TaskTypeKey = "simulation" | "quiz" | "subjective";
 
 interface ScoringCriterion {
+  /** 保留原来的编号：批改结果按它对应各维度得分，丢了历史得分就对不上 */
+  id?: string;
   name: string;
   description?: string;
   maxPoints: number;
@@ -228,6 +231,8 @@ interface SimulationFormState {
 interface QuizFormState {
   mode: string;
   timeLimitMinutes?: number;
+  /** 这里不提供修改（改它等于改学生什么时候看到答案），只原样带回去，免得保存一次就被关掉 */
+  showCorrectAnswer?: boolean;
   maxQuestions?: number;
   startDifficulty?: number;
   difficultyStep?: number;
@@ -244,9 +249,10 @@ interface SubjectiveFormState {
 
 type FormState = SimulationFormState | QuizFormState | SubjectiveFormState;
 
-function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string, unknown> | null): FormState {
+export function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string, unknown> | null): FormState {
   const snap = snapshot ?? {};
   const scoringCriteria = asArray<ScoringCriterion>(snap.scoringCriteria).map((c, i) => ({
+    ...(typeof c?.id === "string" && c.id ? { id: c.id } : {}),
     name: asString(c?.name),
     description: asString(c?.description),
     maxPoints: asNumber(c?.maxPoints, 10)!,
@@ -269,6 +275,7 @@ function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string, unkno
     return {
       mode: asString(quiz.mode, "fixed"),
       timeLimitMinutes: asNumber(quiz.timeLimitMinutes),
+      showCorrectAnswer: typeof quiz.showCorrectAnswer === "boolean" ? quiz.showCorrectAnswer : undefined,
       maxQuestions: asNumber(quiz.maxQuestions),
       startDifficulty: asNumber(quiz.startDifficulty),
       difficultyStep: asNumber(quiz.difficultyStep),
@@ -279,7 +286,7 @@ function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string, unkno
   return {
     prompt: asString(sub.prompt),
     allowTextAnswer: sub.allowTextAnswer !== false,
-    allowedAttachmentTypes: asArray<string>(sub.allowedAttachmentTypes),
+    allowedAttachmentTypes: attachmentExtensions(asArray<string>(sub.allowedAttachmentTypes)),
     strictnessLevel: asString(sub.strictnessLevel, "MODERATE"),
     scoringCriteria,
   };
@@ -308,6 +315,7 @@ export function buildPatchBody(taskType: TaskTypeKey, state: FormState) {
       quizConfig: {
         mode: q.mode,
         timeLimitMinutes: q.timeLimitMinutes ?? null,
+        showCorrectAnswer: q.showCorrectAnswer,
         maxQuestions: q.maxQuestions ?? null,
         startDifficulty: q.startDifficulty ?? null,
         difficultyStep: q.difficultyStep ?? null,
@@ -488,14 +496,8 @@ function SubjectiveForm({
   state: SubjectiveFormState;
   onChange: (patch: Partial<SubjectiveFormState>) => void;
 }) {
-  const toggleAttachment = (type: string) => {
-    const list = state.allowedAttachmentTypes;
-    onChange({
-      allowedAttachmentTypes: list.includes(type)
-        ? list.filter((t) => t !== type)
-        : [...list, type],
-    });
-  };
+  const toggleAttachment = (type: string) =>
+    onChange({ allowedAttachmentTypes: toggleAttachmentType(state.allowedAttachmentTypes, type) });
   const ATTACHMENT_TYPES = [
     { value: "image", label: "图片" },
     { value: "pdf", label: "PDF" },
@@ -531,7 +533,7 @@ function SubjectiveForm({
         <Label>允许的附件类型</Label>
         <div className="flex flex-wrap gap-2">
           {ATTACHMENT_TYPES.map((t) => {
-            const active = state.allowedAttachmentTypes.includes(t.value);
+            const active = attachmentExtensions([t.value]).some((ext) => state.allowedAttachmentTypes.includes(ext));
             return (
               <Button
                 key={t.value}

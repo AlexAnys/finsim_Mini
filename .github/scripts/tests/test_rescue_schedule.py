@@ -4,6 +4,7 @@
 """
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -117,6 +118,58 @@ class RescueScheduleTests(unittest.TestCase):
         code, out = self.report()
         self.assertEqual(code, 10)
         self.assertIn('已恢复', out)
+
+    def test_a_rescue_that_never_ends_is_stopped_with_everything_it_started_and_reported(self):
+        # 2026-12-23: a rescue waiting on a Docker engine that never answered kept its locks; later runs said
+        # "another rescue is running" and left with 0, so nobody was told and deploys waited on the lock.
+        lock = self.root / 'rescue.lock'
+        (self.root / 'current/scripts/ops/rescue.sh').write_text(
+            f'exec 6>"{lock}"; flock -n 6 || {{ echo "另一次值守正在运行，这次不动"; exit 0; }}\n'
+            'echo "做了：清旧编译缓存"\n'
+            f'timeout 300 sleep 300 & echo $! > "{self.root}/child"; wait\n')   # under its own timeout: another process group
+        self.addCleanup(lambda: subprocess.run(['pkill', '-KILL', '-F', str(self.root / 'child')], capture_output=True))
+        env = dict(os.environ, RESCUE_LIMIT_SECONDS='2')
+        before = set(self.leftovers())
+        result = subprocess.run(['bash', str(OPS / 'rescue-cron.sh'), str(self.root)], capture_output=True, text=True, timeout=40, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.events().count('=== code=20'), 1)
+        self.assertIn('做了：清旧编译缓存', self.events())           # where it had got to
+        self.assertIn('需要人处理：值守', self.events())
+        self.assertIn('强行停止', self.events())
+        self.assertNotEqual(subprocess.run(['pkill', '-0', '-F', str(self.root / 'child')], capture_output=True).returncode, 0)   # nothing left running
+        self.assertEqual(subprocess.run(['flock', '-n', str(lock), 'true']).returncode, 0)                                      # and the lock is free
+        self.assertEqual(set(self.leftovers()) - before, set())
+        self.assertIn('强行停止', (self.root / 'rescue-last.log').read_text())
+
+    @staticmethod
+    def leftovers():
+        return [*Path('/run/lock').glob('finsim-rescue-run.*'), *Path(tempfile.gettempdir()).glob('finsim-rescue-run.*')]
+
+    def test_rescues_even_with_nowhere_to_keep_its_output(self):
+        tools = self.root / 'no-mktemp'
+        tools.mkdir()
+        (tools / 'mktemp').write_text('#!/bin/sh\nexit 1\n')
+        (tools / 'mktemp').chmod(0o755)
+        env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}")
+        script = self.root / 'current/scripts/ops/rescue.sh'
+        script.write_text(f'touch "{self.root}/ran"\nexit 20\n')
+        subprocess.run(['bash', str(OPS / 'rescue-cron.sh'), str(self.root)], capture_output=True, text=True, timeout=40, env=env)
+        self.assertTrue((self.root / 'ran').exists())
+        self.assertEqual(self.events().count('=== code=20'), 1)
+        self.assertTrue(Path('/dev/null').is_char_device())
+
+    def test_stepping_aside_for_a_running_rescue_is_not_an_event(self):
+        self.cron(0, '另一次值守正在运行，这次不动')
+        self.assertEqual(self.events(), '')
+
+    def test_the_total_limit_covers_every_step_of_a_rescue(self):
+        # The limit is a backstop: longer than all the waits rescue.sh may add up to, each of which has its own limit.
+        limit = int(re.search(r'RESCUE_LIMIT_SECONDS:-(\d+)', (OPS / 'rescue-cron.sh').read_text()).group(1))
+        rescue = (OPS / 'rescue.sh').read_text()
+        cleanup = int(re.search(r'limited (\d+) bash "\$ROOT/current/scripts/ops/docker-cleanup.sh"', rescue).group(1))
+        locks = sum(int(n) for n in re.findall(r'flock -w (\d+)', rescue))
+        step = int(re.search(r'STEP_SECONDS:-(\d+)', rescue).group(1))
+        self.assertGreater(limit, cleanup + locks + 3 * step + 900)
 
 
 class InstallScheduleTests(unittest.TestCase):

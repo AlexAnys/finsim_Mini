@@ -101,17 +101,17 @@ describe("buildGradeFeedback", () => {
     expect(view.others).toHaveLength(1);
   });
 
-  it("returns only a state for a grade that is not released, never its score, comment or evidence", () => {
-    for (const [partial, state] of [
-      [{ analysisStatus: "analyzed_unreleased" as const }, "waiting_release"],
-      [{ analysisStatus: "pending" as const, status: "grading" }, "grading"],
-      [{ analysisStatus: "pending" as const, status: "failed" }, "grading"], // 批改失败不告诉学生
-      [{ analysisStatus: "released" as const, score: null }, "grading"],
-    ] as const) {
+  it("says only that a grade is not released, the same for every state behind it, never its score, comment or evidence", () => {
+    for (const partial of [
+      { analysisStatus: "analyzed_unreleased" as const },
+      { analysisStatus: "pending" as const, status: "grading" },
+      { analysisStatus: "pending" as const, status: "failed" }, // 批改失败不告诉学生
+      { analysisStatus: "released" as const, score: null },
+    ]) {
       const r = row(partial);
       expect(isGradeReleased(r)).toBe(false);
       const view = buildGradeFeedback(r);
-      expect(view).toEqual({ released: false, state });
+      expect(view).toEqual({ released: false });
       const text = JSON.stringify(view);
       expect(text).not.toContain("整体思路清楚");
       expect(text).not.toContain("应急资金");
@@ -152,7 +152,7 @@ describe("refreshGradeRow（打开抽屉时核对到的最新状态）", () => {
     expect(next).toMatchObject({ score: null, maxScore: null, evaluation: null, releasedAt: null, analysisStatus: "analyzed_unreleased" });
     expect(next).toMatchObject({ courseName: "个人理财规划", courseId: "c-1", instanceTitle: "第三周作业", taskName: "应急资金" });
     expect(isGradeReleased(next)).toBe(false);
-    expect(buildGradeFeedback(next)).toEqual({ released: false, state: "waiting_release" });
+    expect(buildGradeFeedback(next)).toEqual({ released: false });
   });
 
   it("takes a re-graded score and evaluation from the latest state", () => {
@@ -182,7 +182,7 @@ describe("applyGradeChecks（核对中或没核对成的那一份，列表、桌
     expect(masked).toMatchObject({ score: null, evaluation: null, gradedAt: null, releasedAt: null, analysisStatus: "pending" });
     expect(masked).toMatchObject({ courseName: current.courseName, instanceTitle: current.instanceTitle, taskName: current.taskName, transcript: current.transcript });
     expect(isGradeReleased(masked)).toBe(false);
-    expect(buildGradeFeedback(masked)).toEqual({ released: false, state: "grading" });
+    expect(buildGradeFeedback(masked)).toEqual({ released: false });
   });
 
   it("keeps the old grade out of the averages, the by-type summary and the trend, and out of the next grade's comparison", () => {

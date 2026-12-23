@@ -162,8 +162,8 @@ describe("Unit A1 r1b · overview-tab + page 集成", () => {
     expect(src).toContain("onEditSnapshot={() => setSnapshotSheetOpen(true)}");
     // taskSnapshot 字段加入 InstanceDetail
     expect(src).toContain("taskSnapshot?: Record<string, unknown> | null");
-    // gradedCount={stats.graded}（提交列表没加载出来时 stats.graded 为 null，按 0 传，和原来一致）
-    expect(src).toContain("gradedCount={stats.graded ?? 0}");
+    // 提示「已批改 N 份」按份数算（stats.graded 是人数）
+    expect(src).toContain('gradedCount={normalizedRows.filter((row) => row.status === "graded").length}');
   });
 
   it("page.tsx handleSnapshotSaved 重新拉取 GET /api/lms/task-instances/{id} 刷新 instance state", () => {

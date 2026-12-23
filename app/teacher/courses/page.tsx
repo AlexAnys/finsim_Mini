@@ -61,7 +61,8 @@ interface CourseApiItem extends Record<string, any> {
 
 interface DashboardData {
   taskInstances: Array<Record<string, any>>;
-  recentSubmissions: Array<Record<string, any>>;
+  /** 近 9 周的全部提交（不是首页那 10 条「最近提交」） */
+  periodSubmissions: Array<Record<string, any>>;
   stats: { pendingCount: number };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -332,7 +333,7 @@ export default function TeacherCoursesPage() {
   const cards = useMemo<TeacherCourseCardData[]>(() => {
     if (!courses) return [];
     const tis = dashboard?.taskInstances ?? [];
-    const subs = dashboard?.recentSubmissions ?? [];
+    const subs = dashboard?.periodSubmissions ?? [];
     return courses.map((c) => ({
       id: c.id,
       courseTitle: c.courseTitle,
