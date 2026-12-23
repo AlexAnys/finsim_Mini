@@ -58,7 +58,7 @@ export async function getTeacherDashboard(teacherId: string) {
     }),
     // 最近公告
     prisma.announcement.findMany({
-      where: { course: teacherCourseFilter(teacherId) },
+      where: { course: teacherCourseFilter(teacherId), status: { not: "archived" } },
       include: { course: { select: { courseTitle: true } } },
       orderBy: { createdAt: "desc" },
       take: 20,

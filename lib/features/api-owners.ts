@@ -106,6 +106,7 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   "/api/lms/schedule-slots": { student: "student_schedule", teacher: "teacher_schedule" },
   "/api/lms/schedule-slots/[id]": "teacher_schedule",
   "/api/lms/announcements": { student: "student_course_announcements", teacher: "announcements" },
+  "/api/lms/announcements/[id]": "announcements",
 
   // 建任务、发布、催交
   "/api/tasks": "task_wizard",
