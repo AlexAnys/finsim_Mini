@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FeatureOpen } from "@/lib/usage/track-client";
+import { beijingDate } from "@/lib/utils/beijing-date";
 
 export interface WeeklyInsightUiPayload {
   weakConceptsByCourse: Array<{
@@ -75,7 +76,7 @@ interface WeeklyInsightModalProps {
 function fmtDate(value: string | Date): string {
   const d = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(d.getTime())) return "-";
-  return d.toISOString().slice(0, 10);
+  return beijingDate(d);
 }
 
 function fmtPercent(rate: number): string {

@@ -54,7 +54,7 @@ exports[`insight prompt builders (PR-1 E) > weekly-insight system snapshot (empt
 `;
 
 exports[`insight prompt builders (PR-1 E) > weekly-insight system snapshot (empty submissions / slots) 2`] = `
-"时间窗口: 2026-05-10 ~ 2026-05-16
+"时间窗口: 2026-05-10 ~ 2026-05-17
 
 【过去 7 天已批改并公布的数据样本 (0 / 0 条；每名学生每个任务取最新；按课程和班级轮流取样，覆盖 0 / 0 组)】
 （无）

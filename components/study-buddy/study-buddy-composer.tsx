@@ -13,6 +13,7 @@
 import { Send, Sparkles } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { StudyBuddyMode } from "@/lib/utils/study-buddy-transforms";
+import { isSendKey } from "@/lib/utils/send-key";
 
 interface StudyBuddyComposerProps {
   value: string;
@@ -61,10 +62,7 @@ export function StudyBuddyComposer({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if (
-              (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) ||
-              ((e.metaKey || e.ctrlKey) && e.key === "Enter")
-            ) {
+            if (isSendKey(e)) {
               e.preventDefault();
               if (!sendDisabled) onSend();
             }
