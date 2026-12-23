@@ -1,6 +1,6 @@
 /**
- * GET /api/async-jobs/[id]：学生看自己的批改任务时，只看到进度，不看到结果和出错原因。
- * 批改会自动重批（负责人 2026-12-18），重批之间留下的出错原因只给老师和管理员看。
+ * GET /api/async-jobs/[id]：批改任务只给老师和管理员看。
+ * 无论批改失不失败，学生看到的都一样，都是交完了、等成绩公布（负责人 2026-12-18）。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fixtureUsers, mockAuthResult } from "../_fixtures/users";
@@ -22,12 +22,19 @@ beforeEach(() => {
 });
 
 describe("GET /api/async-jobs/[id]", () => {
-  it("student: grading job shows progress only, no result and no error text", async () => {
+  it.each(["queued", "running", "succeeded", "failed"])("student: a grading job that is %s cannot be read", async (status) => {
+    vi.mocked(getAsyncJob).mockResolvedValue({ ...job, status } as never);
     vi.mocked(requireAuth).mockResolvedValue(mockAuthResult(fixtureUsers.studentA1) as never);
     const res = await GET(buildGetRequest("/api/async-jobs/job-1"), makeRouteContext({ id: "job-1" }));
-    const body = await readJson<{ success: boolean; data: Record<string, unknown> }>(res);
-    expect(body.success).toBe(true);
-    expect(body.data).toMatchObject({ id: "job-1", status: "queued", result: null, error: null });
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(await readJson(res))).not.toMatch(/queued|running|succeeded|failed|AI_TIMEOUT/);
+  });
+
+  it("student: other jobs of their own still read as before", async () => {
+    vi.mocked(requireAuth).mockResolvedValue(mockAuthResult(fixtureUsers.studentA1) as never);
+    vi.mocked(getAsyncJob).mockResolvedValue({ ...job, type: "study_buddy_reply" } as never);
+    const res = await GET(buildGetRequest("/api/async-jobs/job-1"), makeRouteContext({ id: "job-1" }));
+    expect(res.status).toBe(200);
   });
 
   it("teacher: sees the error left between automatic re-grades", async () => {

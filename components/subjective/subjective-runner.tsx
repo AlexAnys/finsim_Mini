@@ -23,10 +23,7 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { RunnerMetaWordCount, RunnerMetaSavedChip } from "@/components/runner/runner-meta";
-import {
-  SubmissionProcessingCard,
-  type AsyncJobSnapshot,
-} from "@/components/runner/submission-processing-card";
+import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
 
 // ---------- Helpers ----------
 
@@ -203,7 +200,6 @@ export function SubjectiveRunner({
   // 手机上「任务信息」可收起，写答案时不用每次滑过评分标准（审计 2-1）
   const [infoOpen, setInfoOpen] = useState(true);
   const [submitted, setSubmitted] = useState(false);
-  const [gradingJob, setGradingJob] = useState<AsyncJobSnapshot | null>(null);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -380,12 +376,10 @@ export function SubjectiveRunner({
         throw submissionRefusal(await res.json().catch(() => null), () => finishSubmissionRequest(userId, taskInstanceId));
       }
 
-      const data = await res.json();
       finishSubmissionRequest(userId, taskInstanceId);
       setSubmitted(true);
-      setGradingJob(data.data?.gradingJob ?? null);
       localStorage.removeItem(buildDraftKey(userId, isPreview, taskInstanceId));
-      toast.success("提交成功，系统正在后台批改");
+      toast.success("提交成功，等待成绩公布");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "提交失败，请重试");
     } finally {
@@ -398,9 +392,8 @@ export function SubjectiveRunner({
     return (
       <SubmissionProcessingCard
         title={taskName}
-        job={gradingJob}
-        pendingLabel={isPreview ? "预览已完成" : undefined}
-        pendingDescription={
+        label={isPreview ? "预览已完成" : undefined}
+        description={
           isPreview ? "这是教师预览，不会生成学生提交或批改记录。" : undefined
         }
         onBack={() => router.back()}
