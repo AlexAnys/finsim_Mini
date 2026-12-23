@@ -124,14 +124,14 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         maxPoints: criterion.maxPoints,
         description: criterion.description,
         avgScore: avgCriterionScore,
+        scoreRate: dimensionAverage(scores, 100),
         scores,
         weakStudents: weakStudents.slice(0, 10),
       };
     });
 
     // Sort criteria by average score ascending (weakest dimensions first)
-    const ratio = (c: { avgScore: number | null; maxPoints: number }) => (c.maxPoints > 0 ? (c.avgScore ?? 0) / c.maxPoints : 0);
-    const weaknessByDimension = criteriaStats.filter((c) => c.avgScore !== null).sort((a, b) => ratio(a) - ratio(b));
+    const weaknessByDimension = criteriaStats.filter((c) => c.scoreRate !== null).sort((a, b) => (a.scoreRate ?? 0) - (b.scoreRate ?? 0));
 
     return success({
       instance: {

@@ -49,11 +49,11 @@ export async function getTeacherDashboard(teacherId: string) {
       orderBy: { submittedAt: "desc" },
       take: 10,
     }),
-    // 近 9 周的全部提交，只取计数和算分需要的字段
+    // 近 9 周的全部提交，只取计数和算分需要的字段；还等着处理的不管多久都要，不然顶上写着「待批改 1 份」、卡片上却找不到
     prisma.submission.findMany({
       where: {
         deletedAt: null,
-        AND: [teacherSubmissionScope(teacherId), { OR: [{ submittedAt: { gte: periodStart } }, { gradedAt: { gte: periodStart } }] }],
+        AND: [teacherSubmissionScope(teacherId), { OR: [{ submittedAt: { gte: periodStart } }, { gradedAt: { gte: periodStart } }, { status: { in: ["submitted", "grading", "failed"] } }] }],
       },
       select: { taskInstanceId: true, status: true, score: true, maxScore: true, submittedAt: true, gradedAt: true },
     }),

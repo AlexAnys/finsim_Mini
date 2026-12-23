@@ -45,13 +45,13 @@ const AI_TOOL_DEFINITIONS_STATIC: AiToolDefinitionStatic[] = [
     key: "quizDraft",
     label: "Quiz 生成",
     category: "课堂任务 · 出题生成",
-    description: "在课程里新建测验时，点「AI 出题」生成单选、多选、判断、简答题。",
+    description: "独立 AI 助手入口生成单选、多选、判断、简答混合测验。",
   },
   {
     key: "subjectiveDraft",
     label: "主观题生成",
     category: "课堂任务 · 出题生成",
-    description: "生成主观题、参考答案与评分标准。",
+    description: "独立 AI 助手入口生成主观题任务、参考答案与评分标准。",
   },
   {
     key: "importParse",

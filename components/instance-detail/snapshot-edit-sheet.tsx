@@ -275,7 +275,7 @@ export function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string
     return {
       mode: asString(quiz.mode, "fixed"),
       timeLimitMinutes: asNumber(quiz.timeLimitMinutes),
-      showCorrectAnswer: quiz.showCorrectAnswer === true,
+      showCorrectAnswer: typeof quiz.showCorrectAnswer === "boolean" ? quiz.showCorrectAnswer : undefined,
       maxQuestions: asNumber(quiz.maxQuestions),
       startDifficulty: asNumber(quiz.startDifficulty),
       difficultyStep: asNumber(quiz.difficultyStep),
