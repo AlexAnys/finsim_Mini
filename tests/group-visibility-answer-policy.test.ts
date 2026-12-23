@@ -151,7 +151,6 @@ describe("自适应测验：答案、次数、小组都在服务器端把关", (
     const out = await nextQuizQuestion("task", "instance", "s1");
     expect(out).toMatchObject({ attemptId: "attempt", done: true });
     expect(mk(prisma.quizAttempt.findMany).mock.calls[0][0].where).toMatchObject({ studentId: "s1", taskInstanceId: "instance", submission: null });
-    expect(prisma.submission.count).not.toHaveBeenCalled();
     expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
   });
 

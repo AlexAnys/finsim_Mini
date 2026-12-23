@@ -22,10 +22,12 @@ beforeEach(() => {
   fn(prisma.submission.count).mockResolvedValue(0);
   fn(prisma.user.findUnique).mockResolvedValue({ role: "student" });
   fn(prisma.quizAttempt.findUnique).mockImplementation(async () => attempt);
-  fn(prisma.quizAttempt.update).mockImplementation(async ({ data }: { data: { issuedQuestionIds?: { push: string }; answers?: typeof attempt.answers; completedAt?: Date } }) => {
-    if (data.issuedQuestionIds) attempt.issuedQuestionIds.push(data.issuedQuestionIds.push);
+  fn(prisma.quizAttempt.update).mockImplementation(async ({ data }: { data: { issuedQuestionIds?: { push: string } | string[]; answers?: typeof attempt.answers; completedAt?: Date | null; createdAt?: Date } }) => {
+    if (Array.isArray(data.issuedQuestionIds)) attempt.issuedQuestionIds = data.issuedQuestionIds;
+    else if (data.issuedQuestionIds) attempt.issuedQuestionIds.push(data.issuedQuestionIds.push);
+    if (data.createdAt) Object.assign(attempt, { createdAt: data.createdAt });
     if (data.answers) attempt.answers = data.answers;
-    if (data.completedAt) attempt.completedAt = data.completedAt;
+    if (data.completedAt !== undefined) attempt.completedAt = data.completedAt;
     return attempt;
   });
 });
@@ -120,22 +122,44 @@ describe("server-issued adaptive attempt", () => {
       vi.useRealTimers();
     }
   });
-  it("交过以后又点进来看一眼、没答就过了时间的那次不接着用，也不算次数", async () => {
+  it("交过以后又点进来看一眼、没答就过了时间的那次清空重来，不留下一堆没交的，也不算次数", async () => {
     Object.assign(attempt.taskSnapshot.quizConfig, { timeLimitMinutes: 10 });
-    const wasted = Object.assign(attempt, { id: "wasted", createdAt: new Date(Date.now() - 60 * 60_000), issuedQuestionIds: ["q1"] });
-    const fresh = { ...structuredClone(wasted), id: "fresh", createdAt: new Date(), issuedQuestionIds: [] };
-    fn(prisma.quizAttempt.create).mockResolvedValue(fresh);
-    fn(prisma.taskInstance.findUnique).mockResolvedValue({ id: "instance", taskId: "task", attemptsAllowed: 2, taskSnapshot: task, task });
-    // 第一次作答就超时的：不能重来
-    expect(await nextQuizQuestion("task", "instance", "student")).toMatchObject({ attemptId: "wasted", done: true });
-    wasted.completedAt = null;
+    const timed = structuredClone(attempt.taskSnapshot);
+    fn(prisma.taskInstance.findUnique).mockResolvedValue({ id: "instance", taskId: "task", attemptsAllowed: 2, taskSnapshot: timed, task: timed });
+    const leave = () => Object.assign(attempt, { createdAt: new Date(Date.now() - 60 * 60_000), issuedQuestionIds: ["q1"], completedAt: null });
+    // 第一次作答就超时的：不能重来，到时间就交
+    leave();
+    expect(await nextQuizQuestion("task", "instance", "student")).toMatchObject({ done: true, timedOut: true, handedInBefore: false, answered: 0 });
     fn(prisma.submission.count).mockResolvedValue(1);
-    expect(await nextQuizQuestion("task", "instance", "student")).toMatchObject({ attemptId: "fresh", done: false });
-    // 浏览器还记着那次的编号也一样
-    wasted.completedAt = null;
-    expect(await nextQuizQuestion("task", "instance", "student", "wasted")).toMatchObject({ attemptId: "fresh", done: false });
+    for (const remembered of [undefined, "attempt"]) { // 浏览器还记着那次的编号也一样
+      leave();
+      const again = await nextQuizQuestion("task", "instance", "student", remembered);
+      expect(again).toMatchObject({ attemptId: "attempt", done: false, handedInBefore: true });
+      expect(again.secondsLeft).toBeGreaterThan(590);
+    }
+    expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
+    // 页面一直开着、刚好到点：照常结束，不从头倒数
+    leave();
+    expect(await nextQuizQuestion("task", "instance", "student", "attempt", true)).toMatchObject({ done: true, timedOut: true, handedInBefore: true, answered: 0 });
+    leave();
     fn(prisma.submission.count).mockResolvedValue(2);
     await expect(nextQuizQuestion("task", "instance", "student")).rejects.toThrow("MAX_ATTEMPTS_REACHED");
+  });
+  it("交过一份、又答了几题没交就走：再打开时告诉页面以前交过，页面不会自动交", async () => {
+    Object.assign(attempt.taskSnapshot.quizConfig, { timeLimitMinutes: 10 });
+    Object.assign(attempt, { createdAt: new Date(Date.now() - 60 * 60_000), issuedQuestionIds: ["q1"], answers: [{ questionId: "q1", correct: false, selectedOptionIds: ["B"] }] });
+    fn(prisma.submission.count).mockResolvedValue(1);
+    expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ done: true, timedOut: true, handedInBefore: true, answered: 1 });
+    // 回执丢了再打开：交过的就是这一次，照常取回那份
+    Object.assign(attempt, { submission: { deletedAt: null } });
+    expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ done: true, handedInBefore: false });
+  });
+  it("老师预览过了时间，再打开能重新预览", async () => {
+    Object.assign(attempt.taskSnapshot.quizConfig, { timeLimitMinutes: 10 });
+    Object.assign(attempt, { createdAt: new Date(Date.now() - 60 * 60_000), issuedQuestionIds: ["q1"], answers: [{ questionId: "q1", correct: true }] });
+    fn(prisma.user.findUnique).mockResolvedValue({ role: "teacher" });
+    expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ done: false });
+    expect(attempt.answers).toEqual([]);
   });
   it("不限时就不显示倒计时", async () => {
     expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ secondsLeft: null });

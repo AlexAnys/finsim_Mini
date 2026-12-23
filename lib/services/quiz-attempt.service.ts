@@ -22,7 +22,7 @@ function secondsLeft(task: GradingTask, createdAt: Date): number | null {
   return minutes ? Math.round((createdAt.getTime() + minutes * 60000 - Date.now()) / 1000) : null;
 }
 
-export async function nextQuizQuestion(taskId: string, instanceId: string, userId: string, attemptId?: string) {
+export async function nextQuizQuestion(taskId: string, instanceId: string, userId: string, attemptId?: string, timeUp = false) {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "TaskInstance" WHERE id = ${instanceId} FOR UPDATE`;
     const instance = await tx.taskInstance.findUnique({ where: { id: instanceId }, include: { task: { include: gradingTaskInclude } } });
@@ -39,18 +39,26 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     // 没带编号，或那次作答交卷后被老师删了（让学生重做）：接上最近一次还没交卷的作答（含已答完未点交卷的），
     // 换设备也能交，不会白占次数；没有就新开一次
     const mine = { taskInstanceId: instanceId, studentId: userId };
-    let pending: QuizAttempt[] = saved && !saved.submission?.deletedAt ? [saved] : await tx.quizAttempt.findMany({ where: { ...mine, submission: null }, orderBy: { createdAt: "desc" } });
-    // 交过以后又点进来看了一眼、一题没答就过了时间的，不算一次：接着用只能交一份 0 分，把原来的成绩盖掉。老师的预览同理
-    const wasted = (a: QuizAttempt) => !(a.id === saved?.id && saved.submission) && (a.answers as unknown[]).length === 0 && expired(taskFromAttempt(a.taskSnapshot), a.createdAt);
-    if (pending.some(wasted) && ((await tx.submission.count({ where: { ...mine, deletedAt: null } })) > 0 || !await isStudent())) pending = pending.filter((a) => !wasted(a));
-    let attempt = pending[0];
-    if (!attempt) {
-      if (instance.attemptsAllowed && await isStudent()) {
-        const submitted = await tx.submission.count({ where: { ...mine, deletedAt: null } });
-        if (submitted >= instance.attemptsAllowed) throw new Error("MAX_ATTEMPTS_REACHED");
-      }
-      attempt = await tx.quizAttempt.create({ data: { studentId: userId, taskInstanceId: instanceId, taskSnapshot: freezeTask(task), issuedQuestionIds: [], answers: [] } });
+    const submitted = await tx.submission.count({ where: { ...mine, deletedAt: null } });
+    const pending: QuizAttempt[] = saved && !saved.submission?.deletedAt ? [saved] : await tx.quizAttempt.findMany({ where: { ...mine, submission: null }, orderBy: { createdAt: "desc" } });
+    // 交过以后又点进来看了一眼、一题没答就过了时间的那次不接着用：接着用只能交一份 0 分，把原来的成绩盖掉。
+    // 老师的预览过了时间也一样，不然再也预览不了。页面正开着、刚好到点（timeUp）时照常结束，不能又从头倒数
+    const wasted: QuizAttempt[] = [];
+    if (!timeUp) for (const a of pending) {
+      if (a.id === saved?.id && saved.submission) continue;
+      if (expired(taskFromAttempt(a.taskSnapshot), a.createdAt) && (await isStudent() ? submitted > 0 && (a.answers as unknown[]).length === 0 : true)) wasted.push(a);
     }
+    let attempt = pending.find((a) => !wasted.includes(a));
+    if (!attempt) {
+      if (instance.attemptsAllowed && await isStudent() && submitted >= instance.attemptsAllowed) throw new Error("MAX_ATTEMPTS_REACHED");
+      const fresh = { taskSnapshot: freezeTask(task), issuedQuestionIds: [], answers: [], completedAt: null, createdAt: new Date() };
+      // 作废的那次清空了重新用，不留一堆没交的作答（换班时会被当成「还有没交的」）
+      attempt = wasted[0]
+        ? await tx.quizAttempt.update({ where: { id: wasted[0].id }, data: fresh })
+        : await tx.quizAttempt.create({ data: { studentId: userId, taskInstanceId: instanceId, ...fresh } });
+    }
+    // 除了这一次，以前还交过没有（回执丢了再打开的，这一次自己就是交过的那份，不算）
+    const handedInBefore = submitted > (attempt.id === saved?.id && saved.submission ? 1 : 0);
     const frozen = taskFromAttempt(attempt.taskSnapshot);
     const history = attempt.answers as unknown as CheckedAnswer[];
     const config = settings(frozen);
@@ -62,12 +70,12 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     // 到点后多留的 30 秒只给手上这一题，不再发新题
     if (attempt.completedAt || expired(frozen, attempt.createdAt) || (!unansweredId && (shouldStop(state, config) || !next || (left !== null && left <= 0)))) {
       await tx.quizAttempt.update({ where: { id: attempt.id }, data: { completedAt: attempt.completedAt ?? new Date() } });
-      return { attemptId: attempt.id, done: true, timedOut: left !== null && left <= 0, masteryReport: buildMasteryReport(state, judged) };
+      return { attemptId: attempt.id, done: true, timedOut: left !== null && left <= 0, handedInBefore, answered: history.length, masteryReport: buildMasteryReport(state, judged) };
     }
     const question = frozen.quizQuestions.find(q => q.id === next?.id);
     if (!question) throw new Error("QUESTION_NOT_FOUND");
     if (!unansweredId) await tx.quizAttempt.update({ where: { id: attempt.id }, data: { issuedQuestionIds: { push: question.id } } });
-    return { attemptId: attempt.id, done: false, nextQuestion: publicQuestion(question), progress: { answered: history.length, maxQuestions: config.maxQuestions, coveredKnowledgePoints: state.abilities.size }, secondsLeft: left };
+    return { attemptId: attempt.id, done: false, nextQuestion: publicQuestion(question), progress: { answered: history.length, maxQuestions: config.maxQuestions, coveredKnowledgePoints: state.abilities.size }, secondsLeft: left, handedInBefore };
   });
 }
 
