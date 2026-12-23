@@ -18,7 +18,7 @@ import { RunnerMetaTimer } from "@/components/runner/runner-meta";
 import { SHORT_ANSWER_MAX } from "@/lib/utils/task-answer-limits";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
 import { QuizMasteryReport, type MasteryReport } from "./quiz-mastery-report";
-import { trueFalseOptions } from "@/lib/utils/task-quiz-options";
+import { quizOptions, trueFalseOptions } from "@/lib/utils/task-quiz-options";
 
 // ---------- Types ----------
 
@@ -64,16 +64,7 @@ interface AnsweredQuestion {
 }
 
 function normalizeOptions(raw: unknown): QuizOption[] | null {
-  if (!Array.isArray(raw)) return null;
-  return raw.map(
-    (
-      o: { id?: string; label?: string; text?: string; content?: string },
-      idx: number,
-    ) => ({
-      label: (o.label ?? o.id ?? "").trim() || String.fromCharCode(65 + idx),
-      content: (o.content ?? o.text ?? "").toString(),
-    }),
-  );
+  return Array.isArray(raw) ? quizOptions(raw) : null;
 }
 
 /** setTimeout 最长只能等约 24.8 天，再长会立刻触发 */

@@ -123,6 +123,7 @@ export default function ScoreDistributionChart({
   function persistBinCount(next: BinCount) {
     setBinCount(next);
     try {
+      // eslint-disable-next-line finsim/storage-key-needs-user -- 只记图表分几档，和人无关
       window.localStorage.setItem(STORAGE_KEY, String(next));
     } catch {
       // ignore
@@ -132,6 +133,7 @@ export default function ScoreDistributionChart({
   function persistMode(next: ViewMode) {
     setMode(next);
     try {
+      // eslint-disable-next-line finsim/storage-key-needs-user -- 只记图表样式，和人无关
       window.localStorage.setItem(MODE_STORAGE_KEY, next);
     } catch {
       // ignore

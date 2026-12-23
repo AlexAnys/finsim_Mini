@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FeatureOpen } from "@/lib/usage/track-client";
+import { isSendKey } from "@/lib/utils/send-key";
 
 const STUDY_BUDDY_POS_KEY = "finsim_studybuddy_pos";
 const STUDY_BUDDY_DEFAULT_OFFSET = 80;
@@ -167,6 +168,7 @@ export function StudyBuddyPanel({
     if (!position) return;
 
     try {
+      // eslint-disable-next-line finsim/storage-key-needs-user -- 只记按钮位置，和人无关
       window.localStorage.setItem(STUDY_BUDDY_POS_KEY, JSON.stringify(position));
     } catch {
       // localStorage may be unavailable in private browsing modes.
@@ -638,7 +640,7 @@ export function StudyBuddyPanel({
                   value={followUpInput}
                   onChange={(e) => setFollowUpInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (isSendKey(e)) {
                       e.preventDefault();
                       handleFollowUp();
                     }
