@@ -1,0 +1,120 @@
+import { test, expect, type APIRequestContext } from "@playwright/test";
+import { apiLoginAs, cleanupPublishedTaskAndInstance, getOwnClassId } from "./_setup";
+import baseline from "../../grading-samples/baseline.json";
+import {
+  ALL_SAMPLES, MUST_RANK_ABOVE, QUIZ_QUESTION, QUIZ_SAMPLES, RUBRIC, SIMULATION_SAMPLES, SIMULATION_TASKS,
+  SUBJECTIVE_SAMPLES, SUBJECTIVE_TASK, gradingFingerprint, type SimulationSample,
+} from "../../grading-samples/samples";
+
+/**
+ * 固定评分样本：评分提示词或批改模型变了，就在试用站上用真的 AI 把同一批作答各批几次，和上次记下的分数放在一起。
+ * 没变就只核对指纹，不调 AI。怎么用见 tests/grading-samples/README.md。
+ */
+const ROUNDS = Number(process.env.GRADING_SAMPLE_ROUNDS || 5);
+
+async function data<T>(response: Awaited<ReturnType<APIRequestContext["post"]>>): Promise<T> {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok() || body.success !== true) throw new Error(`${response.url()} → ${response.status()} ${JSON.stringify(body.error ?? body).slice(0, 300)}`);
+  return body.data as T;
+}
+
+function transcriptOf(sample: SimulationSample, openingLine: string) {
+  const start = Date.parse("2026-01-05T02:00:00Z");
+  return [["ai", openingLine], ...sample.turns.flatMap(([student, client]) => [["student", student], ["ai", client]])]
+    .map(([role, text], i) => ({ id: `m${i}`, role, text, timestamp: new Date(start + i * 60_000).toISOString() }));
+}
+
+function assetsOf(sample: SimulationSample) {
+  const section = SIMULATION_TASKS[sample.task].allocationSections?.[0];
+  if (!section || !sample.allocations?.length) return undefined;
+  const row = (values: readonly number[]) => section.items.map((label, i) => ({ label, value: values[i] }));
+  return {
+    sections: [{ label: section.label, items: row(sample.allocations.at(-1)!.values) }],
+    snapshots: sample.allocations.map(({ turn, values }) => ({ turn, ts: new Date(Date.parse("2026-01-05T02:00:00Z") + turn * 120_000).toISOString(), allocations: row(values) })),
+  };
+}
+
+test("评分提示词或批改模型变了，用固定样本比一遍分数", async ({ baseURL }) => {
+  const fingerprint = gradingFingerprint();
+  if (fingerprint === baseline.fingerprint) {
+    console.log(`评分提示词和批改模型没变（${fingerprint}），不用重批样本`);
+    return;
+  }
+  test.setTimeout(20 * 60_000);
+  const student = await apiLoginAs(baseURL!, "student1");
+  const teacher = await apiLoginAs(baseURL!, "teacher1");
+  const classId = await getOwnClassId(student);
+  const courses = await data<{ items?: Array<{ id: string; classId: string | null }> } & Array<{ id: string; classId: string | null }>>(await teacher.get("/api/lms/courses?take=50"));
+  const course = (courses.items ?? courses).find((item) => item.classId === classId);
+  if (!course) throw new Error("teacher1 没有 student1 所在班级的课程");
+
+  const created: Array<{ taskId: string; instanceId: string; submissionIds: string[] }> = [];
+  const publish = async (task: Record<string, unknown>) => {
+    const name = `grading-samples-${Date.now()}-${created.length}`;
+    const { id: taskId } = await data<{ id: string }>(await teacher.post("/api/tasks", { data: { taskName: name, ...task } }));
+    const entry = { taskId, instanceId: "", submissionIds: [] as string[] };
+    created.push(entry);
+    entry.instanceId = (await data<{ id: string }>(await teacher.post("/api/lms/task-instances", {
+      data: { title: name, taskId, taskType: task.taskType, classId, courseId: course.id, dueAt: new Date(Date.now() + 7 * 24 * 3600_000).toISOString() },
+    }))).id;
+    await data(await teacher.post(`/api/lms/task-instances/${entry.instanceId}/publish`));
+    return entry;
+  };
+  const scores = new Map<string, number[]>(ALL_SAMPLES.map((sample) => [sample.id, []]));
+  const problems: string[] = [];
+
+  try {
+    const scoringCriteria = RUBRIC.map((item, order) => ({ ...item, order }));
+    const simulations = Object.fromEntries(await Promise.all(Object.entries(SIMULATION_TASKS).map(async ([key, task]) => [key, await publish({
+      taskType: "simulation", requirements: task.requirements, scoringCriteria,
+      simulationConfig: { scenario: task.scenario, openingLine: task.openingLine, strictnessLevel: task.strictnessLevel },
+      ...(task.allocationSections ? { allocationSections: task.allocationSections.map((section, order) => ({ label: section.label, order, items: section.items.map((label, i) => ({ label, order: i })) })) } : {}),
+    })])));
+    const { rubric, ...subjectiveConfig } = SUBJECTIVE_TASK;
+    const subjective = await publish({ taskType: "subjective", scoringCriteria: rubric.map((item, order) => ({ ...item, order })), subjectiveConfig: { ...subjectiveConfig, allowedAttachmentTypes: [] } });
+    const quiz = await publish({ taskType: "quiz", quizConfig: { mode: "fixed" }, quizQuestions: [{ type: "short_answer", correctOptionIds: [], order: 0, ...QUIZ_QUESTION }] });
+    const quizTask = await data<{ quizQuestions: Array<{ id: string }> }>(await teacher.get(`/api/tasks/${quiz.taskId}`));
+
+    const jobs = [
+      ...SIMULATION_SAMPLES.map((sample) => ({ sample, entry: simulations[sample.task], body: { taskType: "simulation", transcript: transcriptOf(sample, SIMULATION_TASKS[sample.task].openingLine), assets: assetsOf(sample) } })),
+      ...SUBJECTIVE_SAMPLES.map((sample) => ({ sample, entry: subjective, body: { taskType: "subjective", textAnswer: sample.answer, attachments: [] } })),
+      ...QUIZ_SAMPLES.map((sample) => ({ sample, entry: quiz, body: { taskType: "quiz", answers: [{ questionId: quizTask.quizQuestions[0].id, textAnswer: sample.answer }] } })),
+    ];
+    for (let round = 1; round <= ROUNDS; round++) {
+      await Promise.all(jobs.map(async ({ sample, entry, body }) => {
+        const { id } = await data<{ id: string }>(await student.post("/api/submissions", {
+          data: { requestId: crypto.randomUUID(), taskId: entry.taskId, taskInstanceId: entry.instanceId, ...body },
+        }));
+        entry.submissionIds.push(id);
+        let submission: ({ status: string } & Record<string, { evaluation?: { totalScore?: number; maxScore?: number } } | null>) | undefined;
+        await expect.poll(async () => {
+          submission = await data(await teacher.get(`/api/submissions/${id}`));
+          return submission!.status;
+        }, { message: `${sample.id} 第 ${round} 次批改`, timeout: 4 * 60_000, intervals: [3_000] }).toMatch(/^(graded|failed)$/);
+        // 编的对话没有系统记录，网站照样让 AI 评分，但不出正式成绩、等老师复核，所以从 AI 的评语里取分
+        const { totalScore, maxScore } = submission![`${body.taskType}Submission`]?.evaluation ?? {};
+        if (submission!.status === "graded" && totalScore !== undefined && maxScore) scores.get(sample.id)!.push(Math.round((totalScore / maxScore) * 100));
+        else problems.push(`${sample.id} 第 ${round} 次没批成`);
+      }));
+    }
+  } finally {
+    for (const { taskId, instanceId, submissionIds } of created) await cleanupPublishedTaskAndInstance(teacher, taskId, instanceId, submissionIds);
+    await Promise.all([student.dispose(), teacher.dispose()]);
+  }
+
+  const average = (id: string) => {
+    const list = scores.get(id)!;
+    return list.length ? Math.round((list.reduce((sum, value) => sum + value, 0) / list.length) * 10) / 10 : Number.NaN;
+  };
+  const before = baseline.averages as Record<string, number>;
+  const averages = Object.fromEntries(ALL_SAMPLES.map(({ id }) => [id, average(id)]));
+  console.log(["", "样本 | 上次平均 | 这次平均 | 这次每次的分（百分制）", ...ALL_SAMPLES.map(({ id }) => `${id} | ${before[id] ?? "没有"} | ${averages[id]} | ${scores.get(id)!.join("、")}`),
+    "", "负责人认可这次的分数后，把下面这段写进 tests/grading-samples/baseline.json：",
+    JSON.stringify({ fingerprint, recordedAt: new Date().toISOString().slice(0, 10), averages })].join("\n"));
+
+  for (const { id, expect: [min, max] } of ALL_SAMPLES) {
+    if (!(averages[id] >= min && averages[id] <= max)) problems.push(`${id} 平均 ${averages[id]}，应在 ${min} 到 ${max} 之间`);
+  }
+  for (const [higher, lower] of MUST_RANK_ABOVE) if (!(averages[higher] > averages[lower])) problems.push(`${higher}（${averages[higher]}）应该比 ${lower}（${averages[lower]}）高`);
+  expect(problems).toEqual([]);
+});
