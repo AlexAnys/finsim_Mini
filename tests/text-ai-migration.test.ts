@@ -35,7 +35,7 @@ beforeEach(async()=>{
   directory=await mkdtemp(join(tmpdir(),"finsim-ai-migration-"));probe=join(directory,"probe.json");
   for(const key of Object.keys(process.env))if(/^(AI_|MIMO_|QWEN_|DEEPSEEK_|GEMINI_|OPENAI_)/.test(key))delete process.env[key];
   process.env.DEEPSEEK_API_KEY="dummy-probe-key";
-  await writeFile(probe,JSON.stringify({ok:true,models:["deepseek-v4-flash","deepseek-v4-pro"],baseURL:"https://api.deepseek.com/v1",at:new Date().toISOString(),keySha256:createHash("sha256").update(process.env.DEEPSEEK_API_KEY).digest("hex")}));
+  await writeFile(probe,JSON.stringify({ok:true,models:["deepseek-flash","deepseek-v4-pro"],baseURL:"https://api.deepseek.com/v1",at:new Date().toISOString(),keySha256:createHash("sha256").update(process.env.DEEPSEEK_API_KEY).digest("hex")}));
 });
 afterEach(async()=>{process.env={...originalEnv};await rm(directory,{recursive:true,force:true});});
 
@@ -61,7 +61,7 @@ describe("DeepSeek text migration",()=>{
     const{client,rows}=fakeClient();
     const result=await migrateTextAiSettings(client,{apply:true,backupDir:directory,probeResult:probe});
     expect(result.changed).toBe(2);
-    expect(rows[0]).toMatchObject({provider:"deepseek",model:"deepseek-v4-flash",systemPromptSuffix:"保留教师要求",thinking:"enabled",temperature:0.7});
+    expect(rows[0]).toMatchObject({provider:"deepseek",model:"deepseek-flash",systemPromptSuffix:"保留教师要求",thinking:"enabled",temperature:0.7});
     expect(rows[1].model).toBe("deepseek-v4-pro");expect(rows[2].provider).toBe("mimo");expect(rows[3].provider).toBe("qwen");
     expect((await stat(directory)).mode&0o777).toBe(0o700);
     expect((await stat(result.receiptPath!)).mode&0o777).toBe(0o600);

@@ -18,10 +18,10 @@ class NoRedirect(HTTPRedirectHandler):
         raise HTTPError(req.full_url, code, 'redirect blocked', headers, None)
 
 
-# Verified official API aliases: https://api-docs.deepseek.com/quick_start/pricing/
+# Official API model names: https://api-docs.deepseek.com/quick_start/pricing/
 # Keep the configured request and actual response distinct; never accept arbitrary prefixes.
 MODEL_RESPONSES = {
-    'deepseek-v4-flash': {'deepseek-v4-flash', 'deepseek-flash'},
+    'deepseek-flash': {'deepseek-flash'},
     'deepseek-v4-pro': {'deepseek-v4-pro'},
 }
 
@@ -49,7 +49,7 @@ def probe(values, opener=None):
     if not key:raise ValueError('DEEPSEEK_API_KEY is missing')
     client=opener or build_opener(NoRedirect())
     rows=[]
-    for model in ['deepseek-v4-flash','deepseek-v4-pro']:
+    for model in ['deepseek-flash','deepseek-v4-pro']:
         row={'requestedModel':model,'ok':False}
         request=Request(base.rstrip('/')+'/chat/completions',method='POST',headers={'Content-Type':'application/json','Authorization':'Bearer '+key},data=json.dumps({
             'model':model,'messages':[{'role':'user','content':'只回复三个数字123。'}],

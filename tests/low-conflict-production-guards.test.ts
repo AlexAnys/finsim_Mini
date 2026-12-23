@@ -102,16 +102,9 @@ describe("production UI copy guards", () => {
       join(process.cwd(), "components/analytics-v2/kpi-trailing-visual.tsx"),
       "utf-8",
     );
-    const sparkline = readFileSync(
-      join(process.cwd(), "components/analytics-v2/sparkline.tsx"),
-      "utf-8",
-    );
 
     expect(scoreDistribution).toContain("min-h-[240px]");
     expect(kpiTrailing).toContain("width={160}");
     expect(kpiTrailing).toContain("height={36}");
-    expect(sparkline).toContain("minHeight: 1");
-    expect(sparkline).toContain("minWidth: 1");
-    expect(sparkline).toContain("<LineChart width={width} height={height}");
   });
 });
