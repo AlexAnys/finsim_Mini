@@ -91,8 +91,9 @@ export async function getTeacherDashboard(teacherId: string) {
     prisma.submission.count({
       where: { deletedAt: null, ...submissionFilter, status: "graded" },
     }),
+    // 批改失败的（后台自动重批三次都没成）要老师处理，也算待批改，不然首页上看不出来
     prisma.submission.count({
-      where: { deletedAt: null, ...submissionFilter, status: { in: ["submitted", "grading"] } },
+      where: { deletedAt: null, ...submissionFilter, status: { in: ["submitted", "grading", "failed"] } },
     }),
     // 体检 D7：已批改、还没公布给学生的（老师主动撤回过的不算，那是有意不公布）
     prisma.submission.count({ where: { ...unreleasedWhere(teacherId) } }),

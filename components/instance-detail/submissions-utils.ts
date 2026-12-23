@@ -56,7 +56,7 @@ export interface NormalizedSubmission {
   releaseSuppressed?: boolean;
 }
 
-interface RawSubmission {
+export interface RawSubmission {
   id: string;
   studentId?: string;
   status: string;

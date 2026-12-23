@@ -98,7 +98,8 @@ export async function getCoursesByTeacher(
     where: teacherCourseFilter(teacherId),
     include: {
       class: true,
-      classes: { include: { class: true } },
+      // 带上每个班的人数：课程卡片显示「学生」，刚建、还没发任务的课也要有
+      classes: { include: { class: { include: { _count: { select: { students: true } } } } } },
       creator: { select: { id: true, name: true, email: true } },
       teachers: {
         include: {

@@ -100,7 +100,7 @@ export function buildKpiSummary(args: {
     .map((ti) => ti.analytics?.avgScore)
     .filter((v): v is number | string => v != null && v !== "")
     .map((v) => Number(v))
-    .filter((v) => Number.isFinite(v) && v > 0);
+    .filter((v) => Number.isFinite(v));
   const avgScore =
     scored.length > 0
       ? Math.round((scored.reduce((a, b) => a + b, 0) / scored.length) * 10) / 10
@@ -153,6 +153,8 @@ function computeWeeklyScoreDelta(
   const thisWeek: number[] = [];
   const lastWeek: number[] = [];
   for (const s of subs) {
+    // 批改失败的提交分数存的是 0，不是真的零分
+    if (s.status !== "graded") continue;
     const norm = scorePercent(s.score, s.maxScore);
     if (norm === null) continue;
     const ts = s.gradedAt
@@ -782,7 +784,7 @@ export function buildClassPerformance(
     };
     if (avg != null) {
       const n = Number(avg);
-      if (Number.isFinite(n) && n > 0) {
+      if (Number.isFinite(n)) {
         bucket.scoreSum += n;
         bucket.scoreCount += 1;
       }
@@ -901,7 +903,7 @@ export function buildCourseClassPerformance(
     const avg = ti.analytics?.avgScore;
     if (avg != null) {
       const n = Number(avg);
-      if (Number.isFinite(n) && n > 0) {
+      if (Number.isFinite(n)) {
         bucket.scoreSum += n;
         bucket.scoreCount += 1;
       }
