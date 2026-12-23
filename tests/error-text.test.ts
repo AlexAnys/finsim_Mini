@@ -15,6 +15,7 @@ describe("出错时给人看的话", () => {
   it("服务器回了一张网页而不是数据时，也不冒英文", async () => {
     const err = await new Response("<html><h1>502 Bad Gateway</h1></html>").json().catch((e: unknown) => e);
     expect(errorText(err, "加载失败")).toBe("加载失败");
+    expect(errorText(Object.assign(new Error("The string did not match the expected pattern."), { name: "SyntaxError" }), "加载失败")).toBe("加载失败");
   });
 
   // 直接把 err.message 显示出来，断网时就会冒出英文；新写的页面都要过 errorText

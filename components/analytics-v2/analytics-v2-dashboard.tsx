@@ -646,7 +646,7 @@ export function AnalyticsV2Dashboard() {
         </div>
       </div>
 
-      {coursesError && !diagnosis ? (
+      {coursesError && !courseId ? (
         <LoadError message={coursesError} />
       ) : !courseId ? (
         <CenteredState

@@ -93,6 +93,14 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
   const [deleteSlot, setDeleteSlot] = useState<ScheduleSlot | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // 只重新读这一块，不刷新整页（刷新会跳回第一个标签）
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => {
+    setError(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  };
+
   useEffect(() => {
     async function fetchCourses() {
       if (!isTeacher) {
@@ -114,7 +122,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
       }
     }
     fetchCourses();
-  }, [isTeacher]);
+  }, [isTeacher, attempt]);
 
   const fetchSlots = useCallback(async () => {
     setSlotsLoading(true);
@@ -239,7 +247,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
 
   if (error) {
     return (
-      <LoadError message={error} />
+      <LoadError message={error} onRetry={retry} />
     );
   }
 

@@ -638,7 +638,7 @@ export function CourseContextSourcesTab({
               <section className="rounded-lg border border-line bg-paper-alt p-3">
                 <h3 className="text-sm font-semibold text-ink">抽取文本预览</h3>
                 <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-ink-4">
-                  {activeSource.excerpt || activeSource.error || "暂无可显示文本。"}
+                  {activeSource.excerpt || (activeSource.error ? knowledgeSourceErrorText(activeSource.error) : "暂无可显示文本。")}
                 </p>
               </section>
             </div>

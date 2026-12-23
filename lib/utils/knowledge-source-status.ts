@@ -35,6 +35,7 @@ export function isKnowledgeSourceRetryable(status: KnowledgeSourceStatus) {
 export function knowledgeSourceErrorText(error: string): string {
   if (error === "DOCUMENT_OCR_REQUIRED") return "文件里的字读不出来（多半是扫描件或照片），请换成文字能复制的 PDF、Word 或 TXT 再传。";
   if (error === "KNOWLEDGE_SOURCE_EMPTY") return "文件里没有读到文字，请检查文件内容。";
+  if (error.startsWith("AI 摘要暂不可用")) return "AI 摘要暂不可用";
   return /[\u4e00-\u9fff]/.test(error) ? error : "没有处理成功，可以再试一次。";
 }
 
