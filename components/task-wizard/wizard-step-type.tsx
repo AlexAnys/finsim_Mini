@@ -56,9 +56,6 @@ export function WizardStepType({ taskType, onChange }: WizardStepTypeProps) {
               <div>
                 <div className="text-[15px] font-semibold text-ink">
                   {meta.label}
-                  <span className="ml-1.5 text-[10.5px] font-medium tracking-[0.06em] text-ink-5">
-                    {meta.en}
-                  </span>
                 </div>
                 <div className="mt-1 text-xs leading-[1.55] text-ink-3">
                   {meta.desc}

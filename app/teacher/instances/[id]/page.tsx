@@ -1134,11 +1134,6 @@ export default function InstanceDetailPage() {
         {tab === "insights" && (
           <InsightsTab
             instanceId={instance.id}
-            onExplainConcept={(tag) => {
-              toast.message(`待办：生成 "${tag}" 讲解卡片`, {
-                description: "Phase 6 学习伙伴会接上",
-              });
-            }}
           />
         )}
 

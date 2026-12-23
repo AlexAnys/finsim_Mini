@@ -1302,7 +1302,7 @@ export default function TeacherCourseDetailPage() {
                     </div>
                     <h3 className="text-lg font-medium mb-1">暂无章节</h3>
                     <p className="text-sm text-ink-4 max-w-sm">
-                      点击 Hero 区右上「添加章节」按钮开始
+                      点页面右上角的「添加章节」开始
                     </p>
                   </CardContent>
                 </Card>
@@ -1863,7 +1863,7 @@ export default function TeacherCourseDetailPage() {
             </DialogTitle>
             <DialogDescription>
               {outlineDialogSourceType === "question_bank"
-                ? "题库文件不会被走 AI 大纲解析；regex 可直接识别的题目会作为题库素材保存到「教学上下文」Tab。"
+                ? "题库文件会作为出题素材存进「教学上下文」标签，不会改动课程目录。AI 出题时可以选它做参考。"
                 : "文件会保存为课程级上下文。AI 只生成目录草稿和知识点建议，教师确认后再调整课程结构。"}
             </DialogDescription>
           </DialogHeader>
@@ -1880,7 +1880,7 @@ export default function TeacherCourseDetailPage() {
               />
               <p className="mt-2 text-xs text-muted-foreground">
                 {outlineDialogSourceType === "question_bank"
-                  ? "支持 PDF、DOCX、TXT/MD、XLS/XLSX/CSV、ZIP。题库直抽 regex 路径不变。"
+                  ? "支持 PDF、DOCX、TXT/MD、XLS/XLSX/CSV、ZIP。"
                   : "支持 PDF、DOCX、TXT/MD、图片、ZIP、XLS/XLSX/CSV。扫描件会进入 OCR 流程。"}
               </p>
             </div>
