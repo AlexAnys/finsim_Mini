@@ -33,12 +33,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Loader2, AlertCircle, Plus, Trash2, CalendarDays } from "lucide-react";
+import { courseClassLabel } from "@/lib/utils/teacher-courses-transforms";
 
 interface Course {
   id: string;
   courseTitle: string;
   courseCode: string | null;
-  class: { id: string; name: string };
+  class?: { id: string; name: string } | null;
+  classes?: Array<{ class: { id: string; name: string } }>;
 }
 
 interface ScheduleSlot {
@@ -51,7 +53,7 @@ interface ScheduleSlot {
   timeLabel: string;
   classroom: string | null;
   weekType: string;
-  course: { courseTitle: string; classId: string; class: { name: string } };
+  course: Pick<Course, "courseTitle" | "class" | "classes">;
 }
 
 interface ScheduleGridTabProps {
@@ -340,7 +342,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                                     {slot.course.courseTitle}
                                   </div>
                                   <div className="text-[11px] text-muted-foreground">
-                                    {isTeacher ? slot.course.class.name : slot.timeLabel}
+                                    {isTeacher ? courseClassLabel(slot.course) ?? slot.timeLabel : slot.timeLabel}
                                   </div>
                                   {slot.classroom && (
                                     <div className="text-[11px] text-muted-foreground">
@@ -469,7 +471,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                     <SelectContent>
                       {courses.map((c) => (
                         <SelectItem key={c.id} value={c.id}>
-                          {c.courseTitle} - {c.class.name}
+                          {[c.courseTitle, courseClassLabel(c)].filter(Boolean).join(" - ")}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -555,7 +557,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                   确定删除{" "}
                   {deleteSlot && (
                     <>
-                      {deleteSlot.course.courseTitle}（{deleteSlot.course.class.name}）
+                      {deleteSlot.course.courseTitle}（{courseClassLabel(deleteSlot.course) ?? "未关联班级"}）
                       {DAY_LABELS[deleteSlot.dayOfWeek - 1]} 第{deleteSlot.slotIndex}节
                       （{deleteSlot.timeLabel}）
                     </>

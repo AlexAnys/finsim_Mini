@@ -117,7 +117,7 @@ describe("buildCourseMetrics", () => {
     expect(m.avgScore).toBe(85);
   });
 
-  it("pendingCount = submissions with submitted/grading on c1 instances", () => {
+  it("待批改 = 这门课里待批改、批改中和批改失败的份数", () => {
     const tis = [
       makeTi("ti1", "c1", "published", null, 40),
       makeTi("ti2", "c1", "published", null, 40),
@@ -126,11 +126,12 @@ describe("buildCourseMetrics", () => {
     const subs = [
       { taskInstanceId: "ti1", status: "submitted" },
       { taskInstanceId: "ti2", status: "grading" },
+      { taskInstanceId: "ti2", status: "failed" }, // 自动重批没成，要老师处理
       { taskInstanceId: "ti2", status: "graded" }, // excluded
       { taskInstanceId: "ti9", status: "submitted" }, // wrong course
     ];
     const m = buildCourseMetrics({ id: "c1" }, tis, subs);
-    expect(m.pendingCount).toBe(2);
+    expect(m.pendingCount).toBe(3);
   });
 
   it("avgScore = null when no graded analytics", () => {
@@ -168,6 +169,16 @@ describe("buildCourseMetrics", () => {
 });
 
 describe("buildTeacherCourseSummary", () => {
+  it("刚建、还没发任务的课，班里的学生也算进学生总数", () => {
+    const summary = buildTeacherCourseSummary({
+      courses: [{ id: "c1", classes: [{ class: { id: "CA", _count: { students: 40 } } }] }],
+      taskInstances: [{ class: { id: "CB", _count: { students: 30 } }, status: "draft" }],
+      pendingCount: 0,
+      now: NOW,
+    });
+    expect(summary.totalStudents).toBe(70);
+  });
+
   it("sums unique class sizes from instances", () => {
     const summary = buildTeacherCourseSummary({
       courses: [{ id: "c1" }, { id: "c2" }],

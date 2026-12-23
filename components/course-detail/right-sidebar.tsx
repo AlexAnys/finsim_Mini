@@ -34,7 +34,7 @@ export function TeacherCard({ name, titleLine, initial }: TeacherCardProps) {
         <Button variant="secondary" size="sm" className="w-full" asChild>
           <Link href="/study-buddy">
             <MessageSquare className="size-[12px]" />
-            向老师提问
+            问学习伙伴
           </Link>
         </Button>
       </div>

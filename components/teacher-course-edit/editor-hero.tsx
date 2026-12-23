@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Plus, Users, CalendarDays, BookOpen, Pencil, Upload, Trash2 } from "lucide-react";
+import { Plus, Users, CalendarDays, BookOpen, Pencil, Upload, Trash2, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { CourseSummaryCounts } from "@/lib/utils/course-editor-transforms";
 
 export interface EditorHeroClass {
@@ -224,17 +225,6 @@ export function EditorHero({
               <Pencil className="size-[12px]" />
               编辑课程
             </Button>
-            {onDeleteCourse && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="border-red-200/30 bg-red-500/10 text-red-100 hover:bg-red-500/20 hover:text-white"
-                onClick={onDeleteCourse}
-              >
-                <Trash2 className="size-[12px]" />
-                删除课程
-              </Button>
-            )}
             <Button
               size="sm"
               variant="outline"
@@ -252,6 +242,27 @@ export function EditorHero({
               <Plus className="size-[12px]" />
               添加章节
             </Button>
+            {onDeleteCourse && (
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label="更多操作"
+                    className="border-white/20 bg-white/5 text-white hover:bg-white/15 hover:text-white"
+                  >
+                    <MoreHorizontal className="size-[12px]" />
+                    更多
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem variant="destructive" onSelect={onDeleteCourse}>
+                    <Trash2 className="size-4" />
+                    删除课程
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </div>
       </div>

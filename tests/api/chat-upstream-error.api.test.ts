@@ -22,6 +22,7 @@ beforeEach(() => {
 it.each([
   ["Server Overloaded", "AI_PROVIDER_ERROR", "AI 服务暂时不可用，请稍后重试"],
   ["AI_TIMEOUT", "AI_TIMEOUT", "AI 回复超时，请稍后再试"],
+  ["RATE_LIMIT_EXCEEDED", "RATE_LIMIT", "请求频率超限，请稍后再试"],
 ])("%s", async (thrown, code, message) => {
   const meta = vi.fn();
   vi.mocked(ai.chatReplyStream).mockResolvedValue({ replyStream: (async function* () { throw new Error(thrown); yield ""; })(), meta } as never);
@@ -29,7 +30,9 @@ it.each([
     taskInstanceId: "22222222-2222-4222-8222-222222222222", scenario: "s", transcript: [{ role: "student", text: "你好" }],
   });
   request.headers.set("accept", "text/event-stream");
-  const body = await (await POST(request)).text();
+  const response = await POST(request);
+  expect(response.headers.get("X-Accel-Buffering")).toBe("no"); // 少了它，正式站的 nginx 会攒着，不再一个字一个字出
+  const body = await response.text();
   expect(body).toContain(`event: error\ndata: ${JSON.stringify({ code, message })}`);
   expect(body).not.toContain("event: meta");
   expect(meta).not.toHaveBeenCalled();
