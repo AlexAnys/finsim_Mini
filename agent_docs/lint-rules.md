@@ -11,7 +11,7 @@
 | `finsim/storage-key-needs-user` | 浏览器里存东西，键里没有用户编号：共用电脑时下一个人看得到 | 2，写规则时又查出 1 处 |
 | `finsim/test-runs-product-code` | 测试没运行任何网站代码：测自己抄的一份，或只在源码里找字 | 181 项 |
 
-规则在 `eslint-rules.config.mjs`，每条的正反例子在 `tests/eslint-rules.test.ts`。另外两项是测试，不是规则：错误码都要有中文说明（`tests/error-codes.test.ts`），新接口要写明外人能不能用（`tests/e2e/pilot/outsiders.spec.ts`）。
+规则在 `eslint-rules.config.mjs`，每条的正反例子在 `tests/eslint-rules.test.ts`。另外三项要跑起来才知道，做成了测试：错误码都要有中文说明（`tests/error-codes.test.ts`），新接口要写明外人能不能用（`tests/e2e/pilot/outsiders.spec.ts`），修改用的校验规则不冒出没传的默认值（`tests/update-schemas.test.ts`）。
 
 ## 修完一个 bug，要不要加一条
 
