@@ -80,6 +80,12 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
       return error("AI_NOT_CONFIGURED", "AI 服务未配置", 500);
     }
 
+    // 题目快照里少了一道题：是我们的错，照样记下来去修，只是话要说清楚
+    if (err.message === "QUESTION_NOT_FOUND") {
+      recordServerFailure(err, by);
+      return error("QUESTION_NOT_FOUND", "找不到这道题，请刷新页面后继续作答", 500);
+    }
+
     const aiProviderError = getAIProviderError(err);
     if (aiProviderError) {
       return error(
@@ -91,6 +97,7 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
     }
 
     if (err.message === "AI_TIMEOUT") return error("AI_TIMEOUT", "AI 处理超时，请稍后重试", 504);
+    if (err.message === "AI_EMPTY_RESPONSE" || err.message === "AI_GENERATE_FAILED") return error(err.message, "AI 这次没有给出内容，请再试一次", 502);
     const rosterErrors: Record<string, [string, number]> = {
       ROSTER_STUDENT_MISMATCH: ["所选学生的班级已变化，请刷新名单后重新选择", 409],
       ROSTER_PREVIEW_STALE: ["名单、分组或学习情况已变化，请重新预览", 409],

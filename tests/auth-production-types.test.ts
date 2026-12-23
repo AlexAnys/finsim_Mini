@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import ts from "typescript";
 import { resolve } from "node:path";
 
+// eslint-disable-next-line finsim/test-runs-product-code -- 用 TypeScript 检查真的登录文件
 it("types the production auth entrypoint without any test importing the JWT module", () => {
   const root = process.cwd();
   const config = ts.readConfigFile(resolve(root, "tsconfig.json"), ts.sys.readFile);

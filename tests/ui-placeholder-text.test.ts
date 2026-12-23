@@ -1,3 +1,4 @@
+/* eslint-disable finsim/test-runs-product-code -- 扫全部界面文案 */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
