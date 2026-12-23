@@ -110,7 +110,6 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   // 建任务、发布、催交
   "/api/tasks": "task_wizard",
   "/api/tasks/[id]": { student: "task_answer", teacher: "task_editor" },
-  "/api/lms/tasks/[id]/tag-questions": "task_editor",
   "/api/lms/task-instances": { student: "student_tasks", teacher: "teacher_tasks" },
   "/api/lms/task-instances/with-task": "publish_task",
   "/api/lms/task-instances/[id]": { student: "task_answer", teacher: "task_overview" },
@@ -127,8 +126,8 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   "/api/lms/task-build-drafts": "ai_task_draft",
   "/api/lms/task-build-drafts/[id]": "ai_task_draft",
   "/api/lms/task-build-drafts/[id]/approve": "ai_task_draft",
-  "/api/import-jobs": "course_context",
-  "/api/import-jobs/[id]": "course_context",
+  "/api/import-jobs": "task_editor", // 只往一个测验里导题（必须带 taskId），入口在任务编辑页；课程资料走 course-knowledge-sources
+  "/api/import-jobs/[id]": "task_editor",
   "/api/ai/question-bank": "ai_prep_tools",
   "/api/ai/work-assistant": "ai_prep_tools",
   "/api/async-jobs/[id]": "ai_prep_tools",

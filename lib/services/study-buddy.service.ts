@@ -7,6 +7,7 @@ import {
   assertTaskInstanceReadable,
   assertTaskReadable,
 } from "@/lib/auth/resource-access";
+import { assertTaskReadableByStudent } from "@/lib/auth/instance-groups";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { getKnowledgeSourcesForStudyBuddy } from "@/lib/services/course-knowledge-source.service";
 import {
@@ -95,10 +96,13 @@ export async function createPost(data: {
     // 来自学生自己班级，不会拿到别班 instance 的 courseId。
     const userClassId = data.user.classId;
     if (!userClassId) throw new Error("FORBIDDEN");
-    const anyInst = await prisma.taskInstance.findFirst({
-      where: { taskId: data.taskId, classId: userClassId },
-      select: { courseId: true, taskSnapshot: true },
-    });
+    // 学生：课程取自他真的能看的那次发布（只发给别的小组的不算）
+    const anyInst = data.user.role === "student"
+      ? await assertTaskReadableByStudent(data.taskId, data.user)
+      : await prisma.taskInstance.findFirst({
+        where: { taskId: data.taskId, classId: userClassId },
+        select: { courseId: true },
+      });
     if (!anyInst) throw new Error("FORBIDDEN");
     if (data.user.role === "student") await assertTaskNotAssessedInClass(data.taskId, userClassId);
     resolvedCourseId = anyInst.courseId ?? undefined;
@@ -316,7 +320,8 @@ export async function listStudyBuddyPosts(
   if (filters.taskId) {
     await assertTaskReadable(filters.taskId, user);
   }
-  if (user.role !== "student" && !filters.taskId && !filters.taskInstanceId) {
+  // 老师看学生的提问要指明是哪次发布：只给任务编号会带出别的课用同一个任务的学生
+  if (user.role !== "student" && !filters.taskInstanceId && !filters.preview) {
     throw new Error("FORBIDDEN");
   }
 

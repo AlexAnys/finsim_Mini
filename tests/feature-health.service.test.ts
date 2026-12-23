@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/prisma", () => ({ prisma: {
   aiRun: { findMany: vi.fn() },
   asyncJob: { findMany: vi.fn() },
-  submission: { count: vi.fn() },
+  submission: { findMany: vi.fn() },
   usageEvent: { findMany: vi.fn(), create: vi.fn() },
 } }));
 vi.mock("@/lib/services/stats-check.service", () => ({ hourlyStatsCheck: vi.fn() }));
@@ -11,7 +11,7 @@ vi.mock("@/lib/services/stats-check.service", () => ({ hourlyStatsCheck: vi.fn()
 import { prisma } from "@/lib/db/prisma";
 import { handleServiceError } from "@/lib/api-utils";
 import { classifyFailure, detectIncidents, failureSignature, functionOfRun, getFeatureHealth, type Outcome } from "@/lib/services/feature-health.service";
-import { clearServerFailures, listServerFailures, recordServerFailure, routeFromStack } from "@/lib/services/server-failure-log";
+import { clearServerFailures, listServerFailures, recordFailure, recordServerFailure, routeFromStack } from "@/lib/services/server-failure-log";
 import { hourlyStatsCheck } from "@/lib/services/stats-check.service";
 
 const NOW = new Date("2026-12-22T06:00:00Z");
@@ -44,7 +44,8 @@ beforeEach(() => {
   fn(prisma.aiRun.findMany).mockImplementation(async (args) => (args.where.status === "failed" ? gradingRuns : runs));
   fn(prisma.asyncJob.findMany).mockImplementation(async ({ where }) =>
     jobs.filter((j) => j.completedAt >= where.completedAt.gte && (where.status !== "failed" || j.status === "failed")));
-  fn(prisma.submission.count).mockResolvedValue(1);
+  fn(prisma.submission.findMany).mockImplementation(async ({ where }) =>
+    where.status === "graded" ? [] : [{ id: "sub-x", studentId: "s1", taskId: "task-1", taskInstanceId: "ti-1", submittedAt: ago(60) }]);
 });
 
 const find = async (key: string) => (await getFeatureHealth({ now: NOW })).functions.find((f) => f.key === key);
@@ -109,23 +110,54 @@ describe("连续失败才算出事", () => {
     expect((await find("grading"))?.incident).toMatchObject({
       failures: 1, affected: 1, unit: "份作业", withoutScore: 1, reasons: [{ reason: "timeout", signature: "AI_TIMEOUT", count: 1 }],
     });
-    expect(fn(prisma.submission.count).mock.calls[0][0].where).toEqual({ id: { in: ["sub-10"] }, deletedAt: null, status: { not: "graded" } });
+    expect(fn(prisma.submission.findMany).mock.calls[0][0].where).toEqual({ id: { in: ["sub-10"] }, deletedAt: null, status: { not: "graded" } });
   });
 
   it("两次检查之间批改坏了又好、好了又坏，每一份没批成的都要算上", async () => {
     const good = (from: number) => Array.from({ length: 9 }, (_, i) => job(from - i, { status: "succeeded", error: null }));
     jobs = [job(100), ...good(90), job(60), ...good(50)];
     expect((await find("grading"))?.incident).toMatchObject({ startedAt: ago(100).toISOString(), failures: 2, affected: 2, recoveredAt: ago(50).toISOString() });
-    expect(fn(prisma.submission.count).mock.calls[0][0].where.id).toEqual({ in: ["sub-100", "sub-60"] });
+    expect(fn(prisma.submission.findMany).mock.calls[0][0].where.id).toEqual({ in: ["sub-100", "sub-60"] });
   });
 
   it("前几天没批成、现在还没有成绩的，也要说出来，不因为过了 24 小时就不算", async () => {
     const DAY = 24 * 60;
     jobs = [job(15 * DAY), job(3 * DAY), job(2 * DAY), job(10, { status: "succeeded", error: null })];
     expect(await find("grading")).toMatchObject({ incident: null, lastSuccessAt: ago(10).toISOString(), ungraded: 1 });
-    expect(fn(prisma.submission.count).mock.calls[0][0].where.id).toEqual({ in: [`sub-${3 * DAY}`, `sub-${2 * DAY}`] });
+    expect(fn(prisma.submission.findMany).mock.calls[0][0].where.id).toEqual({ in: [`sub-${3 * DAY}`, `sub-${2 * DAY}`] });
     runs = [ok(5)];
     expect(await find("chat")).not.toHaveProperty("ungraded");
+  });
+
+  it("没批成的那份，同一个学生在同一个任务里后来重交并且出了分，就不再算没有成绩", async () => {
+    const DAY = 24 * 60;
+    jobs = [job(3 * DAY, { entityId: "sub-a" }), job(2 * DAY, { entityId: "sub-b" }), job(2 * DAY - 1, { entityId: "sub-c" }), job(2 * DAY - 2, { entityId: "sub-d" }), job(10, { status: "succeeded", error: null })];
+    const waiting = [
+      { id: "sub-a", studentId: "s1", taskId: "task-1", taskInstanceId: "ti-1", submittedAt: ago(3 * DAY + 5) }, // 后来重交，出分了
+      { id: "sub-b", studentId: "s2", taskId: "task-1", taskInstanceId: "ti-1", submittedAt: ago(2 * DAY + 5) }, // 只有更早的一份有分
+      { id: "sub-c", studentId: "s3", taskId: "task-1", taskInstanceId: "ti-1", submittedAt: ago(2 * DAY + 4) }, // 重交的那份标了已批改却没有有效分数
+      { id: "sub-d", studentId: "s4", taskId: "task-1", taskInstanceId: null, submittedAt: ago(2 * DAY + 3) },   // 出分的是另一个任务
+    ];
+    const graded = [
+      { studentId: "s1", taskId: "task-1", taskInstanceId: "ti-1", submittedAt: ago(2 * DAY), score: 80, maxScore: 100 },
+      { studentId: "s2", taskId: "task-1", taskInstanceId: "ti-1", submittedAt: ago(5 * DAY), score: 90, maxScore: 100 },
+      { studentId: "s3", taskId: "task-1", taskInstanceId: "ti-1", submittedAt: ago(DAY), score: null, maxScore: 100 },
+      { studentId: "s4", taskId: "task-2", taskInstanceId: null, submittedAt: ago(DAY), score: 70, maxScore: 100 },
+    ];
+    fn(prisma.submission.findMany).mockImplementation(async ({ where }) => (where.status === "graded" ? graded : waiting));
+    expect(await find("grading")).toMatchObject({ incident: null, ungraded: 3 });
+    const [first, second] = fn(prisma.submission.findMany).mock.calls.map((call) => call[0]);
+    expect(first.where).toEqual({ id: { in: ["sub-a", "sub-b", "sub-c", "sub-d"] }, deletedAt: null, status: { not: "graded" } });
+    expect(second.where).toMatchObject({ deletedAt: null, status: "graded" });
+    expect(second.where).toMatchObject({ taskId: { in: ["task-1"] }, studentId: { in: ["s1", "s2", "s3", "s4"] } });
+    expect(Object.keys(second.select).sort()).toEqual(["maxScore", "score", "studentId", "submittedAt", "taskId", "taskInstanceId"]);
+  });
+
+  it("没批成的后来都有成绩了，就是 0 份，也不再查重交", async () => {
+    jobs = [job(2 * 24 * 60), job(10, { status: "succeeded", error: null })];
+    fn(prisma.submission.findMany).mockResolvedValue([]);
+    expect(await find("grading")).toMatchObject({ ungraded: 0 });
+    expect(fn(prisma.submission.findMany).mock.calls.every((call) => call[0].where.status !== "graded")).toBe(true);
   });
 
   it("测验批改只留下「没批完」时，从那份作业的 AI 调用里找真正原因", async () => {
@@ -268,13 +300,13 @@ describe("接口意外报错（以前没有记录）", () => {
 });
 
 describe("页面崩掉、接口报错（存在使用记录表里，重启不丢）", () => {
-  const failed = (minutes: number, over: Partial<{ feature: string; userId: string | null; code: string; route: string }> = {}) => ({
+  const failed = (minutes: number, over: Partial<{ feature: string; userId: string | null; code: string; route: string; source: string }> = {}) => ({
     feature: over.feature ?? "gradebook", userId: over.userId === undefined ? `t-${minutes}` : over.userId, createdAt: ago(minutes),
-    metadata: { source: "page", code: over.code ?? "TypeError", route: over.route ?? "page:gradebook" },
+    metadata: { source: over.source ?? "page", code: over.code ?? "TypeError", route: over.route ?? "page:gradebook" },
   });
 
   it("同一个功能的接口和页面算在一起：1 小时内 3 次就报，说出几个人、在哪里", async () => {
-    failures = [failed(50, { route: "/api/lms/gradebook" }), failed(30), failed(10, { userId: "t-30" })];
+    failures = [failed(50, { route: "/api/lms/gradebook", source: "api" }), failed(30), failed(10, { userId: "t-50" })];
     expect(await find("feature:gradebook")).toMatchObject({
       kind: "page", incident: { failures: 3, affected: 2, unit: "人", routes: ["/api/lms/gradebook", "page:gradebook"], recoveredAt: null },
     });
@@ -304,13 +336,58 @@ describe("页面崩掉、接口报错（存在使用记录表里，重启不丢�
   });
 
   it("只有一个学生的浏览器报错不开单；两个学生，或者一个老师，就开", async () => {
-    const crash = (role: string, users: string[]) => users.map((userId, i) => ({ ...failed(30 - i, { userId }), role }));
+    const crash = (role: string, users: string[]) => users.map((userId, i) => ({ ...failed(50 - i * 12, { userId }), role }));
     failures = crash("student", ["s1", "s1", "s1", "s1"]);
     expect((await find("feature:gradebook"))?.incident).toBeNull();
     failures = crash("student", ["s1", "s1", "s2"]);
     expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 2 });
     failures = crash("teacher", ["t1", "t1", "t1"]);
     expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 1 });
+  });
+
+  describe("浏览器报来的失败谁都能伪造：同一个人在同一个功能上 10 分钟内只算一次", () => {
+    const browser = (minutes: number, userId: string, role: string, over: Partial<{ feature: string; source: string; code: string }> = {}) => ({
+      feature: over.feature ?? "gradebook", userId, role, createdAt: ago(minutes),
+      metadata: { source: over.source ?? "page", code: over.code ?? "TypeError", route: `page:${over.feature ?? "gradebook"}` },
+    });
+
+    it("一个老师账号 10 分钟内换 3 种错误、换 page 和 script 报，不开单", async () => {
+      failures = [browser(12, "t1", "teacher"), browser(8, "t1", "teacher", { source: "script", code: "RangeError" }), browser(3, "t1", "teacher", { code: "ChunkLoadError" })];
+      expect(await find("feature:gradebook")).toMatchObject({ incident: null, lastFailureAt: ago(12).toISOString() });
+    });
+
+    it("一个老师过一会儿又来试、还是打不开，第三次就开单", async () => {
+      failures = [45, 30].flatMap((m) => [browser(m, "t1", "teacher"), browser(m - 2, "t1", "teacher", { code: "RangeError" })]);
+      expect((await find("feature:gradebook"))?.incident).toBeNull();
+      failures.push(browser(10, "t1", "teacher"));
+      expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 1, startedAt: ago(45).toISOString(), lastFailureAt: ago(10).toISOString() });
+    });
+
+    it("不同的人各算各的：3 个人 10 分钟内各报一次照旧开单；同一个人在别的功能上也另算", async () => {
+      failures = [browser(12, "t1", "teacher"), browser(8, "s1", "student"), browser(3, "s2", "student")];
+      expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 3 });
+      failures = [browser(12, "t1", "teacher"), browser(8, "t1", "teacher", { feature: "quiz" }), browser(3, "t1", "teacher", { feature: "quiz", code: "RangeError" })];
+      expect(await find("feature:gradebook")).toMatchObject({ incident: null, lastFailureAt: ago(12).toISOString() });
+      expect(await find("feature:quiz")).toMatchObject({ incident: null, lastFailureAt: ago(8).toISOString() });
+    });
+
+    it("服务器自己记下的接口失败不受影响：同一个人 1 小时内 3 次照旧开单", async () => {
+      failures = [12, 8, 3].map((m) => browser(m, "t1", "teacher", { source: "api" }));
+      expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 1 });
+      failures = [browser(12, "t1", "teacher"), browser(8, "t1", "teacher", { source: "render" }), browser(3, "t1", "teacher", { source: "api" })];
+      expect((await find("feature:gradebook"))?.incident).toMatchObject({ failures: 3, affected: 1 });
+    });
+
+    it("数据库写不进去、从内存里补的浏览器报错也一样", async () => {
+      vi.useFakeTimers();
+      for (const minutes of [12, 8, 3]) {
+        vi.setSystemTime(ago(minutes));
+        await recordFailure({ source: "page", feature: "task_answer", route: "page:task_answer", code: `E${minutes}`, userId: "t1", role: "teacher" });
+      }
+      vi.setSystemTime(NOW);
+      expect(await find("feature:task_answer")).toMatchObject({ incident: null, lastFailureAt: ago(12).toISOString() });
+      vi.useRealTimers();
+    });
   });
 
   it("一个接口整天报错攒下几千条，也很快算完", async () => {

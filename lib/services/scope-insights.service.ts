@@ -274,7 +274,7 @@ export async function getScopeStudyBuddySummary(scope: ScopeKey): Promise<ScopeS
   const studentLookupTaskIds = taskIdsForPosts.length > 0 ? taskIdsForPosts : taskIds;
   const samplePosts = studentLookupTaskIds.length > 0
     ? await prisma.studyBuddyPost.findMany({
-        where: { taskId: { in: studentLookupTaskIds }, isPreview: false },
+        where: { taskId: { in: studentLookupTaskIds }, taskInstance: instanceWhere, isPreview: false },
         select: { taskId: true, studentId: true, question: true, student: { select: { name: true } } },
         take: 600,
       })

@@ -12,6 +12,7 @@ import {
   getTaskBuildDraft,
   markTaskBuildDraftPublishedFromWizard,
 } from "@/lib/services/task-build-draft.service";
+import { assertKnowledgeSourceScope } from "@/lib/services/course-knowledge-source.service";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { createPublishedTaskWithInstanceSchema } from "@/lib/validators/task.schema";
 import { created, validationError, handleServiceError } from "@/lib/api-utils";
@@ -32,10 +33,6 @@ export async function POST(request: NextRequest) {
 
     const { user } = result.session;
     const data = parsed.data;
-    if (!data.instance.courseId) {
-      return validationError("courseId 必填");
-    }
-
     await assertCourseAccess(data.instance.courseId, user.id, user.role);
     // F4：向已归档课程发布任务应被拒（先恢复）
     await assertCourseNotArchived(data.instance.courseId);
@@ -48,6 +45,8 @@ export async function POST(request: NextRequest) {
     if (!course) throw new Error("COURSE_NOT_FOUND");
     const classMatches = course.classes.some((cc) => cc.classId === data.instance.classId);
     if (!classMatches) throw new Error("CLASS_COURSE_MISMATCH");
+    const { courseId, chapterId, sectionId } = data.instance;
+    await assertKnowledgeSourceScope({ courseId, chapterId, sectionId });
 
     // PR-15 bug 1: wizard 发布 draft 路径放宽到 (draft/ready/approved) 三态。
     // 旧路径（审核页 → 课程页 publish）仍走严格 approved-only `markTaskBuildDraftPublished`，

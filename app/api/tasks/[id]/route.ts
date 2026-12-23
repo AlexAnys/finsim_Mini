@@ -3,7 +3,7 @@ import { studentTaskView } from "@/lib/utils/student-task-view";
 import { NextRequest } from "next/server";
 import { requireAuth, requireRole } from "@/lib/auth/guards";
 import { assertTaskReadable } from "@/lib/auth/resource-access";
-import { getTaskById, updateTask, deleteTask } from "@/lib/services/task.service";
+import { getTaskById, getTaskForStudent, updateTask, deleteTask } from "@/lib/services/task.service";
 import { updateTaskSchema } from "@/lib/validators/task.schema";
 import { success, notFound, validationError, handleServiceError } from "@/lib/api-utils";
 
@@ -19,7 +19,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       role: user.role,
       classId: user.classId,
     });
-    const task = await getTaskById(id);
+    const task = user.role === "student" ? await getTaskForStudent(id, user) : await getTaskById(id);
     if (!task) return notFound("任务不存在");
     return success(user.role === "student" ? studentTaskView(task) : task);
   } catch (err) {

@@ -8,6 +8,7 @@ import { scheduleAsyncJob } from "./async-job.service";
 import { getCurrentJobLease } from "./async-job-context";
 import { computeReleasedAtForGrading } from "./release-timing";
 import { studentTaskView } from "@/lib/utils/student-task-view";
+import { studentSafeQuizComment } from "@/lib/utils/quiz-grade-comment";
 import { prisma } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
 import type { CreateSubmissionInput } from "@/lib/validators/submission.schema";
@@ -77,16 +78,33 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
         (view as Record<string, unknown>)[sub] = { ...detail, evaluation: studentEvaluation(detail.evaluation, { score: Number(submission.score), maxScore: Number(submission.maxScore) }) };
       }
     }
-    type QuizSettings = { quizConfig?: { showCorrectAnswer?: boolean } };
-    type QuizView = { evaluation?: { quizBreakdown?: Array<{ comment?: string }> } & Record<string, unknown> } & Record<string, unknown>;
+    type QuizSettings = { quizConfig?: { showCorrectAnswer?: boolean }; quizQuestions?: Array<{ id?: string; prompt?: string; correctAnswer?: string | null } | null> };
+    type QuizComment = { comment?: string; score?: number; maxScore?: number };
+    type QuizAnswer = { questionId?: string; textAnswer?: string; grade?: QuizComment } & Record<string, unknown>;
+    type QuizView = { answers?: unknown; evaluation?: ({ quizBreakdown?: Array<QuizComment & { questionId?: string }> } & Record<string, unknown>) | null } & Record<string, unknown>;
     const task = (submission.taskSnapshot ?? submission.task) as QuizSettings | undefined;
-    const quiz = view.quizSubmission as QuizView | undefined;
-    // 老师没开「显示正确答案」：公布后也不把答案给学生（复制后再改，不动原对象）
-    if (!task?.quizConfig?.showCorrectAnswer && quiz?.evaluation && Array.isArray(quiz.evaluation.quizBreakdown)) {
-      const quizBreakdown = quiz.evaluation.quizBreakdown.map((item) =>
-        typeof item?.comment === "string" && /^正确答案[:：]/.test(item.comment) ? { ...item, comment: "回答有误" } : item,
-      );
-      const quizSubmission = { ...quiz, evaluation: { ...quiz.evaluation, quizBreakdown } };
+    const quiz = view.quizSubmission as QuizView | null | undefined;
+    // 老师没开「显示正确答案」：公布后也不把答案给学生，评语里带出的也不给（复制后再改，不动原对象）
+    if (!task?.quizConfig?.showCorrectAnswer && quiz) {
+      const answers: QuizAnswer[] | null = Array.isArray(quiz.answers) ? quiz.answers : null;
+      // 参考答案和学生作答从提交自带的快照里取（view 里的答案已被去掉）；旧数据没有快照时只按关键字判断
+      const questions = Array.isArray(task?.quizQuestions) ? task.quizQuestions : [];
+      const safe = <I extends QuizComment>(item: I, questionId?: string): I => {
+        if (typeof item?.comment !== "string") return item;
+        const question = questions.find((q) => q?.id === questionId);
+        return { ...item, comment: studentSafeQuizComment({
+          comment: item.comment, score: item.score, maxScore: item.maxScore,
+          referenceAnswer: question?.correctAnswer, prompt: question?.prompt,
+          studentAnswer: answers?.find((a) => a?.questionId === questionId)?.textAnswer,
+        }) };
+      };
+      const quizBreakdown = quiz.evaluation?.quizBreakdown;
+      const quizSubmission = {
+        ...quiz,
+        // 自适应测验逐题批改时存下的评语和上面是同一句
+        ...(answers && { answers: answers.map((a) => (a?.grade ? { ...a, grade: safe(a.grade, a.questionId) } : a)) }),
+        ...(quiz.evaluation && Array.isArray(quizBreakdown) && { evaluation: { ...quiz.evaluation, quizBreakdown: quizBreakdown.map((item) => safe(item, item?.questionId)) } }),
+      };
       return { ...view, quizSubmission, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
     }
     return { ...view, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
