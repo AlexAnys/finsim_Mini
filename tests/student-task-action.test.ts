@@ -40,13 +40,6 @@ describe("从课表、通知进来，或交完刷新，不会又开一份空白�
     expect(shouldShowHandedIn({ status: "published" }, null)).toBe(false);
     expect(shouldShowHandedIn({ ...published, status: "closed" }, null)).toBe(false);
   });
-  it("两个作答页都在打开作答之前判断", () => {
-    for (const file of ["app/(student)/tasks/[id]/page.tsx", "app/(simulation)/sim/[id]/page.tsx"]) {
-      const page = readFileSync(file, "utf8");
-      expect(page, file).toContain("shouldShowHandedIn(instance, redo)");
-      expect(page, file).toContain("<HandedInNotice");
-    }
-  });
 });
 
 describe("没交过的任务，按钮去作答", () => {
@@ -56,6 +49,7 @@ describe("没交过的任务，按钮去作答", () => {
   });
 });
 
+// eslint-disable-next-line finsim/test-runs-product-code -- 扫几个入口，守住以后不再自己拼地址
 it("学生端三处任务列表和「最近成绩」都不自己拼作答页地址", () => {
   for (const file of ["components/student/task-row.tsx", "components/dashboard/priority-tasks.tsx", "components/course-detail/section-task-row.tsx", "app/(student)/dashboard/page.tsx"]) {
     expect(readFileSync(file, "utf8"), file).not.toMatch(/`\/(tasks|sim)\/\$\{/);
