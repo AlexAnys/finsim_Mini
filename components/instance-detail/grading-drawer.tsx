@@ -40,6 +40,7 @@ import { SpendingCardReview } from "@/components/student-card/spending-card-revi
 import { checkSpendingCard, parseStoredSpendingCard } from "@/lib/student-card/spending";
 import { reportUsage } from "@/lib/hooks/use-feature";
 import { ObjectiveBehaviorCard } from "@/components/instance-detail/objective-behavior-card";
+import { QuizAnswers, quizAnswerRows, type StoredQuizAnswer, type StoredQuizQuestion } from "@/components/instance-detail/quiz-answers";
 import { gradePayload, gradingForm, type GradeEvaluation, type ScoringCriterion } from "@/components/instance-detail/grading-form";
 
 interface SubmissionDetail {
@@ -58,7 +59,7 @@ interface SubmissionDetail {
     scoringCriteria?: ScoringCriterion[];
     simulationConfig?: { customerProfile?: string | null } | null;
     quizConfig?: unknown;
-    quizQuestions?: Array<{ points?: number }>;
+    quizQuestions?: StoredQuizQuestion[];
     subjectiveConfig?: { prompt?: string | null } | null;
   };
   simulationSubmission?: {
@@ -71,7 +72,7 @@ interface SubmissionDetail {
     conceptTags?: string[] | null;
   } | null;
   quizSubmission?: {
-    answers?: Array<{ questionId: string; answer: string | string[]; isCorrect?: boolean }> | null;
+    answers?: StoredQuizAnswer[] | null;
     evaluation?: GradeEvaluation | null;
   } | null;
   subjectiveSubmission?: {
@@ -755,35 +756,13 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
       return <EmptyAnswer label="暂无答题记录" />;
     }
     return (
-      <ol className="space-y-2.5">
-        {answers.map((a, i) => (
-          <li
-            key={i}
-            className="rounded-md border border-line bg-surface p-2.5"
-          >
-            <div className="mb-1 flex items-center justify-between text-[10.5px]">
-              <span className="text-ink-5">第 {i + 1} 题</span>
-              {typeof a.isCorrect === "boolean" && (
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                    a.isCorrect
-                      ? "bg-success-soft text-success-deep"
-                      : "bg-danger-soft text-danger"
-                  }`}
-                >
-                  {a.isCorrect ? "正确" : "错误"}
-                </span>
-              )}
-            </div>
-            <div className="text-[12.5px] text-ink-2">
-              答：
-              <span className="whitespace-pre-wrap font-medium">
-                {Array.isArray(a.answer) ? a.answer.join(", ") : a.answer || "（未作答）"}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
+      <QuizAnswers
+        rows={quizAnswerRows(
+          detail.task.quizQuestions ?? [],
+          answers,
+          detail.quizSubmission?.evaluation?.quizBreakdown ?? [],
+        )}
+      />
     );
   }
 

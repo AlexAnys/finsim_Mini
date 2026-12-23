@@ -1,5 +1,6 @@
 "use client";
 
+import { quizOptions } from "@/lib/utils/task-quiz-options";
 import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -169,20 +170,7 @@ function renderRunner(
               id: q.id,
               type: q.type as "single_choice" | "multiple_choice" | "true_false" | "short_answer",
               stem: q.prompt,
-              options: Array.isArray(q.options)
-                ? q.options.map(
-                    (
-                      o: { id?: string; text?: string; label?: string; content?: string },
-                      idx: number,
-                    ) => ({
-                      // 兼容两种 DB shape：runner 内部用 {label, content}；Wizard 写入有时是 {id, text}
-                      // 历史数据两种都存在，且 id/label 偶尔为空，统一用 A/B/C/D 兜底
-                      label:
-                        (o.label ?? o.id ?? "").trim() || String.fromCharCode(65 + idx),
-                      content: (o.content ?? o.text ?? "").toString(),
-                    }),
-                  )
-                : null,
+              options: Array.isArray(q.options) ? quizOptions(q.options) : null,
               points: q.points,
               explanation: q.explanation,
             })),
