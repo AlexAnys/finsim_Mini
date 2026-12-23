@@ -136,7 +136,7 @@ export const createTaskInstanceSchema = z.object({
   taskType: taskTypeEnum,
   classId: z.string().uuid(),
   groupIds: z.array(z.string().uuid()).default([]),
-  courseId: z.string().uuid().optional(),
+  courseId: z.string().uuid(),
   chapterId: z.string().uuid().optional(),
   sectionId: z.string().uuid().optional(),
   slot: z.enum(["pre", "in", "post"]).optional(),

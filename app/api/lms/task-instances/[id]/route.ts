@@ -5,6 +5,7 @@ import { assertTaskInstanceReadable } from "@/lib/auth/resource-access";
 import { updateTaskInstance, deleteTaskInstance, getTaskInstanceById } from "@/lib/services/task-instance.service";
 import { updateTaskInstanceSchema } from "@/lib/validators/task.schema";
 import { success, notFound, validationError, handleServiceError } from "@/lib/api-utils";
+import { withFrozenTask } from "@/lib/services/task-version";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const result = await requireRole(["teacher", "admin", "student"]);
@@ -23,7 +24,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       // Unit 3: 学生回看自己 closed 任务的题目/对话只读详情
       { allowClosedWithOwnSubmission: user.role === "student" },
     );
-    const instance = await getTaskInstanceById(id);
+    const live = await getTaskInstanceById(id);
+    // 学生拿到的 task 是发布时冻结的那一版；老师、管理员照旧看现行模板
+    const instance = live && user.role === "student" ? withFrozenTask(live) : live;
     if (!instance) return notFound("任务不存在");
     return success(user.role === "student" ? studentTaskView(instance) : instance);
   } catch (err) {
