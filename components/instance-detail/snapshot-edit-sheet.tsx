@@ -36,6 +36,8 @@ import {
 type TaskTypeKey = "simulation" | "quiz" | "subjective";
 
 interface ScoringCriterion {
+  /** 保留原来的编号：批改结果按它对应各维度得分，丢了历史得分就对不上 */
+  id?: string;
   name: string;
   description?: string;
   maxPoints: number;
@@ -228,6 +230,7 @@ interface SimulationFormState {
 interface QuizFormState {
   mode: string;
   timeLimitMinutes?: number;
+  showCorrectAnswer?: boolean;
   maxQuestions?: number;
   startDifficulty?: number;
   difficultyStep?: number;
@@ -244,9 +247,10 @@ interface SubjectiveFormState {
 
 type FormState = SimulationFormState | QuizFormState | SubjectiveFormState;
 
-function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string, unknown> | null): FormState {
+export function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string, unknown> | null): FormState {
   const snap = snapshot ?? {};
   const scoringCriteria = asArray<ScoringCriterion>(snap.scoringCriteria).map((c, i) => ({
+    ...(typeof c?.id === "string" && c.id ? { id: c.id } : {}),
     name: asString(c?.name),
     description: asString(c?.description),
     maxPoints: asNumber(c?.maxPoints, 10)!,
@@ -269,6 +273,7 @@ function buildInitialState(taskType: TaskTypeKey, snapshot: Record<string, unkno
     return {
       mode: asString(quiz.mode, "fixed"),
       timeLimitMinutes: asNumber(quiz.timeLimitMinutes),
+      showCorrectAnswer: quiz.showCorrectAnswer === true,
       maxQuestions: asNumber(quiz.maxQuestions),
       startDifficulty: asNumber(quiz.startDifficulty),
       difficultyStep: asNumber(quiz.difficultyStep),
@@ -308,6 +313,7 @@ export function buildPatchBody(taskType: TaskTypeKey, state: FormState) {
       quizConfig: {
         mode: q.mode,
         timeLimitMinutes: q.timeLimitMinutes ?? null,
+        showCorrectAnswer: q.showCorrectAnswer,
         maxQuestions: q.maxQuestions ?? null,
         startDifficulty: q.startDifficulty ?? null,
         difficultyStep: q.difficultyStep ?? null,
@@ -442,6 +448,22 @@ function QuizForm({
             }
           />
         </div>
+      </div>
+      <div className="space-y-2">
+        <Label>提交后显示正确答案</Label>
+        <Select
+          value={state.showCorrectAnswer ? "yes" : "no"}
+          onValueChange={(v) => onChange({ showCorrectAnswer: v === "yes" })}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="yes">是</SelectItem>
+            <SelectItem value="no">否</SelectItem>
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">只对改完以后交卷的学生生效。</p>
       </div>
       {state.mode === "adaptive" && (
         <div className="grid grid-cols-2 gap-3">
