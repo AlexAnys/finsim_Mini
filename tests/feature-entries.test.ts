@@ -80,6 +80,7 @@ describe("目录里的入口和页面对得上", () => {
     expect(read("components/course-detail/course-hero.tsx")).not.toMatch(/label: "公告"/);
   });
 
+  // eslint-disable-next-line finsim/test-runs-product-code -- 禁止写死入口，等于一条代码规范
   it("侧边栏和顶栏不再写死入口", () => {
     expect(read("components/sidebar.tsx")).not.toMatch(/href: "\//);
     expect(read("components/layout/topbar.tsx")).not.toMatch(/href: "\//);

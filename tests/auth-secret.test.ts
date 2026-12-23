@@ -138,6 +138,7 @@ describe("isStudentSelfRegistrationEnabled", () => {
 });
 
 describe("production compose secret requirements", () => {
+  // eslint-disable-next-line finsim/test-runs-product-code -- 查的是部署配置文件
   it("requires production secrets while allowing auth secret env-name compatibility", () => {
     const compose = readFileSync(join(process.cwd(), "docker-compose.yml"), "utf-8");
 

@@ -23,6 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { isSendKey } from "@/lib/utils/send-key";
 
 export interface InstanceHeaderData {
   id: string;
@@ -96,7 +97,6 @@ function EditableTitle({
   const [draft, setDraft] = useState(value);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const composingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -170,14 +170,8 @@ function EditableTitle({
           ref={inputRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !composingRef.current) {
+            if (isSendKey(e)) {
               e.preventDefault();
               void commit();
             } else if (e.key === "Escape") {
