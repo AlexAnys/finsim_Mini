@@ -18,6 +18,7 @@ import { checkSpendingCard, parseSpendingCardConfig, spendingRangeIssue } from "
 import { isFeaturePaused } from "./feature-flag.service";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { recordUsage } from "@/lib/services/usage.service";
+import { attachmentExtensions } from "@/lib/utils/task-attachment-types";
 import { notifyGradesReleased } from "@/lib/services/notification.service";
 
 type UserLike = { id: string; role: string; classId?: string | null };
@@ -185,9 +186,9 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
           ? await tx.fileUpload.findUnique({ where: { id: attachment.uploadId } })
           : await tx.fileUpload.findUnique({ where: { filePath: attachment.filePath } });
         if (!upload || upload.ownerId !== studentId) throw new Error("ATTACHMENT_FORBIDDEN");
-        const allowed = task.subjectiveConfig?.allowedAttachmentTypes ?? [];
+        const allowed = attachmentExtensions(task.subjectiveConfig?.allowedAttachmentTypes);
         const ext = upload.fileName.split(".").pop()?.toLowerCase();
-        if (!ext || !allowed.map(t => t.replace(/^\./, "").toLowerCase()).includes(ext)) throw new Error("ATTACHMENT_TYPE_NOT_ALLOWED");
+        if (!ext || !allowed.includes(ext)) throw new Error("ATTACHMENT_TYPE_NOT_ALLOWED");
         uploads.push(upload);
       }
       if (!input.textAnswer?.trim() && uploads.length === 0) throw new Error("SUBMISSION_CONTENT_REQUIRED");
