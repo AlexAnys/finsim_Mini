@@ -84,6 +84,17 @@ describe("pilot submission transaction boundaries", () => {
     await expect(createSubmission("student", { ...input, attachments: [{ uploadId: "upload", fileName: "answer.pdf", filePath: "known.pdf", fileSize: 4, contentType: "application/pdf" }] })).rejects.toThrow("ATTACHMENT_FORBIDDEN");
     expect(prisma.submission.create).not.toHaveBeenCalled();
   });
+  for (const [allowed, fileName, ok] of [
+    [["image"], "手机照片.png", true], [["jpg"], "IMG_01.JPEG", true], [["pdf"], "手机照片.png", false], [["pdf"], "报告.pdf", true],
+  ] as const) {
+    it(`老师允许 ${allowed.join("、")} 时交 ${fileName}：${ok ? "收下" : "拒绝"}`, async () => {
+      fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, task: { ...instance.task, subjectiveConfig: { allowedAttachmentTypes: [...allowed] } } });
+      fn(prisma.fileUpload.findUnique).mockResolvedValue({ id: "upload", ownerId: "student", fileName, filePath: "own", fileSize: 4, contentType: "x" });
+      const handIn = createSubmission("student", { ...input, attachments: [{ uploadId: "upload", fileName, filePath: "own", fileSize: 4, contentType: "x" }] });
+      if (ok) expect((await handIn).id).toBe("sub");
+      else await expect(handIn).rejects.toThrow("ATTACHMENT_TYPE_NOT_ALLOWED");
+    });
+  }
   it("submission and queued grading job are created by the same transaction", async () => {
     await createSubmission("student", input);
     expect(prisma.submission.create).toHaveBeenCalledWith({ data: expect.objectContaining({ requestId: "request", taskSnapshot: expect.objectContaining({ taskName: "报告" }) }) });
