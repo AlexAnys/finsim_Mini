@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  buildAllocationBlocks,
   buildSimulationEvaluatePrompt,
   buildEvidenceRetryHint,
   SIMULATION_EVALUATE_PROMPT_VERSION,
@@ -49,6 +50,13 @@ describe("simulation-evaluate prompt builder (PR-1 E)", () => {
 
   it("evidence retry hint mentions mismatchedCount", () => {
     expect(buildEvidenceRetryHint(3)).toContain("上一轮你引用的 3 条 studentText");
+  });
+
+  it("交了资产配置：最终方案和配比变化原样附在后面；没交就什么都不加", () => {
+    expect(buildAllocationBlocks()).toEqual({ finalAllocations: "", snapshotsBlock: "" });
+    const items = [{ label: "存款", value: 60 }, { label: "基金", value: 40 }];
+    expect(buildAllocationBlocks({ sections: [{ label: "配置", items }] }).snapshotsBlock).toBe("");
+    expect(buildAllocationBlocks({ sections: [{ label: "配置", items }], snapshots: [{ turn: 2, ts: "2026-01-05T02:02:00.000Z", allocations: items }] })).toMatchSnapshot();
   });
 
   it("version is v1", () => {
