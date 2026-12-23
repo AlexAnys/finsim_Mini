@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { courseClassLabel } from "@/lib/utils/teacher-courses-transforms";
 
 type TaskType = "simulation" | "quiz" | "subjective";
 type RangeValue = "7d" | "30d" | "term";
@@ -26,6 +27,7 @@ interface CourseOption {
   id: string;
   courseTitle: string;
   class?: { id: string; name: string } | null;
+  classes?: Array<{ class: { id: string; name: string } }>;
 }
 
 interface FilterOptionsClass {
@@ -240,9 +242,7 @@ function CourseSelect({
         <SelectItem value={ALL}>选择课程</SelectItem>
         {courses.map((course) => (
           <SelectItem key={course.id} value={course.id}>
-            {course.class?.name
-              ? `${course.courseTitle} · ${course.class.name}`
-              : course.courseTitle}
+            {[course.courseTitle, courseClassLabel(course)].filter(Boolean).join(" · ")}
           </SelectItem>
         ))}
       </SelectContent>

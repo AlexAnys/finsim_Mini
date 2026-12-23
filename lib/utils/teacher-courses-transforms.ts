@@ -92,6 +92,14 @@ export function buildClassNames(course: RawCourse): string[] {
   return out;
 }
 
+/**
+ * 课程的班级名，给课表、筛选框这类一行显示的地方用；一个班都没有时返回 null。
+ * 2026-05 起新建的课不再写 course.class，只有 classes：直接读 course.class.name 会让整个页面崩掉。
+ */
+export function courseClassLabel(course: RawCourse | null | undefined): string | null {
+  return course ? buildClassNames(course).join("、") || null : null;
+}
+
 export interface CourseMetrics {
   taskCount: number;
   publishedCount: number;
