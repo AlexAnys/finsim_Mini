@@ -1,7 +1,4 @@
 import { describe, it, expect } from "vitest";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import {
   updateTaskInstanceSnapshotSchema,
   updateInstanceSnapshotSimulationSchema,
@@ -11,16 +8,8 @@ import {
 
 /**
  * Unit A1 r1a · 教师编辑 instance.taskSnapshot
- * - Zod schema 三态 discriminated union 校验
- * - service / route 源结构 grep（守不变字段 + auth + count graded）
+ * Zod schema 三态 discriminated union 校验；真正保存的行为在 task-instance-snapshot.service.test.ts
  */
-
-const here = fileURLToPath(import.meta.url);
-const projectRoot = path.dirname(path.dirname(here));
-
-function readFile(relPath: string): string {
-  return fs.readFileSync(path.join(projectRoot, relPath), "utf-8");
-}
 
 describe("Unit A1 r1a · Zod schema discriminated union", () => {
   it("simulation taskType 合法 patch（仅 simulationConfig 部分字段）", () => {
@@ -118,77 +107,5 @@ describe("Unit A1 r1a · Zod schema discriminated union", () => {
       subjectiveConfig: { prompt: "" },
     });
     expect(r.success).toBe(false);
-  });
-});
-
-describe("Unit A1 r1a · service 源结构", () => {
-  it("updateTaskInstanceSnapshot 存在并 export", () => {
-    const src = readFile("lib/services/task-instance.service.ts");
-    expect(src).toContain("export async function updateTaskInstanceSnapshot");
-  });
-
-  it("service 守 task.id / taskType / taskName 不变（强制保留 currentSnapshot 值）", () => {
-    const src = readFile("lib/services/task-instance.service.ts");
-    expect(src).toContain("currentSnapshot.id !== undefined");
-    expect(src).toContain("mergedSnapshot.id = currentSnapshot.id");
-    expect(src).toContain("currentSnapshot.taskType !== undefined");
-    expect(src).toContain("mergedSnapshot.taskType = currentSnapshot.taskType");
-    expect(src).toContain("currentSnapshot.taskName !== undefined");
-    expect(src).toContain("mergedSnapshot.taskName = currentSnapshot.taskName");
-  });
-
-  it("service 校验 patch.taskType === existing.taskType 否则抛 TASK_TYPE_MISMATCH", () => {
-    const src = readFile("lib/services/task-instance.service.ts");
-    expect(src).toMatch(/existing\.taskType !== patch\.taskType/);
-    expect(src).toContain('throw new Error("TASK_TYPE_MISMATCH")');
-  });
-
-  it("service auth 检查走 isAuthorizedForInstance + 不匹配抛 FORBIDDEN", () => {
-    const src = readFile("lib/services/task-instance.service.ts");
-    expect(src).toMatch(/isAuthorizedForInstance\(existing, createdBy, userRole\)/);
-    expect(src).toMatch(/throw new Error\("FORBIDDEN"\)/);
-  });
-
-  it("service deep-merge simulation/quiz/subjective 三态分支", () => {
-    const src = readFile("lib/services/task-instance.service.ts");
-    expect(src).toMatch(/patch\.taskType === "simulation"/);
-    expect(src).toMatch(/patch\.taskType === "quiz"/);
-    expect(src).toMatch(/patch\.taskType === "subjective"/);
-    // 每个分支都用 ...currentX 合并旧字段
-    expect(src).toMatch(/\.\.\.currentSim/);
-    expect(src).toMatch(/\.\.\.currentQuiz/);
-    expect(src).toMatch(/\.\.\.currentSub/);
-  });
-
-  it("service 返回 { instance, gradedCount } 且 gradedCount 来自 submission count where status='graded'", () => {
-    const src = readFile("lib/services/task-instance.service.ts");
-    expect(src).toMatch(/return \{ instance: updated, gradedCount \}/);
-    expect(src).toMatch(/prisma\.submission\.count/);
-    expect(src).toMatch(/status:\s*"graded"/);
-  });
-});
-
-describe("Unit A1 r1a · route handler", () => {
-  it("snapshot route 存在 + PATCH method + requireRole teacher/admin", () => {
-    const src = readFile("app/api/lms/task-instances/[id]/snapshot/route.ts");
-    expect(src).toContain("export async function PATCH");
-    expect(src).toMatch(/requireRole\(\["teacher", "admin"\]\)/);
-    expect(src).toContain("updateTaskInstanceSnapshotSchema");
-    expect(src).toContain("updateTaskInstanceSnapshot");
-  });
-
-  it("route 使用 safeParse + validationError + handleServiceError", () => {
-    const src = readFile("app/api/lms/task-instances/[id]/snapshot/route.ts");
-    expect(src).toContain("safeParse");
-    expect(src).toContain("validationError");
-    expect(src).toContain("handleServiceError");
-  });
-});
-
-describe("Unit A1 r1a · api-utils 错误映射", () => {
-  it("TASK_TYPE_MISMATCH 映射到 400 中文消息", () => {
-    const src = readFile("lib/api-utils.ts");
-    expect(src).toMatch(/case "TASK_TYPE_MISMATCH":/);
-    expect(src).toContain("任务类型不匹配，无法修改");
   });
 });
