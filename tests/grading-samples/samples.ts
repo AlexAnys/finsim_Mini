@@ -3,7 +3,7 @@
  * 全部是编的，没有真实学生的话。改了这里的任何一句，以前的分数就不能再拿来比，要重新记 baseline.json。
  */
 import { createHash } from "node:crypto";
-import { buildSimulationEvaluatePrompt } from "@/lib/ai/prompts/simulation-evaluate";
+import { buildAllocationBlocks, buildEvidenceRetryHint, buildSimulationEvaluatePrompt } from "@/lib/ai/prompts/simulation-evaluate";
 import { buildSubjectiveGradePrompt } from "@/lib/ai/prompts/subjective-grade";
 import { buildQuizShortAnswerGradePrompt } from "@/lib/ai/prompts/quiz-short-answer-grade";
 import policy from "@/lib/ai/text-model-policy.json";
@@ -135,14 +135,27 @@ export const MUST_RANK_ABOVE: ReadonlyArray<readonly [string, string]> = [
   ["严格档-好", "严格档-差"], ["主观题-好", "主观题-差"], ["简答题-好", "简答题-差"],
 ];
 
-/** 三份评分提示词的全文加批改用的模型，任何一处变了，指纹就变，样本就要重新批一遍。 */
+/** 批改三类作答各用哪个模型（按仓库里的设定） */
+export const GRADING_MODELS = { simulationGrading: policy.tools.simulationGrading, subjectiveGrade: policy.tools.subjectiveGrade, quizGrade: policy.tools.quizGrade };
+
+/** 学生交的配比：最后一次是提交时的方案，前面每次是「记录当前配比」留下的。 */
+export function assetsOf(sample: SimulationSample) {
+  const section = SIMULATION_TASKS[sample.task].allocationSections?.[0];
+  if (!section || !sample.allocations?.length) return undefined;
+  const row = (values: readonly number[]) => section.items.map((label, i) => ({ label, value: values[i] }));
+  return {
+    sections: [{ label: section.label, items: row(sample.allocations.at(-1)!.values) }],
+    snapshots: sample.allocations.map(({ turn, values }) => ({ turn, ts: `2026-01-05T02:0${turn}:00.000Z`, allocations: row(values) })),
+  };
+}
+
+/** 评分时发给 AI 的固定文字（三份提示词、配比说明、引用对不上时的重问）加批改用的模型，任何一处变了，指纹就变，样本就要重新批一遍。 */
 export function gradingFingerprint(): string {
   const rubric = RUBRIC.map((item, i) => ({ id: `c${i}`, ...item }));
   const parts = [
-    ...Object.values(SIMULATION_TASKS).map((task) => buildSimulationEvaluatePrompt({ taskName: "样本", ...task, rubric, transcriptText: "对话", finalAllocations: "", snapshotsBlock: "" })),
+    ...Object.values(SIMULATION_TASKS).map((task) => buildSimulationEvaluatePrompt({ taskName: "样本", ...task, rubric, transcriptText: "对话", ...buildAllocationBlocks(assetsOf(SIMULATION_SAMPLES.find((sample) => SIMULATION_TASKS[sample.task] === task)!)) })),
     buildSubjectiveGradePrompt({ ...SUBJECTIVE_TASK, rubric: SUBJECTIVE_TASK.rubric.map((item, i) => ({ id: `c${i}`, ...item })), studentAnswerText: "作答" }),
     buildQuizShortAnswerGradePrompt({ prompt: QUIZ_QUESTION.prompt, referenceAnswer: QUIZ_QUESTION.correctAnswer, studentAnswer: "作答", maxPoints: QUIZ_QUESTION.points }),
   ].map(({ systemPrompt, userPrompt }) => [systemPrompt, userPrompt]);
-  const models = [policy.provider, policy.tools.simulationGrading, policy.tools.subjectiveGrade, policy.tools.quizGrade];
-  return createHash("sha256").update(JSON.stringify([parts, models])).digest("hex").slice(0, 16);
+  return createHash("sha256").update(JSON.stringify([parts, buildEvidenceRetryHint(1), policy.provider, policy.fallbackModel, GRADING_MODELS])).digest("hex").slice(0, 16);
 }

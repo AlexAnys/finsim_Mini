@@ -2,8 +2,8 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 import { apiLoginAs, cleanupPublishedTaskAndInstance, getOwnClassId } from "./_setup";
 import baseline from "../../grading-samples/baseline.json";
 import {
-  ALL_SAMPLES, MUST_RANK_ABOVE, QUIZ_QUESTION, QUIZ_SAMPLES, RUBRIC, SIMULATION_SAMPLES, SIMULATION_TASKS,
-  SUBJECTIVE_SAMPLES, SUBJECTIVE_TASK, gradingFingerprint, type SimulationSample,
+  ALL_SAMPLES, GRADING_MODELS, MUST_RANK_ABOVE, QUIZ_QUESTION, QUIZ_SAMPLES, RUBRIC, SIMULATION_SAMPLES, SIMULATION_TASKS,
+  SUBJECTIVE_SAMPLES, SUBJECTIVE_TASK, assetsOf, gradingFingerprint, type SimulationSample,
 } from "../../grading-samples/samples";
 
 /**
@@ -24,23 +24,13 @@ function transcriptOf(sample: SimulationSample, openingLine: string) {
     .map(([role, text], i) => ({ id: `m${i}`, role, text, timestamp: new Date(start + i * 60_000).toISOString() }));
 }
 
-function assetsOf(sample: SimulationSample) {
-  const section = SIMULATION_TASKS[sample.task].allocationSections?.[0];
-  if (!section || !sample.allocations?.length) return undefined;
-  const row = (values: readonly number[]) => section.items.map((label, i) => ({ label, value: values[i] }));
-  return {
-    sections: [{ label: section.label, items: row(sample.allocations.at(-1)!.values) }],
-    snapshots: sample.allocations.map(({ turn, values }) => ({ turn, ts: new Date(Date.parse("2026-01-05T02:00:00Z") + turn * 120_000).toISOString(), allocations: row(values) })),
-  };
-}
-
 test("评分提示词或批改模型变了，用固定样本比一遍分数", async ({ baseURL }) => {
   const fingerprint = gradingFingerprint();
   if (fingerprint === baseline.fingerprint) {
     console.log(`评分提示词和批改模型没变（${fingerprint}），不用重批样本`);
     return;
   }
-  test.setTimeout(20 * 60_000);
+  test.setTimeout(30 * 60_000); // 最慢 5 轮 × 每轮等 4 分钟，再留出收尾删除的时间
   const student = await apiLoginAs(baseURL!, "student1");
   const teacher = await apiLoginAs(baseURL!, "teacher1");
   const classId = await getOwnClassId(student);
@@ -60,8 +50,15 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
     await data(await teacher.post(`/api/lms/task-instances/${entry.instanceId}/publish`));
     return entry;
   };
-  const scores = new Map<string, number[]>(ALL_SAMPLES.map((sample) => [sample.id, []]));
   const problems: string[] = [];
+  // 老师在「AI 设置」里改过、或服务器上另外配过的，会盖过仓库里的设定；那样批出来的分数不能当基准
+  const { tools } = await data<{ tools: Array<{ key: string; provider: string; model: string; temperature: number | null; systemPromptSuffix: string }> }>(await teacher.get("/api/ai/tool-settings"));
+  const used = tools.filter(({ key }) => key in GRADING_MODELS);
+  for (const tool of used) {
+    const expected = GRADING_MODELS[tool.key as keyof typeof GRADING_MODELS];
+    if (tool.model !== expected || tool.temperature !== null || tool.systemPromptSuffix) problems.push(`${tool.key} 用的不是仓库里的设定：${tool.provider} ${tool.model}，应为 ${expected}，温度和补充要求应为默认`);
+  }
+  const scores = new Map<string, number[]>(ALL_SAMPLES.map((sample) => [sample.id, []]));
 
   try {
     const scoringCriteria = RUBRIC.map((item, order) => ({ ...item, order }));
@@ -87,10 +84,11 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
         }));
         entry.submissionIds.push(id);
         let submission: ({ status: string } & Record<string, { evaluation?: { totalScore?: number; maxScore?: number } } | null>) | undefined;
-        await expect.poll(async () => {
+        const finished = expect.poll(async () => {
           submission = await data(await teacher.get(`/api/submissions/${id}`));
           return submission!.status;
         }, { message: `${sample.id} 第 ${round} 次批改`, timeout: 4 * 60_000, intervals: [3_000] }).toMatch(/^(graded|failed)$/);
+        await finished.catch(() => {}); // 等太久的算没批成，不影响其他样本出表
         // 编的对话没有系统记录，网站照样让 AI 评分，但不出正式成绩、等老师复核，所以从 AI 的评语里取分
         const { totalScore, maxScore } = submission![`${body.taskType}Submission`]?.evaluation ?? {};
         if (submission!.status === "graded" && totalScore !== undefined && maxScore) scores.get(sample.id)!.push(Math.round((totalScore / maxScore) * 100));
@@ -108,7 +106,7 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
   };
   const before = baseline.averages as Record<string, number>;
   const averages = Object.fromEntries(ALL_SAMPLES.map(({ id }) => [id, average(id)]));
-  console.log(["", "样本 | 上次平均 | 这次平均 | 这次每次的分（百分制）", ...ALL_SAMPLES.map(({ id }) => `${id} | ${before[id] ?? "没有"} | ${averages[id]} | ${scores.get(id)!.join("、")}`),
+  console.log(["", `批改设定：${used.map(({ key, provider, model }) => `${key} = ${provider} ${model}`).join("；")}`, "样本 | 上次平均 | 这次平均 | 这次每次的分（百分制）", ...ALL_SAMPLES.map(({ id }) => `${id} | ${before[id] ?? "没有"} | ${averages[id]} | ${scores.get(id)!.join("、")}`),
     "", "负责人认可这次的分数后，把下面这段写进 tests/grading-samples/baseline.json：",
     JSON.stringify({ fingerprint, recordedAt: new Date().toISOString().slice(0, 10), averages })].join("\n"));
 
