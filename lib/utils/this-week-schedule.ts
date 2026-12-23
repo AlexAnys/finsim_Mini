@@ -15,6 +15,7 @@ export interface ThisWeekSlot {
 
 /**
  * 过滤出本周（按各课程的 semesterStartDate 计算）应当上课的时段。
+ * 每个时段按它自己上课那天算第几周：周三开学的那一周，周一、周二没有课，周三起有。
  * - 无 semesterStartDate 的课程：跳过（不展示）
  * - weekNumber 必须在 [startWeek, endWeek] 内 + 符合 weekType
  */
@@ -22,12 +23,14 @@ export function filterThisWeekSlots<T extends ThisWeekSlot>(
   slots: T[],
   now: Date = new Date()
 ): T[] {
+  const monday = getThisWeekRange(now).start;
   return slots.filter((s) => {
     const start = s.course?.semesterStartDate
       ? new Date(s.course.semesterStartDate)
       : null;
     if (!start) return false;
-    const weekNumber = getCurrentWeekNumber(start, now);
+    const day = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + s.dayOfWeek - 1);
+    const weekNumber = getCurrentWeekNumber(start, day);
     if (weekNumber === 0) return false;
     const weekType = (s.weekType || "all") as "all" | "odd" | "even";
     return isSlotActiveForWeek(weekNumber, s.startWeek, s.endWeek, weekType);

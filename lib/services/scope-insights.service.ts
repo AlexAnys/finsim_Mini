@@ -338,8 +338,8 @@ function buildSectionLabel(
   chapter: { title: string; order: number } | null,
   section: { title: string; order: number } | null,
 ): string {
-  const chapterLabel = chapter ? `第 ${chapter.order} 章 ${chapter.title}` : "未关联章节";
-  const sectionLabel = section ? ` · ${section.order}. ${section.title}` : section === null && chapter ? "" : "";
+  const chapterLabel = chapter ? `第 ${chapter.order + 1} 章 ${chapter.title}` : "未关联章节";
+  const sectionLabel = section ? ` · ${section.order + 1}. ${section.title}` : section === null && chapter ? "" : "";
   return chapterLabel + sectionLabel;
 }
 
@@ -1065,7 +1065,7 @@ function buildFallbackAdvice(
       evidence: `当前完成率 ${completionPct !== null ? completionPct + "%" : "无"}。`,
     },
     {
-      step: "在 Study Buddy 频道挂 1 个点评帖回复共性问题",
+      step: "发一条课程公告，统一回答大家共同的问题",
       evidence: "可减少课后重复答疑，并形成知识沉淀。",
     },
   ];

@@ -97,35 +97,15 @@ export function expandSlotsToDays(
   grid: CalendarDay[]
 ): void {
   if (grid.length === 0) return;
-  const byKey = new Map(grid.map((d) => [d.key, d]));
-  const gridStart = grid[0].date;
-  const gridEnd = grid[grid.length - 1].date;
-
   for (const s of slots) {
     if (!s.course?.semesterStartDate) continue;
     const semesterStart = new Date(s.course.semesterStartDate);
-    // Compute only weeks that could overlap the grid window to keep the loop
-    // small (vs. iterating all startWeek..endWeek blindly).
-    const dayOfWeek = s.dayOfWeek;
     const weekType = (s.weekType || "all") as "all" | "odd" | "even";
-    // Derive the week number of gridStart and gridEnd relative to semesterStart
-    const wStart = Math.max(
-      s.startWeek,
-      getCurrentWeekNumber(semesterStart, gridStart) || 1
-    );
-    const wEnd = Math.min(
-      s.endWeek,
-      Math.max(getCurrentWeekNumber(semesterStart, gridEnd), 1)
-    );
-    for (let week = wStart; week <= wEnd; week++) {
-      if (!isSlotActiveForWeek(week, s.startWeek, s.endWeek, weekType)) continue;
-      const weekStartDate = new Date(semesterStart);
-      weekStartDate.setDate(
-        weekStartDate.getDate() + (week - 1) * 7 + (dayOfWeek - 1)
-      );
-      const key = dateKey(weekStartDate);
-      const cell = byKey.get(key);
-      if (!cell) continue;
+    for (const cell of grid) {
+      if (cell.date.getDay() !== s.dayOfWeek % 7) continue;
+      // 开学日之前是第 0 周，不会画出来
+      const week = getCurrentWeekNumber(semesterStart, cell.date);
+      if (week === 0 || !isSlotActiveForWeek(week, s.startWeek, s.endWeek, weekType)) continue;
       cell.slots.push({
         slotId: s.id,
         courseId: s.courseId,

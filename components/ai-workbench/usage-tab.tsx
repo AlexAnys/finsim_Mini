@@ -144,7 +144,7 @@ export function UsageTab() {
             AI 用量
           </h2>
           <p className="mt-1 text-[13px] text-ink-4">
-            查看你触发的每一次 AI 调用，含 token 数、估算成本、耗时与原始 prompt 摘要。
+            查看你触发的每一次 AI 调用，包括用量、估算费用、耗时，没成功的会写原因。
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()}>

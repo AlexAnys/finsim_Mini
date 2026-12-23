@@ -31,6 +31,8 @@ describe("getScheduleSlots with classId", () => {
     const call = (prisma.scheduleSlot.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(call.include.course.select.semesterStartDate).toBe(true);
     expect(call.include.course.select.courseTitle).toBe(true);
+    // 新建的课只在 classes 里记班级，少查了这项课表上就没有班级名
+    expect(call.include.course.select.classes).toBeTruthy();
     // Course.classId 已弃用，select 不再包含
     expect(call.include.course.select.classId).toBeUndefined();
   });
