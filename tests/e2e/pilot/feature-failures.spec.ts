@@ -9,6 +9,8 @@ test("page crashes and wrong statistics are noticed, and only admins see the rev
   const started = new Date();
   const essay = { taskType: "subjective", subjectiveConfig: { prompt: "写一份预算" }, scoringCriteria: [{ name: "完整性", maxPoints: 100, order: 0 }] };
   const instance = await createPublished(pilot, essay);
+  // 老任务发给全班时，小组这一栏在数据库里是 NULL，不是空数组
+  await db.$executeRaw`UPDATE "TaskInstance" SET "groupIds" = NULL WHERE id = ${instance.id}`;
   const students = await db.user.findMany({ where: { classId: pilot.classId, role: "student" }, orderBy: { email: "asc" }, select: { id: true } });
   // 交两次、重交还没批、没批完的，都是统计里容易算错的情况
   const hand = (student: number, status: "graded" | "submitted" | "failed", score: number | null, minutesAgo: number, released = false) => {
