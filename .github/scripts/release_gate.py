@@ -62,6 +62,7 @@ def catch_up_decision(missed, age, running, tried, reasons):
 
     go: its merge never started a Deploy, nothing tried it since, and it passed on its PR. stuck: somebody has
     to look. A change whose Deploy did start is never repeated here: it may have been rolled back or cancelled.
+    Only the newest change is judged; what is below it comes along, as it does when a merge starts its Deploy.
     """
     if running:
         return "wait", f"{missed} 正在上线或排队"
@@ -124,6 +125,9 @@ def deploys(path, key):
 
 
 def catch_up(repo, sha, deployed):
+    # Asked of GitHub: actions/checkout points origin/main back at this run's own commit when main has moved on.
+    if gh(f"repos/{repo}/commits/main", {}).get("sha") != sha:  # merged meanwhile, or an old run started again
+        return "wait", f"{sha} 不是 main 上最新的提交，或查不到，这次不判断"
     if not deployed or not git_is_ancestor(deployed, sha):
         return "wait", f"正式站当前是 {deployed or '未知'}，不是 {sha} 之前的版本，这次不判断"
     ahead = subprocess.run(["git", "log", "--first-parent", "--format=%H %ct", f"{deployed}..{sha}"],
@@ -137,8 +141,9 @@ def catch_up(repo, sha, deployed):
         jobs = deploys(f"repos/{repo}/commits/{commit}/check-runs?check_name=deploy&filter=all", "check_runs")
         running += [run for run in runs if run["status"] != "completed" and str(run["id"]) != os.environ.get("GITHUB_RUN_ID")]
         tried += [job for job in jobs if job["conclusion"] != "skipped"]
-        # Held, or cancelled before its deploy job: by the owner's own run on any commit, or by the merge itself.
-        tried += [run for run in runs if run["event"] == "workflow_dispatch" or (ships and run["event"] == "push")]
+        # Held or stopped before its deploy job: the merge itself, the owner's own run, or any run somebody cancelled.
+        tried += [run for run in runs if run["event"] == "workflow_dispatch" or run["conclusion"] == "cancelled"
+                  or (ships and run["event"] == "push")]
         if not ships:
             continue  # stays off the server: the evidence of the change below it covers this commit too
         reasons = evidence(repo, commit)[1]

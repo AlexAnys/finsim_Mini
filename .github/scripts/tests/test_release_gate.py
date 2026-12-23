@@ -139,6 +139,7 @@ class CatchUpTests(unittest.TestCase):
         self.tests_only = self.commit("tests/grading.test.ts", "three", "test: 只改测试 (#140)")
         tree = git(self.repo, "rev-parse", f"{self.missed}^{{tree}}")
         self.answers = {
+            "commits/main": {"sha": self.tests_only},
             f"commits/{self.missed}/pulls": [{"number": 118, "merged_at": "t", "head": {"sha": "head118"}}],
             "git/commits/head118": {"tree": {"sha": tree}},
             "commits/head118/check-runs?filter=all&per_page=100": {"check_runs": PASSED},
@@ -155,15 +156,15 @@ class CatchUpTests(unittest.TestCase):
             git(self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", title)
         return git(self.repo, "rev-parse", "HEAD")
 
-    def deploys(self, sha, *jobs, event="push", status="completed", run_id=7):
+    def deploys(self, sha, *jobs, event="push", status="completed", conclusion="success", run_id=7):
         """The Deploy runs GitHub knows for sha, by how each one's deploy job ended (None: it has no such job yet)."""
         self.answers[f"actions/workflows/deploy.yml/runs?head_sha={sha}&per_page=100"] = {
-            "total_count": len(jobs), "workflow_runs": [{"id": run_id, "event": event, "status": status} for _ in jobs]}
+            "total_count": len(jobs), "workflow_runs": [{"id": run_id, "event": event, "status": status, "conclusion": conclusion} for _ in jobs]}
         self.answers[f"commits/{sha}/check-runs?check_name=deploy&filter=all&per_page=100"] = {
             "total_count": len([job for job in jobs if job]),
             "check_runs": [run("deploy", job, 1, status=status) for job in jobs if job]}
 
-    def state(self, live, sha):
+    def state(self, live, sha, tip=None):
         """Every question without an answer here fails, like GitHub's 502."""
         def gh(path, fallback):
             path = path.removeprefix("repos/o/r/")
@@ -172,6 +173,8 @@ class CatchUpTests(unittest.TestCase):
             answer = self.answers.get(path)
             return fallback if answer is None else answer  # None: GitHub's 404
 
+        if "commits/main" in self.answers:
+            self.answers["commits/main"] = {"sha": tip or sha}
         cwd = os.getcwd()
         os.chdir(self.repo)
         try:
@@ -257,6 +260,14 @@ class CatchUpTests(unittest.TestCase):
                 self.deploys(self.tests_only, "skipped")
                 self.deploys(sha, "skipped", event="workflow_dispatch")
                 self.assertEqual(self.state(self.live, self.tests_only), "stuck")
+
+    def test_a_catch_up_somebody_cancelled_stays_cancelled(self):
+        self.deploys(self.tests_only, None, event="schedule", conclusion="cancelled")
+        self.assertEqual(self.state(self.live, self.tests_only), "stuck")
+
+    def test_only_the_tip_of_main_is_judged(self):
+        # An old run started again must not bring back a version from before a newer one that was rolled back.
+        self.assertEqual(self.state(self.live, self.missed, tip=self.tests_only), "wait")
 
     def test_an_incomplete_list_of_tries_is_no_answer(self):
         for sha in [self.missed, self.tests_only]:

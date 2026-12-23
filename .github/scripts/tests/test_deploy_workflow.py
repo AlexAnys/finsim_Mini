@@ -105,6 +105,7 @@ class DeployWorkflowTests(unittest.TestCase):
                       "(steps.scope.outputs.shipped != 'true' || steps.scope.outputs.docs_only == 'true'))\n", look_back)
         self.assertIn("id: behind\n", look_back)
         self.assertIn(" --url https://finsim.anlanai.cn ", look_back)
+        self.assertIn("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", look_back)
         self.assertIn("catch_up: ${{ steps.behind.outputs.state }}\n", changes)
         self.assertIn("catch_up_detail: ${{ steps.behind.outputs.detail }}\n", changes)
         self.assertIn("actions: read\n", changes)
