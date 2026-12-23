@@ -23,10 +23,7 @@ import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { Textarea } from "@/components/ui/textarea";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
-import {
-  SubmissionProcessingCard,
-  type AsyncJobSnapshot,
-} from "@/components/runner/submission-processing-card";
+import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   type MoodType,
@@ -337,7 +334,6 @@ export function SimulationRunner({
   const [evaluation, setEvaluation] = useState<SimulationEvaluation | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [gradingJob, setGradingJob] = useState<AsyncJobSnapshot | null>(null);
 
   // 交卷预览：点「交卷」先到预览页，确认后才正式提交一次；返回修改不丢内容、不消耗次数
   const reviewing = searchParams.get(REVIEW_PARAM) === REVIEW_VALUE;
@@ -1253,11 +1249,10 @@ export function SimulationRunner({
       }
       // 提交编号和版本记录也一样：只清这个标签页这次请求的（和还是这个编号的旧版编号），别的标签页的不动
       retireRequest(requestId, tab);
-      // PR-SIM-1c · D1 防作弊：不再立即 router.back()，展示"已提交·分析中"页面让学生看到状态确认
+      // PR-SIM-1c · D1 防作弊：不再立即 router.back()，展示「已提交，等待成绩公布」页面让学生看到状态确认
       popReviewEntry();
       setSubmitted(true);
-      setGradingJob(data.data?.gradingJob ?? null);
-      toast.success(opts.recovering ? "已找回刚才的交卷回执，没有多算次数" : "提交成功，AI 分析中");
+      toast.success(opts.recovering ? "已找回刚才的交卷回执，没有多算次数" : "提交成功，等待成绩公布");
       if (newerDraftElsewhere) toast.info("另一个页面里改过的内容没有交，还留在草稿里");
     } catch (err) {
       // 失败不清草稿：本机草稿、提交编号和这一版的指纹都保留，再交同一版只会取回原回执
@@ -1302,13 +1297,11 @@ export function SimulationRunner({
 
       if (!res.ok) throw submissionRefusal(await res.json().catch(() => null), () => finishSubmissionRequest(userId, taskInstanceId));
 
-      const data = await res.json();
       finishSubmissionRequest(userId, taskInstanceId);
       setSubmitted(true);
-      setGradingJob(data.data?.gradingJob ?? null);
       localStorage.removeItem(buildDraftKey(userId, isPreview ?? false, taskInstanceId));
       card.clear();
-      toast.success("提交成功，AI 分析中");
+      toast.success("提交成功，等待成绩公布");
     } catch (err) {
       toast.error(errorText(err, "提交失败，请重试"));
     } finally {
@@ -1349,13 +1342,12 @@ export function SimulationRunner({
   const turns = realMessages.filter((m) => m.role === "student").length;
 
   // ---- Student-mode submitted view (PR-SIM-1c · D1 防作弊) ----
-  // 学生提交对话后展示静态"已提交·分析中"页面，不立即返回；
+  // 学生提交对话后展示静态的「已提交，等待成绩公布」页面，不立即返回；
   // 不显示评估细节（评估在后台异步进行，且公布由教师控制）。
   if (submitted && !isPreview && !evaluation) {
     return (
       <SimulationSubmittedView
         taskName={taskName}
-        gradingJob={gradingJob}
         onBack={goBackToTasks}
         onViewGrades={() => router.push("/grades")}
       />
@@ -1637,17 +1629,15 @@ export function SimulationRunner({
 
 // ---------- Sub-components ----------
 
-// PR-SIM-1c · D1 防作弊：学生提交后的静态"已提交·分析中"视图。
+// PR-SIM-1c · D1 防作弊：学生提交后的静态「已提交，等待成绩公布」视图。
 // 评估在后台异步进行，公布由教师控制（参见 PR-SIM-1a/1b）。
 // 这里不做 polling — 学生可关页面去 /grades 看后续状态变更。
 function SimulationSubmittedView({
   taskName,
-  gradingJob,
   onBack,
   onViewGrades,
 }: {
   taskName: string;
-  gradingJob: AsyncJobSnapshot | null;
   onBack: () => void;
   onViewGrades: () => void;
 }) {
@@ -1658,9 +1648,6 @@ function SimulationSubmittedView({
     >
       <SubmissionProcessingCard
         title={taskName}
-        job={gradingJob}
-        pendingLabel="已提交，AI 分析中"
-        pendingDescription="你将在教师公布后看到详细评估"
         onBack={onBack}
         onViewGrades={onViewGrades}
       />

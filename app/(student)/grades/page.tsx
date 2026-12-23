@@ -4,17 +4,16 @@
 // - 顶部 hero：本学期平均（深靛大数）+ 三类（模拟/测验/主观）by-type 卡
 // - 主区：左 1.4fr 提交记录列表（tabs + 行选中），右 1fr 评估详情面板
 // - 数据：GET /api/submissions?pageSize=100 + GET /api/lms/dashboard/summary（拿 task→course 映射）
-// - D1 防作弊：保留 PR-SIM-1c 的 analysisStatus 派生（pending / analyzed_unreleased / released），
-//   仅 released 行展示分数 / feedback / rubric；其它两态走 chip + 等待文案。
+// - D1 防作弊：保留 PR-SIM-1c 的 analysisStatus 派生，仅 released 行展示分数 / feedback / rubric；
+//   没公布的一律走 chip + 等待文案。
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
 // PR-SIM-1c · D1 防作弊：
-//   pending             → "等待 AI 分析"
-//   analyzed_unreleased → "已分析 · 等待教师公布"
-//   released            → 显示分数 + isReleased && sub.evaluation 才渲染评估详情
+//   未公布 → 「已提交 · 等待公布」（学生接口不区分批到哪一步）
+//   released → 显示分数 + isReleased && sub.evaluation 才渲染评估详情
 // 派生函数 deriveAnalysisStatus + 类型 SubmissionAnalysisStatus 在 join 阶段使用
 // （实际由 lib/utils/grades-transforms.ts joinSubmissions 内部走兜底逻辑，与 service 同步）
 import {
