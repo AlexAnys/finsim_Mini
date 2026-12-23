@@ -99,6 +99,7 @@ describe("发公告", () => {
     expect((await post({ courseId, title: "停课通知", body: "周五停课" })).status).toBe(403);
   });
 
+  // eslint-disable-next-line finsim/test-runs-product-code -- 以前就坏在页面和接口的字段名对不上，这页没有浏览器测试会点「发布」
   it("页面交上来的字段和接口要的一致（以前交的是 content，接口要 body，怎么发都失败）", () => {
     const page = readFileSync("app/teacher/announcements/page.tsx", "utf8");
     expect(page).toContain("body: newContent.trim()");
