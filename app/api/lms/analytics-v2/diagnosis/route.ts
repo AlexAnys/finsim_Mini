@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth/guards";
 import { assertCourseAccess } from "@/lib/auth/course-access";
 import { success, validationError, handleServiceError } from "@/lib/api-utils";
 import {
+  diagnosisForPage,
   getAnalyticsV2Diagnosis,
   type AnalyticsV2Range,
   type AnalyticsV2ScorePolicy,
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
       range: (rangeParam as AnalyticsV2Range | null) ?? undefined,
     });
 
-    return success(diagnosis);
+    return success(diagnosisForPage(diagnosis));
   } catch (err) {
     return handleServiceError(err);
   }

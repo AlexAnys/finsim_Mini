@@ -1,9 +1,50 @@
+import { scorePercent, submittedStudentCount } from "@/lib/metrics/scores";
+
 /** 数不知道时为 null（名单没取全、按分组布置拿不到指派人数、提交列表没加载出来），不拿别的数顶替 */
 export interface OverviewStats {
   assigned: number | null;
   submitted: number | null;
   grading: number | null;
   graded: number | null;
+  /** 交了但还没分数、AI 也不会再批的学生数（批改失败、需复核），要老师处理 */
+  needTeacher?: number;
+  /** 按份数算的待办，和上方「处理进度」面板同一口径 */
+  work?: { failed: number; review: number; running: number };
+}
+
+type OverviewRow = { studentId: string; status: string; score?: number | null; maxScore?: number | null; reviewReason?: string | null; analysisStatus?: string };
+
+/**
+ * 任务页顶部漏斗的几个数，都按学生人数算（同一人交多次算一人），和班级人数能直接比。
+ * 知道名单时只算名单里的人：交完又离开班级的不算，到交率不会超过 100%。
+ * 同一人有好几份时：有一份有分数就算已出分；没有的，有一份还在批就算批改中；剩下的要老师处理（批改失败、需复核）。
+ * 「需要你处理」另按份数算：重做的那份还没批，也是一件事。
+ */
+export function overviewStats(
+  rows: readonly OverviewRow[],
+  members: ReadonlyArray<{ id: string }> | null,
+): OverviewStats {
+  const ids = members && new Set(members.map((m) => m.id));
+  const counted = ids ? rows.filter((row) => ids.has(row.studentId)) : rows;
+  const byStudent = new Map<string, OverviewRow[]>();
+  for (const row of counted) byStudent.set(row.studentId, [...(byStudent.get(row.studentId) ?? []), row]);
+  let graded = 0;
+  let grading = 0;
+  let needTeacher = 0;
+  for (const own of byStudent.values()) {
+    if (own.some((row) => row.status === "graded" && scorePercent(row.score ?? null, row.maxScore ?? null) !== null)) graded++;
+    else if (own.some((row) => row.status === "grading" || row.status === "submitted")) grading++;
+    else needTeacher++;
+  }
+  return {
+    assigned: members ? members.length : null,
+    submitted: submittedStudentCount(counted), grading, graded, needTeacher,
+    work: {
+      failed: rows.filter((row) => row.status === "failed").length,
+      review: rows.filter((row) => row.status === "graded" && row.reviewReason && row.analysisStatus !== "released").length,
+      running: rows.filter((row) => row.status === "grading" || row.status === "submitted").length,
+    },
+  };
 }
 
 export interface FunnelEntry {
@@ -21,7 +62,7 @@ export function pctLabel(v: number): string {
 }
 
 export function buildFunnel(stats: OverviewStats): FunnelEntry[] {
-  const { assigned, submitted, grading, graded } = stats;
+  const { assigned, submitted, grading, graded, needTeacher = 0 } = stats;
   const denomAssigned = assigned !== null && assigned > 0 ? assigned : 1;
   const denomSubmitted = submitted !== null && submitted > 0 ? submitted : 1;
   const subRate = assigned !== null && submitted !== null ? submitted / denomAssigned : null;
@@ -50,7 +91,7 @@ export function buildFunnel(stats: OverviewStats): FunnelEntry[] {
       key: "grading",
       label: "批改中",
       value: grading,
-      sub: loadFailed ? "提交列表没加载出来" : "AI + 教师流转中",
+      sub: loadFailed ? "提交列表没加载出来" : needTeacher > 0 ? `另有 ${needTeacher} 人还没出分，要你处理` : "AI 正在批改",
       pct: gradingRate ?? 0,
       barClass: "bg-warn",
     },

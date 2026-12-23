@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db/prisma";
 import { success, notFound, handleServiceError } from "@/lib/api-utils";
 import { taskTotalPoints } from "@/lib/utils/task-points";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
+import { alignEvaluation, dimensionAverage, instanceCriteria } from "@/lib/utils/task-frozen-criteria";
 import { SCORE_BANDS, latestGradedPerStudent, roundTo, scoreBandIndex, scorePercent } from "@/lib/metrics/scores";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -79,8 +80,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     }
 
     // Per-criterion analysis (from evaluation JSON)
-    const criteriaStats = instance.task.scoringCriteria.map(criterion => {
-      const scores: Array<{ studentId: string; studentName: string; score: number; maxScore: number; comment: string }> = [];
+    const criteria = instanceCriteria(instance);
+    const criteriaStats = criteria.map(criterion => {
+      const scores: Array<{ submissionId: string; studentId: string; studentName: string; score: number; maxScore: number; comment: string }> = [];
 
       for (const sub of gradedSubs) {
         // Get evaluation from the type-specific submission
@@ -89,6 +91,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         if (sub.simulationSubmission?.evaluation) evaluation = sub.simulationSubmission.evaluation;
         else if (sub.quizSubmission?.evaluation) evaluation = sub.quizSubmission.evaluation;
         else if (sub.subjectiveSubmission?.evaluation) evaluation = sub.subjectiveSubmission.evaluation;
+        evaluation = alignEvaluation(evaluation, sub.taskSnapshot, criteria);
 
         if (evaluation?.rubricBreakdown) {
           const breakdown = evaluation.rubricBreakdown.find(
@@ -97,6 +100,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
           );
           if (breakdown) {
             scores.push({
+              submissionId: sub.id,
               studentId: sub.student.id,
               studentName: sub.student.name,
               score: breakdown.score,
@@ -107,12 +111,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         }
       }
 
-      const avgCriterionScore = scores.length > 0
-        ? Math.round(scores.reduce((sum, s) => sum + s.score, 0) / scores.length * 10) / 10
-        : 0;
+      // 发布后才加的维度，还没有人按它批过：是「没有数据」，不是 0 分
+      const avgCriterionScore = dimensionAverage(scores, criterion.maxPoints);
 
-      // Sort by score ascending for weakness ranking
-      const weakStudents = [...scores].sort((a, b) => a.score - b.score);
+      // Sort by score rate ascending for weakness ranking（满分改过的旧批改也能比）
+      const rate = (s: { score: number; maxScore: number }) => (s.maxScore > 0 ? s.score / s.maxScore : 0);
+      const weakStudents = [...scores].sort((a, b) => rate(a) - rate(b));
 
       return {
         criterionId: criterion.id,
@@ -120,17 +124,14 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
         maxPoints: criterion.maxPoints,
         description: criterion.description,
         avgScore: avgCriterionScore,
+        scoreRate: dimensionAverage(scores, 100),
         scores,
         weakStudents: weakStudents.slice(0, 10),
       };
     });
 
     // Sort criteria by average score ascending (weakest dimensions first)
-    const weaknessByDimension = [...criteriaStats].sort((a, b) => {
-      const aRatio = a.maxPoints > 0 ? a.avgScore / a.maxPoints : 0;
-      const bRatio = b.maxPoints > 0 ? b.avgScore / b.maxPoints : 0;
-      return aRatio - bRatio;
-    });
+    const weaknessByDimension = criteriaStats.filter((c) => c.scoreRate !== null).sort((a, b) => (a.scoreRate ?? 0) - (b.scoreRate ?? 0));
 
     return success({
       instance: {

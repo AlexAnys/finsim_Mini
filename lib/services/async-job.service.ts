@@ -330,7 +330,7 @@ async function performAsyncJob(job: AsyncJob): Promise<JsonInput | undefined> {
       const courseId = readInputString(job, "courseId") || job.entityId;
       if (!courseId) throw new Error("COURSE_NOT_FOUND");
       await updateAsyncJobProgress(job.id, 20);
-      const { getAnalyticsV2Diagnosis } = await import("@/lib/services/analytics-v2.service");
+      const { diagnosisForPage, getAnalyticsV2Diagnosis } = await import("@/lib/services/analytics-v2.service");
       const classIdsArray = readInputStringArray(job, "classIds");
       const legacyClassId = readInputString(job, "classId");
       const classIds =
@@ -350,7 +350,7 @@ async function performAsyncJob(job: AsyncJob): Promise<JsonInput | undefined> {
         range: (readInputString(job, "range") as never) ?? undefined,
       });
       await updateAsyncJobProgress(job.id, 90);
-      return diagnosis as unknown as JsonInput;
+      return diagnosisForPage(diagnosis) as unknown as JsonInput;
     }
     case "ai_work_assistant": {
       await updateAsyncJobProgress(job.id, 10);

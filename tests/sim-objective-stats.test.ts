@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
   buildAllocationProfile,
-  buildClassDimensionShortfall,
   canonicalizeConceptTag,
   buildConceptHeatmap,
   summarizeEngagement,
 } from "@/lib/utils/sim-objective-stats";
+import { buildClassDimensionShortfall } from "@/lib/utils/task-dimension-shortfall";
 
 /**
  * S3 (P2-a) 客观统计 工具层单测。
@@ -228,6 +228,15 @@ describe("buildClassDimensionShortfall", () => {
     // c1 = (20+25)/2 / 25 = 22.5/25 = 90%
     expect(result.dimensions[1].criterionId).toBe("c1");
     expect(result.dimensions[1].scoreRate).toBe(90);
+  });
+
+  it("老师改过满分：旧批改先折成得分率再平均，和「各维度得分」是同一个数", () => {
+    const rows = [...Array(8).fill([18, 20]), ...Array(8).fill([4, 10])] as Array<[number, number]>;
+    const result = buildClassDimensionShortfall(
+      rows.map(([score, maxScore]) => ({ evaluation: { rubricBreakdown: [{ criterionId: "c1", score, maxScore }] } })),
+      [{ id: "c1", name: "需求分析", maxPoints: 10 }],
+    );
+    expect(result.dimensions[0]).toMatchObject({ avgScore: 6.5, avgMaxScore: 10, scoreRate: 65, sampleSize: 16 });
   });
 
   it("criterionId 映射到 name；缺失 criteria 时回落 id", () => {
