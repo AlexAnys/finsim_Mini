@@ -12,7 +12,6 @@ import type {
   TaskRowStatus,
   TaskRowType,
 } from "@/components/course-detail/section-task-row";
-import { findLink } from "@/lib/utils/find-link";
 
 const TASK_TYPES: readonly TaskRowType[] = ["simulation", "quiz", "subjective"];
 const BLOCK_KINDS: readonly ContentBlockRowKind[] = [
@@ -148,69 +147,24 @@ function blockTitle(b: RawContentBlock): string {
   return labels[normalizeBlockKind(b.blockType)];
 }
 
-function blockMeta(b: RawContentBlock, link: BlockLink): string | null {
+function blockMeta(b: RawContentBlock): string | null {
   const d = b.data ?? {};
   if (typeof d.duration === "string") return d.duration;
   if (typeof d.duration === "number") return `${d.duration} 分钟`;
-  if (link.href) return "链接";
+  if (typeof d.url === "string") return "链接";
   return null;
-}
-
-/** href 是学生点开的地址，note 是地址以外的字（提取码等） */
-type BlockLink = { href?: string; note?: string };
-
-/** 只有讲义和资源是给学生看的；其他类型里可能是老师写给自己看的备注，链接和文字都不显示 */
-function isForStudents(b: RawContentBlock): boolean {
-  return b.blockType === "markdown" || b.blockType === "resource";
-}
-
-/** 网址前面「链接：」「下载地址：」这样的标签，网址拿掉后就不用留了 */
-const LINK_LABEL = /(^|[\s，。；,;])(百度网盘|网盘|下载|课件|分享|链接)?(链接|网址|地址)\s{0,3}[:：]?$/;
-
-/**
- * 老师填的链接。从网盘整段粘过来的（「链接: https://… 提取码: 1234」）取出网址，
- * 剩下的字一起给学生看，不然没有提取码打不开。
- */
-function blockLink(b: RawContentBlock): BlockLink {
-  const text = isForStudents(b) && typeof b.data?.url === "string" ? b.data.url.trim() : "";
-  if (!text) return {};
-  const link = findLink(text);
-  if (!link) return { note: text };
-  let before = text.slice(0, link.start).trimEnd();
-  let after = text.slice(link.end).trimStart();
-  // 正好包着网址的一对括号或引号：（https://…）
-  if (/[（(\[【<《“"'‘]$/.test(before) && /^[）)\]】>》”"'’]/.test(after)) {
-    before = before.slice(0, -1).trimEnd();
-    after = after.slice(1);
-  }
-  const note = `${before.replace(LINK_LABEL, "")} ${after.replace(/^[\s，。、；：！？,.;:!?…—-]+/, "")}`.trim();
-  // 只剩标点就不用显示了
-  return /[\p{L}\p{N}]/u.test(note) ? { href: link.href, note } : { href: link.href };
-}
-
-/** 讲义正文、资源说明：学生点开能看到 */
-function blockBody(b: RawContentBlock, link: BlockLink): string | null {
-  if (!isForStudents(b)) return null;
-  const value = b.blockType === "markdown" ? b.data?.content : b.data?.description;
-  const parts = [value, link.note].filter((part): part is string => typeof part === "string" && !!part.trim());
-  return parts.length ? parts.map((part) => part.trim()).join("\n\n") : null;
 }
 
 export function transformSectionBlocks(
   rawBlocks: RawContentBlock[],
 ): SectionContentBlock[] {
-  return rawBlocks.map((b) => {
-    const link = blockLink(b);
-    return {
-      id: b.id,
-      kind: normalizeBlockKind(b.blockType),
-      slot: normalizeSlot(b.slot),
-      title: blockTitle(b),
-      meta: blockMeta(b, link),
-      href: link.href,
-      body: blockBody(b, link),
-    };
-  });
+  return rawBlocks.map((b) => ({
+    id: b.id,
+    kind: normalizeBlockKind(b.blockType),
+    slot: normalizeSlot(b.slot),
+    title: blockTitle(b),
+    meta: blockMeta(b),
+  }));
 }
 
 export interface SectionAggregate {
@@ -265,9 +219,7 @@ export function computeSectionState(
       return due.getTime() - now.getTime() > 0;
     });
     if (taskCount === 0) {
-      // 开学前老师先放了讲义或链接的，学生现在就能打开，不能写「未解锁」
-      const canOpen = transformSectionBlocks(section.contentBlocks).some((b) => b.href || b.body);
-      state = semesterStart && now < semesterStart && !canOpen ? "locked" : "upcoming";
+      state = semesterStart && now < semesterStart ? "locked" : "upcoming";
     } else if (anyUpcoming) {
       state = "upcoming";
     } else {
