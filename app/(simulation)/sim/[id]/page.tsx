@@ -9,6 +9,7 @@ import { NotFoundState, ForbiddenState } from "@/components/states";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { readPlan, studentInstructions } from "@/lib/learning/plan";
+import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
   id: string;
@@ -122,6 +123,10 @@ export default function SimulationPage() {
           fullPage
         />
       );
+    }
+    // 断网或服务器出错不等于任务没了，让学生能重试
+    if (error.code === "NETWORK_ERROR" || error.code === "INTERNAL_ERROR") {
+      return <LoadError message={error.message} back={{ href: "/dashboard", label: "退出模拟，返回作业列表" }} />;
     }
     return (
       <NotFoundState

@@ -179,7 +179,7 @@ export function StudentQuestionsPanel() {
           <span className="ml-2 text-sm text-ink-4">加载提问中...</span>
         </div>
       ) : error ? (
-        <LoadError message={error} />
+        <LoadError message={error} onRetry={() => fetchPosts()} />
       ) : sortedPosts.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-16 text-center text-sm text-ink-4">

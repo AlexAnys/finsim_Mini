@@ -48,6 +48,14 @@ export function CourseCalendarTab({ role }: CourseCalendarTabProps) {
   const today = useMemo(() => new Date(), []);
   const [cursor, setCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
 
+  // 只重新读这一块，不刷新整页（刷新会跳回第一个标签）
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => {
+    setError(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  };
+
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -77,7 +85,7 @@ export function CourseCalendarTab({ role }: CourseCalendarTabProps) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   const grid: CalendarDay[] = useMemo(() => {
     const g = buildMonthGrid(cursor.getFullYear(), cursor.getMonth(), today);
@@ -117,7 +125,7 @@ export function CourseCalendarTab({ role }: CourseCalendarTabProps) {
   }
   if (error) {
     return (
-      <LoadError message={error} />
+      <LoadError message={error} onRetry={retry} />
     );
   }
 

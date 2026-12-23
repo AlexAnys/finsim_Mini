@@ -59,8 +59,8 @@ export interface GradingForm {
 }
 
 const FAILED_HINT = "AI 没批成这一份，没有评分建议。可以在这里手动评分，或回到列表点「重试」。";
-/** 附件读不全的，重试多半还是一样，要直接告诉老师，不然只会一直点重试 */
-const FAILED_ATTACHMENT_HINT = "AI 没批成这一份：学生附件里的字读不全（照片、扫描件、几乎没有字，或文件太长）。重试多半也不行，请打开附件看过后手动评分。";
+/** 附件读不全的，重试多半还是一样，要直接告诉老师怎么办，不然只会一直点重试 */
+const FAILED_ATTACHMENT_HINT = "AI 没批成这一份：学生附件里的字读不全（照片、扫描件、文件打不开、几乎没有字，或文件太长）。请打开附件看过后手动评分；以前能读的，可以过一会儿再重试。";
 
 const sum = (values: Array<number | undefined>) => values.reduce<number>((total, value) => total + (value || 0), 0);
 

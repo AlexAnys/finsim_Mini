@@ -4,6 +4,8 @@
  */
 export function errorText(err: unknown, fallback: string): string {
   if (!(err instanceof Error) || !err.message) return fallback;
-  if (/failed to fetch|load failed|networkerror|network error|err_internet|the internet connection/i.test(err.message)) return "网络没连上，请检查后再试";
+  if (/failed to fetch|load failed|networkerror|network (error|connection)|err_internet|internet connection|request timed out|could not connect/i.test(err.message)) return "网络没连上，请检查后再试";
+  // 网站正在更新时，服务器可能回一张网页而不是数据，读的时候报 Unexpected token …
+  if (err instanceof SyntaxError) return fallback;
   return err.message;
 }

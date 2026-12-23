@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { isKnowledgeSourceRetryable, knowledgeSourceRetryLabel } from "@/lib/utils/knowledge-source-status";
+import { isKnowledgeSourceRetryable, knowledgeSourceRetryLabel, knowledgeSourceErrorText } from "@/lib/utils/knowledge-source-status";
 
 interface ContextTaskInstance {
   id: string;
@@ -228,7 +228,7 @@ export function CourseContextSourcesTab({
       if (source.status === "ready" || source.status === "ai_summary_failed") {
         toast.success("素材已解析为教学上下文");
       } else {
-        toast.warning(source.error || "素材已保存，但仍需处理");
+        toast.warning(source.error ? knowledgeSourceErrorText(source.error) : "素材已保存，但仍需处理");
       }
       await fetchSources();
     } catch {
@@ -473,7 +473,7 @@ export function CourseContextSourcesTab({
                         </p>
                       )}
                       {source.error && (
-                        <p className="mt-2 text-xs text-warn">{source.error}</p>
+                        <p className="mt-2 text-xs text-warn">{knowledgeSourceErrorText(source.error)}</p>
                       )}
                       {source.conceptTags.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1">

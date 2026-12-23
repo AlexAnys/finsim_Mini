@@ -98,6 +98,7 @@ import {
   knowledgeSourceRetryLabel,
   knowledgeSourceStatusLabel,
   knowledgeSourceProgressPercent,
+  knowledgeSourceErrorText,
 } from "@/lib/utils/knowledge-source-status";
 import { LoadError } from "@/components/states/load-error";
 
@@ -1727,7 +1728,7 @@ export default function TeacherCourseDetailPage() {
                             </p>
                           )}
                           {source.error && isKnowledgeSourceRetryable(source.status) && (
-                            <p className="mt-1 text-[11px] text-warn">{source.error}</p>
+                            <p className="mt-1 text-[11px] text-warn">{knowledgeSourceErrorText(source.error)}</p>
                           )}
                           {outlineObjectiveSummary(source.structuredData) && (
                             <p className="mt-1 text-[11px] leading-relaxed text-ink-4">

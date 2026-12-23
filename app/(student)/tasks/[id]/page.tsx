@@ -22,6 +22,7 @@ import { QuizAdaptiveRunner } from "@/components/quiz/quiz-adaptive-runner";
 import { SubjectiveRunner } from "@/components/subjective/subjective-runner";
 import { NotFoundState, ForbiddenState } from "@/components/states";
 import { useFeatureOpen } from "@/lib/usage/track-client";
+import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
   id: string;
@@ -332,6 +333,10 @@ export default function StudentTaskPage() {
           fullPage={false}
         />
       );
+    }
+    // 断网或服务器出错不等于任务没了，让学生能重试
+    if (error.code === "NETWORK_ERROR" || error.code === "INTERNAL_ERROR") {
+      return <LoadError message={error.message} back={{ href: "/tasks", label: "返回作业列表" }} />;
     }
     return (
       <NotFoundState

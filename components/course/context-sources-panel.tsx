@@ -1,5 +1,6 @@
 "use client";
 
+import { knowledgeSourceErrorText } from "@/lib/utils/knowledge-source-status";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Loader2, RefreshCw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -271,7 +272,7 @@ export function ContextSourcesPanel({
                         <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-ink-3">{source.summary}</p>
                       )}
                       {source.error && (
-                        <p className="mt-2 text-xs leading-relaxed text-warn">{source.error}</p>
+                        <p className="mt-2 text-xs leading-relaxed text-warn">{knowledgeSourceErrorText(source.error)}</p>
                       )}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button

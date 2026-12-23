@@ -4,13 +4,17 @@ import { describe, expect, it } from "vitest";
 import { errorText } from "@/lib/utils/error-text";
 
 describe("出错时给人看的话", () => {
-  it.each(["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."])("断网时浏览器的英文「%s」换成中文", (message) => {
+  it.each(["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource.", "The network connection was lost.", "The Internet connection appears to be offline."])("断网时浏览器的英文「%s」换成中文", (message) => {
     expect(errorText(new TypeError(message), "加载失败")).toBe("网络没连上，请检查后再试");
   });
   it("自己写的说明原样给，没有说明用备用的", () => {
     expect(errorText(new Error("任务已截止"), "提交失败")).toBe("任务已截止");
     expect(errorText(new Error(""), "提交失败")).toBe("提交失败");
     expect(errorText("x", "提交失败")).toBe("提交失败");
+  });
+  it("服务器回了一张网页而不是数据时，也不冒英文", async () => {
+    const err = await new Response("<html><h1>502 Bad Gateway</h1></html>").json().catch((e: unknown) => e);
+    expect(errorText(err, "加载失败")).toBe("加载失败");
   });
 
   // 直接把 err.message 显示出来，断网时就会冒出英文；新写的页面都要过 errorText

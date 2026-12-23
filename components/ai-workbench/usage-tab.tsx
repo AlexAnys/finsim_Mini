@@ -53,6 +53,13 @@ export const FEATURE_LABEL: Record<string, string> = {
   examCheck: "考题校验",
   questionAnalysis: "题目分析",
   ideologyMining: "思政挖掘",
+  quizGrade: "测验批改",
+  subjectiveGrade: "主观题批改",
+  studyBuddyReply: "学习伙伴回复",
+  studyBuddySummary: "学习伙伴汇总",
+  taskDraft: "任务草稿",
+  quizDraft: "测验草稿",
+  subjectiveDraft: "主观题草稿",
 };
 
 // 老师只需要知道失败的大致原因；原始报错和发给 AI 的原文不在这里展示（体检 3-6）。

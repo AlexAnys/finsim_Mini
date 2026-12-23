@@ -232,7 +232,7 @@ export function CourseInstancesTab({
 
   if (error) {
     return (
-      <LoadError message={error} />
+      <LoadError message={error} onRetry={fetchInstances} />
     );
   }
 

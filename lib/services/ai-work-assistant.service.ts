@@ -199,7 +199,7 @@ function fallbackResult(toolKey: WorkAssistantToolKey, materialText: string, tea
         examples: [],
       },
     ],
-    actionItems: ["稍后重新生成", "确认 OCR/AI provider 配置"],
+    actionItems: ["稍后重新生成", "到「AI 设置」看看服务是否正常"],
     cautions: [errorMessage(err)],
   };
   return toolKey === "examCheck" ? { ...baseResult, gradingTable: [] } : baseResult;
