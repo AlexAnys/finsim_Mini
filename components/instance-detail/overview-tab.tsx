@@ -48,7 +48,8 @@ export function OverviewTab({
 
   const countdown = formatCountdown(instance.dueAt);
   const unsubmitted = missingCount ?? 0;
-  const awaitingGrading = stats.grading ?? 0;
+  const { failed, review, running } = stats.work ?? { failed: 0, review: 0, running: 0 };
+  const toHandle = failed + review;
   const graded = stats.graded ?? 0;
 
   const publishedLabel = instance.publishedAt
@@ -159,7 +160,7 @@ export function OverviewTab({
                 </Button>
               )}
             </div>
-          ) : unsubmitted === 0 && awaitingGrading === 0 ? (
+          ) : unsubmitted === 0 && toHandle === 0 && running === 0 ? (
             <div className="py-4 text-center text-xs text-ink-5">
               暂无需要处理的事项
             </div>
@@ -183,22 +184,37 @@ export function OverviewTab({
                   </Button>
                 </li>
               )}
-              {awaitingGrading > 0 && (
+              {toHandle > 0 && (
                 <li className="flex items-center gap-2.5 py-2.5">
                   <span className="grid size-7 shrink-0 place-items-center rounded-md bg-warn-soft text-warn">
                     <CheckCircle2 className="size-[13px]" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-ink-2">
-                      {awaitingGrading} 份等待你批改
+                      {toHandle} 份等你批改
                     </div>
                     <div className="mt-0.5 text-[11px] text-ink-5">
-                      AI 初判已完成
+                      {[failed > 0 && `AI 没批成 ${failed} 份`, review > 0 && `需复核 ${review} 份`].filter(Boolean).join("，")}
                     </div>
                   </div>
                   <Button variant="outline" size="xs" onClick={onStartGrading}>
                     开始
                   </Button>
+                </li>
+              )}
+              {running > 0 && (
+                <li className="flex items-center gap-2.5 py-2.5">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-paper-alt text-ink-4">
+                    <Clock className="size-[13px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-ink-2">
+                      {running} 份 AI 还在批改
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-ink-5">
+                      不用你动手，批完会自动出分
+                    </div>
+                  </div>
                 </li>
               )}
               {graded > 0 && (
@@ -211,7 +227,7 @@ export function OverviewTab({
                       AI 洞察已就绪
                     </div>
                     <div className="mt-0.5 text-[11px] text-ink-5">
-                      共 {graded} 份已出分
+                      共 {graded} 名学生已出分
                     </div>
                   </div>
                 </li>

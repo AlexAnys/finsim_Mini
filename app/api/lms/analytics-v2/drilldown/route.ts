@@ -10,10 +10,12 @@ import {
   getPendingReleaseList,
   getRiskChapters,
   getRiskStudents,
+  type DrilldownScope,
 } from "@/lib/services/scope-drilldown.service";
-import type { ScopeKey } from "@/lib/services/scope-insights.service";
+import type { AnalyticsV2Range } from "@/lib/services/analytics-v2.service";
 
 const TASK_TYPES = new Set<TaskType>(["simulation", "quiz", "subjective"]);
+const RANGES = new Set<AnalyticsV2Range>(["7d", "30d", "term"]);
 const KINDS = new Set([
   "score_bin",
   "completion_rate",
@@ -31,7 +33,7 @@ function readClassIds(searchParams: URLSearchParams): string[] {
   return legacy ? [legacy] : [];
 }
 
-function readScope(searchParams: URLSearchParams): ScopeKey | { error: string } {
+function readScope(searchParams: URLSearchParams): DrilldownScope | { error: string } {
   const courseId = searchParams.get("courseId")?.trim();
   if (!courseId) return { error: "courseId is required" };
 
@@ -41,6 +43,8 @@ function readScope(searchParams: URLSearchParams): ScopeKey | { error: string } 
   }
 
   const classIds = readClassIds(searchParams);
+  const range = searchParams.get("range");
+  if (range && !RANGES.has(range as AnalyticsV2Range)) return { error: "range must be 7d, 30d, or term" };
   return {
     courseId,
     chapterId: searchParams.get("chapterId") ?? undefined,
@@ -48,6 +52,7 @@ function readScope(searchParams: URLSearchParams): ScopeKey | { error: string } 
     classIds: classIds.length > 0 ? classIds : undefined,
     taskType: (taskTypeParam as TaskType | null) ?? undefined,
     taskInstanceId: searchParams.get("taskInstanceId") ?? undefined,
+    range: (range as AnalyticsV2Range | null) ?? undefined,
   };
 }
 

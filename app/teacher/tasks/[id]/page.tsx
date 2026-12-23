@@ -58,7 +58,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ImportProgressDialog } from "@/components/task-edit/import-progress-dialog";
-import { normalizeStoredQuizOptions } from "@/lib/utils/quiz-question-payload";
+import {
+  editedQuestions,
+  normalizeStoredQuizOptions,
+  optionsForType,
+  retypeQuestion,
+} from "@/lib/utils/quiz-question-payload";
+import { clearedSystemPrompt, mergeForCopy, parsePromptSections } from "@/lib/utils/task-edit-payload";
 
 interface ScoringCriterion {
   id: string;
@@ -89,6 +95,7 @@ interface QuizQuestion {
   correctOptionIds: string[];
   correctAnswer: string | null;
   points: number;
+  difficulty?: number | null;
   explanation: string | null;
   order: number;
 }
@@ -210,6 +217,31 @@ export default function TaskDetailPage() {
   // Unit 4 commit-3 r2: allocation sections
   const [editAllocations, setEditAllocations] = useState<AllocationSection[]>([]);
 
+  // 编辑框回到已保存的内容：打开页面、保存后、点「取消」都用它
+  const resetEditForm = useCallback((data: TaskDetail) => {
+    setEditName(data.taskName);
+    setEditRequirements(data.requirements || "");
+    if (data.simulationConfig) {
+      setEditScenario(data.simulationConfig.scenario);
+      setEditOpeningLine(data.simulationConfig.openingLine);
+      const sections = parsePromptSections(data.simulationConfig.systemPrompt);
+      setEditSimPersona(sections.persona);
+      setEditSimDialogueStyle(sections.dialogueStyle);
+      setEditSimConstraints(sections.constraints);
+    }
+    if (data.subjectiveConfig) setEditPrompt(data.subjectiveConfig.prompt);
+    if (data.quizConfig) {
+      setEditQuizMode(data.quizConfig.mode === "adaptive" ? "adaptive" : "fixed");
+      setEditQuizTimeLimit(data.quizConfig.timeLimitMinutes != null ? String(data.quizConfig.timeLimitMinutes) : "");
+      setEditQuizShowAnswer(!!data.quizConfig.showCorrectAnswer);
+    }
+    const byOrder = <T extends { order: number }>(rows: T[] | undefined) =>
+      [...(rows ?? [])].sort((a, b) => a.order - b.order).map((row) => ({ ...row }));
+    setEditQuestions(byOrder(data.quizQuestions).map((q) => ({ ...q, options: optionsForType(q.type, q.options) })));
+    setEditCriteria(byOrder(data.scoringCriteria));
+    setEditAllocations(byOrder(data.allocationSections).map((sec) => ({ ...sec, items: byOrder(sec.items) })));
+  }, []);
+
   const fetchTask = useCallback(async () => {
     try {
       const res = await fetch(`/api/tasks/${taskId}`);
@@ -228,69 +260,13 @@ export default function TaskDetailPage() {
           : [],
       } as TaskDetail;
       setTask(taskData);
-      // Initialize edit form
-      setEditName(json.data.taskName);
-      setEditRequirements(json.data.requirements || "");
-      if (json.data.simulationConfig) {
-        setEditScenario(json.data.simulationConfig.scenario);
-        setEditOpeningLine(json.data.simulationConfig.openingLine);
-        // Parse systemPrompt back into sections
-        const sp = json.data.simulationConfig.systemPrompt || "";
-        if (sp) {
-          const personaMatch = sp.match(/【核心人设】\n([\s\S]*?)(?=\n\n【|$)/);
-          const styleMatch = sp.match(/【对话风格】\n([\s\S]*?)(?=\n\n【|$)/);
-          const constraintMatch = sp.match(/【禁止行为】\n([\s\S]*?)(?=\n\n【|$)/);
-          setEditSimPersona(personaMatch?.[1]?.trim() || "");
-          setEditSimDialogueStyle(styleMatch?.[1]?.trim() || "");
-          setEditSimConstraints(constraintMatch?.[1]?.trim() || "");
-        }
-      }
-      if (json.data.subjectiveConfig) {
-        setEditPrompt(json.data.subjectiveConfig.prompt);
-      }
-      if (json.data.quizConfig) {
-        setEditQuizMode(json.data.quizConfig.mode === "adaptive" ? "adaptive" : "fixed");
-        setEditQuizTimeLimit(
-          json.data.quizConfig.timeLimitMinutes != null
-            ? String(json.data.quizConfig.timeLimitMinutes)
-            : "",
-        );
-        setEditQuizShowAnswer(!!json.data.quizConfig.showCorrectAnswer);
-      }
-      setEditQuestions(
-        taskData.quizQuestions
-          .slice()
-          .sort((a, b) => a.order - b.order)
-          .map((q) => ({ ...q })),
-      );
-      if (Array.isArray(json.data.scoringCriteria)) {
-        setEditCriteria(
-          json.data.scoringCriteria
-            .slice()
-            .sort((a: ScoringCriterion, b: ScoringCriterion) => a.order - b.order)
-            .map((c: ScoringCriterion) => ({ ...c })),
-        );
-      }
-      if (Array.isArray(json.data.allocationSections)) {
-        setEditAllocations(
-          json.data.allocationSections
-            .slice()
-            .sort((a: AllocationSection, b: AllocationSection) => a.order - b.order)
-            .map((sec: AllocationSection) => ({
-              ...sec,
-              items: sec.items
-                .slice()
-                .sort((a, b) => a.order - b.order)
-                .map((it) => ({ ...it })),
-            })),
-        );
-      }
+      resetEditForm(taskData);
     } catch {
       setError("网络错误，请稍后重试");
     } finally {
       setLoading(false);
     }
-  }, [taskId]);
+  }, [taskId, resetEditForm]);
 
   useEffect(() => {
     fetchTask();
@@ -303,7 +279,7 @@ export default function TaskDetailPage() {
     }
     const body: Record<string, unknown> = {
       taskName: editName.trim(),
-      requirements: editRequirements.trim() || undefined,
+      requirements: editRequirements.trim() || null,
     };
 
     if (task?.taskType === "simulation" && task.simulationConfig) {
@@ -324,7 +300,7 @@ export default function TaskDetailPage() {
         openingLine: editOpeningLine.trim(),
         dialogueRequirements: task.simulationConfig.dialogueRequirements,
         strictnessLevel: task.simulationConfig.strictnessLevel,
-        systemPrompt,
+        systemPrompt: systemPrompt ?? clearedSystemPrompt(task.simulationConfig.systemPrompt),
       };
     }
     if (task?.taskType === "subjective" && task.subjectiveConfig) {
@@ -340,23 +316,15 @@ export default function TaskDetailPage() {
       const timeLimitNum = parseInt(editQuizTimeLimit.trim() || "0", 10);
       body.quizConfig = {
         mode: editQuizMode,
-        timeLimitMinutes: timeLimitNum > 0 ? timeLimitNum : undefined,
+        timeLimitMinutes: timeLimitNum > 0 ? timeLimitNum : null,
         showCorrectAnswer: editQuizShowAnswer,
       };
-      body.quizQuestions = editQuestions.map((q, idx) => ({
-        type: q.type as
-          | "single_choice"
-          | "multiple_choice"
-          | "true_false"
-          | "short_answer",
-        prompt: q.prompt.trim(),
-        options: q.options ?? undefined,
-        correctOptionIds: q.correctOptionIds,
-        correctAnswer: q.correctAnswer?.trim() || undefined,
-        points: q.points,
-        explanation: q.explanation?.trim() || undefined,
-        order: idx,
-      }));
+      const { problem, payload } = editedQuestions(editQuestions, task.quizQuestions);
+      if (problem) {
+        toast.error(problem);
+        return null;
+      }
+      body.quizQuestions = payload;
     }
     // Unit 4 commit-2: scoring criteria
     if (editCriteria.length > 0 || (task?.scoringCriteria.length ?? 0) > 0) {
@@ -440,76 +408,23 @@ export default function TaskDetailPage() {
 
   async function handleCopyAsNew() {
     if (!task) return;
+    const edited = buildPatchBody();
+    if (!edited) return;
     setCopying(true);
     setHighRiskOpen(false);
     try {
-      // 复制任务：拷全字段 + 改名为 "{原名} (副本)"。creatorId 由后端从 session 推断。
-      const body: Record<string, unknown> = {
-        taskType: task.taskType,
-        taskName: `${editName.trim() || task.taskName} (副本)`,
-        requirements: editRequirements.trim() || undefined,
-        practiceEnabled: task.practiceEnabled,
-      };
-
-      if (task.taskType === "simulation" && task.simulationConfig) {
-        const promptParts = [
-          editSimPersona.trim() ? `【核心人设】\n${editSimPersona.trim()}` : "",
-          editSimDialogueStyle.trim() ? `【对话风格】\n${editSimDialogueStyle.trim()}` : "",
-          editSimConstraints.trim() ? `【禁止行为】\n${editSimConstraints.trim()}` : "",
-        ].filter(Boolean);
-        const systemPrompt = promptParts.length > 0
-          ? `你是一个金融理财场景中的模拟客户。请按照以下角色设定进行对话：\n\n{scenario}\n\n${promptParts.join("\n\n")}`
-          : undefined;
-        body.simulationConfig = {
-          scenario: editScenario.trim(),
-          openingLine: editOpeningLine.trim(),
-          dialogueRequirements: task.simulationConfig.dialogueRequirements,
-          strictnessLevel: task.simulationConfig.strictnessLevel,
-          systemPrompt,
-        };
+      // 复制任务：原任务的全部设置 + 编辑页里还没保存的改动，改名为 "{原名} (副本)"。creatorId 由后端从 session 推断。
+      const body = mergeForCopy({ taskType: task.taskType, practiceEnabled: task.practiceEnabled }, edited);
+      body.taskName = `${editName.trim()} (副本)`;
+      if (task.simulationConfig && edited.simulationConfig) {
+        body.simulationConfig = mergeForCopy(task.simulationConfig, edited.simulationConfig);
       }
-      if (task.taskType === "quiz" && task.quizConfig) {
-        body.quizConfig = {
-          mode: task.quizConfig.mode,
-          timeLimitMinutes: task.quizConfig.timeLimitMinutes ?? undefined,
-          showCorrectAnswer: task.quizConfig.showCorrectAnswer,
-        };
-        body.quizQuestions = task.quizQuestions.map((q, idx) => ({
-          type: q.type,
-          prompt: q.prompt,
-          options: q.options ?? undefined,
-          correctOptionIds: q.correctOptionIds,
-          correctAnswer: q.correctAnswer ?? undefined,
-          points: q.points,
-          explanation: q.explanation ?? undefined,
-          order: idx,
-        }));
+      if (task.quizConfig && edited.quizConfig) {
+        body.quizConfig = mergeForCopy(task.quizConfig, edited.quizConfig);
+        body.quizQuestions = editedQuestions(editQuestions, task.quizQuestions).payload.map((q) => mergeForCopy(null, q));
       }
-      if (task.taskType === "subjective" && task.subjectiveConfig) {
-        body.subjectiveConfig = {
-          prompt: editPrompt.trim(),
-          allowTextAnswer: task.subjectiveConfig.allowTextAnswer,
-          allowedAttachmentTypes: task.subjectiveConfig.allowedAttachmentTypes,
-          strictnessLevel: task.subjectiveConfig.strictnessLevel,
-        };
-      }
-      if (task.scoringCriteria.length > 0) {
-        body.scoringCriteria = task.scoringCriteria.map((c, idx) => ({
-          name: c.name,
-          description: c.description ?? undefined,
-          maxPoints: c.maxPoints,
-          order: idx,
-        }));
-      }
-      if (task.allocationSections.length > 0) {
-        body.allocationSections = task.allocationSections.map((sec, idx) => ({
-          label: sec.label,
-          order: idx,
-          items: sec.items.map((it, iidx) => ({
-            label: it.label,
-            order: iidx,
-          })),
-        }));
+      if (task.subjectiveConfig && edited.subjectiveConfig) {
+        body.subjectiveConfig = mergeForCopy(task.subjectiveConfig, edited.subjectiveConfig);
       }
 
       const res = await fetch(`/api/tasks`, {
@@ -681,20 +596,7 @@ export default function TaskDetailPage() {
                     router.push(returnTo);
                     return;
                   }
-                  // Reset edit values
-                  setEditName(task.taskName);
-                  setEditRequirements(task.requirements || "");
-                  if (task.simulationConfig) {
-                    setEditScenario(task.simulationConfig.scenario);
-                    setEditOpeningLine(task.simulationConfig.openingLine);
-                    const sp = task.simulationConfig.systemPrompt || "";
-                    const pm = sp.match(/【核心人设】\n([\s\S]*?)(?=\n\n【|$)/);
-                    const sm = sp.match(/【对话风格】\n([\s\S]*?)(?=\n\n【|$)/);
-                    const cm = sp.match(/【禁止行为】\n([\s\S]*?)(?=\n\n【|$)/);
-                    setEditSimPersona(pm?.[1]?.trim() || "");
-                    setEditSimDialogueStyle(sm?.[1]?.trim() || "");
-                    setEditSimConstraints(cm?.[1]?.trim() || "");
-                  }
+                  resetEditForm(task);
                 }}
               >
                 <X className="size-4 mr-1" />
@@ -1341,7 +1243,7 @@ export default function TaskDetailPage() {
                         value={q.type}
                         onValueChange={(v) =>
                           setEditQuestions((arr) =>
-                            arr.map((it, idx) => (idx === i ? { ...it, type: v } : it)),
+                            arr.map((it, idx) => (idx === i ? retypeQuestion(it, v) : it)),
                           )
                         }
                       >

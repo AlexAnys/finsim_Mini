@@ -192,14 +192,12 @@ export default function StudentDashboardPage() {
         const semesterStart = s.course?.semesterStartDate
           ? new Date(s.course.semesterStartDate)
           : null;
-        const weekNumber = semesterStart
-          ? getCurrentWeekNumber(semesterStart, date)
-          : 0;
         const weekType = (s.weekType || "all") as "all" | "odd" | "even";
+        // 还没开学时是第 0 周，也不显示课
         if (
-          weekNumber > 0 &&
+          semesterStart &&
           !isSlotActiveForWeek(
-            weekNumber,
+            getCurrentWeekNumber(semesterStart, date),
             s.startWeek,
             s.endWeek,
             weekType,

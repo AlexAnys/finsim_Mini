@@ -5,10 +5,9 @@ import finsim from "./eslint-rules.config.mjs";
 
 // 还没合并的 PR 正在改这些地方，合并后把对应几行删掉
 const waiting = {
-  // #118 判断题、#125 模拟对话、#126 课表
+  // #118 判断题、#125 模拟对话
   app: ["app/(student)/tasks/[[]id[]]/page.tsx", "components/quiz/quiz-adaptive-runner.tsx", "lib/services/quiz-question-tagger.service.ts",
-    "components/simulation/simulation-runner.tsx", "components/simulation/study-buddy-panel.tsx", "components/study-buddy/study-buddy-composer.tsx",
-    "lib/services/weekly-insight.service.ts"],
+    "components/simulation/simulation-runner.tsx", "components/simulation/study-buddy-panel.tsx", "components/study-buddy/study-buddy-composer.tsx"],
   // #140 删掉或只留真的
   tests: ["ai-assistant-input-fields", "ai-assistant-result-views", "ai-evaluation-prompt-contains-concept-tags", "ai-workbench-tabs", "course-entry-and-ai-draft-ui",
     "course-sb-pending-list", "fix-3-chat-streaming", "fix-4-provider-deadcode", "instance-snapshot-edit-sheet", "instance-snapshot-update", "low-conflict-production-guards",
