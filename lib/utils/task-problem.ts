@@ -10,15 +10,20 @@ const LISTS: Record<string, (n: number) => string> = {
 };
 const FIELDS: Record<string, string> = {
   "quizQuestions.prompt": "题干不能为空",
-  "quizQuestions.points": "分值要在 1 到 3 分之间",
+  "quizQuestions.points": "分值只能是 1、2 或 3 分",
   "quizQuestions.difficulty": "难度要在 1 到 5 之间",
   "quizQuestions.options": "有选项没写内容",
   "scoringCriteria.name": "名称不能为空，最多 200 字",
   "scoringCriteria.maxPoints": "分值至少 1 分，要是整数",
   "allocationSections.label": "名称不能为空，最多 200 字",
-  "allocationSections.items": "有配置项没写名称",
+  "allocationSections.items": "有配置项没写名称，或名称超过 200 字",
   taskName: "任务名称不能为空，最多 200 字",
+  title: "名称不能为空，最多 200 字",
   timeLimitMinutes: "时间限制至少 1 分钟，要是整数",
+  startDifficulty: "起始难度要在 1 到 5 之间",
+  maxQuestions: "出题数至少 1 题，要是整数",
+  difficultyStep: "难度步长至少 1，要是整数",
+  classId: "没选中班级，请刷新页面后再试",
 };
 
 export function taskProblem(error: ZodError): string {
@@ -32,8 +37,9 @@ export function taskProblem(error: ZodError): string {
     }
     return FIELDS[String(path.at(-1))] ?? own(issue.message);
   });
-  const known = [...new Set(problems.filter((text): text is string => !!text))];
-  if (!known.length) return "有内容没填对，请检查后再试";
+  const known = [...new Set(problems.map((text) => text ?? "有内容没填对，请检查后再试"))];
+  // 说得清的排前面
+  known.sort((a, b) => Number(a.startsWith("有内容没填对")) - Number(b.startsWith("有内容没填对")));
   return known.slice(0, 3).join("；") + (known.length > 3 ? `；还有 ${known.length - 3} 处` : "");
 }
 

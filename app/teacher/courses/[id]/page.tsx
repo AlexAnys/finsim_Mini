@@ -1587,7 +1587,7 @@ export default function TeacherCourseDetailPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>移除班级</AlertDialogTitle>
             <AlertDialogDescription>
-              把 <b>{removeClassTarget?.name}</b> 移出后，这个班的学生就看不到这门课了。已经交的作业和成绩还在，重新添加班级就能恢复。
+              把 <b>{removeClassTarget?.name}</b> 移出后，这个班的学生就看不到这门课和它的公告、课表了。已经发布给他们的任务还在，学生仍能作答；不想让他们再做，请先关闭任务。已交的作业和成绩不受影响。如果这个班不是你建的，之后可能要请管理员帮你加回来。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

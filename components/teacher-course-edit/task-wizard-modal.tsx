@@ -483,7 +483,7 @@ export function TaskWizardModal({
   }
 
   function updateForm<K extends keyof FormData>(key: K, value: FormData[K]) {
-    setEdited(true);
+    if (form[key] !== value) setEdited(true); // 点一下已经选中的题型不算改过
     setForm((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => {
       const next = { ...prev };
@@ -1307,7 +1307,10 @@ export function TaskWizardModal({
                 generating={contextGenerating}
                 questionBankWorking={questionBankWorking}
                 selectedQuestionCount={form.questions.length}
-                onSelectedSourceIdsChange={setSelectedSourceIds}
+                onSelectedSourceIdsChange={(ids) => {
+                  setEdited(true);
+                  setSelectedSourceIds(ids);
+                }}
                 onTeacherBriefChange={(next) => {
                   setEdited(true);
                   setTeacherBrief(next);
@@ -1456,7 +1459,7 @@ export function TaskWizardModal({
                 <Button
                   variant="ghost"
                   onClick={handleClose}
-                  disabled={submitting}
+                  disabled={submitting || savingDraft}
                   aria-label="取消并退出"
                 >
                   <X className="size-3.5 mr-1" />

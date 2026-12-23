@@ -12,7 +12,7 @@ const problem = (task: object) => {
 
 describe("任务没通过检查时，告诉老师是哪一题、哪里不对", () => {
   it.each([
-    [{ points: 5 }, "第 2 题：分值要在 1 到 3 分之间"],
+    [{ points: 5 }, "第 2 题：分值只能是 1、2 或 3 分"],
     [{ prompt: "" }, "第 2 题：题干不能为空"],
     [{ options: [{ id: "A", text: "甲" }, { id: "B", text: "" }] }, "第 2 题：有选项没写内容"],
     [{ difficulty: 9 }, "第 2 题：难度要在 1 到 5 之间"],
@@ -21,7 +21,7 @@ describe("任务没通过检查时，告诉老师是哪一题、哪里不对", (
 
   it("一次最多说三处，剩下的说还有几处；从新建任务发布时也一样", () => {
     const questions = [1, 2, 3, 4, 5].map(() => question({ points: 9 }));
-    expect(problem(quiz({}, questions))).toBe("第 1 题：分值要在 1 到 3 分之间；第 2 题：分值要在 1 到 3 分之间；第 3 题：分值要在 1 到 3 分之间；还有 2 处");
+    expect(problem(quiz({}, questions))).toBe("第 1 题：分值只能是 1、2 或 3 分；第 2 题：分值只能是 1、2 或 3 分；第 3 题：分值只能是 1、2 或 3 分；还有 2 处");
     const parsed = createPublishedTaskWithInstanceSchema.safeParse({ task: quiz({ taskName: "" }), instance: { title: "x", classId: "11111111-1111-4111-8111-111111111111", dueAt: "2026-12-24T00:00:00Z" } });
     expect(taskProblem(parsed.error!)).toBe("任务名称不能为空，最多 200 字");
   });
@@ -29,6 +29,8 @@ describe("任务没通过检查时，告诉老师是哪一题、哪里不对", (
   it("评分标准、时间限制和认不出来的，也不冒英文", () => {
     expect(problem(quiz({ scoringCriteria: [{ name: "", maxPoints: 0, order: 0 }] }))).toBe("第 1 条评分标准：名称不能为空，最多 200 字；第 1 条评分标准：分值至少 1 分，要是整数");
     expect(problem(quiz({ quizConfig: { mode: "fixed", timeLimitMinutes: 0 } }))).toBe("时间限制至少 1 分钟，要是整数");
+    expect(problem(quiz({ quizConfig: { mode: "adaptive", startDifficulty: 6, maxQuestions: 0, difficultyStep: 0 } }))).toBe("出题数至少 1 题，要是整数；起始难度要在 1 到 5 之间；难度步长至少 1，要是整数");
     expect(problem({ ...quiz(), taskType: "oops" })).toBe("有内容没填对，请检查后再试");
+    expect(problem({ ...quiz({ taskName: "" }), taskType: "oops" })).toBe("任务名称不能为空，最多 200 字；有内容没填对，请检查后再试");
   });
 });
