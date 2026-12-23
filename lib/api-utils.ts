@@ -253,6 +253,8 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
         return error("INSTANCE_HAS_SUBMISSIONS", "这个任务已有学生提交，无法删除", 400);
       case "TASK_INSTANCE_DRAFT_NOT_VISIBLE":
         return error("TASK_INSTANCE_DRAFT_NOT_VISIBLE", "任务尚未开放", 403);
+      case "TASK_INSTANCE_CLOSED":
+        return error("TASK_INSTANCE_CLOSED", "老师已经关闭了这个任务，不能再作答或提交了", 403);
       case "TASK_INSTANCE_CLOSED_NO_SUBMISSION":
         return error("TASK_INSTANCE_CLOSED_NO_SUBMISSION", "任务已结束，且未提交过作答", 403);
       case "TASK_HAS_INSTANCES":
