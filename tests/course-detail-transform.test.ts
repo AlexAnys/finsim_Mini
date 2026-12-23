@@ -84,6 +84,39 @@ describe("transformSectionBlocks", () => {
     expect(r[2].title).toBe("测验题");
   });
 
+  it("老师填的链接学生点得开，漏写 https:// 也行；不是网址的不给点，也不写「链接」", () => {
+    const open = (url: string) => transformSectionBlocks([makeBlock({ blockType: "resource", data: { title: "课件", url } })])[0];
+    expect(open(" https://example.com/a.pdf ")).toMatchObject({ href: "https://example.com/a.pdf", meta: "链接" });
+    expect(open("www.example.com/a.pdf")).toMatchObject({ href: "https://www.example.com/a.pdf", meta: "链接" });
+    expect(open("example.com/课件.pdf").href).toContain("https://example.com/");
+    for (const url of ["javascript:alert(1)", "第三章课件", "第三章.pdf", "", "mailto:a@example.com"]) {
+      expect(open(url)).toMatchObject({ href: undefined, meta: null });
+    }
+  });
+
+  it("从网盘整段粘过来的：网址能点，提取码也看得到；不是网址的字原样给学生看", () => {
+    const open = (url: string) => transformSectionBlocks([makeBlock({ blockType: "resource", data: { title: "课件", description: "第 3 章", url } })])[0];
+    expect(open("链接: https://pan.baidu.com/s/1abc?pwd=1234 提取码: 1234")).toMatchObject({ href: "https://pan.baidu.com/s/1abc?pwd=1234", body: "第 3 章\n\n提取码: 1234" });
+    expect(open("https://pan.baidu.com/s/1abc，提取码1234")).toMatchObject({ href: "https://pan.baidu.com/s/1abc", body: "第 3 章\n\n提取码1234" });
+    expect(open("https://pan.baidu.com/s/1abc提取码1234")).toMatchObject({ href: "https://pan.baidu.com/s/1abc", body: "第 3 章\n\n提取码1234" });
+    // 网址里带中文的整条都要留着，不能截成首页
+    for (const url of ["https://example.com/课件.pdf", "https://a.com/第三章/a.pdf", "https://a.com/f?name=第三章&v=2", "https://a.com/密码学导论.pdf"]) {
+      expect(open(url)).toMatchObject({ href: new URL(url).href, body: "第 3 章" });
+    }
+    expect(open("<https://example.com/a.pdf>")).toMatchObject({ href: "https://example.com/a.pdf", body: "第 3 章" });
+    expect(open("课件在班级群文件里")).toMatchObject({ href: undefined, body: "第 3 章\n\n课件在班级群文件里" });
+  });
+
+  it("学生看得到讲义正文和资源说明；其他类型里老师的备注不显示", () => {
+    const [lecture, resource, custom, empty] = transformSectionBlocks([
+      makeBlock({ blockType: "markdown", data: { title: "讲义一", content: "# 复利\n- 本金\n" } }),
+      makeBlock({ blockType: "resource", data: { title: "课件", description: "第 3 章" } }),
+      makeBlock({ blockType: "custom", data: { description: "老师自己的备注" } }),
+      makeBlock({ blockType: "markdown", data: {} }),
+    ]);
+    expect([lecture.body, resource.body, custom.body, empty.body]).toEqual(["# 复利\n- 本金", "第 3 章", null, null]);
+  });
+
   it("normalizes slot to 'post' if missing/invalid", () => {
     const blocks = [
       makeBlock({ slot: "" as unknown as string }),
