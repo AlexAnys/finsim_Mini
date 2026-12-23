@@ -1863,7 +1863,7 @@ export default function TeacherCourseDetailPage() {
             </DialogTitle>
             <DialogDescription>
               {outlineDialogSourceType === "question_bank"
-                ? "题库文件会作为出题素材存进「教学上下文」标签，不会改动课程目录。AI 出题时可以选它做参考。"
+                ? "题库文件会作为出题素材存进「教学上下文」标签，不会改动课程目录。新建任务时，在「课程素材与 AI 辅助」里可以选它。"
                 : "文件会保存为课程级上下文。AI 只生成目录草稿和知识点建议，教师确认后再调整课程结构。"}
             </DialogDescription>
           </DialogHeader>
