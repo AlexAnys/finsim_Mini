@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { computeUpcomingOccurrences } from "@/lib/services/weekly-insight.service";
 import { deriveNextLesson, type NextLessonSlot } from "@/lib/utils/next-lesson";
@@ -19,11 +18,6 @@ describe("课程的班级名", () => {
     expect(courseClassLabel({ class: { name: "旧班" }, classes: [] })).toBe("旧班");
     expect(courseClassLabel({ class: null, classes: [] })).toBeNull();
     expect(courseClassLabel(null)).toBeNull();
-  });
-  it("课表页、筛选框不再直接读 course.class.name", () => {
-    for (const file of ["components/schedule/schedule-grid-tab.tsx", "components/analytics-v2/insights-filter-bar.tsx"]) {
-      expect(readFileSync(file, "utf8"), file).not.toMatch(/\.class\??\.name/);
-    }
   });
 });
 

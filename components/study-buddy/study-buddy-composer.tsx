@@ -62,9 +62,7 @@ export function StudyBuddyComposer({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if (
-              isSendKey(e) || ((e.metaKey || e.ctrlKey) && e.key === "Enter")
-            ) {
+            if (isSendKey(e)) {
               e.preventDefault();
               if (!sendDisabled) onSend();
             }

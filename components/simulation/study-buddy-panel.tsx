@@ -168,6 +168,7 @@ export function StudyBuddyPanel({
     if (!position) return;
 
     try {
+      // eslint-disable-next-line finsim/storage-key-needs-user -- 只记按钮位置，和人无关
       window.localStorage.setItem(STUDY_BUDDY_POS_KEY, JSON.stringify(position));
     } catch {
       // localStorage may be unavailable in private browsing modes.

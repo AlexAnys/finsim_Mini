@@ -1,4 +1,5 @@
 import { getCurrentWeekNumber, isSlotActiveForWeek } from "@/lib/utils/schedule-dates";
+import { beijingDate } from "@/lib/utils/beijing-date";
 import { courseClassLabel } from "@/lib/utils/teacher-courses-transforms";
 import { prisma } from "@/lib/db/prisma";
 import { z } from "zod";
@@ -514,7 +515,7 @@ export function computeUpcomingOccurrences(
         scheduleSlotId: slot.id,
         courseId: slot.courseId,
         courseTitle: slot.course.courseTitle,
-        date: beijing.toISOString().slice(0, 10),
+        date: beijingDate(candidate),
         weekday: WEEKDAY_LABELS[candidateDow],
         time: slot.timeLabel,
         classroom: slot.classroom,
