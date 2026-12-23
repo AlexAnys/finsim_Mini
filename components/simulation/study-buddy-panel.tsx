@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FeatureOpen } from "@/lib/usage/track-client";
+import { isSendKey } from "@/lib/utils/send-key";
 
 const STUDY_BUDDY_POS_KEY = "finsim_studybuddy_pos";
 const STUDY_BUDDY_DEFAULT_OFFSET = 80;
@@ -638,7 +639,7 @@ export function StudyBuddyPanel({
                   value={followUpInput}
                   onChange={(e) => setFollowUpInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (isSendKey(e)) {
                       e.preventDefault();
                       handleFollowUp();
                     }
