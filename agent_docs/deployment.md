@@ -13,7 +13,7 @@
 | Workflow | 触发条件 | 作用 |
 |----------|---------|------|
 | `ci.yml` | PR opened/synchronize/reopened 或手动dispatch | 先分类；纯文档轻量检查，其余类型检查 + lint + 测试；核心改动打标签 |
-| `deploy-staging.yml` | PR 每次推送（草稿也跑） | 纯文档报告轻量检查成功；其余在这次运行自己的 GitHub 机器上按上线步骤装一遍，再跑 Playwright smoke，见下面「Staging」 |
+| `deploy-staging.yml` | PR 每次推送（草稿也跑） | 纯文档，以及只改测试、CI、Agent 工具的，直接报告成功；其余在这次运行自己的 GitHub 机器上按上线步骤装一遍，再跑 Playwright smoke，见下面「Staging」 |
 | `deploy.yml` | push 到 main（PR merge 触发） | 纯文档只检查文档；只改测试/CI/Agent 工具也不部署；其余 tarball→scp→build→docker compose up→prod SHA + schema-ready smoke |
 | `usage-report.yml` | 合并到 main；每日定时（12-16 起有触发，常晚 5 小时以上） | 在服务器上生成功能使用汇总，加密后才输出 |
 | `production-watch.yml` | 每 10 分钟定时（实际常晚数小时）、手动 | 正式站先救再报；核心功能连续失败时开或更新问题单，见 `agent_docs/feature-watch.md` |
@@ -107,7 +107,7 @@ Reload 命令：`docker exec finsim-caddy caddy reload --config /etc/caddy/Caddy
 | 新版在真实数据和域名下起不来 | 旁路体检、`https://finsim.anlanai.cn` 版本核对、5 分钟观察（看就绪、登录页和静态文件），连续失败自动退回 |
 | 登录后的某个页面碰到真实数据里少见的情况才出错 | **上线前查不出。** 核心功能连续失败由 `agent_docs/feature-watch.md` 的监视发现并叫人修；别的页面要等有人遇到 |
 
-2026-12 以前的试用站是正式服务器上的一套共用环境（`/opt/finsim-staging/`，从生产拷过数据）。每次生产上线会确认它停着；容器和数据还留着，等负责人决定删不删。
+2026-12 以前的试用站是正式服务器上的一套共用环境（`/opt/finsim-staging/`，从生产拷过数据）。每次生产上线会停掉它，并在上线日志里写出它的状态；容器和数据还留着，等负责人决定删不删。
 
 ## 日常开发部署流程
 

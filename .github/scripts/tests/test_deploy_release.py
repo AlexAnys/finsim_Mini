@@ -38,7 +38,8 @@ case "$*" in
     [ "$FAIL" = restore ] && { echo 'CONTEXT: COPY User, line 1: "a student"' >&2; exit 1; } ;;
   *" run -d "*) echo candidate-id ;;
   logs*candidate) echo 'the app said why' ;;
-  stop*finsim-staging-app*) [ "$FAIL" = old-staging ] && exit 1 ;;
+  stop*finsim-staging-*) [ "$FAIL" = old-staging ] && exit 1 ;;
+  inspect*finsim-staging-*) [ "$FAIL" = old-staging ] && exit 1; echo exited ;;
 esac
 exit 0
 '''
@@ -293,16 +294,19 @@ class DeployReleaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIsNone(self.index(calls, 'psql'))
         self.assertIsNone(self.index(calls, 'health-guard'))
-        self.assertIsNone(self.index(calls, 'stop -t 30 finsim-staging-app'))
+        self.assertIsNone(self.index(calls, 'docker stop'))
+        self.assertNotIn('old shared staging', result.stdout)
 
     def test_production_keeps_the_old_shared_staging_stopped_and_its_data(self):
         for fail in ['', 'old-staging']:  # already gone: docker stop fails, the release does not
             with self.subTest(fail=fail):
                 result, calls, root, _ = self.deploy(fail=fail)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertLess(self.index(calls, 'live-check watch'), self.index(calls, 'stop -t 30 finsim-staging-app finsim-staging-postgres'))
+                for name in ['finsim-staging-app', 'finsim-staging-postgres']:
+                    self.assertLess(self.index(calls, 'live-check watch'), self.index(calls, f'docker stop -t 30 {name}'))
+                    self.assertIn(f"old shared staging: {name} {'not there' if fail else 'exited'}\n", result.stdout)
                 self.assertFalse((root.parent / 'cron.d/finsim-staging').exists())
-                self.assertEqual([call for call in calls if 'finsim-staging-' in call and 'docker-cleanup' not in call and not call.startswith('docker stop')], [])
+                self.assertEqual([call for call in calls if 'finsim-staging-' in call and 'docker-cleanup' not in call and not re.search(r'docker (stop|inspect) ', call)], [])
 
     def test_a_version_that_never_became_healthy_leaves_its_log(self):
         result, calls, root, _ = self.deploy(fail='candidate')

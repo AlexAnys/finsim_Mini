@@ -181,8 +181,11 @@ printf 'Deployed %s at %s; database and uploads retained.\n' "$SHA" "$ENVIRONMEN
 # Until 2026-12 a shared staging ran beside production. Keep it stopped, with its schedules; its containers and data
 # stay until the owner decides. Remove this block together with that data.
 if [[ "$ENVIRONMENT" == production ]]; then
-  rm -f /etc/cron.d/finsim-staging /etc/logrotate.d/finsim-staging
-  docker stop -t 30 finsim-staging-app finsim-staging-postgres >/dev/null 2>&1 || true
+  rm -f /etc/cron.d/finsim-staging /etc/logrotate.d/finsim-staging || true
+  for name in finsim-staging-app finsim-staging-postgres; do
+    timeout 90 docker stop -t 30 "$name" >/dev/null 2>&1 || true
+    echo "old shared staging: $name $(timeout 30 docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null || echo 'not there')"
+  done
 fi
 # Old images and build cache filled the disk by 2026-12-07; trim them (never fails the deploy).
 flock -u 7
