@@ -171,8 +171,8 @@ class DeployReleaseTests(unittest.TestCase):
         """The rehearsal appends to DATABASE_URL, which would point at the live database if it ended in anything else."""
         for name in ['docker-compose.yml', 'docker-compose.staging.yml']:
             self.assertRegex((ROOT / name).read_text(), r'(?m)^      - DATABASE_URL=.+:5432/finsim$')
-        command = re.search(r"-c \\\n  '(\[ .*?)'\n", SCRIPT.read_text()).group(1).replace('exec node_modules/.bin/prisma', 'echo "$DATABASE_URL"')
-        for url, expected in [('postgresql://u:p@db:5432/finsim', 'postgresql://u:p@db:5432/finsim_rehearsal migrate deploy\n'),
+        command = re.search(r"-c \\\n  '(\[ .*?)'\n", SCRIPT.read_text()).group(1).replace('exec node_modules/.bin/prisma migrate deploy', 'printenv DATABASE_URL')
+        for url, expected in [('postgresql://u:p@db:5432/finsim', 'postgresql://u:p@db:5432/finsim_rehearsal\n'),
                               ('postgresql://u:p@db:5432/finsim?schema=public', '')]:
             run = subprocess.run(['sh', '-c', command], env={**os.environ, 'DATABASE_URL': url}, stdout=subprocess.PIPE, text=True)
             self.assertEqual(run.stdout, expected)
