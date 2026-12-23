@@ -50,7 +50,7 @@ const stream = (pieces: string[], after: "end" | "cut" | "break" | "hang" = "end
 /** 接了请求却一直不回 */
 const silent: Script = (signal) => new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)));
 
-const FLASH = "deepseek-v4-flash";
+const FLASH = "deepseek-flash";
 const PRO = "deepseek-v4-pro";
 
 beforeEach(() => {
@@ -90,6 +90,13 @@ describe("模拟对话 · AI 服务报错", () => {
     expect(await talk()).toEqual({ shown: "我想先了解风险。", saved: "我想先了解风险。", failed: null });
     expect(called).toEqual([FLASH, PRO]);
     expect(runs()).toEqual([[FLASH, "failed", `Server Overloaded (HTTP ${status})`], [PRO, "succeeded", null]]);
+  });
+
+  it("服务器上主用和备用还写着停用的旧模型名：按新名请求，备用仍换成 Pro", async () => {
+    Object.assign(process.env, { AI_SIMULATION_MODEL: "deepseek-v4-flash", AI_SIMULATION_FALLBACK_MODEL: "deepseek-v4-flash" });
+    upstream = { [FLASH]: fail(503), [PRO]: json(answer("我想先了解风险。")) };
+    expect(await talk()).toMatchObject({ saved: "我想先了解风险。", failed: null });
+    expect(called).toEqual([FLASH, PRO]);
   });
 
   it("主备都报错：告诉学生重试，不把系统编的话当成客户说的存进对话", async () => {
