@@ -366,6 +366,8 @@ export async function getSubmissionById(submissionId: string) {
           simulationConfig: true,
           quizConfig: true,
           subjectiveConfig: true,
+          // 老师批改时要看到题目；学生那边答案和解析由 studentTaskView 去掉
+          quizQuestions: { orderBy: { order: "asc" } },
         },
       },
       simulationSubmission: true,

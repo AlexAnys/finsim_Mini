@@ -1,6 +1,7 @@
 "use client";
 
 import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
+import { trueFalseDraft, trueFalseOptions } from "@/lib/utils/task-quiz-options";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
@@ -137,7 +138,7 @@ export function QuizRunner({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return parsed.answers || {};
+        return trueFalseDraft(parsed.answers, rawQuestions);
       } catch {
         return {};
       }
@@ -595,7 +596,7 @@ export function QuizRunner({
                       </div>
                     )}
 
-                  {/* True/False */}
+                  {/* True/False：选项用题目自己的（A/B、T/F 等），交上去的才和答案对得上 */}
                   {currentQuestion.type === "true_false" && (
                     <RadioGroup
                       value={(currentAnswer as string) || ""}
@@ -604,30 +605,17 @@ export function QuizRunner({
                       }
                       disabled={isConfirmed}
                     >
-                      <div className="flex items-center gap-3 rounded-md border p-3">
-                        <RadioGroupItem
-                          value="true"
-                          id={`${currentQuestion.id}-true`}
-                        />
-                        <Label
-                          htmlFor={`${currentQuestion.id}-true`}
-                          className="flex-1 cursor-pointer text-sm"
-                        >
-                          正确
-                        </Label>
-                      </div>
-                      <div className="flex items-center gap-3 rounded-md border p-3">
-                        <RadioGroupItem
-                          value="false"
-                          id={`${currentQuestion.id}-false`}
-                        />
-                        <Label
-                          htmlFor={`${currentQuestion.id}-false`}
-                          className="flex-1 cursor-pointer text-sm"
-                        >
-                          错误
-                        </Label>
-                      </div>
+                      {trueFalseOptions(currentQuestion.options).map((opt) => {
+                        const optionDomId = `${currentQuestion.id}-${opt.label}`;
+                        return (
+                          <div key={opt.label} className="flex items-center gap-3 rounded-md border p-3">
+                            <RadioGroupItem value={opt.label} id={optionDomId} />
+                            <Label htmlFor={optionDomId} className="flex-1 cursor-pointer text-sm">
+                              {opt.content || opt.label}
+                            </Label>
+                          </div>
+                        );
+                      })}
                     </RadioGroup>
                   )}
 

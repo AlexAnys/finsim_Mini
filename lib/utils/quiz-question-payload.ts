@@ -1,3 +1,5 @@
+import { answerLabels } from "@/lib/utils/task-quiz-options";
+
 export type QuizQuestionType =
   | "single_choice"
   | "multiple_choice"
@@ -135,6 +137,12 @@ export function optionsForType(type: string, options: QuizOptionDraft[] | null):
   return padded;
 }
 
+/** 打开编辑时的样子：选项补成能编辑的；判断题的旧答案（true / false）换成选项名，老师看得到原来定的是哪个 */
+export function questionForEdit<T extends Pick<EditedQuizQuestion, "type" | "options" | "correctOptionIds">>(question: T): T {
+  const options = optionsForType(question.type, question.options);
+  return { ...question, options, correctOptionIds: answerLabels(question.type, question.correctOptionIds, options) };
+}
+
 /** 还没用过的下一个选项字母：原来的选项可能不是从 A 连着排的，不能和它们重名 */
 export function nextOptionId(options: QuizOptionDraft[]): string {
   const used = new Set(options.map((option) => option.id));
@@ -184,7 +192,7 @@ export function editedQuestions(questions: EditedQuizQuestion[], saved: EditedQu
   const byId = new Map(saved.map((question) => [question.id, question]));
   const untouched = (question: EditedQuizQuestion) => {
     const before = byId.get(question.id);
-    return before && sameQuestionContent(question, { ...before, options: optionsForType(before.type, before.options) }) ? before : null;
+    return before && sameQuestionContent(question, questionForEdit(before)) ? before : null;
   };
   return {
     problem: questions.map((question, i) => (untouched(question) ? null : editedQuestionProblem(question, i))).find(Boolean) ?? null,
