@@ -110,7 +110,6 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   // 建任务、发布、催交
   "/api/tasks": "task_wizard",
   "/api/tasks/[id]": { student: "task_answer", teacher: "task_editor" },
-  "/api/lms/tasks/[id]/tag-questions": "task_editor",
   "/api/lms/task-instances": { student: "student_tasks", teacher: "teacher_tasks" },
   "/api/lms/task-instances/with-task": "publish_task",
   "/api/lms/task-instances/[id]": { student: "task_answer", teacher: "task_overview" },
