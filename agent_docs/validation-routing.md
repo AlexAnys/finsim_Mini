@@ -28,7 +28,7 @@ python3 .github/scripts/check_docs.py --base origin/main --working-tree
 | --- | --- | --- |
 | 纯说明文档、宣传素材 | 文档检查；新增媒体查看实际预览，确认新增外部链接可用 | 轻量检查；不安装应用依赖，不部署 |
 | 应用代码、依赖、数据库、运行时指令或配置 | 类型检查、全套单元测试；按影响范围做实际页面或数据库验证 | 原有完整 CI、staging 与部署流程 |
-| 工作流、分类规则 | 分类回归测试与工作流语法检查；不重复无关的本地应用检查 | 完整 CI 和 staging 验证一次 |
+| 工作流、分类规则、单元测试、Agent 规则 | 分类回归测试与工作流语法检查；不重复无关的本地应用检查 | 完整 CI；只有 staging 自己要用的文件才部署一次 staging |
 | 混合改动 | 按涉及的完整路径验证 | 完整路径 |
 
 文档检查只使用 Python 标准库：检查 UTF-8、冲突标记、新增本地引用和删除文件影响的引用。外部 URL 只检查格式，CI 不全网爬取。已有无关失效链接不扩张本次任务范围；新增视频仍需在 GitHub 实际确认能播放。
@@ -43,6 +43,7 @@ python3 .github/scripts/check_docs.py --base origin/main --working-tree
 - 只有真正部署的任务占用共享 staging 锁。纯文档不等待该锁，关闭 PR 也不连接服务器清理环境。
 - 合并到 `main` 后，按这次 push 的前后版本判断。纯文档只完成轻量检查，生产部署 job 跳过。
 - 同一分类器还给出 `shipped`：变更只落在 `tests/`、`.harness/`、`.claude/`、`.github/`（`deploy.yml` 除外，它把密钥和模型设置写进生产环境）、`agent_docs/`、根目录 `*.md`、`playwright.config.ts`、`vitest.config.ts` 时，这些都不进生产镜像，生产不重建也不重启。改名按删除加新增计算，从运行时目录移走文件也会部署。合并提交与 PR head 的 tree 相同且 PR 的两项必需检查已通过时，生产不再重跑 quality。
+- `staging`：这类不会上线的改动也不部署 staging，`staging-deploy` 直接报告成功并写明原因；`quality` 照常全跑。例外是 staging 这一步自己要用的文件（`deploy-staging.yml`、`staging_gate.py`、`change_policy.py`、`.github/actions/`、`tests/e2e/smoke/`、`tests/e2e/infra/`、`playwright.config.ts`），改了照样部署一次。
 - 分支保护保持不变；不关闭保护、不伪造成功状态、不绕过检查。
 
 修改分类规则时运行：

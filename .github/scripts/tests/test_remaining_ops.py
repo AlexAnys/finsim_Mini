@@ -77,6 +77,23 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(result['production_cron'], 'existing schedule')
 
 
+class DockerfileTests(unittest.TestCase):
+    def test_every_stage_that_fetches_prisma_engines_uses_the_mirror(self):
+        """ENV is inherited through FROM, not through COPY --from: the builder stage missed it until 2026-12-23."""
+        mirrored, stage, fetches = {}, None, []
+        for line in (ROOT / 'Dockerfile').read_text().splitlines():
+            words = line.split()
+            if words[:1] == ['FROM']:
+                stage = words[3] if len(words) > 3 else words[1]
+                mirrored[stage] = mirrored.get(words[1], False)
+            elif line.startswith('ENV PRISMA_ENGINES_MIRROR=https://registry.npmmirror.com/'):
+                mirrored[stage] = True
+            elif words[:1] == ['RUN'] and ('npm ci' in line or 'prisma generate' in line):
+                fetches.append(stage)
+                self.assertTrue(mirrored[stage], f'{stage}: {line}')
+        self.assertEqual(fetches, ['deps', 'builder'])
+
+
 class GuardTests(unittest.TestCase):
     def test_upgrade_retains_policy_and_backup_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:

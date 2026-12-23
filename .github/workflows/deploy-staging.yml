@@ -20,7 +20,9 @@ jobs:
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
       mode: ${{ steps.route.outputs.mode }}
-      deploy: ${{ steps.route.outputs.mode == 'deploy' && steps.scope.outputs.docs_only != 'true' }}
+      # Tests, CI rules and agent tooling never reach a server, so there is nothing to try on staging
+      # (change_policy.needs_staging). quality still runs all of its checks on them. Whatever ships always deploys.
+      deploy: ${{ steps.route.outputs.mode == 'deploy' && steps.scope.outputs.docs_only != 'true' && (steps.scope.outputs.shipped != 'false' || steps.scope.outputs.staging != 'false') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,6 +59,9 @@ jobs:
       - name: Documentation-only check complete
         if: needs.changes.outputs.mode == 'deploy' && needs.changes.outputs.docs_only == 'true'
         run: echo 'Documentation checks passed. No app dependencies, build, deployment or browser tests required.'
+      - name: Nothing in this change reaches a server
+        if: needs.changes.outputs.mode == 'deploy' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.deploy != 'true'
+        run: echo 'Only tests, CI rules or agent tooling changed. Production is not rebuilt for them either; quality runs the full test suite.'
       - uses: actions/checkout@v4
         if: needs.changes.outputs.deploy == 'true'
         with:
@@ -103,7 +108,7 @@ jobs:
 
       - name: Build and deploy staging on server
         if: needs.changes.outputs.deploy == 'true'
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
         env:
           GIT_SHA: ${{ github.event.pull_request.head.sha }}
           CRON_TOKEN: ${{ secrets.CRON_TOKEN }}

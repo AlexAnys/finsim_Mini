@@ -29,7 +29,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Stop staging stack (only if owned by this PR)
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         with:

@@ -42,6 +42,11 @@ class DeployWorkflowTests(unittest.TestCase):
         self.assertNotIn("skipped", deploy)
         self.assertIn("github.event_name == 'workflow_dispatch'", condition(job("deploy.yml", "quality")))
 
+    def test_whatever_ships_is_tried_on_staging_first(self):
+        # The line that decides it. Unknown or missing answers deploy; only "neither ships nor belongs to the staging run" does not.
+        self.assertIn("deploy: ${{ steps.route.outputs.mode == 'deploy' && steps.scope.outputs.docs_only != 'true' && "
+                      "(steps.scope.outputs.shipped != 'false' || steps.scope.outputs.staging != 'false') }}", job("deploy-staging.yml", "changes"))
+
     def test_missing_evidence_fails_the_run_visibly(self):
         held = job("deploy.yml", "held")
         self.assertIn("needs.changes.outputs.verified != 'true'", condition(held))

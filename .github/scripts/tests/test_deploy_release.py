@@ -11,6 +11,7 @@ import stat
 import subprocess
 import tempfile
 import textwrap
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -21,6 +22,13 @@ OLD_SHA = 'b' * 40
 FAKE_DOCKER = r'''#!/bin/bash
 echo "docker $*" >> "$CALLS"
 case "$*" in
+  *" build "*)
+    case "$FAIL" in
+      build-network*) echo "npm error code: 'ECONNRESET'" >&2; /bin/sleep 1.1
+        [ "$FAIL" = build-network ] && [ "$(grep -c '^docker .* build ' "$CALLS")" -gt 1 ] && exit 0
+        exit 1 ;;
+      build-code) echo "Type error: Property 'x' does not exist"; exit 1 ;;
+    esac ;;
   *" exec -T "*psql*)
     if [ -s "$ACTIVITY" ]; then head -n1 "$ACTIVITY"; sed -i 1d "$ACTIVITY"; else echo 0; fi ;;
   *" run --rm "*"migrate deploy"*) [ "$FAIL" = migrate ] && exit 1 ;;
@@ -33,6 +41,8 @@ echo "timeout $*" >> "$CALLS"
 while [[ "$1" == -* ]]; do shift; done
 shift  # the limit
 [ "$FAIL" = build-timeout ] && [[ "$*" == *" build "* ]] && exit 124
+# The builder's own helper lives on, holding its output, after timeout has stopped the command.
+[ "$FAIL" = build-timeout-helper ] && [[ "$*" == *" build "* ]] && { /bin/sleep 8 & exit 124; }
 exec "$@"
 '''
 HELPERS = {
@@ -103,8 +113,13 @@ class DeployReleaseTests(unittest.TestCase):
                    ACTIVITY=str(temp / 'activity'), FAIL=fail, FREE_FILE=str(temp / 'free'),
                    FREE_AFTER_CLEANUP=str(free_after_cleanup))
         (temp / 'calls').write_text('')
-        result = subprocess.run(['bash', str(ops / 'deploy-release.sh'), str(root), environment, str(temp / 'src.tgz'), sha],
-                                capture_output=True, text=True, env=env, timeout=60)
+        # Into files, not pipes: how long the script itself takes, not whatever it left running.
+        with open(temp / 'out', 'w') as out, open(temp / 'err', 'w') as err:
+            started = time.monotonic()
+            result = subprocess.run(['bash', str(ops / 'deploy-release.sh'), str(root), environment, str(temp / 'src.tgz'), sha],
+                                    stdout=out, stderr=err, env=env, timeout=60)
+            self.seconds = time.monotonic() - started
+        result.stdout, result.stderr = (temp / 'out').read_text(), (temp / 'err').read_text()
         calls = (temp / 'calls').read_text().splitlines()
         return result, calls, root, old
 
@@ -155,6 +170,36 @@ class DeployReleaseTests(unittest.TestCase):
         for step in ('backup', 'migrate deploy', 'live-check'):
             self.assertIsNone(self.index(calls, step), step)
         self.assertFalse((root / 'last-deployed-sha').exists())
+        self.assertEqual(os.readlink(root / 'current'), str(old))
+
+    def test_the_limit_holds_when_a_helper_outlives_the_build(self):
+        result, calls, _, _ = self.deploy(environment='staging', fail='build-timeout-helper')
+        self.assertEqual(result.returncode, 124)
+        self.assertLess(self.seconds, 6)
+        self.assertIsNone(self.index(calls, 'backup'))
+
+    def test_download_cut_off_during_the_build_is_tried_once_more(self):
+        result, calls, root, _ = self.deploy(environment='staging', fail='build-network')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sum(c.startswith('docker ') and ' build ' in c for c in calls), 2)
+        self.assertIn('building once more', result.stderr)
+        limits = [int(c.split()[2]) for c in calls if c.startswith('timeout ') and ' build ' in c]
+        self.assertEqual(limits[0], 2400)
+        self.assertTrue(300 < limits[1] < 2400, limits)   # one limit for both tries
+        self.assertEqual((root / 'last-deployed-sha').read_text().strip(), SHA)
+
+    def test_build_that_keeps_failing_stops_after_the_second_try(self):
+        result, calls, root, old = self.deploy(fail='build-network-again')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(sum(c.startswith('docker ') and ' build ' in c for c in calls), 2)
+        for step in ('backup', 'migrate deploy', 'live-check'):
+            self.assertIsNone(self.index(calls, step), step)
+        self.assertEqual(os.readlink(root / 'current'), str(old))
+
+    def test_a_failure_of_the_code_itself_is_not_tried_again(self):
+        result, calls, root, old = self.deploy(fail='build-code')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(sum(c.startswith('docker ') and ' build ' in c for c in calls), 1)
         self.assertEqual(os.readlink(root / 'current'), str(old))
 
     def test_failed_backup_never_migrates(self):

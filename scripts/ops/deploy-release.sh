@@ -89,11 +89,30 @@ fi
 # holding this lock and the deploy lock (2026-12-10). Past 40 minutes the build is cancelled and the
 # deploy fails; the exit trap starts the app again if staging stopped it above.
 BUILD_TIMEOUT=2400
-FINSIM_BUILD_CONTEXT="$RELEASE" timeout --kill-after=60 "$BUILD_TIMEOUT" "${COMPOSE_CMD[@]}" build "$APP" || {
-  status=$?
+# A dropped download is the network, not the change (4 of the 9 failed staging builds, 2026-12-07 to 12-22): build
+# once more. The layers already built are reused, and both tries together stay inside the limit.
+NETWORK_ERROR='ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|TLS handshake timeout|i/o timeout|connection reset by peer|unexpected EOF'
+# Not a pipe: a pipe would also wait for any helper of docker that outlives it, past the limit.
+build() {
+  FINSIM_BUILD_CONTEXT="$RELEASE" timeout --kill-after=60 "$1" "${COMPOSE_CMD[@]}" build "$APP" > >(exec tee "$HISTORY/build.log") 2>&1
+}
+BUILD_STARTED=$SECONDS
+status=0
+build "$BUILD_TIMEOUT" || status=$?
+[[ $status -eq 0 ]] || sleep 1   # let the last lines reach the log
+if [[ $status -ne 0 && $status -ne 124 && $status -ne 137 ]] && grep -qE "$NETWORK_ERROR" "$HISTORY/build.log"; then
+  left=$((BUILD_TIMEOUT - 15 - (SECONDS - BUILD_STARTED)))
+  if (( left > 300 )); then
+    echo 'a download was cut off during the build; building once more' >&2
+    sleep 15
+    status=0
+    build "$left" || status=$?
+  fi
+fi
+if [[ $status -ne 0 ]]; then
   if [[ $status -eq 124 || $status -eq 137 ]]; then echo "image build ran past ${BUILD_TIMEOUT}s and was stopped" >&2; fi
   exit "$status"
-}
+fi
 flock -u 8
 compose up -d "$DB"
 DB_READY=false

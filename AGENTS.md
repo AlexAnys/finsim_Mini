@@ -6,7 +6,7 @@
 
 - 主分支：`main`（受 GitHub branch protection 保护）
 - 部署：应用或配置变更合并到 `main` 后自动部署；纯说明文档不重建生产。
-- Staging：完整验证路径部署 https://staging.finsim.anlanai.cn（共享栈）；纯说明文档只完成同名轻量检查。
+- Staging：会上线的改动部署 https://staging.finsim.anlanai.cn（共享栈）；纯说明文档，以及只改测试、CI、Agent 规则的，不占它。
 - 文档：`agent_docs/deployment.md` 是单一来源；`CLAUDE.md` 含项目架构
 
 ## 二、铁律

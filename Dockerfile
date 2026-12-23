@@ -19,6 +19,8 @@ WORKDIR /app
 # tree reuses the staging-built layers instead of rebuilding for production.
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# prisma generate fetches engines too; ENV does not carry over from deps (2026-12-22: ECONNRESET, twice).
+ENV PRISMA_ENGINES_MIRROR=https://registry.npmmirror.com/-/binary/prisma
 RUN npx prisma generate
 RUN npm run build
 

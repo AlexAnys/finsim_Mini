@@ -126,6 +126,13 @@ class PublicOutputTests(unittest.TestCase):
                 with self.subTest(workflow=name, path=value):
                     self.assertTrue(value.endswith('.cms'), value)
 
+    def test_other_peoples_actions_are_pinned_to_a_commit(self):
+        """They receive the server key, and whoever owns the action can move a tag. actions/* are GitHub's own."""
+        for path in [*WORKFLOWS, *sorted((ROOT / '.github/actions').glob('*/action.yml'))]:
+            for used in re.findall(r'^\s*(?:-\s*)?uses:\s*(\S+)', path.read_text(), re.M):
+                if not used.startswith(('actions/', './')):
+                    self.assertRegex(used, r'@[0-9a-f]{40}$', f'{path.name}: {used}')
+
     def test_no_seed_passwords_in_workflows(self):
         for path in WORKFLOWS:
             with self.subTest(path=path.name):
