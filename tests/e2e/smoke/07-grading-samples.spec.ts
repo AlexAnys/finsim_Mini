@@ -52,11 +52,11 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
   };
   const problems: string[] = [];
   // 老师在「AI 设置」里改过、或服务器上另外配过的，会盖过仓库里的设定；那样批出来的分数不能当基准
-  const { tools } = await data<{ tools: Array<{ key: string; provider: string; model: string; temperature: number | null; systemPromptSuffix: string }> }>(await teacher.get("/api/ai/tool-settings"));
+  const { tools } = await data<{ tools: Array<{ key: string; provider: string; model: string; temperature: number | null; thinking: string; systemPromptSuffix: string }> }>(await teacher.get("/api/ai/tool-settings"));
   const used = tools.filter(({ key }) => key in GRADING_MODELS);
   for (const tool of used) {
     const expected = GRADING_MODELS[tool.key as keyof typeof GRADING_MODELS];
-    if (tool.model !== expected || tool.temperature !== null || tool.systemPromptSuffix) problems.push(`${tool.key} 用的不是仓库里的设定：${tool.provider} ${tool.model}，应为 ${expected}，温度和补充要求应为默认`);
+    if (tool.model !== expected || tool.temperature !== null || tool.thinking !== "disabled" || tool.systemPromptSuffix) problems.push(`${tool.key} 用的不是仓库里的设定：${tool.provider} ${tool.model}，应为 ${expected}，温度、深度思考和补充要求都应为默认`);
   }
   const scores = new Map<string, number[]>(ALL_SAMPLES.map((sample) => [sample.id, []]));
 
@@ -79,20 +79,24 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
     ];
     for (let round = 1; round <= ROUNDS; round++) {
       await Promise.all(jobs.map(async ({ sample, entry, body }) => {
-        const { id } = await data<{ id: string }>(await student.post("/api/submissions", {
-          data: { requestId: crypto.randomUUID(), taskId: entry.taskId, taskInstanceId: entry.instanceId, ...body },
-        }));
-        entry.submissionIds.push(id);
-        let submission: ({ status: string } & Record<string, { evaluation?: { totalScore?: number; maxScore?: number } } | null>) | undefined;
-        const finished = expect.poll(async () => {
-          submission = await data(await teacher.get(`/api/submissions/${id}`));
-          return submission!.status;
-        }, { message: `${sample.id} 第 ${round} 次批改`, timeout: 4 * 60_000, intervals: [3_000] }).toMatch(/^(graded|failed)$/);
-        await finished.catch(() => {}); // 等太久的算没批成，不影响其他样本出表
-        // 编的对话没有系统记录，网站照样让 AI 评分，但不出正式成绩、等老师复核，所以从 AI 的评语里取分
-        const { totalScore, maxScore } = submission![`${body.taskType}Submission`]?.evaluation ?? {};
-        if (submission!.status === "graded" && totalScore !== undefined && maxScore) scores.get(sample.id)!.push(Math.round((totalScore / maxScore) * 100));
-        else problems.push(`${sample.id} 第 ${round} 次没批成`);
+        // 一份没交上、没批成或等太久，只记下来，不影响其他样本出表
+        try {
+          const { id } = await data<{ id: string }>(await student.post("/api/submissions", {
+            data: { requestId: crypto.randomUUID(), taskId: entry.taskId, taskInstanceId: entry.instanceId, ...body },
+          }));
+          entry.submissionIds.push(id);
+          let submission: ({ status: string } & Record<string, { evaluation?: { totalScore?: number; maxScore?: number } } | null>) | undefined;
+          await expect.poll(async () => {
+            submission = await data(await teacher.get(`/api/submissions/${id}`));
+            return submission!.status;
+          }, { message: "等批改", timeout: 4 * 60_000, intervals: [3_000] }).toMatch(/^(graded|failed)$/);
+          // 编的对话没有系统记录，网站照样让 AI 评分，但不出正式成绩、等老师复核，所以从 AI 的评语里取分
+          const { totalScore, maxScore } = submission![`${body.taskType}Submission`]?.evaluation ?? {};
+          if (submission!.status !== "graded" || totalScore === undefined || !maxScore) throw new Error("AI 没批成");
+          scores.get(sample.id)!.push(Math.round((totalScore / maxScore) * 100));
+        } catch (error) {
+          problems.push(`${sample.id} 第 ${round} 次：${(error as Error).message.split("\n")[0]}`);
+        }
       }));
     }
   } finally {
@@ -107,12 +111,13 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
   const before = baseline.averages as Record<string, number>;
   const averages = Object.fromEntries(ALL_SAMPLES.map(({ id }) => [id, average(id)]));
   console.log(["", `批改设定：${used.map(({ key, provider, model }) => `${key} = ${provider} ${model}`).join("；")}`, "样本 | 上次平均 | 这次平均 | 这次每次的分（百分制）", ...ALL_SAMPLES.map(({ id }) => `${id} | ${before[id] ?? "没有"} | ${averages[id]} | ${scores.get(id)!.join("、")}`),
-    "", "负责人认可这次的分数后，把下面这段写进 tests/grading-samples/baseline.json：",
+    "", "这次的分数和上次差不多，或负责人认可了这样变，就把下面这段写进 tests/grading-samples/baseline.json：",
     JSON.stringify({ fingerprint, recordedAt: new Date().toISOString().slice(0, 10), averages })].join("\n"));
 
   for (const { id, expect: [min, max] } of ALL_SAMPLES) {
     if (!(averages[id] >= min && averages[id] <= max)) problems.push(`${id} 平均 ${averages[id]}，应在 ${min} 到 ${max} 之间`);
   }
   for (const [higher, lower] of MUST_RANK_ABOVE) if (!(averages[higher] > averages[lower])) problems.push(`${higher}（${averages[higher]}）应该比 ${lower}（${averages[lower]}）高`);
+  problems.push("评分提示词或批改模型变了，这次的分数还没写进 baseline.json（见上面的表）；写进去再推一次，这项检查才会通过");
   expect(problems).toEqual([]);
 });
