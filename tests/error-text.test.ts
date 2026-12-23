@@ -19,6 +19,7 @@ describe("出错时给人看的话", () => {
   });
 
   // 直接把 err.message 显示出来，断网时就会冒出英文；新写的页面都要过 errorText
+  // eslint-disable-next-line finsim/test-runs-product-code -- 扫全部页面，守住以后新写的
   it("页面里不再直接显示 err.message", () => {
     const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
       const path = join(dir, name);
