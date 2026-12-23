@@ -30,6 +30,7 @@ import { taskAction, type TaskItem } from "@/components/student/task-row";
 import { studentProgress } from "@/lib/utils/student-task-action";
 import { joinSubmissions, type GradeRow } from "@/lib/utils/grades-transforms";
 import { fetchAllMySubmissions } from "@/lib/utils/my-submissions";
+import { buildClassNames } from "@/lib/utils/teacher-courses-transforms";
 import {
   computeChapterStatus,
   computeSectionState,
@@ -295,13 +296,7 @@ export default function StudentCourseDetailPage() {
   if (!course) return null;
 
   const teacherName = course.creator?.name?.trim() || null;
-  const className =
-    course.classes && course.classes.length > 0
-      ? course.classes
-          .map((cc) => cc.class?.name)
-          .filter(Boolean)
-          .join(" / ")
-      : course.class?.name ?? null;
+  const className = buildClassNames(course).join(" / ") || null;
 
   return (
     <div className="flex flex-col gap-0">

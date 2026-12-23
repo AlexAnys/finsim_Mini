@@ -1,6 +1,7 @@
 import { writeFile, mkdir, unlink, readFile } from "fs/promises";
 import { join, extname, resolve, sep } from "path";
 import { v4 as uuidv4 } from "uuid";
+import { beijingDate } from "@/lib/utils/beijing-date";
 
 export interface StorageProvider {
   save(file: Buffer, originalName: string, contentType: string): Promise<{ filePath: string; fileSize: number }>;
@@ -20,7 +21,7 @@ class LocalStorageProvider implements StorageProvider {
     void contentType;
     const ext = extname(originalName);
     const safeName = `${uuidv4()}${ext}`;
-    const dateDir = new Date().toISOString().slice(0, 10);
+    const dateDir = beijingDate(new Date());
     const dir = join(this.basePath, dateDir);
 
     await mkdir(dir, { recursive: true });

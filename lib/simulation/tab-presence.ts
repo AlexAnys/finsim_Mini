@@ -20,6 +20,7 @@ function lockManager(): LockManagerLike | null {
 function newTabId(): string {
   const id = crypto.randomUUID();
   try {
+    // eslint-disable-next-line finsim/storage-key-needs-user -- 只记这个标签页的编号，和人无关
     sessionStorage.setItem(TAB_KEY, id);
   } catch {
     // 存不了就只在这个页面里用
