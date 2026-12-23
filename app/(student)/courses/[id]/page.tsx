@@ -26,7 +26,8 @@ import {
 import { CourseTasksTab } from "@/components/course-detail/course-tasks-tab";
 import { CourseGradesTab } from "@/components/course-detail/course-grades-tab";
 import { CourseAnnouncementsTab } from "@/components/course-detail/course-announcements-tab";
-import { taskHref, type TaskItem } from "@/components/student/task-row";
+import { taskAction, type TaskItem } from "@/components/student/task-row";
+import { studentProgress } from "@/lib/utils/student-task-action";
 import { joinSubmissions, type GradeRow } from "@/lib/utils/grades-transforms";
 import { fetchAllMySubmissions } from "@/lib/utils/my-submissions";
 import { buildClassNames } from "@/lib/utils/teacher-courses-transforms";
@@ -140,6 +141,7 @@ export default function StudentCourseDetailPage() {
         canSubmit: Boolean(t.canSubmit),
         latestScore: t.latestScore ?? null,
         latestMaxScore: t.latestMaxScore ?? null,
+        latestSubmissionId: t.latestSubmissionId ?? null,
       });
     }
     return m;
@@ -214,19 +216,11 @@ export default function StudentCourseDetailPage() {
   }, [activeChapter, activeChapterAggregate, studentStateById]);
 
   const courseMetrics = useMemo(() => {
-    const chapters = chapterAggregates;
-    const totalTasks = chapters.reduce(
-      (acc, c) => acc + c.sections.reduce((s, x) => s + x.taskCount, 0),
-      0,
+    // 进度和「已完成 X / Y 项任务」同一口径：按任务数（审计 4-5）；和「我的课程」卡片用同一个算法和同一批任务，
+    // 含还在批改的、已结束但交过的，两页才对得上
+    const { total: totalTasks, done: completedTasks, percent: progressPct } = studentProgress(
+      (dashboard?.tasks ?? []).filter((t) => (t.course?.id ?? t.courseId) === courseId),
     );
-    const completedTasks = chapters.reduce(
-      (acc, c) =>
-        acc + c.sections.reduce((s, x) => s + x.completedTaskCount, 0),
-      0,
-    );
-    // 进度和「已完成 X / Y 项任务」同一口径：按任务数（审计 4-5）
-    const progressPct =
-      totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
     // 均分算这门课全部已公布提交，与「我的成绩」同一算法（审计 4-9）
     const stats = dashboard?.gradeStats?.byCourse?.[courseId];
 
@@ -238,7 +232,7 @@ export default function StudentCourseDetailPage() {
       releasedCount: stats?.releasedCount ?? 0,
       avgScore: stats && stats.releasedCount > 0 ? stats.avgPercent : null,
     };
-  }, [chapterAggregates, dashboard, courseId]);
+  }, [dashboard, courseId]);
 
   // 这门课里我能看到的任务（任务标签、「继续上次」）
   const courseTasks = useMemo<TaskItem[]>(
@@ -365,7 +359,7 @@ export default function StudentCourseDetailPage() {
                 </div>
                 {nextTask && (
                   <Button variant="secondary" size="sm" asChild>
-                    <Link href={taskHref(nextTask)}>
+                    <Link href={taskAction(nextTask).href}>
                       <Play className="size-[11px]" />
                       继续上次
                     </Link>

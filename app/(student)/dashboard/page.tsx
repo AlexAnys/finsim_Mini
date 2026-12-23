@@ -351,7 +351,8 @@ export default function StudentDashboardPage() {
           score: Number(s.score) || 0,
           maxScore: Number(s.maxScore) || 100,
           status: String(s.status),
-          href: s.taskInstanceId ? `/tasks/${s.taskInstanceId}` : undefined,
+          // 看这一份的反馈；作答页打开的是空白新卷
+          href: `/grades?focus=${s.id}`,
           analysisStatus,
         };
       });
