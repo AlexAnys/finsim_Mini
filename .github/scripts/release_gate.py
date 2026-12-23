@@ -6,14 +6,25 @@ reuse:   the merged tree is exactly a PR head whose latest quality and staging-d
          (admin merge, stale branch, direct push, skipped or later-failed staging) is unverified and
          production keeps the previous version unless the owner runs Deploy by hand and confirms.
 forward: production never moves back to an older commit than the one it is already serving.
+catch-up: a push that ships nothing itself (tests, docs), or the schedule, asks what production still
+         misses. PR #118 was merged while GitHub returned 502, so no Deploy ever started; the next merge
+         changed tests only and did not bring it along, and nobody was told.
 """
 import argparse
 import json
+import os
+from pathlib import Path
+import re
 import subprocess
 import sys
+import time
 from urllib.request import urlopen
 
+from change_policy import classify
+
 REQUIRED = ("quality", "staging-deploy")
+UNAVAILABLE = []  # GitHub questions this run got no answer to
+GRACE_SECONDS = 15 * 60  # GitHub may start the Deploy of a merge late
 
 
 def reuse_decision(merged_tree, head_tree, check_runs):
@@ -46,11 +57,30 @@ def git_is_ancestor(older, newer):
     return known and subprocess.run(["git", "merge-base", "--is-ancestor", older, newer]).returncode == 0
 
 
+def catch_up_decision(missed, age, running, tried, reasons):
+    """(state, detail) for the newest change production misses.
+
+    go: its merge never started a Deploy, nothing tried it since, and it passed on its PR. stuck: somebody has
+    to look. A change whose Deploy did start is never repeated here: it may have been rolled back or cancelled.
+    """
+    if running:
+        return "wait", f"{missed} 正在上线或排队"
+    if tried:
+        return "stuck", f"{missed} 启动过上线，但正式站现在跑的是更早的版本：没成功、已自动退回、被取消，或缺检查证据；不自动重试"
+    if age < GRACE_SECONDS:
+        return "wait", f"{missed} 刚合并，GitHub 可能还没来得及启动上线"
+    if reasons:
+        return "stuck", f"{missed} 没有通过检查的证据：{'；'.join(reasons)}"
+    return "go", f"{missed} 已通过 PR 上的 quality 与 staging-deploy，但合并时没启动上线，现在补上"
+
+
 def gh(path, fallback):
     try:
         return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
     except (subprocess.CalledProcessError, ValueError) as error:
         print(f"{path} unavailable: {error}", file=sys.stderr)
+        if "HTTP 404" not in str(getattr(error, "stderr", "")):  # 404 is an answer: there is none
+            UNAVAILABLE.append(path)
         return fallback
 
 
@@ -63,6 +93,61 @@ def deployed_sha(url):
         return None
 
 
+def merged_pr(repo, sha):
+    """The PR GitHub merged as sha. After the 502 on #118 GitHub listed no PR for the merge commit, although the
+    PR itself names that commit; so the number in the title is followed, and only believed when the PR agrees."""
+    pulls = gh(f"repos/{repo}/commits/{sha}/pulls", [])
+    if not pulls:
+        title = subprocess.run(["git", "log", "-1", "--format=%s", sha], capture_output=True, text=True).stdout
+        number = re.search(r"\(#(\d+)\)$", title.strip())
+        pr = gh(f"repos/{repo}/pulls/{number[1]}", {}) if number else {}
+        pulls = [pr] if pr.get("merge_commit_sha") == sha else []
+    return next((pr for pr in pulls if pr.get("merged_at")), None)
+
+
+def evidence(repo, sha):
+    """(PR head, reasons it does not prove that sha passed)."""
+    pr = merged_pr(repo, sha)
+    head = pr and pr["head"]["sha"]
+    merged_tree = subprocess.run(["git", "rev-parse", f"{sha}^{{tree}}"], capture_output=True, text=True).stdout.strip()
+    head_tree = gh(f"repos/{repo}/git/commits/{head}", {}).get("tree", {}).get("sha") if head else None
+    runs = gh(f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100", {}).get("check_runs", []) if head else []
+    return head, reuse_decision(merged_tree, head_tree, runs)[1]
+
+
+def deploys(path, key):
+    """GitHub's list of earlier tries. A missing list, or one cut off after a page, may hide a try: no answer."""
+    answer = gh(f"{path}&per_page=100", {})
+    if answer.get("total_count", 101) > 100:
+        UNAVAILABLE.append(path)
+    return answer.get(key, [])
+
+
+def catch_up(repo, sha, deployed):
+    if not deployed or not git_is_ancestor(deployed, sha):
+        return "wait", f"正式站当前是 {deployed or '未知'}，不是 {sha} 之前的版本，这次不判断"
+    ahead = subprocess.run(["git", "log", "--first-parent", "--format=%H %ct", f"{deployed}..{sha}"],
+                           check=True, capture_output=True, text=True).stdout.splitlines()
+    running, tried = [], []
+    for commit, merged_at in map(str.split, ahead):
+        scope = classify(Path.cwd(), f"{commit}^", commit, merge_base=False)
+        # Same rule as deploy.yml. Documentation never went through staging, so it proves nothing either.
+        ships = scope["shipped"] and not scope["docs_only"]
+        runs = deploys(f"repos/{repo}/actions/workflows/deploy.yml/runs?head_sha={commit}", "workflow_runs")
+        jobs = deploys(f"repos/{repo}/commits/{commit}/check-runs?check_name=deploy&filter=all", "check_runs")
+        running += [run for run in runs if run["status"] != "completed" and str(run["id"]) != os.environ.get("GITHUB_RUN_ID")]
+        tried += [job for job in jobs if job["conclusion"] != "skipped"]
+        # Held, or cancelled before its deploy job: by the owner's own run on any commit, or by the merge itself.
+        tried += [run for run in runs if run["event"] == "workflow_dispatch" or (ships and run["event"] == "push")]
+        if not ships:
+            continue  # stays off the server: the evidence of the change below it covers this commit too
+        reasons = evidence(repo, commit)[1]
+        if UNAVAILABLE:
+            return "wait", f"GitHub 没答全 {commit} 的记录，下次再看"
+        return catch_up_decision(commit, time.time() - int(merged_at), running, tried, reasons)
+    return "current", "main 上会上线的改动，正式站都有了"
+
+
 def emit(path, summary, **values):
     with open(path, "a") as out:
         for key, value in values.items():
@@ -73,21 +158,19 @@ def emit(path, summary, **values):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["reuse", "forward"])
+    parser.add_argument("mode", choices=["reuse", "forward", "catch-up"])
     parser.add_argument("--sha", required=True)
     parser.add_argument("--repo")
     parser.add_argument("--url")
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args()
     if args.mode == "reuse":
-        pulls = gh(f"repos/{args.repo}/commits/{args.sha}/pulls", [])
-        head = next((pr["head"]["sha"] for pr in pulls if pr.get("merged_at")), None)
-        merged_tree = subprocess.run(["git", "rev-parse", f"{args.sha}^{{tree}}"], capture_output=True, text=True).stdout.strip()
-        head_tree = gh(f"repos/{args.repo}/git/commits/{head}", {}).get("tree", {}).get("sha") if head else None
-        runs = gh(f"repos/{args.repo}/commits/{head}/check-runs?filter=all&per_page=100", {}).get("check_runs", []) if head else []
-        verified, reasons = reuse_decision(merged_tree, head_tree, runs)
-        detail = "已通过 PR 上的 quality 与 staging-deploy" if verified else "；".join(reasons)
-        emit(args.github_output, f"PR head {head}: {detail}", verified=verified, detail=detail)
+        head, reasons = evidence(args.repo, args.sha)
+        detail = "；".join(reasons) or "已通过 PR 上的 quality 与 staging-deploy"
+        emit(args.github_output, f"PR head {head}: {detail}", verified=not reasons, detail=detail)
+    elif args.mode == "catch-up":
+        state, detail = catch_up(args.repo, args.sha, deployed_sha(args.url))
+        emit(args.github_output, detail, state=state, detail=detail)
     else:
         deployed = deployed_sha(args.url)
         backwards = moves_backwards(args.sha, deployed, git_is_ancestor)

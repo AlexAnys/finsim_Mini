@@ -144,7 +144,7 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
   - 飞书的同意先由 Hermes 记在私有仓库 `AlexAnys/finsim-feedback` 对应 issue 的评论里（它的令牌写不了本仓库的 PR）：写明 PR、版本、时间和「Hermes 记录，飞书消息 id …」，因为评论作者显示为 `AlexAnys`，和他本人打字分不开。再由 Claude 写进 PR 正文；公开 PR 里只写「在飞书同意，见 finsim-feedback#号」，不抄他的任何原话。
   - **缺口（如实写明）**：GitHub 不强制这些。正文那一行谁都能写，门禁只能核对格式和版本，核对不了是不是他本人说的；本机命令行用负责人令牌加的标签也和他本人加的分不开。整套靠 Agent 如实记录：没拿到他对那一版的同意，也不是他自己提并核实过方向的，不得写这一行。长期办法是给写代码的一侧单独一个低权限 GitHub 账号。
 - 请求合并前，看 Codex 摘要评论里审的是不是当前这一版（`codex-review-state` 里的 `commit_sha` 与 PR head 一致）。不是，就在 PR 里发 `@codex review`，等结果出来再合并。额度用完时，换另一个独立审查者，并在 PR 里留下证据。
-- 会上线的 PR（变更分类 `shipped=true`）合并前，分支要和最新 main 一致（GitHub 显示 behind 时先更新分支，等两项检查重新通过）。生产只上线和 PR 最后一版文件树完全相同、且这一版试用站通过的内容；落后合并会被 `deploy.yml` 的 `held` 拦下，正式站保持上一版。
+- 会上线的 PR（变更分类 `shipped=true`）合并前，分支要和最新 main 一致（GitHub 显示 behind 时先更新分支，等两项检查重新通过）。生产只上线和 PR 最后一版文件树完全相同、且这一版试用站通过的内容；落后合并会被 `deploy.yml` 的 `held` 拦下，正式站保持上一版。合并了却没启动上线的，会带着后面不上线的提交（测试、文档）一起自动补上，见 `agent_docs/deployment.md`。
 
 ## 十二、第一档自动合并（试行）
 

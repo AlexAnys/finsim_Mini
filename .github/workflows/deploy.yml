@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+  # Brings along a verified change whose merge never started a Deploy (release_gate.py catch-up). Pushes that ship
+  # nothing themselves ask the same; GitHub really runs this only every few hours.
+  schedule:
+    - cron: '13,43 * * * *'
   # A push to main only deploys content that already passed staging on its PR. When that evidence is missing,
   # production keeps the previous version and this run fails so the owner sees it. Only the owner may then start
   # this by hand (Actions → Deploy → Run workflow): it re-runs the PR quality checks and deploys main once
@@ -28,6 +32,7 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       checks: read
       pull-requests: read
@@ -37,6 +42,9 @@ jobs:
       shipped: ${{ steps.scope.outputs.shipped }}
       verified: ${{ steps.pr.outputs.verified }}
       detail: ${{ steps.pr.outputs.detail }}
+      # What production still misses although this run ships nothing itself: go, stuck, wait or current.
+      catch_up: ${{ steps.behind.outputs.state }}
+      catch_up_detail: ${{ steps.behind.outputs.detail }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,6 +52,7 @@ jobs:
 
       - name: Select validation scope
         id: scope
+        if: github.event_name != 'schedule'
         uses: ./.github/actions/change-scope
 
       # A squash merge of an up-to-date PR has exactly the tree that already passed quality + staging-deploy.
@@ -59,6 +68,56 @@ jobs:
           set -euo pipefail
           python3 .github/scripts/release_gate.py reuse --sha "$SHA" --repo "$REPO" --github-output "$GITHUB_OUTPUT" \
             | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Look for an earlier change production still misses
+        id: behind
+        if: github.event_name == 'schedule' || (github.event_name == 'push' && (steps.scope.outputs.shipped != 'true' || steps.scope.outputs.docs_only == 'true'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/release_gate.py catch-up --sha "$SHA" --repo "$REPO" --url https://finsim.anlanai.cn \
+            --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # One open issue while production is behind and cannot catch up by itself; closed once it has caught up.
+  behind:
+    needs: changes
+    if: needs.changes.outputs.catch_up == 'stuck' || needs.changes.outputs.catch_up == 'current'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATE: ${{ needs.changes.outputs.catch_up }}
+          DETAIL: ${{ needs.changes.outputs.catch_up_detail }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          open="$(gh api "repos/$GH_REPO/issues?labels=deploy-behind&state=open&per_page=1" --jq '.[] | "\(.number) \(.body)"')"
+          number="${open%% *}"
+          if [ "$STATE" = current ]; then
+            if [ -n "$open" ]; then gh issue close "$number" --comment "正式站已经跟上 main。$RUN_URL"; fi
+            exit 0
+          fi
+          body="$DETAIL。正式站照常在跑上一版。
+
+          给处理的 Agent：先看这份改动为什么没上线。上线时断网的，重跑失败的那一步；否则修好或撤回，下一次合并会一起上线（AGENTS.md「十二」）。运行记录：$RUN_URL
+
+          @$GITHUB_REPOSITORY_OWNER 一般是合并它的 Agent 来处理；过一天还开着，把这一页的链接发给任意一个 Agent 就行。"
+          if [[ "$open" = *"$DETAIL"* ]]; then
+            echo '这份已经提醒过。'
+          elif [ -n "$open" ]; then
+            gh api -X PATCH "repos/$GH_REPO/issues/$number" -f body="$body" --silent
+            gh issue comment "$number" --body "@$GITHUB_REPOSITORY_OWNER 又有一份：$DETAIL。"
+          else
+            gh label create deploy-behind --force --color b60205 --description '合并了但没上正式站，自动补不上'
+            gh issue create --label deploy-behind --title 'main 上有改动没上正式站' --body "$body"
+          fi
 
   # Production stays on the previous version. Failing here makes the missing evidence visible to the owner.
   held:
@@ -111,9 +170,10 @@ jobs:
       - name: Isolated pilot UI and database flows (controlled AI transport)
         run: bash scripts/ops/pilot-ci.sh
 
+  # No `name:` here: release_gate.py finds earlier tries by this job's id.
   deploy:
     needs: [changes, quality]
-    if: ${{ always() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && (needs.changes.outputs.verified == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_unverified && needs.quality.result == 'success')) }}
+    if: ${{ always() && needs.changes.result == 'success' && (needs.changes.outputs.catch_up == 'go' || (needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && (needs.changes.outputs.verified == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_unverified && needs.quality.result == 'success')))) }}
     concurrency:
       group: deploy-main
       cancel-in-progress: false

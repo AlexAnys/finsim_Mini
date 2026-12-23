@@ -31,6 +31,8 @@
 
 缺这份证据时（管理员合并、分支落后、直接推送、试用站被跳过或后来失败），正式站保持上一版，`held` job 失败并写明原因。补救有两条：下一个经过试用站的 PR 合并时会把这次改动一起上线；或由负责人在 Actions → Deploy → Run workflow 勾选 `confirm_unverified`，先跑与 `ci.yml#quality` 相同的检查（含 pilot，`test_deploy_workflow.py` 保证两边一致）再上线当前 main。Agent 不得在没有负责人明确同意时发起这个手动上线。部署前还会读正式站当前版本，正式站已是更新的提交时放弃这次切换，旧运行被重跑也不会盖掉新版。
 
+合并了却没启动上线的，会自动补上：自己不上线的推送（只改测试、文档），和每天几次的定时运行，都会拿正式站在跑的版本和 main 比（`release_gate.py catch-up`）。最近一份会上线的改动，合并满 15 分钟还没启动过上线、又有 PR 上的证据，就把当前 main 部署上去。启动过的不重来（可能已自动退回，或有人取消了），缺证据的不上：这两种开一张 `deploy-behind` 问题单写明原因，跟上以后自动关。正式站打不开、GitHub 没答全、这份正在上线时不判断，下次再看。来历：2026-12-24 #118 合并时 GitHub 报 502，没启动上线；接着只改测试的 #140 也没把它带上去，没人收到提醒。
+
 ## 干净版本发布与运行身份
 
 完整路径由 `scripts/ops/deploy-release.sh` 统一执行：tarball 解到全新的 `releases/<完整SHA>/`，构建 `finsim-app:<SHA>`（staging为 `finsim-staging-app:<SHA>`），等待 PostgreSQL ready → 生产先等一个空闲时刻（最近 10 分钟没有 AI 调用、答题或提交，最多等 90 分钟，查不到就不等；切换会让站点中断约 10 秒并打断进行中的 AI 回复）→ 私有备份 → migrate → 新镜像先在旁路端口（生产 3002、staging 3003）启动，`live-check.py candidate` 确认就绪、SHA、`/login` 及其静态资源，不通过就不切换 → 切换 current/根 compose → 启动 → 校验 `/api/health/ready` 中实际 SHA 与必要数据库列/表 → 观察期（生产 5 分钟、staging 1 分钟，每 10 秒一次）连续 3 次失败自动退回上一版本 → 安装定时任务 → 写 last-deployed。同一台机器上同一时间只构建一个镜像（`/run/lock/finsim-build.lock`）；构建最多 40 分钟，超时即取消、本次部署失败（staging 会重新拉起构建前停掉的应用），不再长时间占着锁。不会覆盖解包旧源码，不 reseed、不删卷、不自动回滚数据库迁移。
