@@ -122,6 +122,28 @@ test("when the countdown reaches zero the current answer is sent, even if the ne
   expect(await db.submission.count({ where: { taskInstanceId: instance.id, deletedAt: null } })).toBe(1);
 });
 
+test("a timed adaptive quiz opened but never answered starts over; one finished early is handed in by itself when time runs out", async ({ pilot }) => {
+  const { student, db } = pilot;
+  const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions: 1, startDifficulty: 1, difficultyStep: 1, timeLimitMinutes: 5 }, quizQuestions: Array.from({ length: 2 }, (_, i) => objectiveQuestion(`提前答完第${i + 1}题：分散投资的作用？`, i)) });
+  const startedAgo = (ms: number) => db.quizAttempt.updateMany({ where: { taskInstanceId: instance.id }, data: { createdAt: new Date(Date.now() - ms) } });
+  await student.goto(`/tasks/${instance.id}`);
+  const radio = student.getByRole("radio", { name: /分散风险/ });
+  await expect(radio).toBeVisible();
+  // 只是点进来看看，一题没答就过了时间：再打开重新开始，不会交一份 0 分
+  await startedAgo(10 * 60_000);
+  await student.reload();
+  await expect(radio).toBeVisible();
+  expect(await db.submission.count({ where: { taskInstanceId: instance.id } })).toBe(0);
+  // 还剩 20 秒时答完，停在报告页不点「提交答卷」
+  await startedAgo(5 * 60_000 - 20_000);
+  await student.reload();
+  await radio.check();
+  await student.getByRole("button", { name: "提交本题", exact: true }).click();
+  await expect(student.getByText(/到时间会自动交/)).toBeVisible();
+  await expect(student.getByText("测验已提交")).toBeVisible({ timeout: 40_000 });
+  expect(await db.submission.count({ where: { taskInstanceId: instance.id } })).toBe(1);
+});
+
 test("a one-attempt adaptive quiz finished but not handed in can still be handed in from another device", async ({ pilot }) => {
   const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions: 2, startDifficulty: 1, difficultyStep: 1 }, quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(`换设备第${i + 1}题：分散投资的作用？`, i)) });
   await pilot.db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 1 } });
