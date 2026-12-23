@@ -1,5 +1,7 @@
 import json
+import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,13 @@ class PathPolicyTests(unittest.TestCase):
             with self.subTest(path=p): self.assertFalse(needs_staging(p))
         for p in ["app/page.tsx", "Dockerfile", "scripts/ops/backup.sh", "prisma/schema.prisma", "package-lock.json", "playwright.pilot.config.ts", ".github/workflows/deploy.yml", ".github/workflows/deploy-staging.yml", ".github/scripts/rehearse-release.sh", ".github/scripts/change_policy.py", ".github/actions/change-scope/action.yml", "tests/e2e/smoke/06-page-sweep.spec.ts", "tests/e2e/infra/version-check.ts", "playwright.config.ts", "", "tests/../app/x.ts"]:
             with self.subTest(path=p): self.assertTrue(needs_staging(p))
+
+    def test_whatever_the_browser_checks_read_reruns_them(self):
+        root = Path(__file__).resolve().parents[3]
+        for spec in sorted((root / "tests/e2e/smoke").glob("*.ts")):
+            for target in re.findall(r'from "(\.[^"]+)"', spec.read_text()):
+                path = os.path.normpath(spec.parent.relative_to(root) / target)
+                with self.subTest(spec=spec.name, reads=path): self.assertTrue(needs_staging(path))
 
     def test_event_ranges(self):
         repo = {"default_branch": "main"}

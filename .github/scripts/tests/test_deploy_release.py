@@ -36,6 +36,8 @@ case "$*" in
   *" run --rm "*"migrate deploy"*) [ "$FAIL" = migrate ] && exit 1 ;;
   *pg_restore*) echo "restored $(cat)" >> "$CALLS" ;;
   *" run -d "*) echo candidate-id ;;
+  logs*candidate) echo 'the app said why' ;;
+  stop*finsim-staging-app*) [ "$FAIL" = old-staging ] && exit 1 ;;
 esac
 exit 0
 '''
@@ -93,8 +95,8 @@ class DeployReleaseTests(unittest.TestCase):
         ops, binary, root = temp / 'ops', temp / 'bin', temp / 'srv'
         for directory in (ops, binary, root, temp / 'cron.d', temp / 'lock'):
             directory.mkdir()
-        # Only the two host paths change; everything else is the script as it runs on the server.
-        script = SCRIPT.read_text().replace('/etc/cron.d', str(temp / 'cron.d')).replace('/run/lock', str(temp / 'lock'))
+        # Only the host paths change; everything else is the script as it runs on the server.
+        script = SCRIPT.read_text().replace('/etc/cron.d', str(temp / 'cron.d')).replace('/etc/logrotate.d', str(temp / 'cron.d')).replace('/run/lock', str(temp / 'lock'))
         executable(ops / 'deploy-release.sh', script)
         for name, body in HELPERS.items():
             executable(ops / name, body)
@@ -111,6 +113,7 @@ class DeployReleaseTests(unittest.TestCase):
         (root / 'current').symlink_to(old)
         (root / compose).symlink_to(Path('current') / compose)
         (root / '.env').write_text('OLD=1\n')
+        (temp / 'cron.d/finsim-staging').write_text('old schedule')
         (temp / 'activity').write_text(''.join(f'{line}\n' for line in activity))
         env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', CALLS=str(temp / 'calls'),
                    ACTIVITY=str(temp / 'activity'), FAIL=fail, FREE_FILE=str(temp / 'free'),
@@ -150,7 +153,7 @@ class DeployReleaseTests(unittest.TestCase):
     def test_migrations_run_on_the_restored_backup_before_the_live_database(self):
         result, calls, _, _ = self.deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
-        order = ['createdb -U finsim finsim_rehearsal', 'restored dump', '_rehearsal" exec', '--entrypoint node_modules/.bin/prisma app migrate deploy']
+        order = ['createdb -U finsim -T template0 finsim_rehearsal', 'restored dump', '_rehearsal" exec', '--entrypoint node_modules/.bin/prisma app migrate deploy']
         positions = [self.index(calls, step) for step in order]
         self.assertNotIn(None, positions, dict(zip(order, positions)))
         self.assertEqual(positions, sorted(positions), dict(zip(order, positions)))
@@ -158,6 +161,8 @@ class DeployReleaseTests(unittest.TestCase):
         self.assertEqual(len(drops), 2)
         self.assertTrue(drops[0] < positions[0] and positions[2] < drops[1] < positions[3])
         self.assertTrue(all(calls[i].endswith(' finsim_rehearsal') for i in drops))
+        # Into the copy and nowhere else; the first error stops it.
+        self.assertTrue(calls[self.index(calls, 'pg_restore')].endswith(' pg_restore -U finsim -d finsim_rehearsal --no-owner --exit-on-error'))
 
     def test_migration_failing_on_the_copy_never_reaches_the_live_database(self):
         result, calls, root, old = self.deploy(fail='rehearsal')
@@ -273,12 +278,28 @@ class DeployReleaseTests(unittest.TestCase):
         self.assertIn('activity check unavailable', result.stderr)
         self.assertFalse([c for c in calls if c.startswith('sleep 60')])
 
-    def test_staging_stops_its_app_for_the_build_and_skips_the_quiet_wait(self):
-        result, calls, _, _ = self.deploy(environment='staging', activity=['5'])
+    def test_staging_skips_the_quiet_wait_and_the_host_steps(self):
+        result, calls, root, _ = self.deploy(environment='staging', activity=['5'])
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertLess(self.index(calls, 'stop staging-app'), self.index(calls, ' build '))
         self.assertIsNone(self.index(calls, 'psql'))
         self.assertIsNone(self.index(calls, 'health-guard'))
+        self.assertIsNone(self.index(calls, 'stop -t 30 finsim-staging-app'))
+
+    def test_production_keeps_the_old_shared_staging_stopped_and_its_data(self):
+        for fail in ['', 'old-staging']:  # already gone: docker stop fails, the release does not
+            with self.subTest(fail=fail):
+                result, calls, root, _ = self.deploy(fail=fail)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertLess(self.index(calls, 'live-check watch'), self.index(calls, 'stop -t 30 finsim-staging-app finsim-staging-postgres'))
+                self.assertFalse((root.parent / 'cron.d/finsim-staging').exists())
+                self.assertEqual([call for call in calls if 'finsim-staging-' in call and 'docker-cleanup' not in call and not call.startswith('docker stop')], [])
+
+    def test_a_version_that_never_became_healthy_leaves_its_log(self):
+        result, calls, root, _ = self.deploy(fail='candidate')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertLess(self.index(calls, 'docker logs --tail 200 finsim-candidate'), max(i for i, call in enumerate(calls) if call == 'docker rm -f finsim-candidate'))
+        self.assertEqual(next(root.glob('deployment-history/*/candidate.log')).read_text(), 'the app said why\n')
+        self.assertNotIn('the app said why', result.stdout + result.stderr)  # production's log is public
 
 
 if __name__ == '__main__':

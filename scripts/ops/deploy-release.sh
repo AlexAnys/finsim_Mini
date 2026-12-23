@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Used by both GitHub deploy jobs. Runs on the server, never from the local builder.
+# Releases one commit: production on the server, staging on a throwaway GitHub runner (rehearse-release.sh).
 set -euo pipefail
 umask 077
 ROOT="$(cd "$1" && pwd)"
 ENVIRONMENT="$2"
 ARCHIVE="$3"
 SHA="$4"
-PR_NUMBER="${5:-}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 [[ "$SHA" =~ ^[a-f0-9]{40}$ ]] || { echo 'full commit SHA required' >&2; exit 2; }
 if [[ "$ENVIRONMENT" == production ]]; then
@@ -43,6 +42,7 @@ CHECK_NAME="$PROJECT-candidate"
 if [[ "$ENVIRONMENT" == production ]]; then CHECK_PORT=3002; WATCH_SECONDS=300; else CHECK_PORT=3003; WATCH_SECONDS=60; fi
 rollback() {
   result=$?
+  [[ "$SUCCESS" == true ]] || docker logs --tail 200 "$CHECK_NAME" > "$HISTORY/candidate.log" 2>&1 || true
   docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
   [[ "$REHEARSING" != true ]] || drop_rehearsal || true
   if [[ "$SUCCESS" != true ]]; then
@@ -84,13 +84,9 @@ if (( $(free_gb) < MIN_FREE_GB )); then
     exit 75
   fi
 fi
-# Shared staging needs memory released during builds; production keeps serving.
-if [[ "$ENVIRONMENT" == staging && -f "$ROOT/$COMPOSE" ]]; then
-  docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f "$ROOT/$COMPOSE" -p "$PROJECT" stop "$APP"
-fi
 # A stalled package download once kept a build running for hours after its workflow had given up,
 # holding this lock and the deploy lock (2026-12-10). Past 40 minutes the build is cancelled and the
-# deploy fails; the exit trap starts the app again if staging stopped it above.
+# deploy fails.
 BUILD_TIMEOUT=2400
 # A dropped download is the network, not the change (4 of the 9 failed staging builds, 2026-12-07 to 12-22): build
 # once more. The layers already built are reused, and both tries together stay inside the limit.
@@ -143,7 +139,7 @@ FINSIM_BACKUP_SOURCE="$RELEASE" bash "$SCRIPT_DIR/backup.sh" "$ROOT" "$ENVIRONME
 # on a copy restored from the backup just made first; failing there leaves the live database as it was.
 REHEARSING=true
 drop_rehearsal
-compose exec -T "$DB" createdb -U finsim finsim_rehearsal
+compose exec -T "$DB" createdb -U finsim -T template0 finsim_rehearsal
 compose exec -T "$DB" pg_restore -U finsim -d finsim_rehearsal --no-owner --exit-on-error < "$(cat "$HISTORY/backup-path")/database.dump"
 compose run --rm --no-deps --entrypoint sh "$APP" -c \
   '[ "${DATABASE_URL##*/}" = finsim ] || exit 1; DATABASE_URL="${DATABASE_URL}_rehearsal" exec node_modules/.bin/prisma migrate deploy'
@@ -171,10 +167,15 @@ if [[ "$ENVIRONMENT" == production ]]; then
 fi
 bash "$SCRIPT_DIR/install-schedule.sh" "$ROOT" "$ENVIRONMENT"
 printf '%s\n' "$SHA" > "$ROOT/last-deployed-sha"
-if [[ -n "$PR_NUMBER" ]]; then printf '%s\n' "$PR_NUMBER" > "$ROOT/last-deployed-pr"; fi
 date -u +%Y-%m-%dT%H:%M:%SZ > "$ROOT/last-deployed-at"
 SUCCESS=true
 printf 'Deployed %s at %s; database and uploads retained.\n' "$SHA" "$ENVIRONMENT"
+# Until 2026-12 a shared staging ran beside production. Keep it stopped, with its schedules; its containers and data
+# stay until the owner decides. Remove this block together with that data.
+if [[ "$ENVIRONMENT" == production ]]; then
+  rm -f /etc/cron.d/finsim-staging /etc/logrotate.d/finsim-staging
+  docker stop -t 30 finsim-staging-app finsim-staging-postgres >/dev/null 2>&1 || true
+fi
 # Old images and build cache filled the disk by 2026-12-07; trim them (never fails the deploy).
 flock -u 7
 timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true

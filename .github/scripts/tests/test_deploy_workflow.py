@@ -1,5 +1,8 @@
+import os
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
@@ -57,10 +60,27 @@ class DeployWorkflowTests(unittest.TestCase):
         first = re.split(r"^      - ", staging, flags=re.M)[1]
         self.assertIn("if: needs.changes.result != 'success'\n        run: exit 1", first)
 
-    def test_staging_releases_with_the_production_script(self):
-        script = (WORKFLOWS.parent / "scripts/rehearse-release.sh").read_text()
-        self.assertIn('scripts/ops/deploy-release.sh "$ROOT" staging ', script)
-        self.assertIn("bash .github/scripts/rehearse-release.sh release", run_commands(job("deploy-staging.yml", "staging-deploy")))
+    def test_staging_releases_and_browses_or_fails(self):
+        staging = job("deploy-staging.yml", "staging-deploy")
+        steps = re.split(r"^      - ", staging, flags=re.M)[1:]
+        for command in ["bash .github/scripts/rehearse-release.sh database", "bash .github/scripts/rehearse-release.sh release", "npx playwright test"]:
+            step = next(step for step in steps if f"        run: {command}\n" in step)
+            self.assertIn("        if: needs.changes.outputs.deploy == 'true'\n", step, command)
+        self.assertNotIn("continue-on-error", staging)
+
+    def test_staging_fails_when_the_release_script_does(self):
+        """rehearse-release.sh itself, with fake git, python3 and sudo."""
+        for outcome in [0, 1]:
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory:
+                for name, body in {"git": "echo " + "a" * 40, "python3": "exit 0", "sudo": f'echo "$*" > "$CALLS"; exit {outcome}'}.items():
+                    (Path(directory) / name).write_text(f"#!/bin/bash\n{body}\n")
+                    (Path(directory) / name).chmod(0o755)
+                calls = Path(directory) / "calls"
+                env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "GITHUB_ACTIONS": "true", "RUNNER_TEMP": directory, "CALLS": str(calls)}
+                result = subprocess.run(["bash", str(WORKFLOWS.parent / "scripts/rehearse-release.sh"), "release"], env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, outcome, result.stderr)
+                self.assertEqual(calls.read_text().split(), ["-E", "bash", "scripts/ops/deploy-release.sh", "/opt/finsim-staging", "staging",
+                                                             f"{directory}/release.tar.gz", "a" * 40])
 
     def test_missing_evidence_fails_the_run_visibly(self):
         held = job("deploy.yml", "held")

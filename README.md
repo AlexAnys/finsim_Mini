@@ -214,7 +214,7 @@ gh pr checks                 # 看 CI 状态
 | AI 批改与一周洞察 | ✅ 上线 |
 | 题库 PDF 导入 | ✅ Regex 主路径覆盖 80% 中文格式 + AI fallback |
 | 手机端适配 | ✅ runner + grades + dashboard 全 md 断点适配 |
-| Staging 兜底环境 | ✅ 非草稿的应用类 PR 自动部署 + 主线 Playwright smoke 自跑 |
+| Staging 兜底环境 | ✅ 应用类 PR 每次推送都按上线步骤装一遍 + 主线 Playwright smoke 自跑 |
 | 测试自动护栏 | ✅ CI 跑 vitest、隔离环境浏览器测试和试用站主线 smoke，失败即拦下 |
 | 审计完整性 | ✅ default-on + actorRole 字段；ai_grading.complete/failed 留痕 |
 | AI prompt 治理 | ✅ 统一 registry；basePromptPreview 派生单源；AiRun.promptVersion |

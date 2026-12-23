@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: staging-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 # Staging is this run's own GitHub runner, thrown away afterwards (.github/scripts/rehearse-release.sh). Until
 # 2026-12 it was one shared stack on the production server: PRs queued for it, unreviewed code ran beside
 # production, and it held old copies of real teacher and student data.
@@ -73,7 +69,6 @@ jobs:
       - name: Release this change onto it like production
         if: needs.changes.outputs.deploy == 'true'
         env:
-          REPOSITORY_VARIABLES: ${{ toJSON(vars) }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DEEPSEEK_BASE_URL: ${{ secrets.DEEPSEEK_BASE_URL }}
         run: bash .github/scripts/rehearse-release.sh release

@@ -28,14 +28,12 @@ case "${1:-}" in
     npm run db:seed
     ;;
   release)
-    # Repository variables choose the AI models, as in production; sync-env.py reads them from the environment.
-    while IFS='=' read -r name value; do export "$name=$value"; done \
-      < <(jq -r 'to_entries[] | select(.key | test("^AI_([A-Z_]+_)?(PROVIDER|MODEL)$")) | "\(.key)=\(.value)"' <<<"${REPOSITORY_VARIABLES:-{\}}")
     python3 scripts/ops/archive-source.py --ref HEAD --output "$RUNNER_TEMP/release.tar.gz"
     sudo -E bash scripts/ops/deploy-release.sh "$ROOT" staging "$RUNNER_TEMP/release.tar.gz" "$SHA"
     ;;
   log)
-    docker logs --tail 200 finsim-staging-app
+    # The app, or the new version's side-port copy when it never became healthy enough to switch to.
+    docker logs --tail 200 finsim-staging-app || sudo sh -c "cat $ROOT/deployment-history/*/candidate.log"
     ;;
   *) echo 'usage: rehearse-release.sh database | release | log' >&2; exit 2 ;;
 esac

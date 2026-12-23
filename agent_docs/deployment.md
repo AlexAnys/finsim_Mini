@@ -44,7 +44,7 @@
 
 ## 业务调度、备份与恢复边界
 
-- 部署要求CRON_TOKEN。GitHub Secrets注入CRON_TOKEN及已配置的provider密钥；GitHub Variables可显式配置AI_PROVIDER/AI_FALLBACK_PROVIDER及各AI_*_PROVIDER/MODEL。空值保留服务器现值，部署不再强改mimo或擅自切deepseek。Compose显式传入全部已声明feature配置。
+- 部署要求CRON_TOKEN。GitHub Secrets注入CRON_TOKEN及已配置的provider密钥；GitHub Variables（只对生产生效）可显式配置AI_PROVIDER/AI_FALLBACK_PROVIDER及各AI_*_PROVIDER/MODEL。空值保留服务器现值，部署不再强改mimo或擅自切deepseek。Compose显式传入全部已声明feature配置。
 - Host `/etc/cron.d/finsim-production` 每2分钟运行公布扫描、job/AI-run补偿；每周一03:30生成周报。时点采用服务器本地时区。Python ops兼容当前服务器3.6，依赖现有cron、flock、Docker Compose；没有新增云防火墙规则。
 - 每次迁移前及每天03:15，`backup.sh`保存DB custom dump、uploads压缩包、runtime.env、SHA256校验到`ROOT/backups/<UTC时间>/`；目录700/文件600，不在public/uploads或Web目录。先验证pg_restore目录和gzip结构再标成功；每次上线都会把当次的数据库备份真的还原一遍（uploads不会）。DB和文件分步快照不等价于跨存储事务快照，需实际恢复演练。
 - `ROOT/deployment-history/<时间>/`留前一env/compose与本次backup路径。部署失败恢复旧应用配置，保留已做的迁移和所有数据；不执行破坏性数据库回滚。新schema变更应保持旧版本至少可读，不能用应用回滚代替schema恢复计划。
@@ -104,9 +104,10 @@ Reload 命令：`docker exec finsim-caddy caddy reload --config /etc/caddy/Caddy
 |---|---|
 | 迁移碰到真实数据才会失败 | 先在刚做好的备份副本上试跑，不过就停，正式库不动 |
 | 服务器内存、磁盘、国内下载 | 在服务器上构建，失败时正式站还是上一版 |
-| 新版在真实数据和域名下打不开 | 旁路体检、`https://finsim.anlanai.cn` 版本核对、5 分钟观察，连续失败自动退回 |
+| 新版在真实数据和域名下起不来 | 旁路体检、`https://finsim.anlanai.cn` 版本核对、5 分钟观察（看就绪、登录页和静态文件），连续失败自动退回 |
+| 登录后的某个页面碰到真实数据里少见的情况才出错 | **上线前查不出。** 核心功能连续失败由 `agent_docs/feature-watch.md` 的监视发现并叫人修；别的页面要等有人遇到 |
 
-2026-12 以前的试用站是正式服务器上的一套共用环境（`/opt/finsim-staging/`，从生产拷过数据）。
+2026-12 以前的试用站是正式服务器上的一套共用环境（`/opt/finsim-staging/`，从生产拷过数据）。每次生产上线会确认它停着；容器和数据还留着，等负责人决定删不删。
 
 ## 日常开发部署流程
 

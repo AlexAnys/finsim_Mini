@@ -3,7 +3,7 @@
 Workflows and the ops scripts they run on the server must not print logs, resolved configuration
 or query results in plain text. Such commands are allowed only when their output is captured,
 counted, written to a file, or sits between "# >>> encrypted" and "# <<< encrypted" and is then
-encrypted with openssl cms. Staging/production artifacts must be ciphertext only.
+encrypted with openssl cms. Production artifacts must be ciphertext only; staging runs on demo data.
 """
 import os
 from pathlib import Path

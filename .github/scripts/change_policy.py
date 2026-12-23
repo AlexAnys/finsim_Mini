@@ -20,7 +20,7 @@ SERVER_CONFIG_FILES = {".github/workflows/deploy.yml"}
 # Never shipped, but part of what a staging run does: its workflow, its routing and the browser tests it runs there.
 STAGING_RUN_FILES = {".github/workflows/deploy-staging.yml", ".github/scripts/rehearse-release.sh",
                      ".github/scripts/change_policy.py", "playwright.config.ts"}
-STAGING_RUN_DIRS = (".github/actions/", "tests/e2e/smoke/", "tests/e2e/infra/")
+STAGING_RUN_DIRS = (".github/actions/", "tests/e2e/smoke/", "tests/e2e/infra/", "tests/grading-samples/")
 
 
 def is_doc_path(name: str) -> bool:
