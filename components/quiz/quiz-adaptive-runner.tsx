@@ -309,7 +309,8 @@ export function QuizAdaptiveRunner({
     if (deadline === null || !currentQuestion || checking) return;
     const left = deadline - Date.now();
     if (left + 31_000 > MAX_TIMER_MS) return;
-    const sendIn = left > 0 ? left : left + LATE_SEND_MS;
+    // 过了第 26 秒才写的，停笔 1 秒就送，最晚第 29 秒；送失败了也是隔 1 秒再试
+    const sendIn = left > 0 ? left : Math.max(left + LATE_SEND_MS, Math.min(1000, left + 29_000));
     const send = sendIn > 0 && !isBlank(currentAnswer) ? setTimeout(() => void submitAnswer(), sendIn) : undefined;
     const end = setTimeout(() => {
       setCurrentQuestion(null);
@@ -330,7 +331,7 @@ export function QuizAdaptiveRunner({
     const left = Math.max(0, deadline - Date.now());
     if (left > MAX_TIMER_MS) return;
     const timer = setTimeout(() => {
-      toast.info("测验时间到了，正在自动交卷");
+      toast.info("时间到了，正在自动交卷");
       void finalSubmit();
     }, left);
     return () => clearTimeout(timer);
@@ -531,7 +532,7 @@ export function QuizAdaptiveRunner({
       />
       {timeLeft !== null && timeLeft <= 0 && (
         <p role="alert" className="text-sm font-medium text-warn">
-          时间到了。这一题再留半分钟，写了的会自动送上去。{!isPreview && (handedInBefore ? "你之前交过一份，这份不会自动交。" : "之后自动交卷，一题都没答就不交。")}
+          {checking ? "时间到了，正在送出这一题，现在不能再改。" : "时间到了。这一题再留半分钟，写了的会自动送上去。"}{!isPreview && (handedInBefore ? "你之前交过一份，这份不会自动交。" : "之后自动交卷，一题都没答就不交。")}
         </p>
       )}
       {progress && (
@@ -566,6 +567,7 @@ export function QuizAdaptiveRunner({
           {(currentQuestion.type === "single_choice" ||
             currentQuestion.type === "true_false") && currentQuestion.options && (
             <RadioGroup
+              disabled={checking}
               value={typeof currentAnswer === "string" ? currentAnswer : ""}
               onValueChange={(v) => setCurrentAnswer(v)}
             >
@@ -588,6 +590,7 @@ export function QuizAdaptiveRunner({
                   <div key={o.label} className="flex items-center gap-2">
                     <Checkbox
                       id={`mc-${o.label}`}
+                      disabled={checking}
                       checked={checked}
                       onCheckedChange={(c) => {
                         if (c) setCurrentAnswer([...arr, o.label]);
@@ -605,6 +608,7 @@ export function QuizAdaptiveRunner({
           {currentQuestion.type === "short_answer" && (
             <Textarea
               rows={4}
+              readOnly={checking}
               maxLength={SHORT_ANSWER_MAX}
               value={typeof currentAnswer === "string" ? currentAnswer : ""}
               onChange={(e) => setCurrentAnswer(e.target.value)}
