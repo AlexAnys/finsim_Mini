@@ -10,6 +10,7 @@ import {
   CourseSummaryStrip,
   type SummaryStripItem,
 } from "@/components/dashboard/course-summary-strip";
+import { studentProgress } from "@/lib/utils/student-task-action";
 import { deriveNextLesson, type NextLessonSlot } from "@/lib/utils/next-lesson";
 import { buildClassNames } from "@/lib/utils/teacher-courses-transforms";
 
@@ -100,18 +101,7 @@ export default function StudentCoursesPage() {
       const courseTasks = tasks.filter(
         (t) => (t.course?.id ?? t.courseId) === c.id,
       );
-      const totalTasks = courseTasks.length;
-      const submittedCount = courseTasks.filter(
-        (t) =>
-          t.studentStatus === "submitted" ||
-          t.studentStatus === "grading" ||
-          t.studentStatus === "failed" ||
-          t.studentStatus === "graded",
-      ).length;
-      const progress =
-        totalTasks > 0
-          ? Math.round((submittedCount / totalTasks) * 100)
-          : 0;
+      const { total: totalTasks, done: submittedCount, percent: progress } = studentProgress(courseTasks);
 
       const courseStat = dashboard?.gradeStats?.byCourse?.[c.id];
       const avgScore =
