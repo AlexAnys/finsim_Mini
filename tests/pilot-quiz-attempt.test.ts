@@ -47,6 +47,11 @@ describe("server-issued adaptive attempt", () => {
     expect(completed).toMatchObject({ done: true, masteryReport: { correctCount: 0, totalQuestions: 1 } });
     expect(attempt.completedAt).toBeInstanceOf(Date);
   });
+  it("判断题的标准答案写成 true、选项是 A/B 时，选对也算对", async () => {
+    attempt.issuedQuestionIds = ["q1"];
+    Object.assign(attempt.taskSnapshot.quizQuestions[0], { type: "true_false", options: [{ id: "A", text: "正确" }, { id: "B", text: "错误" }], correctOptionIds: ["true"] });
+    expect(await checkQuizAttemptAnswer("attempt", "instance", "student", "q1", { selectedOptionIds: ["A"] })).toMatchObject({ correct: true });
+  });
   it("starts over when the teacher deleted the submission of the attempt this browser still remembers", async () => {
     const used = { ...attempt, id: "used", completedAt: new Date(), submission: { deletedAt: new Date() } };
     fn(prisma.quizAttempt.findUnique).mockResolvedValue(used);

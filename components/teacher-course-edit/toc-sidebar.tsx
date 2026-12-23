@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TocChapter } from "@/lib/utils/course-editor-transforms";
@@ -23,14 +24,26 @@ export function TocSidebar({
   onJumpChapter,
   onJumpSection,
 }: TocSidebarProps) {
+  // 手机上目录排在内容前面，默认收起，不然要滑过整块目录才看到课程
+  const [openOnPhone, setOpenOnPhone] = useState(false);
   return (
     <nav
       aria-label="课程目录"
-      className="sticky top-6 w-[220px] shrink-0 self-start rounded-xl border border-line bg-surface p-3"
+      className="w-full shrink-0 self-start rounded-xl border border-line bg-surface p-3 lg:sticky lg:top-6 lg:w-[220px]"
     >
-      <div className="mb-2 px-1 text-[10.5px] font-semibold uppercase tracking-[0.15em] text-ink-5">
+      <div className="mb-2 hidden px-1 text-[10.5px] font-semibold uppercase tracking-[0.15em] text-ink-5 lg:block">
         课程目录
       </div>
+      <button
+        type="button"
+        aria-expanded={openOnPhone}
+        onClick={() => setOpenOnPhone(!openOnPhone)}
+        className="flex w-full items-center justify-between px-1 py-1 text-[13px] font-semibold text-ink-2 lg:hidden"
+      >
+        课程目录（{chapters.length} 章）
+        <ChevronDown className={cn("size-4 transition-transform", !openOnPhone && "-rotate-90")} />
+      </button>
+      <div className={cn("mt-2 lg:mt-0 lg:block", !openOnPhone && "hidden")}>
       {chapters.length === 0 ? (
         <p className="px-1 py-4 text-[12px] text-ink-4">暂无章节</p>
       ) : (
@@ -108,6 +121,7 @@ export function TocSidebar({
           })}
         </ul>
       )}
+      </div>
     </nav>
   );
 }

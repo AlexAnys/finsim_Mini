@@ -18,6 +18,38 @@ export async function isStudentInInstanceGroups(
   return !!member;
 }
 
+/**
+ * 学生按任务模板编号访问时，找出本班里他真的能看的那次已发布实例；一次都没有就 FORBIDDEN。
+ * 和按实例访问的规则一致：没限定小组，或自己在组里，或自己交过（换组前交的仍可回看）。
+ * 有几次都能看时取最近建的一次。
+ */
+export async function assertTaskReadableByStudent(
+  taskId: string,
+  student: { id: string; classId?: string | null },
+): Promise<{ id: string; courseId: string | null }> {
+  if (!student.classId) throw new Error("FORBIDDEN");
+  const published = await prisma.taskInstance.findMany({
+    where: {
+      taskId,
+      classId: student.classId,
+      status: "published",
+      OR: [{ courseId: null }, { course: { deletedAt: null } }],
+    },
+    select: { id: true, courseId: true, groupIds: true },
+    orderBy: { createdAt: "desc" },
+  });
+  for (const inst of published) {
+    if (await isStudentInInstanceGroups(inst.groupIds, student.id)) return inst;
+  }
+  const own = published.length ? await prisma.submission.findFirst({
+    where: { taskInstanceId: { in: published.map((inst) => inst.id) }, studentId: student.id, deletedAt: null },
+    select: { taskInstanceId: true },
+  }) : null;
+  const handedIn = published.find((inst) => inst.id === own?.taskInstanceId);
+  if (!handedIn) throw new Error("FORBIDDEN");
+  return handedIn;
+}
+
 /** 老师发布或修改任务时，所选小组必须都属于这个班。 */
 export async function assertGroupsInClass(
   groupIds: string[] | undefined,

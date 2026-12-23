@@ -66,6 +66,13 @@ describe("新教学模式评分接到「需复核」", () => {
     expect(vi.mocked(aiService.evaluateSimulation).mock.calls[2][1].teaching).toBeUndefined();
   });
 
+  it("概念标签跟着成绩存下来，全班薄弱点汇总靠它", async () => {
+    vi.mocked(aiService.evaluateSimulation).mockResolvedValue({ ...evaluation([]), conceptTags: ["复利"] } as never);
+    vi.mocked(prisma.submission.findUnique).mockResolvedValue(submission() as never);
+    await gradeSubmission("sub-1");
+    expect(graded()).toMatchObject({ score: 8, conceptTags: ["复利"] });
+  });
+
   it("评分列出原因：标需复核，不出分、不公布（即使是自动公布的任务）", async () => {
     vi.mocked(prisma.submission.findUnique).mockResolvedValue(submission({ plan }) as never);
     vi.mocked(aiService.evaluateSimulation).mockResolvedValue(evaluation(["需求分析需老师核对（评分时拿不准或证据不全）"]) as never);

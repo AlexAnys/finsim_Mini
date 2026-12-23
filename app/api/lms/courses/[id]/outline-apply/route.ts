@@ -144,7 +144,7 @@ async function applySafeMerge(
 ) {
   const createdChapters: Array<{ id: string; title: string }> = [];
   const createdSections: Array<{ id: string; chapterTitle: string; title: string }> = [];
-  let nextChapterOrder = Math.max(0, ...refreshed.chapters.map((chapter) => chapter.order)) + 1;
+  let nextChapterOrder = Math.max(-1, ...refreshed.chapters.map((chapter) => chapter.order)) + 1;
   const chapterByKey = new Map(refreshed.chapters.map((chapter) => [normalizeTitle(chapter.title), chapter]));
   const outlineWithIds: OutlineDraft = { ...draft, chapters: [] };
 
@@ -169,7 +169,7 @@ async function applySafeMerge(
       createdChapters.push({ id: chapter.id, title: chapter.title });
     }
 
-    let nextSectionOrder = Math.max(0, ...chapter.sections.map((section) => section.order)) + 1;
+    let nextSectionOrder = Math.max(-1, ...chapter.sections.map((section) => section.order)) + 1;
     const sectionByKey = new Map(chapter.sections.map((section) => [normalizeTitle(section.title), section]));
     const updatedSections: typeof draftChapter.sections = [];
     for (const draftSection of draftChapter.sections) {

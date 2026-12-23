@@ -50,11 +50,11 @@ class Board:
     """GitHub's issues as the real API keeps them, enough to run several checks in a row."""
 
     def __init__(self):
-        self.issues, self.comments, self.now = [], [], NOW
+        self.issues, self.comments, self.now, self.newest_first = [], [], NOW, False
 
     def call(self, method, path, body=None):
-        if method == 'GET':
-            return [dict(i) for i in self.issues]
+        if method == 'GET':   # GitHub lists the newest first; most tests have one issue and do not care
+            return [dict(i) for i in (self.issues[::-1] if self.newest_first else self.issues)]
         if path == '/labels':
             return {}
         if method == 'POST' and path == '/issues':
@@ -249,6 +249,53 @@ class LifecycleTests(unittest.TestCase):
         self.board.check(function(recovered=5, now=third), function(**buddy, now=third), now=third)
         self.assertIn('情况有变化', self.board.comments[-1][1])                 # it is news again
         self.assertEqual(self.board.issues[0]['state'], 'open')
+
+    def test_a_feature_stays_with_its_own_issue_when_another_issue_that_once_told_it_reopens(self):
+        # 2026-12-23: grading was followed by two issues at once. Its own issue was open; the AI service issue, which
+        # had told grading days before, was reopened for chat alone. GitHub lists the newest issue first, the next
+        # grading failure was filed there, and grading's own issue stopped being brought up to date.
+        self.board.newest_first = True
+        code = dict(key='grading', name='作业批改', kind='job', unit='份作业', reason='code', signature='TypeError', without_score=0)
+        limited = dict(key='grading', name='作业批改', kind='job', unit='份作业', without_score=0)
+        day = [NOW + dt.timedelta(days=n) for n in range(5)]
+        self.board.check(function(**code))                                                             # 1: grading, our own error
+        self.board.check(function(**code, recovered=5))
+        self.board.check(function(now=day[1]), function(**limited, now=day[1]), now=day[1])            # 2: the AI service, chat and grading
+        self.board.check(function(recovered=5, now=day[1]), function(**limited, recovered=5, now=day[1]), now=day[1])
+        self.assertEqual([(i['number'], i['state'], watch.read_marker(i)['key']) for i in self.board.issues],
+                         [(1, 'closed', 'grading'), (2, 'closed', 'ai-service')])
+        self.board.check(function(**code, now=day[2]), now=day[2])                                     # grading breaks again: 1 reopens
+        again = function(**code, start=24 * 60 + 40, last=24 * 60 + 10, now=day[3])
+        self.board.check(function(now=day[3]), again, now=day[3])                                      # chat is limited again: 2 reopens
+        self.assertEqual([i['state'] for i in self.board.issues], ['open', 'open'])
+        self.assertEqual(watch.read_marker(self.board.issues[1])['functions']['grading']['over'], 'before')
+
+        newer = function(**code, start=24 * 60 + 40, last=5, failures=6, now=day[3])
+        self.assertEqual(self.board.check(function(now=day[3]), newer, now=day[3]), [('edit', 1)])
+        self.assertEqual(watch.read_marker(self.board.issues[0])['functions']['grading']['last'], newer['incident']['lastFailureAt'])
+        self.assertEqual(watch.read_marker(self.board.issues[1])['functions']['grading']['over'], 'before')
+        self.assertEqual(len(self.board.issues), 2)
+
+    def test_a_feature_an_open_issue_told_only_before_it_reopened_gets_its_own_issue(self):
+        # The AI service issue is open again for chat alone; grading then breaks for a reason of our own.
+        # That is another problem: its own issue, as for any feature no open issue is following.
+        limited = dict(key='grading', name='作业批改', kind='job', unit='份作业', without_score=0)
+        self.board.check(function(), function(**limited))
+        self.board.check(function(recovered=5), function(**limited, recovered=5))
+        soon = NOW + dt.timedelta(days=3)
+        self.board.check(function(now=soon), now=soon)
+        code = function(**{**limited, 'reason': 'code', 'signature': 'TypeError'}, now=soon)
+        self.assertEqual(self.board.check(function(now=soon), code, now=soon), [('create', None)])
+        self.assertEqual(self.board.check(function(now=soon), code, now=soon), [])
+        self.assertEqual(watch.read_marker(self.board.issues[1])['key'], 'grading')
+        # For the cause the open issue is about, it joins that issue as before.
+        buddy = dict(key='buddy', name='学习伙伴')
+        board = Board()
+        board.check(function(), function(**buddy))
+        board.check(function(recovered=5), function(**buddy, recovered=5))
+        board.check(function(now=soon), now=soon)
+        self.assertEqual(board.check(function(now=soon), function(**buddy, now=soon), now=soon), [('edit', 1), ('comment', 1)])
+        self.assertEqual(len(board.issues), 1)
 
     def test_recovery_after_the_failures_left_the_24_hour_window(self):
         self.board.check(function())

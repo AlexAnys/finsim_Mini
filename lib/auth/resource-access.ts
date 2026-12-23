@@ -1,4 +1,4 @@
-import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
+import { assertTaskReadableByStudent, isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { prisma } from "@/lib/db/prisma";
 import { assertCourseAccess } from "@/lib/auth/course-access";
 import type { Prisma } from "@prisma/client";
@@ -135,7 +135,8 @@ export async function assertTaskInstanceWritable(
 /**
  * Assert readability of a Task template. Teacher: creator or any course with
  * an instance of this task where the teacher has course access. Student: must
- * have an assigned (published) TaskInstance where instance.classId matches.
+ * have an assigned (published) TaskInstance where instance.classId matches and
+ * that the student may read (no group limit, in one of its groups, or handed in).
  */
 export async function assertTaskReadable(
   taskId: string,
@@ -149,17 +150,8 @@ export async function assertTaskReadable(
   if (!task) throw new Error("TASK_NOT_FOUND");
 
   if (user.role === "student") {
-    if (!user.classId) throw new Error("FORBIDDEN");
-    const hit = await prisma.taskInstance.findFirst({
-      where: {
-        taskId,
-        classId: user.classId,
-        status: "published",
-        OR: [{ courseId: null }, { course: { deletedAt: null } }],
-      },
-      select: { id: true },
-    });
-    if (!hit) throw new Error("FORBIDDEN");
+    // 只发给部分小组的任务：不在组里、也没交过的学生，按模板编号同样看不到
+    await assertTaskReadableByStudent(taskId, user);
     return;
   }
 

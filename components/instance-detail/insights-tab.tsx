@@ -42,10 +42,9 @@ export interface InsightsCachedResponse {
 
 export interface InsightsTabProps {
   instanceId: string;
-  onExplainConcept?: (tag: string) => void;
 }
 
-export function InsightsTab({ instanceId, onExplainConcept }: InsightsTabProps) {
+export function InsightsTab({ instanceId }: InsightsTabProps) {
   const [data, setData] = useState<InsightsCachedResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [aggregating, setAggregating] = useState(false);
@@ -261,17 +260,15 @@ export function InsightsTab({ instanceId, onExplainConcept }: InsightsTabProps) 
                 <ul className="flex flex-wrap gap-2">
                   {weaknesses.map((w) => (
                     <li key={w.tag}>
-                      <button
-                        type="button"
-                        onClick={() => onExplainConcept?.(w.tag)}
-                        className="inline-flex items-center gap-1 rounded-md border border-line bg-paper-alt px-2 py-1 text-[11.5px] text-ink-2 transition hover:border-brand hover:text-brand"
-                        title={`${w.count} 名学生涉及 — 点击生成讲解`}
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md border border-line bg-paper-alt px-2 py-1 text-[11.5px] text-ink-2"
+                        title={`${w.count} 名学生涉及`}
                       >
                         <span>#{w.tag}</span>
                         <span className="rounded bg-surface px-1 text-[10px] tabular-nums text-ink-5">
                           {w.count}
                         </span>
-                      </button>
+                      </span>
                     </li>
                   ))}
                 </ul>
