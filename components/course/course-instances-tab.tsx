@@ -267,7 +267,7 @@ export function CourseInstancesTab({
             <TableHeader>
               <TableRow>
                 <TableHead>标题</TableHead>
-                <TableHead>原始任务</TableHead>
+                <TableHead>用的是哪个任务</TableHead>
                 <TableHead>班级</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>截止日期</TableHead>

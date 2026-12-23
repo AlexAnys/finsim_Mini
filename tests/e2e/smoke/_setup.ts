@@ -4,7 +4,7 @@
  *   teacher1@finsim.edu.cn / password123
  *   student1@finsim.edu.cn / password123 (Class A)
  */
-import { expect, type Browser, type Page, type APIRequestContext } from "@playwright/test";
+import { expect, request, type Browser, type Page, type APIRequestContext } from "@playwright/test";
 
 export const SMOKE_ACCOUNTS = {
   teacher1: { email: "teacher1@finsim.edu.cn", password: "password123" },
@@ -35,6 +35,16 @@ export async function loginAs(browser: Browser, account: AccountKey): Promise<Pa
     await context.close();
     throw error;
   }
+}
+
+/** 只调接口、不开页面的检查用这个登录，用完要 dispose. */
+export async function apiLoginAs(baseURL: string, account: AccountKey): Promise<APIRequestContext> {
+  const context = await request.newContext({ baseURL });
+  const { csrfToken } = await (await context.get("/api/auth/csrf")).json();
+  await context.post("/api/auth/callback/credentials", { form: { csrfToken, ...SMOKE_ACCOUNTS[account], json: "true" } });
+  const session = await (await context.get("/api/auth/session")).json();
+  expect(session?.user?.email, `${account} 登录`).toBe(SMOKE_ACCOUNTS[account].email);
+  return context;
 }
 
 /**

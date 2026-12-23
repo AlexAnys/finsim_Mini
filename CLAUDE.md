@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository. The rules every agent follows (branches, checks, tiers, consent) are in AGENTS.md, imported here:
+
+@AGENTS.md
 
 ## 行为底线（不可妥协，所有 session / agent 必须遵守）
 
@@ -8,11 +10,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-FinSim is a financial education platform for Chinese university courses. Core loop: teacher creates tasks → students complete them → AI grades → analytics flow back to teacher. All UI text is in Simplified Chinese.
+FinSim is a financial education platform for finance courses at Chinese vocational schools and colleges (职业院校). Core loop: teacher creates tasks → students complete them → AI grades → analytics flow back to teacher. All UI text is in Simplified Chinese.
 
 ## Harness
 
-保留 coordinator / builder / qa 三角色，定义在 `.claude/agents/`。当前任务唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口时不启动旧 spec.md 的计划。
+要分工并行的大任务才用 coordinator / builder / qa 三角色（`.claude/agents/`，见 AGENTS.md「九」），唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口时不启动旧 spec.md 的计划。
 
 流程与命令见 `.harness/WORKFLOW.md`。Stop 只做确定性的证据有效性检查，不调用模型，不在讨论/等待用户时阻断，不替代独立 QA。写入报告不会使源码 QA 失效，修改源码会。历史 progress.tsv 保留只读；做完的旧报告、计划、交接、截图已移出工作区（`git show faa487f:<路径>` 可查），截图不入库。新结果使用带锁 JSONL ledger；归档默认预览且不删除原件。
 
@@ -107,14 +109,14 @@ Runner components use different naming than DB. Mapping happens in `(student)/ta
 
 ## Validation scope
 
-Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, run `python3 .github/scripts/change_policy.py --base origin/main --working-tree`. For `docs_only=true`, run the lightweight docs check and inspect changed media/links; do not install app dependencies, run app tests, start servers, deploy, or force `.harness` updates. Workflow changes receive routing/YAML checks locally and one full CI validation. All other application checks below apply to the full path.
+Before committing, run `python3 .github/scripts/change_policy.py --base origin/main --working-tree` and do what `AGENTS.md`「变更分类与验证」asks for that class. The application checks below apply to the full path only.
 
 ## Workflow (Must Follow)
 
 1. 明确计划与验收，沿用用户已给的授权；范围不清时再澄清。
 2. For application changes: run `npx tsc --noEmit` and the required tests; pure docs use the validation scope above.
 3. 一个 PR 只做一件可独立验证的事，按风险拆分，不按行数（高风险改动单独成 PR）
-4. After editing `schema.prisma`: **must** `npx prisma migrate dev` + `npx prisma generate` + **kill & restart dev server** + 验证页面正常加载（不能跳过重启！）
+4. After editing `schema.prisma`: do all three steps under Prisma Gotchas, restart included
 5. List modified files and validation evidence; pure docs record this in the PR without forced `.harness` edits.
 6. If unsure, switch to Plan Mode: explore + propose plan before editing.
 7. **Model upgrade review** — 每次 Claude 模型升级后，回看 `.claude/agents/` 定义 + Stop/SessionStart hooks + `.harness/` 结构，删掉不再增值的脚手架，在独立 QA 报告记录删/留决策。这是防止 harness 随模型进化持续膨胀的唯一机制。
@@ -135,13 +137,8 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 ### Code Standards
 
 - All UI text in Simplified Chinese; error messages returned to frontend must be Chinese
-- Route Handlers contain no business logic — call Service layer
-- Auth: `requireAuth()` / `requireRole()` — never manual session checks
 - Validation: Zod with `safeParse()` always, schemas in `lib/validators/` or inline in Route Handler
-- Errors: Services `throw new Error("CODE")`, handled by `handleServiceError()` in API layer
-- API response format: `{ success: true, data }` / `{ success: false, error: { code, message } }`
-- Schema changes: `npx prisma generate` (dev), `npx prisma migrate deploy` (prod) — never edit migration files manually
-- Commits: `feat:` / `fix:` / `refactor:` / `docs:` / `test:`
+- Never edit migration files manually; production applies them with `npx prisma migrate deploy`
 - Imports: `@/` alias points to project root
 
 ### Prisma Gotchas
@@ -157,40 +154,19 @@ Follow `AGENTS.md` and `agent_docs/validation-routing.md`. Before committing, ru
 - API layer: at least test 200 + 401 + 403 per endpoint
 - After each milestone: create smoke tests verifying core end-to-end flows
 - Smoke tests are never deleted — all sessions must ensure they pass
-- Application code changes retain the full vitest suite. Pure docs do not run it; workflow-only changes use their full CI run instead of duplicating local application checks.
 - TDD: write test → confirm failure → write implementation → test passes — never modify tests to accommodate implementation
 
 ## CI/CD & Deployment
 
 - 仓库：GitHub `AlexAnys/finsim_Mini`（公开）
-- main 受 branch protection 保护：必须 PR + `quality` + `staging-deploy` 两项 check 全绿才能 merge；不关闭或绕过保护
-- 流程：feature 分支 → PR → 变更分类 → `quality` + `staging-deploy`。纯说明文档走轻量检查且不部署；完整路径保留应用测试、staging 与生产部署。
-- 本地开发：`docker compose up --build`
-- 详见 `agent_docs/deployment.md`、`AGENTS.md`
-
-## Workflow（多 agent 协作）
-
-> 详见仓库根目录 `AGENTS.md`。所有 agent（Claude / Codex / 其他）在本仓库工作必须遵守。
-
-1. **不直 push main**：被 protection 拒绝。每个任务一个 feature 分支 `<agent>-<topic>`（例 `claude-quiz-fix`、`codex-deploy-env`）
-2. **提交前按变更分类验证**：纯说明文档轻量检查；应用代码跑类型与全套测试；工作流修改本地验证路由/YAML、CI 完整验证一次。
-3. **完整路径起 staging**：https://staging.finsim.anlanai.cn（共享栈）；纯说明文档同名检查直接完成轻量验证。
-4. **按内容验证**：文档看排版/引用/媒体；应用变更在 staging 实测。
-5. **squash merge**：repo 强制 squash + 自动删分支，main 历史一行一 PR
-6. **撞车 rebase**：`git rebase origin/main` + `git push --force-with-lease` 自己分支
-7. **core-change 标签自动打**：触摸 `lib/auth/`、`app/api/auth/`、`grading.service`、`prisma/schema.prisma`、`prisma/migrations/`、`.github/`、`Dockerfile`、`docker-compose*.yml` 时自动加红色 `core-change` 标签提醒（不阻塞 merge）。哪些改动要先问负责人、合并许可怎么记录，见 AGENTS.md 第十、十一节
+- 分支、PR、检查、staging、撞车、哪些要先问负责人、谁能合并：一律按仓库根目录 `AGENTS.md`，所有 agent（Claude / Codex / 其他）都要遵守。绝不直 push main，不关闭或绕过保护
+- 部署细节：`agent_docs/deployment.md`
 
 ## 内部反馈任务（finsim-feedback → PR）
 
 > 老师反馈经飞书机器人整理成私有仓库 `AlexAnys/finsim-feedback` 的 issue，云端任务据此在本仓库改代码、开 PR。
 
-**三档放行**（档位只能往高定：取自己判断和 issue 上 Hermes 初判 `hermes-tier:N` 中更高的；`merge-gate` 按改动文件再判，判得更高时以门禁为准）。门禁读不到私有 issue，档位要落到本仓库 PR 的标签上：定为第三档的 PR 加 `tier-3`（档位标签只升不降，见 AGENTS.md「十二」）：
-
-| 档位 | 范围 | 放行 |
-|---|---|---|
-| 第一档 | 带测试的 bug 修复、重构、界面打磨、默认关闭的新功能 | 检查通过自动合并（沿用 AGENTS.md「十二」的第一档自动合并试行） |
-| 第二档 | 新功能、学生看得到的改动 | 放在功能开关后面，合并后先只对提需求的人打开 |
-| 第三档 | 评分、权限和数据、删改数据、账号安全、主流程、花钱、闸门规则、产品方向、一次上百个文件、拿不准的 | 照样先改、提 PR 并加 `tier-3`，合并必须等 Yangsen 本人对那一版同意（渠道和记录格式见 AGENTS.md「十一」）；不开自动合并，在反馈 issue 打 `needs:yangsen` |
+**档位**按 AGENTS.md「十二」定，再和 issue 上 Hermes 初判的 `hermes-tier:N` 比，取更高的。门禁读不到私有 issue，所以要落到本仓库 PR 的标签上：第二档加 `tier-2`，第三档加 `tier-3`；碰评分、权限的修补类先走独立审查，不手加 `tier-2`（加了就锁在第二档）。哪一档都先改、先提 PR，要负责人定的只是合并，并在反馈 issue 打 `needs:yangsen`。issue 记明是负责人本人提的，按 AGENTS.md「十」：成绩、评分先核实方向再动手；做完由审查的那个 agent 合并并管到底，不打 `needs:yangsen`，合不了的照样打并写明卡在哪。要改合并规则的不在这条线做，在 issue 写明并打 `needs:yangsen`。新功能和学生看得到的改动放在功能开关后面，合并后先只对提需求的人打开。
 
 - 写代码的 agent 不批准、不合并自己的 PR，不改 merge-gate 和分支规则，不碰生产数据，不对外发信息。
 - 非代码事项（改某个学生的线上数据、联系人）只在 issue 评论「需要 Yangsen 处理」并打 `needs:yangsen`。

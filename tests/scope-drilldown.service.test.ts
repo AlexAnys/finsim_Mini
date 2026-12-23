@@ -197,9 +197,36 @@ describe("getMissingStudents", () => {
 describe("getLowScorers / getPendingReleaseList smoke", () => {
   it("getLowScorers returns empty when no graded submissions", async () => {
     mk(getAnalyticsV2Diagnosis).mockResolvedValue(diagnosisStub({}));
-    mk(prisma.submission.findMany).mockResolvedValue([]);
     const result = await getLowScorers({ courseId: "c-1" });
     expect(result).toEqual([]);
+  });
+
+  it("低分名单和页面上的均分用同一份数据：只取低掌握的，分低的在前，不另外去查提交", async () => {
+    const row = (studentId: string, reason: string, selectedScore: number | null) => ({ studentId, studentName: studentId, instanceId: "i1", instanceTitle: "测验", classId: "c1", className: "A 班", reason, selectedScore });
+    mk(getAnalyticsV2Diagnosis).mockResolvedValue(
+      diagnosisStub({ studentInterventions: [row("missing", "not_submitted", null), row("b", "low_score", 55.55), row("a", "low_score", 30), row("down", "declining", 70)] as never }),
+    );
+    const result = await getLowScorers({ courseId: "c-1" });
+    expect(result).toEqual([
+      { studentId: "a", studentName: "a", className: "A 班", taskInstanceId: "i1", taskTitle: "测验", normalizedScore: 30 },
+      { studentId: "b", studentName: "b", className: "A 班", taskInstanceId: "i1", taskTitle: "测验", normalizedScore: 55.6 },
+    ]);
+    expect(prisma.submission.findMany).not.toHaveBeenCalled();
+  });
+
+  it("风险学生全部列出来，和卡片上的人数一致", async () => {
+    mk(getAnalyticsV2Diagnosis).mockResolvedValue(
+      diagnosisStub({ studentInterventions: Array.from({ length: 80 }, (_, i) => ({ studentId: `u${i}`, studentName: `u${i}`, instanceId: "i1", instanceTitle: "T", classId: "c1", className: "A 班", reason: "not_submitted", selectedScore: null })) as never }),
+    );
+    expect(await getRiskStudents({ courseId: "c-1" })).toHaveLength(80);
+  });
+
+  it("待发布名单只列批好、没撤回过的；和卡片上的数一样不看「近 7 天」", async () => {
+    mk(prisma.submission.findMany).mockResolvedValue([]);
+    await getPendingReleaseList({ courseId: "c-1", range: "7d" });
+    const { where } = mk(prisma.submission.findMany).mock.calls[0][0];
+    expect(where).toMatchObject({ status: "graded", releasedAt: null, releaseSuppressedAt: null });
+    expect(where.taskInstance.OR).toBeUndefined();
   });
 
   it("getPendingReleaseList returns empty when no pending submissions", async () => {

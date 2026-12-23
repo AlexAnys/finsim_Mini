@@ -45,6 +45,7 @@ export async function getScheduleSlots(filters: {
           courseTitle: true,
           semesterStartDate: true,
           class: { select: { name: true } },
+          classes: { select: { class: { select: { id: true, name: true } } } },
         },
       },
     },
