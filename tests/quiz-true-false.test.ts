@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/db/prisma", () => ({ prisma: { submission: { findUnique: vi.fn() } } }));
 vi.mock("@/lib/services/submission.service", () => ({ updateSubmissionGrade: vi.fn(async () => ({})) }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn(async () => {}) }));
 vi.mock("@/lib/services/ai.service", () => ({ aiGenerateJSON: vi.fn(async () => ({ conceptTags: [] })), getLastAiRunMetadata: vi.fn(async () => null) }));
-import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { prisma } from "@/lib/db/prisma";
+import { QuizRunner } from "@/components/quiz/quiz-runner";
 import { quizAnswerRows } from "@/components/instance-detail/quiz-answers";
 import { gradeSubmission } from "@/lib/services/grading.service";
 import { updateSubmissionGrade } from "@/lib/services/submission.service";
@@ -95,10 +98,12 @@ describe("判断题：选对得分，选错不得分", () => {
     expect(trueFalseLabel("C", FORMATS["向导和题库：A/B"].options)).toBe("C");
     expect(quizOptions([{ text: "国债" }, { id: "", content: "股票" }])).toEqual([{ label: "A", content: "国债" }, { label: "B", content: "股票" }]);
   });
-  it("作答页不再写死 true / false", () => {
-    const runner = readFileSync("components/quiz/quiz-runner.tsx", "utf8");
-    expect(runner).not.toMatch(/value="(true|false)"/);
-    expect(runner).toContain("trueFalseOptions(currentQuestion.options)");
+  it("作答页画出来的两个选项，交的是题目自己的选项名", () => {
+    const page = renderToStaticMarkup(createElement(QuizRunner, {
+      taskId: "t", taskInstanceId: "i", taskName: "测验", userId: "u",
+      taskConfig: { timeLimit: null, mode: "practice", shuffleQuestions: false, showResult: true, questions: [{ id: "q1", type: "true_false", prompt: "分散投资能消除全部风险。", points: 1, options: FORMATS["向导和题库：A/B"].options }] } as never,
+    }));
+    expect([...page.matchAll(/role="radio"[^>]*value="([^"]*)"/g)].map((m) => m[1])).toEqual(["A", "B"]);
   });
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
 import {
   AlertCircle,
   BookOpenCheck,
@@ -129,6 +130,7 @@ const TOOLS: Array<{
 ];
 
 export default function AIAssistantPage() {
+  const userId = useSession().data?.user?.id ?? "";
   const [activeTool, setActiveToolRaw] = useState<ToolKey>("lessonPolish");
   const [viewMode, setViewMode] = useState<"read" | "edit">("read");
   const [text, setText] = useState("");
@@ -145,7 +147,7 @@ export default function AIAssistantPage() {
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const { state: persisted, hydrated, update: persistPatch, reset: persistReset } =
-    usePersistedJob(activeTool);
+    usePersistedJob(activeTool, userId);
 
   // 切回工具时同步通用输入、job、result 与 originalResult（hook hydrate 后）
   useEffect(() => {
@@ -251,7 +253,7 @@ export default function AIAssistantPage() {
         const res = await fetch(`/api/async-jobs/${job.id}`);
         if (res.status === 403 || res.status === 404) {
           if (cancelled) return;
-          clearPersistedJob(activeTool);
+          clearPersistedJob(activeTool, userId);
           setJob(null);
           setResult(null);
           setOriginalResult(null);
@@ -274,7 +276,7 @@ export default function AIAssistantPage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [job?.id, processing, activeTool]);
+  }, [job?.id, processing, activeTool, userId]);
 
   async function runTool() {
     if (!text.trim() && files.length === 0 && !teacherRequest.trim()) {
