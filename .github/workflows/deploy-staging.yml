@@ -66,6 +66,7 @@ jobs:
           cache: npm
 
       - name: Create the current version's database with demo data
+        id: database
         if: needs.changes.outputs.deploy == 'true'
         run: bash .github/scripts/rehearse-release.sh database
 
@@ -95,11 +96,11 @@ jobs:
 
       # Demo data only, and GitHub blanks the AI key in this log.
       - name: Show the app's last log lines
-        if: failure() && needs.changes.outputs.deploy == 'true'
+        if: failure() && steps.database.outcome == 'success'
         run: bash .github/scripts/rehearse-release.sh log
 
       - name: Upload failure evidence
-        if: failure() && needs.changes.outputs.deploy == 'true'
+        if: failure() && steps.database.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: playwright-evidence-${{ github.event.pull_request.number }}

@@ -44,8 +44,23 @@ class DeployWorkflowTests(unittest.TestCase):
 
     def test_whatever_ships_is_tried_on_staging_first(self):
         # The line that decides it. Unknown or missing answers deploy; only "neither ships nor belongs to the staging run" does not.
-        self.assertIn("deploy: ${{ steps.route.outputs.mode == 'deploy' && steps.scope.outputs.docs_only != 'true' && "
+        self.assertIn("deploy: ${{ steps.scope.outputs.docs_only != 'true' && "
                       "(steps.scope.outputs.shipped != 'false' || steps.scope.outputs.staging != 'false') }}", job("deploy-staging.yml", "changes"))
+
+    def test_staging_reports_on_every_push_and_never_as_skipped(self):
+        # GitHub counts a skipped required check as passing (PR #61 merged without staging).
+        workflow = (WORKFLOWS / "deploy-staging.yml").read_text()
+        self.assertIn("types: [opened, synchronize, reopened]\n", workflow)
+        self.assertNotIn("draft ==", workflow)
+        staging = job("deploy-staging.yml", "staging-deploy")
+        self.assertEqual(condition(staging), "${{ always() }}")
+        first = re.split(r"^      - ", staging, flags=re.M)[1]
+        self.assertIn("if: needs.changes.result != 'success'\n        run: exit 1", first)
+
+    def test_staging_releases_with_the_production_script(self):
+        script = (WORKFLOWS.parent / "scripts/rehearse-release.sh").read_text()
+        self.assertIn('scripts/ops/deploy-release.sh "$ROOT" staging ', script)
+        self.assertIn("bash .github/scripts/rehearse-release.sh release", run_commands(job("deploy-staging.yml", "staging-deploy")))
 
     def test_missing_evidence_fails_the_run_visibly(self):
         held = job("deploy.yml", "held")

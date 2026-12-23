@@ -18,7 +18,7 @@ OFF_SERVER_DIRS = {"tests", ".harness", ".claude", ".github", "agent_docs"}
 OFF_SERVER_ROOT_FILES = {"playwright.config.ts", "vitest.config.ts"}
 SERVER_CONFIG_FILES = {".github/workflows/deploy.yml"}
 # Never shipped, but part of what a staging run does: its workflow, its routing and the browser tests it runs there.
-STAGING_RUN_FILES = {".github/workflows/deploy-staging.yml", ".github/scripts/staging_gate.py",
+STAGING_RUN_FILES = {".github/workflows/deploy-staging.yml", ".github/scripts/rehearse-release.sh",
                      ".github/scripts/change_policy.py", "playwright.config.ts"}
 STAGING_RUN_DIRS = (".github/actions/", "tests/e2e/smoke/", "tests/e2e/infra/")
 

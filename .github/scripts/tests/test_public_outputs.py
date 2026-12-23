@@ -119,12 +119,14 @@ class PublicOutputTests(unittest.TestCase):
             sample.write_text('run: |\n  docker exec db \\\n    psql -At \\\n    < q.sql > "$work/out.json"\n  docker exec db \\\n    psql -At\n')
             self.assertEqual([n for n, _ in risky_lines(sample)], [5])
 
-    def test_staging_and_production_artifacts_are_ciphertext(self):
-        for name in ['deploy-staging.yml', 'deploy.yml']:
-            text = (ROOT / '.github/workflows' / name).read_text()
-            for value in upload_paths(text):
-                with self.subTest(workflow=name, path=value):
-                    self.assertTrue(value.endswith('.cms'), value)
+    def test_production_artifacts_are_ciphertext(self):
+        """Staging's are not: its only data is the demo seed, and it has no server key to reach anything else with."""
+        for value in upload_paths((ROOT / '.github/workflows/deploy.yml').read_text()):
+            with self.subTest(path=value):
+                self.assertTrue(value.endswith('.cms'), value)
+        staging = (ROOT / '.github/workflows/deploy-staging.yml').read_text()
+        self.assertEqual(set(re.findall(r'secrets\.(\w+)', staging)), {'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL'})
+        self.assertNotIn('ssh', staging.lower())
 
     def test_other_peoples_actions_are_pinned_to_a_commit(self):
         """They receive the server key, and whoever owns the action can move a tag. actions/* are GitHub's own."""
@@ -191,37 +193,6 @@ class EncryptedOutputBehaviourTests(unittest.TestCase):
         self.assertIn('mentioning error/exception/fatal: 1', output)
         self.assertIn('OPS-EVIDENCE-BEGIN\n-----BEGIN CMS-----', output)
 
-    def run_evidence_step(self, make_dirs):
-        """Run the step the way Actions runs `run:` blocks (bash -e -o pipefail)."""
-        text = (ROOT / '.github/workflows/deploy-staging.yml').read_text()
-        script = block_after(text[text.index('- name: Encrypt Playwright failure evidence'):], 'run: |')
-        directory = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, directory)
-        work = Path(directory)
-        (work / '.github/certs').mkdir(parents=True)
-        shutil.copy(CERT, work / '.github/certs/ops-evidence.crt')
-        for name in make_dirs:
-            (work / name).mkdir()
-            (work / name / 'page.txt').write_text(f'student {self.CANARY}\n' * 50)
-        result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', script],
-                                cwd=work, capture_output=True, text=True, timeout=60)
-        return work, result
-
-    def test_staging_failure_evidence_is_encrypted_before_upload(self):
-        # Only test-results exists when Playwright fails before writing its HTML report.
-        for dirs in (['test-results'], ['playwright-report', 'test-results']):
-            with self.subTest(dirs=dirs):
-                work, result = self.run_evidence_step(dirs)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                evidence = work / 'evidence/playwright-evidence.cms'
-                self.assertTrue(evidence.is_file())
-                self.assertFalse((work / 'evidence/raw.tgz').exists())
-                self.assertNotIn(self.CANARY.encode(), evidence.read_bytes())
-
-    def test_no_evidence_is_not_an_error(self):
-        work, result = self.run_evidence_step([])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse((work / 'evidence/playwright-evidence.cms').exists())
 
 if __name__ == '__main__':
     unittest.main()

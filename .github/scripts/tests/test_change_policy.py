@@ -29,7 +29,7 @@ class PathPolicyTests(unittest.TestCase):
     def test_staging_is_for_what_ships_and_for_its_own_run(self):
         for p in ["tests/unit.test.ts", "tests/e2e/pilot/core-flows.spec.ts", ".github/workflows/ci.yml", ".github/scripts/merge_gate.py", ".harness/x.json", ".claude/agents/qa.md", "AGENTS.md", "vitest.config.ts"]:
             with self.subTest(path=p): self.assertFalse(needs_staging(p))
-        for p in ["app/page.tsx", "Dockerfile", "scripts/ops/backup.sh", "prisma/schema.prisma", "package-lock.json", "playwright.pilot.config.ts", ".github/workflows/deploy.yml", ".github/workflows/deploy-staging.yml", ".github/scripts/staging_gate.py", ".github/scripts/change_policy.py", ".github/actions/change-scope/action.yml", "tests/e2e/smoke/06-page-sweep.spec.ts", "tests/e2e/infra/version-check.ts", "playwright.config.ts", "", "tests/../app/x.ts"]:
+        for p in ["app/page.tsx", "Dockerfile", "scripts/ops/backup.sh", "prisma/schema.prisma", "package-lock.json", "playwright.pilot.config.ts", ".github/workflows/deploy.yml", ".github/workflows/deploy-staging.yml", ".github/scripts/rehearse-release.sh", ".github/scripts/change_policy.py", ".github/actions/change-scope/action.yml", "tests/e2e/smoke/06-page-sweep.spec.ts", "tests/e2e/infra/version-check.ts", "playwright.config.ts", "", "tests/../app/x.ts"]:
             with self.subTest(path=p): self.assertTrue(needs_staging(p))
 
     def test_event_ranges(self):

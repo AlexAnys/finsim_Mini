@@ -14,7 +14,7 @@
 1. **绝对不直 push main**：一律走 PR。注意当前分支保护只约束非管理员，管理员身份在技术上不会被拦住，这条靠纪律遵守，不是机器保证。
 2. **每个任务一个 feature 分支**：命名 `<agent>-<topic>`，例：`claude-quiz-fix`、`codex-deploy-env`；云端会话使用平台分配的分支名（如 `claude/project-thread-*`）也可以。
 3. **按影响范围验证**：先执行下方变更分类。纯说明文档只检查文档和实际展示；应用代码提交前跑 `npx tsc --noEmit && npx vitest run`。工作流修改本地检查路由与 YAML，由 CI 完成一次完整验证，避免重复无关检查。
-4. **必需检查名称不变**：`quality` 与 `staging-deploy` 都必须成功。纯说明文档由这两个检查明确报告轻量验证成功，不安装应用依赖、不部署 staging、不跑应用测试；其它变更保留完整验证。草稿 PR 不部署 staging，它的运行以别的名字报告，不能满足 `staging-deploy`；推送后马上转可审也会由其中一次运行完成部署（`.github/scripts/staging_gate.py`）。
+4. **必需检查名称不变**：`quality` 与 `staging-deploy` 都必须成功。纯说明文档由这两个检查明确报告轻量验证成功，不安装应用依赖、不部署 staging、不跑应用测试；其它变更保留完整验证。草稿 PR 每次推送也照跑，所以可以先查好再转可审。
 5. **squash merge 强制**：repo 设置只允许 squash，merge 后自动删 feature 分支。
 6. **分支/worktree 必须从最新 `origin/main` 出生**：创建前**先 `git fetch origin`**，再基于 `origin/main` 建，**绝不从本地 `main` 切**。原因：PR 的 squash 合并发生在 GitHub 服务器端，本地 `main` 不主动 `pull` 就会滞后，从它切出的分支一出生就缺最新 commit、卡在「This branch is out of date with the base branch」。仓库不提供快捷别名，按下方标准任务流的命令执行。
 
