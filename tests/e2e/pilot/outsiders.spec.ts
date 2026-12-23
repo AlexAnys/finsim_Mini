@@ -17,11 +17,11 @@ import { pilotDatabase, pilotTarget } from "./target";
  *   默认本班学生也要被拒绝；学生本来就能用的，加 students: true。
  * - hidden：列表、筛选类接口，允许返回 200，但内容里不能出现主人的任何编号和名字（主人自己打开要看得到，不然等于没查）。
  * - admin：只有管理员能用。
- * - own：不接收别人的编号，或本来就公开。写清理由。
+ * - own：不接收别人的编号，或本来就公开。写清理由；只给老师用的加 staff，学生去调要被拒绝。
  */
 type Body = Record<string, unknown>;
 type Call = [path: string, body?: Body, multipart?: true];
-type Row = { refused: Call; students?: true } | { hidden: Call } | { admin: Call } | { own: string };
+type Row = { refused: Call; students?: true } | { hidden: Call } | { admin: Call } | { own: string; staff?: Call };
 
 const ROOT = process.cwd();
 const EXPORTED = /^export (?:(?:async )?function |const )?(\w+|\{[^}]*\})/gm;
@@ -59,12 +59,12 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "POST /api/ai/study-buddy/reply": { refused: ["/api/ai/study-buddy/reply", { postId: o.buddyPost, content: "外人追问" }], students: true },
   "POST /api/ai/study-buddy/summary": { refused: ["/api/ai/study-buddy/summary", { taskId: o.task }] },
   "POST /api/ai/task-draft/from-context": { refused: ["/api/ai/task-draft/from-context", { taskType: "quiz", courseId: o.course, sourceIds: [o.source] }] },
-  "POST /api/ai/task-draft/quiz": { own: "只按填写的课程名、章节名出题，不接收编号" },
-  "POST /api/ai/task-draft/subjective": { own: "只按填写的课程名、章节名出题，不接收编号" },
-  "GET /api/ai/tool-settings": { own: "只读自己的设置" },
-  "PATCH /api/ai/tool-settings": { own: "只改自己的设置" },
-  "POST /api/ai/tool-settings/test-connection": { own: "只试一下模型连不连得上，不接收编号" },
-  "POST /api/ai/work-assistant": { own: "只处理自己上传的内容，不接收编号" },
+  "POST /api/ai/task-draft/quiz": { own: "只按填写的课程名、章节名出题，不接收编号", staff: ["/api/ai/task-draft/quiz", {}] },
+  "POST /api/ai/task-draft/subjective": { own: "只按填写的课程名、章节名出题，不接收编号", staff: ["/api/ai/task-draft/subjective", {}] },
+  "GET /api/ai/tool-settings": { own: "只读自己的设置", staff: ["/api/ai/tool-settings"] },
+  "PATCH /api/ai/tool-settings": { own: "只改自己的设置", staff: ["/api/ai/tool-settings", {}] },
+  "POST /api/ai/tool-settings/test-connection": { own: "只试一下模型连不连得上，不接收编号", staff: ["/api/ai/tool-settings/test-connection", {}] },
+  "POST /api/ai/work-assistant": { own: "只处理自己上传的内容，不接收编号", staff: ["/api/ai/work-assistant", {}] },
   "GET /api/async-jobs/[id]": { refused: [`/api/async-jobs/${o.job}`] },
   "POST /api/async-jobs/[id]/retry": { refused: [`/api/async-jobs/${o.job}/retry`, {}] },
   "GET /api/auth/[...nextauth]": { own: "登录本身" },
@@ -108,7 +108,7 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "PATCH /api/lms/chapters/[id]": { refused: [`/api/lms/chapters/${o.chapter}`, { title: "外人" }] },
   "DELETE /api/lms/chapters/[id]": { refused: [`/api/lms/chapters/${o.chapter}`] },
   "GET /api/lms/classes": { hidden: ["/api/lms/classes"] },
-  "POST /api/lms/classes": { own: "只建自己的班" },
+  "POST /api/lms/classes": { own: "只建自己的班", staff: ["/api/lms/classes", {}] },
   "GET /api/lms/classes/[id]/members": { refused: [`/api/lms/classes/${o.class}/members`] },
   "POST /api/lms/classes/[id]/roster": { refused: [`/api/lms/classes/${o.class}/roster`, { mode: "group", preview: true, studentIds: [o.student], targetClassId: o.class, targetGroupId: o.group }] },
   "POST /api/lms/classes/[id]/import": { refused: [`/api/lms/classes/${o.class}/import`, { action: "preview", file: { name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("姓名,邮箱\n外人,x@example.com\n") } }, true] },
@@ -175,7 +175,7 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "GET /api/lms/task-posts": { refused: [`/api/lms/task-posts?taskInstanceId=${o.instance}`], students: true },
   "POST /api/lms/task-posts": { refused: ["/api/lms/task-posts", { taskInstanceId: o.instance, content: "外人", replyToPostId: o.taskPost }], students: true },
   "POST /api/lms/tasks/[id]/adaptive-quiz/next": { refused: [`/api/lms/tasks/${o.quizTask}/adaptive-quiz/next`, { taskInstanceId: o.quiz, attemptId: o.attempt }], students: true },
-  "GET /api/lms/weekly-insight": { own: "只汇总自己教的课，不接收编号" },
+  "GET /api/lms/weekly-insight": { own: "只汇总自己教的课，不接收编号", staff: ["/api/lms/weekly-insight"] },
   "GET /api/notifications": { hidden: ["/api/notifications"] },
   "POST /api/notifications/read": { own: "只标自己的通知；敲完后会核对主人的通知没有变成已读" },
   "GET /api/study-buddy/posts": { hidden: [`/api/study-buddy/posts?taskId=${o.task}`] },
@@ -193,7 +193,7 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "DELETE /api/submissions/batch": { refused: ["/api/submissions/batch", { ids: [o.submission] }] },
   "POST /api/submissions/batch-release": { refused: ["/api/submissions/batch-release", { submissionIds: [o.submission], released: true }] },
   "GET /api/tasks": { hidden: ["/api/tasks"] },
-  "POST /api/tasks": { own: "只建自己的任务" },
+  "POST /api/tasks": { own: "只建自己的任务", staff: ["/api/tasks", {}] },
   "GET /api/tasks/[id]": { refused: [`/api/tasks/${o.task}`], students: true },
   "PATCH /api/tasks/[id]": { refused: [`/api/tasks/${o.task}`, { taskName: "外人" }] },
   "DELETE /api/tasks/[id]": { refused: [`/api/tasks/${o.task}`] },
@@ -378,7 +378,10 @@ test("外人把每个接口敲一遍：读不到、改不了别人的数据", as
     };
 
     for (const [handler, row] of Object.entries(calls)) {
-      if ("own" in row) continue;
+      if ("own" in row) {
+        if (row.staff) await mustRefuse("学生", student, handler, row.staff);
+        continue;
+      }
       for (const [name, who] of Object.entries(outsiders)) {
         if ("hidden" in row) await mustHide(name, who, handler, row.hidden, secrets);
         else await mustRefuse(name, who, handler, "admin" in row ? row.admin : row.refused);
