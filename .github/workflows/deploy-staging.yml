@@ -94,11 +94,12 @@ jobs:
         if: failure() && steps.database.outcome == 'success'
         run: bash .github/scripts/rehearse-release.sh log
 
-      - name: Upload failure evidence
-        if: failure() && steps.database.outcome == 'success'
+      # Every page as each role sees it, and what a failing check looked like.
+      - name: Upload page pictures and failure evidence
+        if: always() && steps.database.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-evidence-${{ github.event.pull_request.number }}
+          name: staging-pages-${{ github.event.pull_request.number }}
           path: |
             playwright-report/
             test-results/
