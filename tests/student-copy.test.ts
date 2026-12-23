@@ -73,6 +73,11 @@ describe("学生界面的文案", () => {
     expect(hits(dir, SAYS_GRADING_FAILED)).toEqual([]);
   });
 
+  it.each(STUDENT_UI)("%s 公布前不说后台批到哪一步", (dir) => {
+    // 负责人 2026-12-18：无论批改失不失败，学生看到的都一样，都是交完了、等成绩公布
+    expect(hits(dir, /批改中|正在批改|AI 分析|已分析|批改完成|待评估|后台批改/)).toEqual([]);
+  });
+
   it("换一种说法也认得出，正常文案不误报", () => {
     for (const text of ["请联系任课教师", "请联系 老师", "请联系王老师", "请向老师反馈", "请与任课教师联系", "请告诉老师", "找你的老师问问", "问问老师", "反馈给老师", "联系助教"]) {
       expect(text).toMatch(ASKS_TO_CONTACT_TEACHER);

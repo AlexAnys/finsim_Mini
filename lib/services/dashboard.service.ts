@@ -367,14 +367,10 @@ export async function getStudentDashboard(studentId: string, classId: string) {
     const now = new Date();
     const isOverdue = now > ti.dueAt;
 
-    let studentStatus: "todo" | "submitted" | "grading" | "graded" | "failed" | "overdue" = "todo";
+    let studentStatus: "todo" | "submitted" | "graded" | "overdue" = "todo";
     if (latestSub) {
-      // 老师公布前，学生看到的一律是「已提交、等待公布」，不能一处写已批改、一处写等待公布（审计 4-7）
-      if (latestSub.status === "graded" && latestSub.releasedAt) studentStatus = "graded";
-      else if (latestSub.status === "graded") studentStatus = "submitted";
-      else if (latestSub.status === "grading") studentStatus = "grading";
-      // 批改失败是后台的事（自动重批、三次都失败才交老师），学生看到的就是「已提交」（负责人 2026-12-18）
-      else studentStatus = "submitted";
+      // 老师公布前，学生看到的一律是「已提交、等待公布」：批改中、批改失败、批完没公布都一样（审计 4-7，负责人 2026-12-18）
+      studentStatus = latestSub.status === "graded" && latestSub.releasedAt ? "graded" : "submitted";
     } else if (isOverdue) {
       studentStatus = "overdue";
     }
@@ -414,7 +410,7 @@ export async function getStudentDashboard(studentId: string, classId: string) {
     recentSubmissions: mySubmissions.slice(0, 10).map((sub) => {
       const s = { ...sub, taskInstance: undefined }; // 只供上面统计用，不下发
       if (s.status === "graded" && s.releasedAt) return s;
-      return { ...s, status: s.status === "failed" ? ("submitted" as const) : s.status, score: null, maxScore: null };
+      return { ...s, status: "submitted" as const, gradedAt: null, score: null, maxScore: null };
     }),
     gradeStats: {
       overall: { releasedCount: released.length, avgPercent: averagePercent(toNumbers(released)) },

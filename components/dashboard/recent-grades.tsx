@@ -126,28 +126,12 @@ export function RecentGrades({ items }: RecentGradesProps) {
                   </div>
                 ) : (
                   <div className="flex w-[140px] shrink-0 justify-end">
-                    {r.status === "grading" ? (
-                      <Badge
-                        variant="outline"
-                        className="border-brand/20 bg-brand-soft text-brand"
-                      >
-                        批改中
-                      </Badge>
-                    ) : r.analysisStatus === "pending" ? (
-                      <Badge
-                        variant="outline"
-                        className="bg-muted text-muted-foreground border-line-2"
-                      >
-                        等待 AI 分析
-                      </Badge>
-                    ) : (
-                      <Badge
-                        variant="outline"
-                        className="bg-ochre/10 text-ochre border-ochre/20"
-                      >
-                        已分析 · 等待教师公布
-                      </Badge>
-                    )}
+                    <Badge
+                      variant="outline"
+                      className="bg-ochre/10 text-ochre border-ochre/20"
+                    >
+                      已提交 · 等待公布
+                    </Badge>
                   </div>
                 )}
               </div>

@@ -59,7 +59,7 @@ const TASK_TYPE_LABELS: Record<string, string> = {
 const STUDENT_STATUS_LABELS: Record<string, string> = {
   todo: "待办",
   submitted: "已提交",
-  grading: "批改中",
+  grading: "已提交",
   graded: "已批改",
   failed: "已提交",
   overdue: "已过期",

@@ -8,10 +8,24 @@ set -uo pipefail
 ROOT=/opt/finsim
 DOMAIN="${DOMAIN:-finsim.anlanai.cn}"
 LOW_GB="${LOW_GB:-3}"; CLEAN_GB="${CLEAN_GB:-8}"; ENGINE_LIMIT_MB="${ENGINE_LIMIT_MB:-1200}"
+# A Docker engine that never answers would leave this script waiting for ever with its locks held: every later run
+# said "another rescue is running", nobody was told, and deploys waited on .deploy.lock. So every docker and
+# systemctl call has a time limit, and none inherits the lock descriptors (6 rescue, 7 images, 8 build, 9 deploy):
+# a child that outlives this script must not keep a lock. A normal start or restart takes seconds; 120 is ample.
+STEP_SECONDS="${STEP_SECONDS:-120}"
+limited() { timeout --kill-after=10 "$@" </dev/null 6>&- 7>&- 8>&- 9>&-; }   # over ssh, stdin is this script itself
+# step <what> <command...>: one recovery step, said plainly, also when the command never came back.
+step() {
+  local what="$1" rc; shift
+  limited "$STEP_SECONDS" "$@" >/dev/null 2>&1; rc=$?
+  if (( rc == 124 || rc == 137 )); then echo "没做成：${what}，命令 ${STEP_SECONDS} 秒没有返回（Docker 可能卡住了），放弃这一步"; else echo "做了：${what}"; fi
+}
+# Production down while a deploy holds its lock: reported only after this long, see below.
+DEPLOY_DOWN_SECONDS="${DEPLOY_DOWN_SECONDS:-900}"; DOWN_SINCE="$ROOT/rescue-deploy-down"
 free_gb() { df -Pk /var/lib/docker | awk 'NR==2{print int($4/1048576)}'; }
 engine_mb() { local p; p="$(pidof dockerd | awk '{print $1}')"; [[ -n "$p" ]] && awk '/^VmRSS/{r=$2}/^VmSwap/{s=$2}END{print int((r+s)/1024)}' "/proc/$p/status" 2>/dev/null || echo 0; }
 ready() { curl -s -m 5 http://127.0.0.1:3000/api/health/ready | grep -q '"ready":true'; }
-db() { timeout 10 docker inspect finsim-postgres -f '{{.State.Health.Status}}' 2>/dev/null || echo missing; }
+db() { limited 10 docker inspect finsim-postgres -f '{{.State.Health.Status}}' 2>/dev/null || echo missing; }
 state() { echo "网站$(ready && echo 正常 || echo 不可用)，数据库 $(db)，磁盘空余 $(free_gb)G，编译引擎 $(engine_mb)MB"; }
 site_ok() { for _ in 1 2 3; do ready && [[ "$(db)" == healthy ]] && return 0; sleep 10; done; return 1; }
 room_ok() { (( $(free_gb) >= LOW_GB && $(engine_mb) <= 2 * ENGINE_LIMIT_MB )); }
@@ -23,7 +37,20 @@ did=false
 echo "检查 $(date -u +%FT%TZ)：$(state)"
 mkdir -p /run/lock
 exec 6>/run/lock/finsim-rescue.lock; flock -n 6 || { echo "另一次值守正在运行，这次不动"; exit 0; }
-exec 9>"$ROOT/.deploy.lock"; flock -n 9 || { echo "正式站正在更新，这次不动"; exit 0; }
+exec 9>"$ROOT/.deploy.lock"
+if ! flock -n 9; then
+  # A deploy can hold this lock for two hours (40 minutes building, 90 waiting for a quiet moment) and nothing is
+  # touched meanwhile. Its switch is a short outage by design (about 10 seconds, then watched for 300 and rolled
+  # back if bad), so one failed check is not news; down at every check for 15 minutes needs a person.
+  if site_ok; then rm -f "$DOWN_SINCE"; echo "正式站正在更新，这次不动"; exit 0; fi
+  now="$(date +%s)"; since="$(cat "$DOWN_SINCE" 2>/dev/null)"
+  [[ "$since" =~ ^[0-9]+$ ]] || { since="$now"; echo "$now" > "$DOWN_SINCE"; }
+  if (( now - since >= DEPLOY_DOWN_SECONDS )); then
+    echo "需要人处理：正式站正在更新，网站已经连续 $(( (now - since) / 60 )) 分钟打不开。没有自动处理：更新期间值守不动手，免得和更新互相干扰；要看这次更新卡在哪一步。$(state)"; exit 20
+  fi
+  echo "正式站正在更新，网站暂时打不开（切换时会短暂中断），这次不动；持续 $((DEPLOY_DOWN_SECONDS / 60)) 分钟会报"; exit 0
+fi
+rm -f "$DOWN_SINCE"
 site_up=true; site_ok || site_up=false
 if $site_up && room_ok; then
   entry_ok && { echo "正常"; exit 0; }
@@ -43,12 +70,13 @@ if ! flock -w 180 8; then
   echo "编译引擎内存偏高，但正在编译，等下次检查再处理。$(state)"; exit 0
 fi
 # 2. A bloated engine skips every cleanup; with live-restore a restart leaves the containers running.
-if (( $(engine_mb) > ENGINE_LIMIT_MB )) && [[ "$(timeout 30 docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null)" == true ]]; then
+if (( $(engine_mb) > ENGINE_LIMIT_MB )) && [[ "$(limited 30 docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null)" == true ]]; then
   exec 7>/run/lock/finsim-images.lock
   if flock -w 120 -x 7; then
-    before="$(engine_mb)"; systemctl restart docker; did=true
-    for _ in $(seq 1 90); do timeout 5 docker info >/dev/null 2>&1 && break; sleep 1; done
-    echo "做了：重启编译引擎（网站容器不停），内存 ${before}MB → $(engine_mb)MB"
+    before="$(engine_mb)"; limited "$STEP_SECONDS" systemctl restart docker; rc=$?; did=true
+    deadline=$((SECONDS + 90)); while ! limited 5 docker info >/dev/null 2>&1 && (( SECONDS < deadline )); do sleep 1; done
+    if (( rc == 124 || rc == 137 )); then echo "没做成：重启编译引擎，命令 ${STEP_SECONDS} 秒没有返回，放弃这一步"
+    else echo "做了：重启编译引擎（网站容器不停），内存 ${before}MB → $(engine_mb)MB"; fi
   fi
   exec 7>&-
 fi
@@ -56,14 +84,14 @@ exec 8>&-
 # 3. Old build cache, when the disk is short.
 if (( $(free_gb) < CLEAN_GB )); then
   before="$(free_gb)"
-  CACHE_MAX_AGE=1h timeout 1500 bash "$ROOT/current/scripts/ops/docker-cleanup.sh" finsim-app finsim-staging-app >/dev/null 2>&1; did=true
+  CACHE_MAX_AGE=1h limited 1500 bash "$ROOT/current/scripts/ops/docker-cleanup.sh" finsim-app finsim-staging-app >/dev/null 2>&1; did=true
   echo "做了：清旧编译缓存，磁盘空余 ${before}G → $(free_gb)G"
 fi
 # 4. The production web app.
 if ! site_ok; then
-  docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f "$ROOT/docker-compose.yml" -p finsim up -d --no-recreate >/dev/null 2>&1
-  did=true; echo "做了：把没在运行的正式站容器拉起来"
-  if ! site_ok; then docker restart finsim-app >/dev/null 2>&1; echo "做了：重启正式站网站程序"; sleep 20; fi
+  step "把没在运行的正式站容器拉起来" docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f "$ROOT/docker-compose.yml" -p finsim up -d --no-recreate
+  did=true
+  if ! site_ok; then step "重启正式站网站程序" docker restart finsim-app; sleep 20; fi
 fi
 if site_ok && room_ok; then
   entry_ok || { echo "$NO_ENTRY$(state)"; exit 20; }

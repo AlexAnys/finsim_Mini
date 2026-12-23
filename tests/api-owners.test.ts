@@ -44,6 +44,12 @@ describe("接口归属", () => {
     }
   });
 
+  it("测验题导入归任务编辑：它只往一个测验里导题（必须带 taskId），入口在任务编辑页；课程资料走 course-knowledge-sources", () => {
+    expect([ownerOfApi("/api/import-jobs", "teacher"), ownerOfApi("/api/import-jobs/[id]", "teacher")]).toEqual(["task_editor", "task_editor"]);
+    expect(readFileSync(join(ROOT, "app/api/import-jobs/route.ts"), "utf8")).toContain("assertTaskQuestionsWritable(taskId");
+    expect(ownerOfApi("/api/lms/course-knowledge-sources", "teacher")).toBe("course_context");
+  });
+
   // eslint-disable-next-line finsim/test-runs-product-code -- 逐个检查全部接口文件
   it("每个接口出了意外错误都会留下记录", () => {
     // 登录由 NextAuth 处理，记在 auth.config.ts 的 logger 里；体检和版本号自己就是给值守看的
