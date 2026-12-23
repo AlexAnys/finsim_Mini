@@ -338,8 +338,8 @@ function buildSectionLabel(
   chapter: { title: string; order: number } | null,
   section: { title: string; order: number } | null,
 ): string {
-  const chapterLabel = chapter ? `第 ${chapter.order} 章 ${chapter.title}` : "未关联章节";
-  const sectionLabel = section ? ` · ${section.order}. ${section.title}` : section === null && chapter ? "" : "";
+  const chapterLabel = chapter ? `第 ${chapter.order + 1} 章 ${chapter.title}` : "未关联章节";
+  const sectionLabel = section ? ` · ${section.order + 1}. ${section.title}` : section === null && chapter ? "" : "";
   return chapterLabel + sectionLabel;
 }
 
