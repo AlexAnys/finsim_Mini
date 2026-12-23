@@ -210,10 +210,32 @@ class VerdictTests(unittest.TestCase):
 
     def test_owner_approval_needs_label_and_recorded_permission(self):
         self.assertEqual(gate.verdict(self.TWO, ['owner-approved'], '', True, None)[0], 'pending')
-        body = '合并许可：负责人 12-16 08:54Z 在项目聊天同意'
+        body = '合并许可：负责人 2026-12-16 08:54Z 在项目聊天同意'
         self.assertEqual(gate.verdict(self.TWO, ['owner-approved'], body, True, None),
                          ('success', '负责人已同意，Codex 已审到这一版'))
         self.assertEqual(gate.verdict(self.TWO, ['owner-approved'], body, False, '等 Codex 审查')[0], 'pending')
+
+    def test_the_words_alone_are_not_a_permission(self):
+        for body in ['', '## 合并许可', '合并许可：还没有，等负责人回复', '合并许可：第一档自动合并（merge-gate）',
+                     '下面这句「合并许可：负责人 2026-12-16 同意」是格式示例', '合并许可\n2026-12-16']:
+            with self.subTest(body=body):
+                state, description = gate.verdict(self.TWO, ['owner-approved'], body, True, None)
+                self.assertEqual(state, 'pending')
+                self.assertIn('不用再问负责人', description)   # the record is incomplete; that is no reason to ask him again
+                self.assertLessEqual(len(description), 140)
+        # The forms agents have written since 2026-12-16, and the one for something he asked for himself.
+        for body in ['合并许可：负责人于 2026-12-19 17:39（UTC+8）在 PR 外的 Orca 对话中选定', '合并许可：2026-12-21T02:22Z 在项目线程卡片同意',
+                     '说明\n\n合并许可：2026-12-22 15:38 UTC 在 Claude Duet 提的需求\n需求：批改别卡住', '- **合并许可：** 负责人 2026-12-22 同意']:
+            with self.subTest(body=body):
+                self.assertEqual(gate.verdict(self.TWO, ['owner-approved'], body, True, None)[0], 'success')
+
+    def test_what_ships_waits_for_a_second_reader_not_for_the_owner(self):
+        approved = (['owner-approved'], '合并许可：负责人 2026-12-16 08:54Z 在项目聊天同意')
+        for result, args in ((self.ONE, ([], '')), (self.TWO, approved)):
+            state, description = gate.verdict(result, *args, True, None, second_reader=False)
+            self.assertEqual(state, 'pending')
+            self.assertIn('不用问负责人', description)
+            self.assertLessEqual(len(description), 140)   # GitHub cuts a status description there
 
     def test_auto_merge_is_turned_off_unless_the_gate_holds_it(self):
         self.assertTrue(gate.keep_auto_merge('success', 1, False, False))
@@ -510,8 +532,14 @@ GRADING_FIX = code('lib/services/grading.service.ts', 'const max = Math.min(scor
 OWNER_USER = {'login': 'AlexAnys', 'type': 'User'}
 
 
-def clearance(sha, who='Codex', why='只修了满分上限的边界，没改合并规则、线上成绩口径或公布方式', user=BOT):
-    return {'user': user, 'body': f'审查结论\n独立审查：{who}，版本 {sha}，不属于第三档，理由：{why}\n'}
+def clearance(sha, who='Codex', why='只修了满分上限的边界，没改合并规则、线上成绩口径或公布方式', user=BOT, says='不属于第三档'):
+    return {'user': user, 'body': f'审查结论\n独立审查：{who}，版本 {sha}，{says}，理由：{why}\n'}
+
+
+def clears(comments, head, same_change):
+    """Who cleared this version, or None."""
+    who, says = gate.review_statement(comments, head, same_change)
+    return who if says == gate.CLEARED else None
 
 
 class ReviewedFixTests(unittest.TestCase):
@@ -557,17 +585,17 @@ class ReviewedFixTests(unittest.TestCase):
 
     def test_clearance_names_this_version_and_comes_from_codex_or_the_owners_account(self):
         never = lambda reviewed, head: False
-        self.assertEqual(gate.review_clearance([clearance(HEAD)], HEAD, never), 'Codex')
-        self.assertEqual(gate.review_clearance([clearance(HEAD, who='另一个 Claude（评审线程）', user=OWNER_USER)], HEAD, never),
+        self.assertEqual(clears([clearance(HEAD)], HEAD, never), 'Codex')
+        self.assertEqual(clears([clearance(HEAD, who='另一个 Claude（评审线程）', user=OWNER_USER)], HEAD, never),
                          '另一个 Claude（评审线程）')
-        self.assertIsNone(gate.review_clearance([clearance(HEAD, user={'login': 'someone', 'type': 'User'})], HEAD, never))
-        self.assertIsNone(gate.review_clearance([clearance(HEAD, user={'login': 'AlexAnys', 'type': 'Bot'})], HEAD, never))
-        self.assertIsNone(gate.review_clearance([clearance(OLD)], HEAD, never))
-        self.assertEqual(gate.review_clearance([clearance(OLD)], HEAD, lambda reviewed, head: reviewed == OLD), 'Codex')
-        self.assertIsNone(gate.review_clearance([clearance(HEAD, why='没问题')], HEAD, never))   # a real reason, not a nod
+        self.assertIsNone(clears([clearance(HEAD, user={'login': 'someone', 'type': 'User'})], HEAD, never))
+        self.assertIsNone(clears([clearance(HEAD, user={'login': 'AlexAnys', 'type': 'Bot'})], HEAD, never))
+        self.assertIsNone(clears([clearance(OLD)], HEAD, never))
+        self.assertEqual(clears([clearance(OLD)], HEAD, lambda reviewed, head: reviewed == OLD), 'Codex')
+        self.assertIsNone(clears([clearance(HEAD, why='没问题')], HEAD, never))   # a real reason, not a nod
         bare = {'user': BOT, 'body': f'独立审查：Codex，版本 {HEAD}，理由：只修了满分上限的边界情况'}
-        self.assertIsNone(gate.review_clearance([bare], HEAD, never))
-        self.assertIsNone(gate.review_clearance([], HEAD, never))
+        self.assertIsNone(clears([bare], HEAD, never))
+        self.assertIsNone(clears([], HEAD, never))
 
     def test_verdicts(self):
         result = gate.classify('fix(grading): 满分上限', [], [GRADING_FIX, TEST])
@@ -622,6 +650,12 @@ class ReviewedFixTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 gate.main()
                 self.assertTrue(statuses[-1].startswith('description=' + expected), statuses[-1])
+
+    def test_a_copied_template_is_not_a_statement(self):
+        same = lambda *_: False
+        for who, why in [('<审查者>', '只修了边界，没改合并规则'), ('Codex', '<为什么不改合并规则、不改线上成绩口径或公布方式>')]:
+            self.assertIsNone(clears([clearance(HEAD, who=who, why=why)], HEAD, same))
+        self.assertEqual(clears([clearance(HEAD)], HEAD, same), 'Codex')
 
     def test_rules_describe_the_clearance(self):
         agents = (ROOT / 'AGENTS.md').read_text()
@@ -805,6 +839,99 @@ class GradeCoverageTests(unittest.TestCase):
         self.assertWatched(deletes, reviewable=False)
 
 
+class SecondReaderTests(unittest.TestCase):
+    """An agent that did not write the change has read it (owner, 2026-12-22), whatever the tier below 3."""
+
+    def test_only_words_and_tests_go_without_one(self):
+        needs = gate.needs_second_reader
+        for name in ['components/simulation/simulation-runner.tsx', 'app/layout.tsx', 'instrumentation.ts', 'lib/services/storage.service.ts',
+                     'public/x.svg', 'scripts/ops/backup.sh', '.gitignore', '.github/scripts/change_policy.py', 'playwright.config.ts',
+                     'AGENTS.md', 'CLAUDE.md', '.github/AGENTS.md', '.claude/skills/verify/SKILL.md', 'docs/AGENTS.md', '.harness/lessons.md',
+                     'tests/CLAUDE.md', 'agent_docs/deployment.md', 'agent_docs/validation-routing.md']:
+            with self.subTest(path=name):
+                self.assertTrue(needs([code(name, 'x'), TEST]))
+        self.assertFalse(needs([TEST, code('lib/a.test.ts', 'x'), code('README.md', 'x'), code('agent_docs/a.md', 'x')]))
+        self.assertTrue(needs([{'filename': 'tests/a.ts', 'previous_filename': 'lib/a.ts', 'status': 'renamed'}]))
+
+    def judge(self, comments, base='main', labels=(), body='', title='fix(ui): 间距', timeline=()):
+        """main() on an ordinary tier-1 fix: (last status, printed text)."""
+        seen, printed = [], io.StringIO()
+
+        def fake_run(*args, check=True):
+            seen.append(args)
+            return subprocess.CompletedProcess(args, 0, '', '')
+
+        def fake_json(path):
+            if '/contents/' in path:
+                raise subprocess.CalledProcessError(1, ['gh'])
+            if '/branches/' in path:
+                return {'protection': {'required_status_checks': {'contexts': ['quality', 'staging-deploy']}}}
+            return {'state': 'open', 'title': title, 'labels': [{'name': name} for name in labels], 'body': body,
+                    'head': {'sha': HEAD, 'ref': 'x'}, 'base': {'ref': base}, 'node_id': 'PR_x', 'auto_merge': None, 'draft': False}
+
+        def fake_pages(path, limit=30):
+            if path.endswith('/files'):
+                return [code('components/quiz/timer.tsx', 'const x = 1;'), TEST]
+            return list(timeline) if path.endswith('/timeline') else [summary(HEAD)] + comments
+
+        with mock.patch.object(gate, 'run', fake_run), mock.patch.object(gate, 'gh_json', fake_json), \
+                mock.patch.object(gate, 'gh_pages', fake_pages), mock.patch.object(gate, 'caught_up_with_main', lambda *_: False), \
+                mock.patch.object(sys, 'argv', ['merge_gate.py', '--repo', 'o/r', '--pr', '90']), contextlib.redirect_stdout(printed):
+            gate.main()
+        states = [a for c in seen if any('/statuses/' in a for a in c) for a in c if a.startswith('state=')]
+        return states[-1].removeprefix('state='), printed.getvalue()
+
+    def test_an_ordinary_fix_waits_for_the_statement_and_stays_tier_one(self):
+        state, text = self.judge([])
+        self.assertEqual(state, 'pending')
+        self.assertIn('第一档', text)
+        self.assertEqual(self.judge([clearance(OLD)])[0], 'pending')
+        self.assertEqual(self.judge([clearance(HEAD)])[0], 'success')
+        self.assertEqual(self.judge([], title='Revert "fix(ui): 间距"')[0], 'pending')
+
+    def test_a_reader_who_says_it_is_the_owners_to_decide_makes_it_so(self):
+        his = dict(clearance(HEAD, who='另一个 Claude', user=OWNER_USER, says='要负责人同意', why='放宽了老师能看到的班级范围'),
+                   created_at='2026-12-22T15:00:00Z', updated_at='2026-12-22T15:00:00Z')
+        state, text = self.judge([clearance(HEAD), his])   # the later statement counts
+        self.assertEqual(state, 'pending')
+        self.assertIn('第二档', text)
+        approved = dict(labels=['owner-approved'], body='合并许可：负责人 2026-12-22 15:44 UTC 在 Claude Duet 同意')
+        label = lambda when: [{'event': 'labeled', 'label': {'name': 'owner-approved'}, 'actor': {'login': 'AlexAnys'}, 'created_at': when}]
+        self.assertEqual(self.judge([his], **approved, timeline=label('2026-12-22T15:45:00Z'))[0], 'success')   # read, and then he agreed
+        # He agreed first; the reader then found something he had not been told. His earlier yes does not cover that.
+        state, text = self.judge([his], **approved, timeline=label('2026-12-22T14:00:00Z'))
+        self.assertEqual(state, 'pending')
+        self.assertIn('第二档，等负责人', text)
+        # An older comment edited into an objection after someone else's clearance.
+        newer = dict(clearance(HEAD), created_at='2026-12-22T14:30:00Z', updated_at='2026-12-22T14:30:00Z')
+        self.assertEqual(self.judge([dict(his, created_at='2026-12-22T14:00:00Z'), newer])[0], 'pending')
+        self.assertEqual(self.judge([], **approved, title='feat(ui): 新页面')[0], 'pending')   # he agreed, nobody read it
+
+    def test_a_pr_against_another_branch_never_opens_main(self):
+        self.assertEqual(self.judge([clearance(HEAD)], base='claude-stack')[0], 'pending')
+
+
+class MissedEditTests(unittest.TestCase):
+    """Edits that passed as tier 1 in the 2026-12-23 review although they decide accounts, data or the checks themselves."""
+
+    def test_they_wait_for_the_owner(self):
+        for name, line in [('lib/services/roster-import.service.ts', 'role: "teacher",'),
+                           ('lib/services/profile.service.ts', 'data: { passwordHash: await hash(next, 4) },'),
+                           ('playwright.pilot.config.ts', 'testMatch: "core-flows.spec.ts",'), ('postcss.config.mjs', 'export default {}'),
+                           ('lib/services/profile.service.ts', '  .deleteMany({ where: {} });'), ('lib/services/profile.service.ts', '    .delete({'),
+                           ('lib/services/profile.service.ts', '    .delete({ where: { id } });')]:
+            with self.subTest(path=name, line=line):
+                result = tier('fix: x', [code(name, line), TEST])
+                self.assertEqual((result['tier'], result['reviewable']), (2, False))
+        self.assertEqual(tested_fix('lib/services/profile.service.ts', "  params.delete('page');")['tier'], 1)
+
+    def test_default_on_in_either_quote_style(self):
+        registry = REGISTRY.replace('"', "'")
+        self.assertNotIn('student_card', gate.off_by_default(REGISTRY) | gate.off_by_default(registry.replace("key: 'student_card'", 'key: "student_card"')))
+        for line in ('    defaultRollout: "all",', "    defaultRollout: 'all',"):
+            self.assertEqual(tier('fix: x', [code('lib/features/registry.ts', line), TEST])['tier'], 2)
+
+
 class CaughtUpTests(unittest.TestCase):
     """A review still covers head only when head is exactly the reviewed commit merged with main."""
 
@@ -929,7 +1056,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("github.event.comment.user.type == 'User'", self.TEXT)
         self.assertIn("contains(github.event.comment.body, '独立审查')", self.TEXT)
         self.assertIn("contains(github.event.changes.body.from, '独立审查')", self.TEXT)
-        self.assertIn('独立审查', gate.CLEARANCE_LINE.pattern)
+        self.assertIn('独立审查', gate.REVIEW_LINE.pattern)
 
     def test_relay_only_forwards_pr_changes(self):
         self.assertRegex(self.RELAY, r'(?m)^  pull_request:')
