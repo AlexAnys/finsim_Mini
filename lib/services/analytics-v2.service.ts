@@ -326,6 +326,7 @@ interface SubmissionDetail {
 }
 
 interface DiagnosisSubmission extends AttemptSubmission {
+  gradedAt?: Date | null;
   taskSnapshot?: unknown;
   taskType: TaskType;
   student: { id: string; name: string };
@@ -2288,7 +2289,10 @@ function kpisAsOf(metrics: InstanceMetrics[], at: Date, scorePolicy: AnalyticsV2
   for (const metric of existing) {
     const assignedIds = new Set(metric.assignedStudents.map((student) => student.id));
     const attempts = buildStudentInstanceAttempts(
-      metric.instance.submissions.filter((s) => assignedIds.has(s.studentId) && before(s.submittedAt)),
+      metric.instance.submissions
+        .filter((s) => assignedIds.has(s.studentId) && before(s.submittedAt))
+        // 上周交、这周才批的，上周那时还没有分数：算交过，不算成绩
+        .map((s) => (s.gradedAt && !before(s.gradedAt) ? { ...s, status: "submitted", score: null } : s)),
       scorePolicy,
     );
     assigned += metric.assignedCount;

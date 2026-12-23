@@ -96,6 +96,9 @@ describe("评分维度以发布时的为准", () => {
     expect(dimensionAverage([{ score: 18, maxScore: 20 }, { score: 16, maxScore: 20 }], 10)).toBe(8.5);
     expect(dimensionAverage([{ score: 18, maxScore: 20 }, { score: 16, maxScore: 20 }], 20)).toBe(17);
     expect(dimensionAverage([], 10)).toBeNull();
+    // 负分、超过满分的无效，和总成绩同一个规矩
+    expect(dimensionAverage([{ score: 18, maxScore: 20 }, { score: 25, maxScore: 20 }, { score: -1, maxScore: 20 }], 10)).toBe(9);
+    expect(dimensionAverage([{ score: 25, maxScore: 20 }], 10)).toBeNull();
   });
 
   it("删掉的维度写名字，不写编号", () => {
