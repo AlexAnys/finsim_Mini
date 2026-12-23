@@ -41,6 +41,7 @@ const CASES: Record<string, { bad: string[]; good: string[] }> = {
       "import type { A } from '@/lib/a'; it('只用到类型', () => { const a: A = {}; expect(a).toEqual({}) })",
       "import { a } from '@/lib/a'; it('导入了但没用', () => { expect(1).toBe(1) })",
       "it.each([1, 2])('表格 %s', (n) => { expect(n).toBeGreaterThan(0) })",
+      "for (const n of [1, 2]) it('自己列的数', () => { expect(n).toBeGreaterThan(0) })",
     ],
     good: [
       "import { a } from '@/lib/a'; it('直接调用', () => { expect(a()).toBe(1) })",
@@ -48,6 +49,9 @@ const CASES: Record<string, { bad: string[]; good: string[] }> = {
       "let mod; beforeAll(async () => { mod = await import('../lib/a') }); it('先赋值再用', () => { mod.a() })",
       "import { a } from '@/lib/a'; it.each([[a]])('表格 %s', (fn) => { fn() })",
       "it('用的时候才导入', async () => { const { a } = await import('@/lib/a'); a() })",
+      "import { LIST } from '@/lib/a'; for (const { id } of LIST) it('逐个查', () => { expect(id).toBeTruthy() })",
+      "import { LIST } from '@/lib/a'; describe.each(LIST)('%s', (item) => { it('逐个查', () => { expect(item).toBeTruthy() }) })",
+      "import { a } from '../features/x/server'; it('新功能文件夹', () => { a() })",
       "import { Card } from '@/components/card'; it('渲染组件', () => { render(<Card />) })",
     ],
   },

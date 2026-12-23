@@ -9,7 +9,7 @@ const eslintConfig = defineConfig([
   // 我们自己犯过的错，见 agent_docs/lint-rules.md
   { plugins: { finsim } },
   {
-    files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
+    files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "features/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
     // 这三个文件就是大家要用的统一写法
     ignores: ["lib/utils/beijing-date.ts", "lib/utils/send-key.ts", "lib/utils/task-quiz-options.ts"],
     rules: {
@@ -20,7 +20,7 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["app/api/**/*.ts", "lib/services/**/*.ts", "lib/ai/**/*.ts"],
+    files: ["app/api/**/*.ts", "features/*/server.ts", "lib/services/**/*.ts", "lib/ai/**/*.ts"],
     rules: { "finsim/no-server-local-time": "error" },
   },
   {

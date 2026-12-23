@@ -120,7 +120,7 @@ const storageKeyNeedsUser = {
 };
 
 /** 从哪些地方导入算「网站代码」 */
-const PRODUCT = /^(@\/|(\.\.?\/)+((app|lib|components|prisma|scripts)\/|eslint-rules))(?!tests\/)/;
+const PRODUCT = /^(@\/|(\.\.?\/)+((app|lib|components|features|prisma|scripts)\/|eslint-rules))(?!tests\/)/;
 const TESTS = new Set(["it", "test"]);
 const testRunsProductCode = {
   meta: {
@@ -162,7 +162,10 @@ const testRunsProductCode = {
       VariableDeclarator: (node) => { if (node.init) names(node.id).forEach((n) => waiting.push([n, node.init])); },
       AssignmentExpression: (node) => names(node.left).forEach((n) => waiting.push([n, node.right])),
       FunctionDeclaration: (node) => { if (node.id) waiting.push([node.id.name, node.body]); },
+      ForOfStatement: (node) => { if (node.left.type === "VariableDeclaration") names(node.left.declarations[0].id).forEach((n) => waiting.push([n, node.right])); },
       CallExpression(node) {
+        // 列表.forEach((x) => …)、describe.each(列表)(名字, (x) => …)：x 是从列表来的
+        for (const fn of node.arguments) if (/Function/.test(fn.type)) fn.params.forEach((p) => names(p).forEach((n) => waiting.push([n, node.callee])));
         // it(...)、it.each(...)(...)、it.skipIf(...)(...)
         let callee = node.callee;
         while (callee.type === "CallExpression" || callee.type === "MemberExpression") callee = callee.type === "CallExpression" ? callee.callee : callee.object;

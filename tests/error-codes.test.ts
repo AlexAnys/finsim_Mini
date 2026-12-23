@@ -2,7 +2,7 @@
  * 代码里抛的每个错误码，用户看到的都要是说得清的中文，不能是一句「服务器内部错误」。
  * 漏配过四五次。新加错误码时在 lib/api-utils.ts 的 toErrorResponse 里配一句；真的到不了用户那里，写进下面并说明为什么。
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 
@@ -25,7 +25,7 @@ const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true 
 it("抛出的错误码都有中文说明", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const thrown = new Map<string, string>();
-  for (const file of [...files("lib"), ...files("app/api")])
+  for (const file of [...files("lib"), ...files("app/api"), ...(existsSync("features") ? files("features") : [])])
     for (const [, code] of readFileSync(file, "utf8").matchAll(/new Error\(\s*["`]([A-Z][A-Z0-9_]{3,})(?=["`:])/g)) thrown.set(code, file);
   expect(thrown.size).toBeGreaterThan(100); // 抓不到就是上面的写法过时了
 
