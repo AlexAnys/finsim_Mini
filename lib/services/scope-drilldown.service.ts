@@ -1,10 +1,12 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
-import { LOW_SCORE_PERCENT, roundTo, scorePercent } from "@/lib/metrics/scores";
+import { LOW_SCORE_PERCENT, latestGradedPerStudent, roundTo, scorePercent } from "@/lib/metrics/scores";
 import {
   getAnalyticsV2Diagnosis,
   isRiskChapter,
+  getDateFromRange,
   type AnalyticsV2Diagnosis,
+  type AnalyticsV2Range,
 } from "./analytics-v2.service";
 import type { ScopeKey } from "./scope-insights.service";
 
@@ -58,7 +60,11 @@ export interface RiskStudentDetail {
 
 const RESULT_LIMIT = 50;
 
-function buildInstanceWhere(scope: ScopeKey): Prisma.TaskInstanceWhereInput {
+/** 点开某个数字看明细：范围和页面上那个数字一样，包括「近 7 天 / 近 30 天」 */
+export type DrilldownScope = ScopeKey & { range?: AnalyticsV2Range };
+
+function buildInstanceWhere(scope: DrilldownScope): Prisma.TaskInstanceWhereInput {
+  const dateFrom = getDateFromRange(scope.range ?? "term", new Date());
   return {
     courseId: scope.courseId,
     status: { not: "draft" },
@@ -67,10 +73,13 @@ function buildInstanceWhere(scope: ScopeKey): Prisma.TaskInstanceWhereInput {
     ...(scope.classIds && scope.classIds.length > 0 ? { classId: { in: scope.classIds } } : {}),
     ...(scope.taskType && { taskType: scope.taskType }),
     ...(scope.taskInstanceId && { id: scope.taskInstanceId }),
+    ...(dateFrom && {
+      OR: [{ publishedAt: { gte: dateFrom } }, { dueAt: { gte: dateFrom } }, { createdAt: { gte: dateFrom } }],
+    }),
   };
 }
 
-async function loadDiagnosis(scope: ScopeKey): Promise<AnalyticsV2Diagnosis> {
+async function loadDiagnosis(scope: DrilldownScope): Promise<AnalyticsV2Diagnosis> {
   return getAnalyticsV2Diagnosis({
     courseId: scope.courseId,
     chapterId: scope.chapterId,
@@ -78,10 +87,11 @@ async function loadDiagnosis(scope: ScopeKey): Promise<AnalyticsV2Diagnosis> {
     classIds: scope.classIds,
     taskType: scope.taskType,
     taskInstanceId: scope.taskInstanceId,
+    ...(scope.range && { range: scope.range }),
   });
 }
 
-export async function getMissingStudents(scope: ScopeKey): Promise<MissingStudent[]> {
+export async function getMissingStudents(scope: DrilldownScope): Promise<MissingStudent[]> {
   const instances = await prisma.taskInstance.findMany({
     where: buildInstanceWhere(scope),
     select: {
@@ -175,53 +185,33 @@ export async function getMissingStudents(scope: ScopeKey): Promise<MissingStuden
   return result;
 }
 
-export async function getLowScorers(scope: ScopeKey, threshold = LOW_SCORE_PERCENT): Promise<LowScorer[]> {
+/** 和页面上的均分、「低掌握」同一份数据：每人每个任务看最近一次成绩，离开班级的不算 */
+export async function getLowScorers(scope: DrilldownScope, threshold = LOW_SCORE_PERCENT): Promise<LowScorer[]> {
   const diagnosis = await loadDiagnosis(scope);
-  const instanceMetaById = new Map(
-    diagnosis.instanceDiagnostics.map((i) => [i.instanceId, { title: i.title, className: i.className }]),
-  );
-  const submissions = await prisma.submission.findMany({
-    where: { deletedAt: null,
-      status: "graded",
-      taskInstance: buildInstanceWhere(scope),
-    },
-    select: {
-      id: true,
-      studentId: true,
-      taskInstanceId: true,
-      score: true,
-      maxScore: true,
-      student: { select: { id: true, name: true } },
-    },
-    orderBy: { gradedAt: "desc" },
-    take: 200,
-  });
-
-  const out: LowScorer[] = [];
-  for (const s of submissions) {
-    if (s.taskInstanceId === null) continue;
-    const normalized = scorePercent(s.score, s.maxScore);
-    if (normalized === null || normalized >= threshold) continue;
-    const meta = instanceMetaById.get(s.taskInstanceId);
-    out.push({
-      studentId: s.studentId,
-      studentName: s.student.name,
-      className: meta?.className ?? "未知班级",
-      taskInstanceId: s.taskInstanceId,
-      taskTitle: meta?.title ?? "未命名任务",
-      normalizedScore: roundTo(normalized, 1),
-    });
-    if (out.length >= RESULT_LIMIT) break;
-  }
-  return out.sort((a, b) => a.normalizedScore - b.normalizedScore);
+  return diagnosis.studentInterventions
+    .flatMap((row) => (row.reason === "low_score" && row.selectedScore !== null && row.selectedScore < threshold ? [{ row, score: row.selectedScore }] : []))
+    .sort((a, b) => a.score - b.score)
+    .slice(0, RESULT_LIMIT)
+    .map(({ row, score }) => ({
+      studentId: row.studentId,
+      studentName: row.studentName,
+      className: row.className,
+      taskInstanceId: row.instanceId,
+      taskTitle: row.instanceTitle,
+      normalizedScore: roundTo(score, 1),
+    }));
 }
 
-export async function getPendingReleaseList(scope: ScopeKey): Promise<PendingSubmission[]> {
+export async function getPendingReleaseList(scope: DrilldownScope): Promise<PendingSubmission[]> {
   const now = new Date();
   const submissions = await prisma.submission.findMany({
     where: { deletedAt: null,
       releasedAt: null,
-      taskInstance: { ...buildInstanceWhere(scope), dueAt: { lt: now } },
+      // 和「成绩待发布」那个数一致：只列已经批好的；还在批、批改失败的现在公布不了
+      status: "graded",
+      releaseSuppressedAt: null,
+      // 不跟「近 7 天 / 30 天」走，和那个数一致：很早以前批好、一直没公布的更不能漏
+      taskInstance: { ...buildInstanceWhere({ ...scope, range: undefined }), dueAt: { lt: now } },
     },
     select: {
       id: true,
@@ -258,7 +248,7 @@ export async function getPendingReleaseList(scope: ScopeKey): Promise<PendingSub
     }));
 }
 
-export async function getRiskChapters(scope: ScopeKey): Promise<RiskChapterDetail[]> {
+export async function getRiskChapters(scope: DrilldownScope): Promise<RiskChapterDetail[]> {
   const diagnosis = await loadDiagnosis(scope);
   const riskChapters = diagnosis.chapterDiagnostics.filter(isRiskChapter);
   const result: RiskChapterDetail[] = [];
@@ -284,7 +274,7 @@ export async function getRiskChapters(scope: ScopeKey): Promise<RiskChapterDetai
   return result;
 }
 
-export async function getRiskStudents(scope: ScopeKey): Promise<RiskStudentDetail[]> {
+export async function getRiskStudents(scope: DrilldownScope): Promise<RiskStudentDetail[]> {
   const diagnosis = await loadDiagnosis(scope);
   const byStudent = new Map<string, RiskStudentDetail>();
   for (const intervention of diagnosis.studentInterventions) {
@@ -321,8 +311,7 @@ export async function getRiskStudents(scope: ScopeKey): Promise<RiskStudentDetai
       const sa = a.selectedScore ?? Number.POSITIVE_INFINITY;
       const sb = b.selectedScore ?? Number.POSITIVE_INFINITY;
       return sa - sb;
-    })
-    .slice(0, RESULT_LIMIT);
+    });
 }
 
 
@@ -337,7 +326,7 @@ export interface ScoreBinStudent {
 }
 
 export async function getScoreBinStudents(
-  scope: ScopeKey,
+  scope: DrilldownScope,
   binLabel: string,
   classFilter?: string,
 ): Promise<ScoreBinStudent[]> {

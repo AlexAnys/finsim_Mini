@@ -14,6 +14,8 @@ import { ObjectiveHealthPanel, type ObjectiveStats } from "@/components/instance
  */
 
 interface CriterionScore {
+  /** 这个分数是哪一份提交的 */
+  submissionId: string;
   studentId: string;
   studentName: string;
   score: number;
@@ -26,7 +28,8 @@ export interface CriterionStat {
   criterionName: string;
   maxPoints: number;
   description: string | null;
-  avgScore: number;
+  /** 还没有人按这一项批过时是 null */
+  avgScore: number | null;
   scores: CriterionScore[];
   weakStudents: CriterionScore[];
 }
@@ -55,10 +58,6 @@ interface EvidenceData {
   feedback: string;
 }
 
-function findSubmissionId(data: InsightsData, studentId: string): string | null {
-  return data.submissions.find((s) => s.studentId === studentId && s.status === "graded")?.id ?? null;
-}
-
 function ratioTone(ratio: number) {
   if (ratio > 0.7) return { bar: "bg-green-500", text: "text-green-600" };
   if (ratio >= 0.5) return { bar: "bg-orange-500", text: "text-orange-600" };
@@ -71,12 +70,12 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [evidence, setEvidence] = useState<EvidenceData | null>(null);
 
-  async function openEvidence(submissionId: string, studentName: string, criterion: CriterionStat) {
+  async function openEvidence(criterionName: string, item: CriterionScore) {
     setEvidenceOpen(true);
     setEvidenceLoading(true);
     setEvidence(null);
     try {
-      const res = await fetch(`/api/submissions/${submissionId}`);
+      const res = await fetch(`/api/submissions/${item.submissionId}`);
       const json = await res.json();
       if (!json.success) {
         toast.error("加载提交详情失败");
@@ -87,16 +86,16 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
       const detail = sub.simulationSubmission ?? sub.quizSubmission ?? sub.subjectiveSubmission ?? null;
       const transcript: TranscriptMessage[] = (sub.simulationSubmission?.transcript as TranscriptMessage[]) || [];
       const evaluation = detail?.evaluation as
-        | { feedback?: string; rubricBreakdown?: Array<{ criterionId: string; score?: number; maxScore?: number; comment?: string }> }
+        | { feedback?: string }
         | null
         | undefined;
-      const item = evaluation?.rubricBreakdown?.find((b) => b.criterionId === criterion.criterionId);
+      // 得分和评语用列表里已经对好的那一条：老师改过发布设置后，旧批改里的编号对不上，再查一遍会查不到
       setEvidence({
-        studentName,
-        criterionName: criterion.criterionName,
-        score: item?.score ?? 0,
-        maxScore: item?.maxScore ?? 0,
-        comment: item?.comment ?? "",
+        studentName: item.studentName,
+        criterionName,
+        score: item.score,
+        maxScore: item.maxScore,
+        comment: item.comment,
         transcript,
         feedback: evaluation?.feedback ?? "",
       });
@@ -117,7 +116,7 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
           <h2 className="mb-3 text-sm font-semibold text-ink">各维度得分</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {data.criteriaStats.map((cs) => {
-              const ratio = cs.maxPoints > 0 ? cs.avgScore / cs.maxPoints : 0;
+              const ratio = cs.maxPoints > 0 ? (cs.avgScore ?? 0) / cs.maxPoints : 0;
               const tone = ratioTone(ratio);
               return (
                 <div key={cs.criterionId} className="space-y-2 rounded-lg border p-3">
@@ -132,8 +131,8 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
                     <div className="h-2 flex-1 overflow-hidden rounded bg-muted">
                       <div className={`h-full rounded ${tone.bar}`} style={{ width: `${Math.round(ratio * 100)}%` }} />
                     </div>
-                    <span className={`text-xs font-semibold ${tone.text}`}>
-                      {cs.avgScore}/{cs.maxPoints}
+                    <span className={`text-xs font-semibold ${cs.avgScore === null ? "text-muted-foreground" : tone.text}`}>
+                      {cs.avgScore === null ? "还没有数据" : `${cs.avgScore}/${cs.maxPoints}`}
                     </span>
                   </div>
                 </div>
@@ -152,7 +151,7 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
           <p className="mb-3 text-[11px] text-ink-5">点学生名字看这一项的 AI 评语和对话记录</p>
           <div className="divide-y">
             {data.weaknessByDimension.map((ws) => {
-              const ratio = ws.maxPoints > 0 ? ws.avgScore / ws.maxPoints : 0;
+              const ratio = ws.maxPoints > 0 ? (ws.avgScore ?? 0) / ws.maxPoints : 0;
               return (
                 <div key={ws.criterionId} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
                   <div className="flex items-center justify-between gap-2">
@@ -161,25 +160,21 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
                       均分 {ws.avgScore}/{ws.maxPoints}（{Math.round(ratio * 100)}%）
                     </span>
                   </div>
-                  {ws.weakStudents.map((student) => {
-                    const subId = findSubmissionId(data, student.studentId);
-                    return (
+                  {ws.weakStudents.map((student) => (
                       <button
                         key={student.studentId}
                         type="button"
                         className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs transition-colors hover:bg-muted"
-                        disabled={!subId}
-                        onClick={() => subId && openEvidence(subId, student.studentName, ws)}
+                        onClick={() => openEvidence(ws.criterionName, student)}
                       >
                         <span className="w-20 truncate text-muted-foreground">{student.studentName}</span>
                         <span className="font-medium">
                           {student.score}/{student.maxScore}
                         </span>
                         {student.comment && <span className="flex-1 truncate text-muted-foreground">{student.comment}</span>}
-                        {subId && <ChevronRight className="ml-auto size-3 shrink-0 text-muted-foreground" />}
+                        <ChevronRight className="ml-auto size-3 shrink-0 text-muted-foreground" />
                       </button>
-                    );
-                  })}
+                  ))}
                 </div>
               );
             })}

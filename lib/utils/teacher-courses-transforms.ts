@@ -149,7 +149,7 @@ export function buildCourseMetrics(
     .map((ti) => ti.analytics?.avgScore)
     .filter((v): v is number | string => v != null && v !== "")
     .map((v) => Number(v))
-    .filter((v) => Number.isFinite(v) && v > 0);
+    .filter((v) => Number.isFinite(v));
   const avgScore =
     scored.length > 0
       ? Math.round((scored.reduce((a, b) => a + b, 0) / scored.length) * 10) / 10
@@ -160,7 +160,8 @@ export function buildCourseMetrics(
     if (
       s.taskInstanceId &&
       instanceIds.has(String(s.taskInstanceId)) &&
-      (s.status === "submitted" || s.status === "grading")
+      // 批改失败的（自动重批也没成）要老师处理，也算待批改
+      ["submitted", "grading", "failed"].includes(s.status)
     ) {
       pendingCount += 1;
     }
@@ -201,6 +202,13 @@ export function buildTeacherCourseSummary(args: {
   const sevenDaysAgoMs = now.getTime() - 7 * 24 * 3_600_000;
 
   const classSizeByClassId = new Map<string, number>();
+  // 课程自己关联的班（含还没发过任务的课），再补上任务里出现的班
+  for (const course of args.courses) {
+    for (const cc of Array.isArray(course.classes) ? course.classes : []) {
+      const n = Number(cc?.class?._count?.students);
+      if (cc?.class?.id && Number.isFinite(n)) classSizeByClassId.set(String(cc.class.id), n);
+    }
+  }
   for (const ti of args.taskInstances) {
     const cid = ti.class?.id;
     if (!cid) continue;

@@ -567,6 +567,15 @@ export function extractWeaknessSignals(submission: {
   return tags.map((tag) => ({ tag, ...firstReason }));
 }
 
+/**
+ * 发给页面、存进重算结果的那份：风险记录每人只留最靠前的一条。页面只用它数人数、对姓名，明细名单另有接口；
+ * 班多、任务多的课全带上会有几千条。
+ */
+export function diagnosisForPage(diagnosis: AnalyticsV2Diagnosis): AnalyticsV2Diagnosis {
+  const seen = new Set<string>();
+  return { ...diagnosis, studentInterventions: diagnosis.studentInterventions.filter((row) => !seen.has(row.studentId) && seen.add(row.studentId)) };
+}
+
 export async function getAnalyticsV2Diagnosis(
   input: AnalyticsV2DiagnosisInput,
 ): Promise<AnalyticsV2Diagnosis> {
@@ -640,7 +649,9 @@ export async function getAnalyticsV2Diagnosis(
         },
       },
       submissions: {
-        where: { deletedAt: null, ...(dateFrom ? { submittedAt: { gte: dateFrom } } : {}) },
+        // 时间范围只挑任务（近 7 天发布、截止或新建的），不挑提交：
+        // 只取近 7 天的提交，会把早几天就交了的学生算成「未提交」，和任务页对不上
+        where: { deletedAt: null },
         include: {
           student: { select: { id: true, name: true } },
           simulationSubmission: { select: { evaluation: true, conceptTags: true } },
@@ -698,6 +709,8 @@ export async function getAnalyticsV2Diagnosis(
   const pendingReleaseCount = await prisma.submission.count({
     where: {
       releasedAt: null,
+      // 老师主动撤回过的不算，和首页「待公布」一致
+      releaseSuppressedAt: null,
       deletedAt: null,
       status: "graded",
       taskInstance: {
@@ -709,6 +722,8 @@ export async function getAnalyticsV2Diagnosis(
   const pendingReleaseDistinct = await prisma.submission.findMany({
     where: {
       releasedAt: null,
+      // 老师主动撤回过的不算，和首页「待公布」一致
+      releaseSuppressedAt: null,
       deletedAt: null,
       status: "graded",
       taskInstance: {
@@ -733,8 +748,9 @@ export async function getAnalyticsV2Diagnosis(
     .map((inst) => ({ id: inst.id, title: inst.title, dueAt: toIso(inst.dueAt) }));
   const weeklyMetrics = buildWeeklyHistory(instanceMetrics, now);
   kpis.weeklyHistory = weeklyMetrics.history;
-  kpis.previousWeekCompletionRate = weeklyMetrics.previousWeekCompletionRate;
-  kpis.previousWeekAvgScore = weeklyMetrics.previousWeekAvgScore;
+  const lastWeek = kpisAsOf(instanceMetrics, beijingWeekStart(now), scorePolicy);
+  kpis.previousWeekCompletionRate = lastWeek.completionRate;
+  kpis.previousWeekAvgScore = lastWeek.avgScore;
   kpis.recentTasksTrend = buildRecentTasksTrend(instanceMetrics);
   kpis.riskChapterSamples = buildRiskChapterSamples(chapterDiagnostics);
   kpis.riskStudentSamples = buildRiskStudentSamples(studentInterventions);
@@ -1510,8 +1526,7 @@ function buildStudentInterventions(metrics: InstanceMetrics[]): StudentIntervent
       const scoreA = a.selectedScore ?? Number.NEGATIVE_INFINITY;
       const scoreB = b.selectedScore ?? Number.NEGATIVE_INFINITY;
       return scoreA - scoreB;
-    })
-    .slice(0, 50);
+    });
 }
 
 function buildWeeklyInsight(input: {
@@ -2056,7 +2071,7 @@ function topWeaknesses(metrics: InstanceMetrics[]) {
     .slice(0, 10);
 }
 
-function getDateFromRange(range: AnalyticsV2Range, now: Date): Date | null {
+export function getDateFromRange(range: AnalyticsV2Range, now: Date): Date | null {
   if (range === "term") return null;
   const days = range === "7d" ? 7 : 30;
   return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
@@ -2250,8 +2265,37 @@ function getWeekStartUtc(date: Date): Date {
 
 interface WeeklyHistoryResult {
   history: WeeklyMetricPoint[];
-  previousWeekCompletionRate: number | null;
-  previousWeekAvgScore: number | null;
+}
+
+/** 北京时间这周一零点 */
+export function beijingWeekStart(now: Date): Date {
+  const offset = 8 * 3_600_000;
+  const day = Math.floor((now.getTime() + offset) / 86_400_000);
+  // 1970-01-01 是周四，往前数 3 天是周一
+  return new Date((day - ((day + 3) % 7)) * 86_400_000 - offset);
+}
+
+/**
+ * 到某个时刻为止的完成率和均分，算法和页面上的「现在」完全一样，只是不看那之后发布的任务和之后交的作业。
+ * 「较上周」= 现在 − 截至上周日的同一个数。以前拿「上周一周交的份数 ÷ 应交人数」来减，两个数不是一回事。
+ */
+function kpisAsOf(metrics: InstanceMetrics[], at: Date, scorePolicy: AnalyticsV2ScorePolicy) {
+  const before = (value: Date | string | null | undefined) => !!value && new Date(value).getTime() < at.getTime();
+  const existing = metrics.filter(({ instance }) => before(instance.publishedAt ?? instance.createdAt));
+  let assigned = 0;
+  let submitted = 0;
+  const scores: number[] = [];
+  for (const metric of existing) {
+    const assignedIds = new Set(metric.assignedStudents.map((student) => student.id));
+    const attempts = buildStudentInstanceAttempts(
+      metric.instance.submissions.filter((s) => assignedIds.has(s.studentId) && before(s.submittedAt)),
+      scorePolicy,
+    );
+    assigned += metric.assignedCount;
+    submitted += attempts.length;
+    for (const attempt of attempts) if (attempt.selectedScore !== null) scores.push(attempt.selectedScore);
+  }
+  return { completionRate: rate(submitted, assigned), avgScore: average(scores) };
 }
 
 function buildWeeklyHistory(
@@ -2313,12 +2357,7 @@ function buildWeeklyHistory(
     return { weekStart: wk, completionRate, avgNormalizedScore };
   });
 
-  const previous = history[history.length - 2] ?? null;
-  return {
-    history,
-    previousWeekCompletionRate: previous?.completionRate ?? null,
-    previousWeekAvgScore: previous?.avgNormalizedScore ?? null,
-  };
+  return { history };
 }
 
 export function getScoreBinStudents(
