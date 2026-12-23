@@ -119,6 +119,25 @@ const storageKeyNeedsUser = {
   },
 };
 
+/** 课程.class.name；「班级关联」cc.class.name、「任务」instance.class.name 不是课程，不管 */
+const courseClassName = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      single: "一门课可以有几个班，2026-05 起新建的课只写 classes，class 是空的：直接读会没有班级名，或整页崩掉。改用 lib/utils/teacher-courses-transforms.ts 的 courseClassLabel(course)，要一个个班名用 buildClassNames(course)。",
+    },
+  },
+  create: (context) => ({
+    MemberExpression(node) {
+      if (propertyName(node) !== "name" || propertyName(node.object) !== "class") return;
+      const owner = node.object.object;
+      const name = owner.type === "Identifier" ? owner.name : propertyName(owner);
+      if (/^(c|course|\w+Course)$/.test(name ?? "")) context.report({ node, messageId: "single" });
+    },
+  }),
+};
+
 /** 从哪些地方导入算「网站代码」 */
 const PRODUCT = /^(@\/|(\.\.?\/)+((app|lib|components|features|prisma|scripts)\/|eslint-rules))(?!tests\/)/;
 const TESTS = new Set(["it", "test"]);
@@ -189,6 +208,7 @@ const rules = {
   "enter-key-ime": enterKeyIme,
   "quiz-options-reader": quizOptionsReader,
   "storage-key-needs-user": storageKeyNeedsUser,
+  "course-class-name": courseClassName,
   "test-runs-product-code": testRunsProductCode,
 };
 const plugin = { meta: { name: "finsim" }, rules };

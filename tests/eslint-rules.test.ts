@@ -34,6 +34,10 @@ const CASES: Record<string, { bad: string[]; good: string[] }> = {
     bad: ["localStorage.setItem('draft', text)", "window.localStorage.setItem(`draft:${taskId}`, text)", "const key = buildKey(taskId); sessionStorage.setItem(key, text)", "function save(key) { localStorage.setItem(key, text) }"],
     good: ["localStorage.setItem(`draft:${userId}:${taskId}`, text)", "localStorage.setItem(keyFor(user!.id), text)", "const key = buildKey(userId, taskId); localStorage.setItem(key, text)", "localStorage.getItem('draft')", "form.setItem('draft', text)"],
   },
+  "course-class-name": {
+    bad: ["const a = course.class.name", "const a = slot.course.class?.name ?? '全班'", "courses.map((c) => c.class?.name)", "const a = deleteSlot.course?.class?.name"],
+    good: ["const a = courseClassLabel(course)", "course.classes.map((cc) => cc.class.name)", "const a = instance.class.name", "const a = ti.class?.name", "const a = course.class?.id"],
+  },
   "test-runs-product-code": {
     bad: [
       "it('抄了一份逻辑', () => { const fresh = (age) => age < 5; expect(fresh(3)).toBe(true) })",

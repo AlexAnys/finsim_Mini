@@ -10,10 +10,11 @@ const eslintConfig = defineConfig([
   { plugins: { finsim } },
   {
     files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "features/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
-    // 这三个文件就是大家要用的统一写法
-    ignores: ["lib/utils/beijing-date.ts", "lib/utils/send-key.ts", "lib/utils/task-quiz-options.ts"],
+    // 这四个文件就是大家要用的统一写法
+    ignores: ["lib/utils/beijing-date.ts", "lib/utils/send-key.ts", "lib/utils/task-quiz-options.ts", "lib/utils/teacher-courses-transforms.ts"],
     rules: {
       "finsim/beijing-date": "error",
+      "finsim/course-class-name": "error",
       "finsim/enter-key-ime": "error",
       "finsim/quiz-options-reader": "error",
       "finsim/storage-key-needs-user": "error",
