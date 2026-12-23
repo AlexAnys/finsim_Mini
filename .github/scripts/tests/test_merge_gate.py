@@ -900,6 +900,9 @@ class SecondReaderTests(unittest.TestCase):
         state, text = self.judge([his], **approved, timeline=label('2026-12-22T14:00:00Z'))
         self.assertEqual(state, 'pending')
         self.assertIn('第二档，等负责人', text)
+        # An older comment edited into an objection after someone else's clearance.
+        newer = dict(clearance(HEAD), created_at='2026-12-22T14:30:00Z', updated_at='2026-12-22T14:30:00Z')
+        self.assertEqual(self.judge([dict(his, created_at='2026-12-22T14:00:00Z'), newer])[0], 'pending')
         self.assertEqual(self.judge([], **approved, title='feat(ui): 新页面')[0], 'pending')   # he agreed, nobody read it
 
     def test_a_pr_against_another_branch_never_opens_main(self):

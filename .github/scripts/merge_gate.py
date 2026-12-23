@@ -325,8 +325,9 @@ def review_statement(comments, head, same_change):
     PR comment, by Codex or by the owner's account (the other Claude sessions write as him; anyone else's comments are
     ignored, since the repository is public):
     独立审查：Codex，版本 <40-char sha>，不属于第三档，理由：只修 … 的边界，没改合并规则、线上成绩口径或公布方式
-    It holds when the version is head or head only caught up with main since then."""
-    for comment in reversed(comments):
+    It holds when the version is head or head only caught up with main since then. Latest by when it was last written: an
+    older comment edited into an objection counts as one."""
+    for comment in reversed(sorted(comments, key=lambda comment: comment.get("updated_at") or comment.get("created_at") or "")):
         user = comment.get("user") or {}
         if not ((user.get("login") == CODEX and user.get("type") == "Bot") or (user.get("login") == OWNER and user.get("type") == "User")):
             continue
