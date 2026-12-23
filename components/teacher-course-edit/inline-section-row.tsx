@@ -52,6 +52,7 @@ import {
 import { getDraftCardActions } from "@/lib/utils/draft-card-actions";
 import { BlockEditorDispatch } from "./block-editors";
 import type { BlockEditorBlock } from "./block-editors/types";
+import { isSendKey } from "@/lib/utils/send-key";
 
 const SLOT_LABEL: Record<SlotType, string> = {
   pre: "课前",
@@ -337,7 +338,7 @@ export function InlineSectionRow({
               className="h-8 max-w-md text-[13px]"
               autoFocus
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (isSendKey(e)) {
                   e.preventDefault();
                   handleSaveTitle();
                 } else if (e.key === "Escape") {

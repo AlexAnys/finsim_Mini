@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Loader2, CalendarDays, Pencil } from "lucide-react";
 import { getCurrentWeekNumber } from "@/lib/utils/schedule-dates";
+import { beijingDate } from "@/lib/utils/beijing-date";
 
 export interface SemesterHeaderCourse {
   id: string;
@@ -53,7 +54,7 @@ export function SemesterHeader({ courses, canEdit, onUpdated }: SemesterHeaderPr
   function openDialog() {
     // Default: select all courses, use earliest existing date (if any)
     setSelectedIds(new Set(courses.map((c) => c.id)));
-    setDateValue(earliest ? earliest.toISOString().slice(0, 10) : "");
+    setDateValue(earliest ? beijingDate(earliest) : "");
     setOpen(true);
   }
 

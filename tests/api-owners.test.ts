@@ -44,6 +44,7 @@ describe("接口归属", () => {
     }
   });
 
+  // eslint-disable-next-line finsim/test-runs-product-code -- 逐个检查全部接口文件
   it("每个接口出了意外错误都会留下记录", () => {
     // 登录由 NextAuth 处理，记在 auth.config.ts 的 logger 里；体检和版本号自己就是给值守看的
     const elsewhere = new Set(["/api/auth/[...nextauth]", "/api/health/ready", "/api/version"]);

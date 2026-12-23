@@ -1,6 +1,7 @@
 // Pure data transforms for the teacher dashboard.
 // Kept framework-free so they can be unit-tested without React / Next.
 
+import { beijingDate } from "@/lib/utils/beijing-date";
 import { LOW_SCORE_PERCENT, scorePercent } from "@/lib/metrics/scores";
 
 export type TeacherTaskType = "simulation" | "quiz" | "subjective";
@@ -629,7 +630,7 @@ export function buildUpcomingSchedule(
         if (endTime == null || endTime <= nowMin) continue;
       }
 
-      const dateIso = candidateDate.toISOString().slice(0, 10);
+      const dateIso = beijingDate(candidateDate);
       const dateLabel = `${candidateDate.getMonth() + 1}/${candidateDate.getDate()}`;
       const weekdayLabel = WEEKDAY_LABELS_FULL[candidateDate.getDay()];
       const isToday = dayOffset === 0;
