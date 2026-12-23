@@ -373,7 +373,7 @@ function headerDescription(kind: RiskDrawerKind): string {
     avg_score: "最近一次成绩的得分率低于 60%，同一人在几个任务里偏低会有几条 · 限 50 行",
     pending_release: "已截止、批好了但还没公布的，不受时间范围影响 · 限 50 行",
     risk_chapter: "完成率低于 60% 或均分低于 60（百分制）的章节",
-    risk_student: "未提交 / 低掌握 / 退步学生（按学生去重，按 reason 严重度排序）",
+    risk_student: "未提交 / 低掌握 / 退步学生（每人一行，最要紧的排前面）",
   };
   return map[kind];
 }

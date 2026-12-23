@@ -287,7 +287,7 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
       case "SUBMISSION_NOT_GRADED_YET":
         return error("SUBMISSION_NOT_GRADED_YET", "该提交尚未批改，无法撤销", 400);
       case "STUDY_BUDDY_POST_NOT_FOUND":
-        return notFound("Study Buddy 帖子不存在");
+        return notFound("这条提问不存在");
       case "KNOWLEDGE_SOURCE_OWNER_REQUIRES_CONFIRM":
         return error(
           "KNOWLEDGE_SOURCE_OWNER_REQUIRES_CONFIRM",
