@@ -1,3 +1,4 @@
+import { averagePercent, roundTo } from "@/lib/metrics/scores";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 
 export interface Criterion {
@@ -51,9 +52,8 @@ export function alignEvaluation(evaluation: unknown, submissionSnapshot: unknown
  * 旧批改的 18/20 要先算成 90%，再折成 9 分，直接平均会出现「17/10」。没有数据返回 null。
  */
 export function dimensionAverage(scores: ReadonlyArray<{ score: number; maxScore: number }>, maxPoints: number): number | null {
-  const rates = scores.filter((s) => s.maxScore > 0).map((s) => s.score / s.maxScore);
-  if (rates.length === 0) return null;
-  return Math.round((rates.reduce((sum, rate) => sum + rate, 0) / rates.length) * maxPoints * 10) / 10;
+  const percent = averagePercent(scores);
+  return percent === null ? null : roundTo((percent / 100) * maxPoints, 1);
 }
 
 /** 旧批改里有、现在这次发布已经没有的维度：给个看得懂的名字，不显示一串编号 */

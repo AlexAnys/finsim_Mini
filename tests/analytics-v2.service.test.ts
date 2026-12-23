@@ -56,6 +56,7 @@ function submission(overrides: {
   score?: number | null;
   maxScore?: number | null;
   submittedAt: string;
+  gradedAt?: string;
   quizEvaluation?: unknown;
   quizConceptTags?: string[];
   subjectiveEvaluation?: unknown;
@@ -71,6 +72,7 @@ function submission(overrides: {
     score: overrides.score ?? null,
     maxScore: overrides.maxScore ?? null,
     submittedAt: new Date(overrides.submittedAt),
+    gradedAt: overrides.gradedAt ? new Date(overrides.gradedAt) : null,
     student: { id: overrides.studentId, name: overrides.studentId.toUpperCase() },
     simulationSubmission: null,
     quizSubmission: {
@@ -876,6 +878,27 @@ describe("phase 7 KPI extension", () => {
 
     expect(result.kpis.previousWeekAvgScore).toBeNull();
     expect(result.kpis.previousWeekCompletionRate).toBe(0);
+  });
+
+  it("上周交、这周才批的：算进上周的完成率，不算进上周的均分", async () => {
+    mk(prisma.course.findUnique).mockResolvedValue(course);
+    mk(prisma.taskInstance.findMany)
+      .mockResolvedValueOnce([optionInstance])
+      .mockResolvedValueOnce([
+        instance({
+          submissions: [
+            submission({ id: "late-graded", studentId: "s1", status: "graded", score: 8, maxScore: 10, submittedAt: "2026-01-08T00:00:00Z", gradedAt: "2026-01-12T06:00:00Z" }),
+          ],
+        }),
+      ]);
+    mk(prisma.user.findMany).mockResolvedValue([{ id: "s1", name: "S1", classId: "class-A" }]);
+    mk(prisma.studentGroup.findMany).mockResolvedValue([]);
+    mk(prisma.submission.findMany).mockResolvedValue([]);
+
+    const { kpis } = await getAnalyticsV2Diagnosis({ courseId: "course-1", now: new Date("2026-01-13T00:00:00Z") });
+    expect(kpis.avgNormalizedScore).toBe(80);
+    expect(kpis.previousWeekAvgScore).toBeNull();
+    expect(kpis.previousWeekCompletionRate).toBe(1);
   });
 });
 

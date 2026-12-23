@@ -1,3 +1,4 @@
+import { scorePercent } from "@/lib/metrics/scores";
 import { dimensionAverage } from "@/lib/utils/task-frozen-criteria";
 
 // 任务「数据分析」里的「维度短板排名」。只读统计，不改任何成绩。
@@ -59,10 +60,10 @@ export function buildClassDimensionShortfall(
       if (!entry || typeof entry !== "object") continue;
       const e = entry as Record<string, unknown>;
       const criterionId = typeof e.criterionId === "string" ? e.criterionId : null;
-      const score = typeof e.score === "number" && Number.isFinite(e.score) ? e.score : null;
-      const maxScore =
-        typeof e.maxScore === "number" && Number.isFinite(e.maxScore) ? e.maxScore : null;
-      if (!criterionId || score === null || maxScore === null) continue;
+      const score = typeof e.score === "number" ? e.score : null;
+      const maxScore = typeof e.maxScore === "number" ? e.maxScore : null;
+      // 负分、超过满分这类无效的分不算进均分，也不算进人数，和总成绩同一个规矩
+      if (!criterionId || score === null || maxScore === null || scorePercent(score, maxScore) === null) continue;
       scoresById.set(criterionId, [...(scoresById.get(criterionId) ?? []), { score, maxScore }]);
     }
   }
