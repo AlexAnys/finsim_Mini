@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { test, expect, request as playwrightRequest, type APIRequestContext } from "@playwright/test";
@@ -15,7 +15,7 @@ import { pilotDatabase, pilotTarget } from "./target";
  * 新接口怎么写：
  * - refused：带着主人的编号去调，外人应当得到 403 或 404。得到 400 说明参数不对，权限其实没测到。
  *   默认本班学生也要被拒绝；学生本来就能用的，加 students: true。
- * - hidden：列表、筛选类接口，允许返回 200，但内容里不能出现主人的任何编号和名字。
+ * - hidden：列表、筛选类接口，允许返回 200，但内容里不能出现主人的任何编号和名字（主人自己打开要看得到，不然等于没查）。
  * - admin：只有管理员能用。
  * - own：不接收别人的编号，或本来就公开。写清理由。
  */
@@ -24,7 +24,8 @@ type Call = [path: string, body?: Body, multipart?: true];
 type Row = { refused: Call; students?: true } | { hidden: Call } | { admin: Call } | { own: string };
 
 const ROOT = process.cwd();
-const HANDLER = /^export (?:async )?(?:function|const) (GET|POST|PUT|PATCH|DELETE)\b/gm;
+const EXPORTED = /^export (?:(?:async )?function |const )?(\w+|\{[^}]*\})/gm;
+const METHOD = /\b(?:GET|POST|PUT|PATCH|DELETE)\b/g;
 const DAY = 86_400_000;
 
 function handlersOnDisk(): string[] {
@@ -34,7 +35,7 @@ function handlersOnDisk(): string[] {
   });
   return find(join(ROOT, "app/api")).flatMap((file) => {
     const route = `/${relative(join(ROOT, "app"), file).split(sep).slice(0, -1).join("/")}`;
-    return [...readFileSync(file, "utf8").matchAll(HANDLER)].map((m) => `${m[1]} ${route}`);
+    return [...readFileSync(file, "utf8").matchAll(EXPORTED)].flatMap((m) => m[1].match(METHOD) ?? []).map((method) => `${method} ${route}`);
   }).sort();
 }
 
@@ -64,9 +65,11 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "PATCH /api/ai/tool-settings": { own: "只改自己的设置" },
   "POST /api/ai/tool-settings/test-connection": { own: "只试一下模型连不连得上，不接收编号" },
   "POST /api/ai/work-assistant": { own: "只处理自己上传的内容，不接收编号" },
-  "GET /api/async-jobs/[id]": { refused: [`/api/async-jobs/${o.job}`], students: true },
-  "POST /api/async-jobs/[id]/retry": { refused: [`/api/async-jobs/${o.job}/retry`, {}], students: true },
-  "POST /api/auth/register": { own: "注册自己的账号" },
+  "GET /api/async-jobs/[id]": { refused: [`/api/async-jobs/${o.job}`] },
+  "POST /api/async-jobs/[id]/retry": { refused: [`/api/async-jobs/${o.job}/retry`, {}] },
+  "GET /api/auth/[...nextauth]": { own: "登录本身" },
+  "POST /api/auth/[...nextauth]": { own: "登录本身" },
+  "POST /api/auth/register": { own: "注册自己的账号；开放注册时可以选任何一个班，本来就这样设计" },
   "GET /api/classes": { own: "注册页的班级名单，只在开放注册时有" },
   "GET /api/cron/feature-health": { admin: ["/api/cron/feature-health"] },
   "GET /api/cron/release-submissions": { admin: ["/api/cron/release-submissions"] },
@@ -154,8 +157,7 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "DELETE /api/lms/task-build-drafts/[id]": { refused: [`/api/lms/task-build-drafts/${o.draft}`] },
   "PATCH /api/lms/task-build-drafts/[id]/approve": { refused: [`/api/lms/task-build-drafts/${o.draft}/approve`, {}] },
   "GET /api/lms/task-instances": { hidden: [`/api/lms/task-instances?classId=${o.class}`] },
-  // 拿自己的任务挂到别人的班：编号是自己的，班是别人的
-  "POST /api/lms/task-instances": { refused: ["/api/lms/task-instances", { title: "外人", taskId: o.outsiderTask, taskType: "subjective", classId: o.class, dueAt: new Date(Date.now() + DAY).toISOString() }] },
+  "POST /api/lms/task-instances": { refused: ["/api/lms/task-instances", { title: "外人", taskId: o.outsiderTask, taskType: "subjective", courseId: o.course, classId: o.class, dueAt: new Date(Date.now() + DAY).toISOString() }] },
   "POST /api/lms/task-instances/with-task": { refused: ["/api/lms/task-instances/with-task", { task: { taskType: "quiz", taskName: "外人", quizConfig: { mode: "fixed" }, quizQuestions: [question] }, instance: { title: "外人", courseId: o.course, classId: o.class, dueAt: new Date(Date.now() + DAY).toISOString() } }] },
   "GET /api/lms/task-instances/[id]": { refused: [`/api/lms/task-instances/${o.instance}`], students: true },
   "PATCH /api/lms/task-instances/[id]": { refused: [`/api/lms/task-instances/${o.instance}`, { title: "外人" }] },
@@ -173,8 +175,7 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "GET /api/lms/task-posts": { refused: [`/api/lms/task-posts?taskInstanceId=${o.instance}`], students: true },
   "POST /api/lms/task-posts": { refused: ["/api/lms/task-posts", { taskInstanceId: o.instance, content: "外人", replyToPostId: o.taskPost }], students: true },
   "POST /api/lms/tasks/[id]/adaptive-quiz/next": { refused: [`/api/lms/tasks/${o.quizTask}/adaptive-quiz/next`, { taskInstanceId: o.quiz, attemptId: o.attempt }], students: true },
-  "POST /api/lms/tasks/[id]/tag-questions": { refused: [`/api/lms/tasks/${o.quizTask}/tag-questions`, {}] },
-  "GET /api/lms/weekly-insight": { hidden: ["/api/lms/weekly-insight"] },
+  "GET /api/lms/weekly-insight": { own: "只汇总自己教的课，不接收编号" },
   "GET /api/notifications": { hidden: ["/api/notifications"] },
   "POST /api/notifications/read": { own: "只标自己的通知；敲完后会核对主人的通知没有变成已读" },
   "GET /api/study-buddy/posts": { hidden: [`/api/study-buddy/posts?taskId=${o.task}`] },
@@ -208,9 +209,7 @@ const CALLS = (o: Owner): Record<string, Row> => ({
 type Owner = Awaited<ReturnType<typeof ownerData>>;
 
 /** 主人：一位老师、一个班、一位交了作业的学生，加上课程里每样东西各一份。都用同一个前缀，敲完整批删掉 */
-async function ownerData(db: PrismaClient) {
-  const name = `sweep-${randomUUID()}`;
-  const outside = `outside-${randomUUID()}`;
+async function ownerData(db: PrismaClient, name: string, outside: string) {
   const { passwordHash } = await db.user.findUniqueOrThrow({ where: { email: "student1@finsim.edu.cn" } });
   const user = (who: string, role: "teacher" | "student", classId?: string) =>
     db.user.create({ data: { email: `${who}@example.com`, name: who, role, classId, passwordHash } });
@@ -224,10 +223,11 @@ async function ownerData(db: PrismaClient) {
   const outsiderStudent = await user(`${outside}-student`, "student", outsiderClass.id);
 
   // 外人老师自己也有课、有班：名下什么都没有的人，很多接口一进门就返回空，后面的检查测不到
-  await db.course.create({ data: { courseTitle: outside, classId: outsiderClass.id, createdBy: outsiderTeacher.id, classes: { create: { classId: outsiderClass.id } } } });
+  const outsiderCourse = await db.course.create({ data: { courseTitle: outside, classId: outsiderClass.id, createdBy: outsiderTeacher.id, classes: { create: { classId: outsiderClass.id } } } });
 
   const own = { createdBy: teacher.id };
   const course = await db.course.create({ data: { courseTitle: name, classId: cls.id, ...own, classes: { create: { classId: cls.id } } } });
+  await db.course.create({ data: { courseTitle: `${name}-已归档`, deletedAt: new Date(), ...own } });
   const chapter = await db.chapter.create({ data: { courseId: course.id, title: name, order: 0, ...own } });
   const section = await db.section.create({ data: { courseId: course.id, chapterId: chapter.id, title: name, order: 0, ...own } });
   const place = { courseId: course.id, chapterId: chapter.id, sectionId: section.id };
@@ -242,6 +242,14 @@ async function ownerData(db: PrismaClient) {
   const instanceOf = (t: { id: string; taskType: "subjective" | "simulation" | "quiz" }, status: "published" | "draft" = "published") =>
     db.taskInstance.create({ data: { title: name, taskId: t.id, taskType: t.taskType, classId: cls.id, ...place, status, publishedAt: status === "published" ? new Date() : null, dueAt: new Date(Date.now() + DAY), taskSnapshot: { ...t }, ...own } });
   const [instance, sim, quiz, draftInstance] = [await instanceOf(task), await instanceOf(simTask), await instanceOf(quizTask), await instanceOf(task, "draft")];
+  // 同一个任务两门课都在用：外人老师看得到任务，但不能顺着任务看到另一门课的学生
+  const sharedTask = await db.task.create({ data: { taskType: "subjective", taskName: "两门课共用的任务", creatorId: teacher.id, subjectiveConfig: { create: { prompt: "x" } } } });
+  const shared = await instanceOf(sharedTask);
+  await db.taskInstance.create({ data: { title: outside, taskId: sharedTask.id, taskType: "subjective", classId: outsiderClass.id, courseId: outsiderCourse.id, status: "published", publishedAt: new Date(), dueAt: new Date(Date.now() + DAY), createdBy: outsiderTeacher.id } });
+  await db.submission.create({ data: { studentId: student.id, taskId: sharedTask.id, taskInstanceId: shared.id, taskType: "subjective", status: "submitted", subjectiveSubmission: { create: { textAnswer: name } } } });
+  await db.studyBuddySummary.create({ data: { taskId: sharedTask.id, generatedAt: new Date(), topQuestions: [{ question: name, count: 1, examples: [name] }], knowledgeGaps: [] } });
+  await db.studyBuddyPost.create({ data: { studentId: student.id, taskId: sharedTask.id, taskInstanceId: shared.id, courseId: course.id, title: name, question: name, mode: "direct", anonymous: false } });
+
   const submission = await db.submission.create({ data: { studentId: student.id, taskId: task.id, taskInstanceId: instance.id, taskType: "subjective", status: "graded", score: 80, maxScore: 100, gradedAt: new Date(), subjectiveSubmission: { create: { textAnswer: name } } } });
   const attempt = await db.quizAttempt.create({ data: { studentId: student.id, taskInstanceId: quiz.id, taskSnapshot: { ...quizTask }, issuedQuestionIds: [quizTask.quizQuestions[0].id] } });
   const buddyPost = await db.studyBuddyPost.create({ data: { studentId: student.id, taskId: task.id, taskInstanceId: instance.id, courseId: course.id, title: name, question: name, mode: "direct", anonymous: false } });
@@ -249,19 +257,20 @@ async function ownerData(db: PrismaClient) {
   const group = await db.studentGroup.create({ data: { teacherId: teacher.id, classId: cls.id, name, type: "manual", members: { create: { studentId: student.id } } } });
   const announcement = await db.announcement.create({ data: { courseId: course.id, title: name, body: name, status: "published", ...own } });
   const slot = await db.scheduleSlot.create({ data: { courseId: course.id, dayOfWeek: 1, slotIndex: 1, startWeek: 1, endWeek: 16, timeLabel: name.slice(0, 40), ...own } });
-  const source = await db.courseKnowledgeSource.create({ data: { ...place, teacherId: teacher.id, fileName: name, mimeType: "text/plain", status: "ready", extractedText: name.repeat(3) } });
+  const source = await db.courseKnowledgeSource.create({ data: { ...place, teacherId: teacher.id, fileName: name, mimeType: "text/plain", sourceType: "syllabus", status: "ready", extractedText: name.repeat(3) } });
   const draft = await db.taskBuildDraft.create({ data: { ...place, taskType: "quiz", title: name, ...own } });
   const importJob = await db.importJob.create({ data: { teacherId: teacher.id, taskId: quizTask.id, fileName: name, filePath: `${name}/x` } });
   const job = await db.asyncJob.create({ data: { type: "quiz_question_tag", status: "failed", entityType: "task", entityId: quizTask.id, error: name, ...own } });
   const file = `${name}/answer.txt`;
   if (process.env.FILE_STORAGE_PATH) { mkdirSync(join(process.env.FILE_STORAGE_PATH, name), { recursive: true }); writeFileSync(join(process.env.FILE_STORAGE_PATH, file), name); }
   await db.fileUpload.create({ data: { ownerId: student.id, filePath: file, fileName: name, fileSize: name.length, contentType: "text/plain" } });
+  await db.aiRun.create({ data: { userId: teacher.id, toolKey: "simulation", feature: "simulation", provider: "mock", model: name, status: "succeeded" } });
   const feedback = await db.feedback.create({ data: { userId: teacher.id, userRole: "teacher", type: "issue", content: name, pageUrl: "/" } });
   const notification = await db.notification.create({ data: { userId: student.id, type: "test", title: name } });
   return {
     name, outside, file, class: cls.id, outsiderClass: outsiderClass.id, teacher: teacher.id, teacherEmail: teacher.email, student: student.id, studentEmail: student.email,
     classmateEmail: classmate.email, outsiderEmail: outsiderTeacher.email, outsiderStudentEmail: outsiderStudent.email, course: course.id, chapter: chapter.id, section: section.id,
-    block: block.id, task: task.id, simTask: simTask.id, quizTask: quizTask.id, question: quizTask.quizQuestions[0].id, outsiderTask: outsiderTask.id, instance: instance.id, sim: sim.id,
+    block: block.id, task: task.id, simTask: simTask.id, quizTask: quizTask.id, question: quizTask.quizQuestions[0].id, outsiderTask: outsiderTask.id, outsiderCourse: outsiderCourse.id, sharedTask: sharedTask.id, instance: instance.id, sim: sim.id,
     quiz: quiz.id, draftInstance: draftInstance.id, submission: submission.id, attempt: attempt.id, buddyPost: buddyPost.id, taskPost: taskPost.id, group: group.id, announcement: announcement.id,
     slot: slot.id, source: source.id, draft: draft.id, importJob: importJob.id, job: job.id, feedback: feedback.id, notification: notification.id,
   };
@@ -276,9 +285,11 @@ async function photograph(db: PrismaClient, o: Owner) {
     class: await db.class.findMany({ where: { id: o.class } }),
     course: await db.course.findMany({ where: { id: o.course }, include: { classes: true, teachers: true, announcements: true, scheduleSlots: true, knowledgeSources: true, taskBuildDrafts: true } }),
     coursesOnClass: await db.courseClass.count({ where: { classId: o.class } }),
-    chapters: await db.chapter.findMany({ where: course }), sections: await db.section.findMany({ where: course }), blocks: await db.contentBlock.findMany({ where: course }),
+    chapters: await db.chapter.findMany({ where: course }), sections: await db.section.findMany({ where: { OR: [course, { chapterId: o.chapter }] } }),
+    blocks: await db.contentBlock.findMany({ where: { OR: [course, { chapterId: o.chapter }, { sectionId: o.section }] } }),
+    sourcesInChapter: await db.courseKnowledgeSource.count({ where: { chapterId: o.chapter } }), draftsInChapter: await db.taskBuildDraft.count({ where: { chapterId: o.chapter } }),
     tasks: await db.task.findMany({ where: { id: { in: [o.task, o.simTask, o.quizTask] } }, orderBy: { id: "asc" }, include: { quizQuestions: true, subjectiveConfig: true, simulationConfig: true, quizConfig: true } }),
-    instances: await db.taskInstance.findMany({ where: { classId: o.class }, orderBy: { id: "asc" } }),
+    instances: await db.taskInstance.findMany({ where: { OR: [{ classId: o.class }, course, { chapterId: o.chapter }, { sectionId: o.section }] }, orderBy: { id: "asc" } }),
     submissions: await db.submission.findMany({ where: byTask, include: { subjectiveSubmission: true } }),
     attempts: await db.quizAttempt.findMany({ where: { taskInstanceId: o.quiz } }),
     buddyPosts: await db.studyBuddyPost.findMany({ where: byTask }), taskPosts: await db.taskPost.findMany({ where: { taskInstanceId: o.instance } }),
@@ -290,11 +301,12 @@ async function photograph(db: PrismaClient, o: Owner) {
   }));
 }
 
-async function cleanUp(db: PrismaClient, o: Owner) {
-  const people = (await db.user.findMany({ where: { OR: [{ email: { startsWith: `${o.name}-` } }, { email: { startsWith: `${o.outside}-` } }] }, select: { id: true } })).map((u) => u.id);
+async function cleanUp(db: PrismaClient, name: string, outside: string) {
+  const people = (await db.user.findMany({ where: { OR: [{ email: { startsWith: `${name}-` } }, { email: { startsWith: `${outside}-` } }] }, select: { id: true } })).map((u) => u.id);
   const mine = { in: people };
   await db.submission.deleteMany({ where: { studentId: mine } });
   await db.studyBuddyPost.deleteMany({ where: { studentId: mine } });
+  await db.studyBuddySummary.deleteMany({ where: { task: { creatorId: mine } } });
   await db.analysisReport.deleteMany({ where: { createdBy: mine } });
   await db.importJob.deleteMany({ where: { teacherId: mine } });
   await db.taskInstance.deleteMany({ where: { createdBy: mine } });
@@ -306,6 +318,7 @@ async function cleanUp(db: PrismaClient, o: Owner) {
   await db.user.updateMany({ where: { id: mine }, data: { classId: null } });
   await db.class.deleteMany({ where: { createdBy: mine } });
   await db.user.deleteMany({ where: { id: mine } });
+  if (process.env.FILE_STORAGE_PATH) rmSync(join(process.env.FILE_STORAGE_PATH, name), { recursive: true, force: true });
 }
 
 async function signIn(email: string): Promise<APIRequestContext> {
@@ -322,29 +335,35 @@ async function knock(who: APIRequestContext, handler: string, [path, body, multi
   return { status: response.status(), text: await response.text() };
 }
 
+/** 内容里出现了哪些主人的编号和名字。查询条件里自己写进去的会原样回显，不算 */
+const leaks = (text: string, call: Call, secrets: string[]) => secrets.filter((secret) => text.includes(secret) && !call[0].includes(secret));
+
 test("外人把每个接口敲一遍：读不到、改不了别人的数据", async ({}, info) => {
   test.setTimeout(300_000);
   const db = new PrismaClient({ datasources: { db: { url: pilotDatabase().databaseURL } } });
-  const o = await ownerData(db);
+  const [name, outside] = [`sweep-${randomUUID()}`, `outside-${randomUUID()}`];
   const contexts: APIRequestContext[] = [];
   try {
+    const o = await ownerData(db, name, outside);
     const calls = CALLS(o);
-    expect(Object.keys(calls).sort(), "app/api 下的接口和 CALLS 对不上：新接口要在这里写一行，说明外人能不能用").toEqual(handlersOnDisk().filter((h) => !h.includes("[...nextauth]")));
+    expect(Object.keys(calls).sort(), "app/api 下的接口和 CALLS 对不上：新接口要在这里写一行，说明外人能不能用").toEqual(handlersOnDisk());
 
     const [teacher, student, classmate] = [await signIn(o.teacherEmail), await signIn(o.studentEmail), await signIn(o.classmateEmail)];
     const outsiders = { 别班老师: await signIn(o.outsiderEmail), 别班学生: await signIn(o.outsiderStudentEmail) };
     contexts.push(teacher, student, classmate, ...Object.values(outsiders));
 
+    const secrets = Object.entries(o).filter(([key]) => !/outside|classmate|shared/i.test(key)).map(([, value]) => value);
     // 先确认门牌没写错：主人自己打得开每个读取接口。写错地址的话，外人得到的 404 什么也证明不了
     const wrongDoor: string[] = [];
     for (const [handler, row] of Object.entries(calls)) {
-      if (!handler.startsWith("GET ") || !("refused" in row)) continue;
-      const { status, text } = await knock(handler.includes("/files/") ? student : teacher, handler, row.refused);
-      if (status !== 200) wrongDoor.push(`${handler} 主人自己也打不开：${status} ${text.slice(0, 160)}`);
+      if (!handler.startsWith("GET ") || !("refused" in row || "hidden" in row)) continue;
+      const call = "hidden" in row ? row.hidden : row.refused;
+      const answers = await Promise.all([teacher, student].map((who) => knock(who, handler, call)));
+      if (!answers.some(({ status }) => status === 200)) wrongDoor.push(`${handler} 主人自己也打不开：${answers[0].status} ${answers[0].text.slice(0, 160)}`);
+      else if ("hidden" in row && !answers.some(({ text }) => leaks(text, call, secrets).length)) wrongDoor.push(`${handler} 主人自己也看不到自己的数据，这一行什么也没查到`);
     }
     expect(wrongDoor, wrongDoor.join("\n")).toEqual([]);
 
-    const secrets = Object.entries(o).filter(([key]) => !/outside|classmate/i.test(key)).map(([, value]) => value);
     const before = await photograph(db, o);
     const problems: string[] = [];
     const mustRefuse = async (name: string, who: APIRequestContext, handler: string, call: Call) => {
@@ -353,8 +372,7 @@ test("外人把每个接口敲一遍：读不到、改不了别人的数据", as
     };
     const mustHide = async (name: string, who: APIRequestContext, handler: string, call: Call, hidden: string[]) => {
       const { status, text } = await knock(who, handler, call);
-      // 查询条件里自己写进去的编号会原样回显，不算泄露
-      const leaked = hidden.filter((secret) => text.includes(secret) && !call[0].includes(secret));
+      const leaked = leaks(text, call, hidden);
       if (![200, 401, 403, 404].includes(status)) problems.push(`${handler}（${name}）返回 ${status}：${text.slice(0, 160)}`);
       else if (leaked.length) problems.push(`${handler}（${name}）内容里有别人的数据：${leaked.slice(0, 3).join("、")}`);
     };
@@ -368,6 +386,36 @@ test("外人把每个接口敲一遍：读不到、改不了别人的数据", as
       if ("admin" in row) await mustRefuse("本班老师", teacher, handler, row.admin);
       if ("admin" in row || ("refused" in row && !row.students)) await mustRefuse("交作业的学生本人", student, handler, "admin" in row ? row.admin : row.refused);
     }
+
+    // 外人老师用自己的课，配上别人的章节、小节、材料：课过得了关，后面那个编号也要查
+    const stranger = outsiders.别班老师;
+    const [mine, soon] = [{ courseId: o.outsiderCourse }, new Date(Date.now() + DAY).toISOString()];
+    const publish = { title: "外人", classId: o.outsiderClass, ...mine, dueAt: soon };
+    const quizDraft = { taskType: "quiz", taskName: "外人", quizConfig: { mode: "fixed" }, quizQuestions: [question] };
+    for (const [handler, ...call] of [
+      ["POST /api/lms/sections", "/api/lms/sections", { ...mine, chapterId: o.chapter, title: "外人", order: 9 }],
+      ["POST /api/lms/content-blocks", "/api/lms/content-blocks", { ...mine, chapterId: o.chapter, sectionId: o.section, slot: "in", blockType: "markdown", payload: { content: "外人" } }],
+      ["POST /api/lms/course-knowledge-sources", "/api/lms/course-knowledge-sources", { ...mine, chapterId: o.chapter, file: document }, true],
+      ["POST /api/lms/task-build-drafts", "/api/lms/task-build-drafts", { ...mine, chapterId: o.chapter, taskType: "quiz", title: "外人" }],
+      ["POST /api/lms/task-instances", "/api/lms/task-instances", { ...publish, taskId: o.outsiderTask, taskType: "subjective", chapterId: o.chapter }],
+      ["POST /api/lms/task-instances", "/api/lms/task-instances", { ...publish, taskId: o.outsiderTask, taskType: "subjective", sectionId: o.section }],
+      ["POST /api/lms/task-instances/with-task", "/api/lms/task-instances/with-task", { task: quizDraft, instance: { ...publish, chapterId: o.chapter } }],
+      ["POST /api/lms/task-instances/with-task", "/api/lms/task-instances/with-task", { task: quizDraft, instance: { ...publish, sectionId: o.section } }],
+      ["POST /api/ai/question-bank", "/api/ai/question-bank", { action: "import", ...mine, sourceIds: [o.source] }],
+      ["POST /api/ai/task-draft/from-context", "/api/ai/task-draft/from-context", { ...mine, taskType: "quiz", sourceIds: [o.source] }],
+      ["POST /api/lms/courses/[id]/outline-apply", `/api/lms/courses/${o.outsiderCourse}/outline-apply`, { sourceId: o.source, mode: "apply", outline: { chapters: [{ title: "外人", sections: [] }] } }],
+    ] as Array<[string, ...Call]>) {
+      const { status, text } = await knock(stranger, handler, call);
+      if (status < 400 || status >= 500 || /VALIDATION_ERROR/.test(text)) problems.push(`${handler}（自己的课配别人的章节或材料）没有拒绝：${status} ${text.slice(0, 200)}`);
+    }
+    for (const [handler, path] of [
+      ["GET /api/lms/study-buddy/analytics", `/api/lms/study-buddy/analytics?courseId=${o.outsiderCourse}`],
+      ["GET /api/lms/analytics-v2/scope-insights", `/api/lms/analytics-v2/scope-insights?courseId=${o.outsiderCourse}`],
+      ["GET /api/study-buddy/posts", `/api/study-buddy/posts?taskId=${o.sharedTask}`],
+      ["GET /api/teacher/study-buddy/posts", "/api/teacher/study-buddy/posts"],
+      ["GET /api/submissions", `/api/submissions?taskId=${o.sharedTask}`],
+      ["GET /api/tasks/[id]", `/api/tasks/${o.sharedTask}`],
+    ]) await mustHide("另一门课用同一个任务的老师", stranger, handler, [path], [`${o.name}-student`, o.student]);
 
     // 同班同学：课程和任务能看，另一个学生自己的东西不能看、不能顶替
     const personal = [o.submission, o.buddyPost, o.attempt, o.student, o.file, o.notification];
@@ -399,7 +447,7 @@ test("外人把每个接口敲一遍：读不到、改不了别人的数据", as
     expect(await photograph(db, o), "外人敲完以后，主人的数据变了").toEqual(before);
   } finally {
     await Promise.all(contexts.map((c) => c.dispose()));
-    await cleanUp(db, o);
+    await cleanUp(db, name, outside);
     await db.$disconnect();
   }
 });

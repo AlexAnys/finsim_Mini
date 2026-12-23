@@ -145,11 +145,3 @@ export async function tagQuizQuestions(
     totalQuestions: task.quizQuestions.length,
   };
 }
-
-/** 检查 task 下 quiz 题目是否都已 tag，返回未 tag 题数 */
-export async function getUntaggedCount(taskId: string): Promise<number> {
-  const count = await prisma.quizQuestion.count({
-    where: { taskId, knowledgeTagIds: { isEmpty: true } },
-  });
-  return count;
-}

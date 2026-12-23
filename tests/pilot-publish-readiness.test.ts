@@ -56,7 +56,7 @@ describe("publication requires executable scoring, while drafts remain editable"
     expect(prisma.taskInstance.update).not.toHaveBeenCalled();
   });
   it("still permits saving an incomplete draft and editing its empty rubric", async () => {
-    await createTaskInstance("teacher", { taskId: "task", taskType: "subjective", title: "草稿", classId: "class", groupIds: [], dueAt: new Date().toISOString() });
+    await createTaskInstance("teacher", { taskId: "task", taskType: "subjective", title: "草稿", classId: "class", courseId: "course", groupIds: [], dueAt: new Date().toISOString() });
     expect(prisma.taskInstance.create).toHaveBeenCalled();
     await updateTaskInstanceSnapshot("instance", "teacher", { taskType: "subjective", scoringCriteria: [] });
     expect(prisma.taskInstance.update).toHaveBeenCalled();

@@ -2,9 +2,9 @@ import { studentTaskView } from "@/lib/utils/student-task-view";
 import { NextRequest } from "next/server";
 import { requireAuth, requireRole } from "@/lib/auth/guards";
 import { createTaskInstance, getTaskInstances } from "@/lib/services/task-instance.service";
+import { assertKnowledgeSourceScope } from "@/lib/services/course-knowledge-source.service";
 import { createTaskInstanceSchema } from "@/lib/validators/task.schema";
 import {
-  assertClassAccessForTeacher,
   assertTaskReadable,
 } from "@/lib/auth/resource-access";
 import { assertCourseAccessForStudent, assertCourseAccess, assertCourseNotArchived } from "@/lib/auth/course-access";
@@ -32,27 +32,23 @@ export async function POST(request: NextRequest) {
       role: user.role,
       classId: user.classId,
     });
-    if (data.courseId) {
-      await assertCourseAccess(data.courseId, user.id, user.role);
-      // F4：向已归档课程新建实例应被拒（先恢复）
-      await assertCourseNotArchived(data.courseId);
-      // 验证 classId 属于该课程（主班或 CourseClass）
-      const cls = await prisma.course.findUnique({
-        where: { id: data.courseId },
-        select: {
-          classId: true,
-          classes: { select: { classId: true } },
-        },
-      });
-      if (!cls) throw new Error("COURSE_NOT_FOUND");
-      const ok =
-        cls.classId === data.classId ||
-        cls.classes.some((cc) => cc.classId === data.classId);
-      if (!ok) throw new Error("CLASS_COURSE_MISMATCH");
-    } else {
-      // 不挂课程时没有「班级属于这门课」可查，要单独确认是自己能管的班
-      await assertClassAccessForTeacher(data.classId, user);
-    }
+    await assertCourseAccess(data.courseId, user.id, user.role);
+    // F4：向已归档课程新建实例应被拒（先恢复）
+    await assertCourseNotArchived(data.courseId);
+    // 验证 classId 属于该课程（主班或 CourseClass），章节也是这门课的
+    const cls = await prisma.course.findUnique({
+      where: { id: data.courseId },
+      select: {
+        classId: true,
+        classes: { select: { classId: true } },
+      },
+    });
+    if (!cls) throw new Error("COURSE_NOT_FOUND");
+    const ok =
+      cls.classId === data.classId ||
+      cls.classes.some((cc) => cc.classId === data.classId);
+    if (!ok) throw new Error("CLASS_COURSE_MISMATCH");
+    await assertKnowledgeSourceScope({ courseId: data.courseId, chapterId: data.chapterId, sectionId: data.sectionId });
 
     const instance = await createTaskInstance(user.id, data);
     return created(instance);
