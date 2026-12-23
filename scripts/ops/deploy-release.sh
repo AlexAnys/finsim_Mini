@@ -35,6 +35,14 @@ PROMOTED=false
 SUCCESS=false
 COMPOSE_CMD=(docker compose --project-directory "$ROOT" --env-file "$CANDIDATE" -f "$RELEASE/$COMPOSE" -p "$PROJECT")
 compose() { "${COMPOSE_CMD[@]}" "$@"; }
+# A failing restore or migration quotes the row it failed on, and this log is public: the full text stays in $HISTORY.
+privately() {
+  local log="$HISTORY/$1.log"; shift
+  "$@" > "$log" 2>&1 && return
+  echo "failed; the full text is on this host in $log" >&2
+  grep -E '^(Migration name|Database error code): ' "$log" >&2 || true
+  return 1
+}
 REHEARSING=false
 drop_rehearsal() { compose exec -T "$DB" dropdb -U finsim --if-exists --force finsim_rehearsal; }
 # The new image is checked on a side port before it replaces the live container, then watched after.
@@ -140,12 +148,12 @@ FINSIM_BACKUP_SOURCE="$RELEASE" bash "$SCRIPT_DIR/backup.sh" "$ROOT" "$ENVIRONME
 REHEARSING=true
 drop_rehearsal
 compose exec -T "$DB" createdb -U finsim -T template0 finsim_rehearsal
-compose exec -T "$DB" pg_restore -U finsim -d finsim_rehearsal --no-owner --exit-on-error < "$(cat "$HISTORY/backup-path")/database.dump"
-compose run --rm --no-deps --entrypoint sh "$APP" -c \
+privately restore compose exec -T "$DB" pg_restore -U finsim -d finsim_rehearsal --no-owner --exit-on-error < "$(cat "$HISTORY/backup-path")/database.dump"
+privately migrate-rehearsal compose run --rm --no-deps --entrypoint sh "$APP" -c \
   '[ "${DATABASE_URL##*/}" = finsim ] || exit 1; DATABASE_URL="${DATABASE_URL}_rehearsal" exec node_modules/.bin/prisma migrate deploy'
 drop_rehearsal
 REHEARSING=false
-compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
+privately migrate compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
 # Start the new image beside the live one; if it is not healthy, nothing is switched.
 docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
 compose run -d --no-deps --name "$CHECK_NAME" -p "127.0.0.1:$CHECK_PORT:3000" "$APP" >/dev/null

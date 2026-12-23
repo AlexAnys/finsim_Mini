@@ -32,9 +32,10 @@ case "$*" in
     esac ;;
   *" exec -T "*psql*)
     if [ -s "$ACTIVITY" ]; then head -n1 "$ACTIVITY"; sed -i 1d "$ACTIVITY"; else echo 0; fi ;;
-  *" run --rm "*_rehearsal*"migrate deploy"*) [ "$FAIL" = rehearsal ] && exit 1 ;;
+  *" run --rm "*_rehearsal*"migrate deploy"*) [ "$FAIL" = rehearsal ] && { printf 'Migration name: 2026_unique\nDETAIL: Key (name)=(a student) is duplicated.\n'; exit 1; } ;;
   *" run --rm "*"migrate deploy"*) [ "$FAIL" = migrate ] && exit 1 ;;
-  *pg_restore*) echo "restored $(cat)" >> "$CALLS" ;;
+  *pg_restore*) echo "restored $(cat)" >> "$CALLS"
+    [ "$FAIL" = restore ] && { echo 'CONTEXT: COPY User, line 1: "a student"' >&2; exit 1; } ;;
   *" run -d "*) echo candidate-id ;;
   logs*candidate) echo 'the app said why' ;;
   stop*finsim-staging-app*) [ "$FAIL" = old-staging ] && exit 1 ;;
@@ -171,6 +172,15 @@ class DeployReleaseTests(unittest.TestCase):
         self.assertIn('dropdb', [call for call in calls if 'finsim_rehearsal' in call][-1])
         self.assertIsNone(self.index(calls, 'live-check'))
         self.assertEqual(os.readlink(root / 'current'), str(old))
+
+    def test_rows_quoted_by_a_failure_stay_off_the_public_log(self):
+        for fail, log in [('rehearsal', 'migrate-rehearsal.log'), ('restore', 'restore.log')]:
+            with self.subTest(fail=fail):
+                result, _, root, _ = self.deploy(fail=fail)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn('a student', result.stdout + result.stderr)
+                self.assertIn('a student', next(root.glob(f'deployment-history/*/{log}')).read_text())
+                self.assertEqual('Migration name: 2026_unique' in result.stderr, fail == 'rehearsal')
 
     def test_the_copy_is_reached_only_from_the_live_address(self):
         """The rehearsal appends to DATABASE_URL, which would point at the live database if it ended in anything else."""
