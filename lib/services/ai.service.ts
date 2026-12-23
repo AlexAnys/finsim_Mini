@@ -26,6 +26,7 @@ import {
   buildSocraticHintPrompt,
   SOCRATIC_HINT_PROMPT_VERSION,
 } from "@/lib/ai/prompts/socratic-hint";
+import { MAX_GRADED_CHARS } from "@/lib/simulation/limits";
 
 // ============================================
 // AI Provider 配置
@@ -1110,6 +1111,8 @@ interface ChatRequestData {
   /** PR-7B: turn index of the most recent hint.
    *  PR-FIX-2 B1: 服务端会自行推导，客户端值仅用于校验/选最大（防客户端漏报刷 token）。 */
   lastHintTurn?: number;
+  /** 太早的对话不发给 AI（只发最近一段）；这里是没发的那段里学生说过几句，算「第几轮」时要加上 */
+  earlierStudentTurns?: number;
   /** PR-7B: dialog goal hints used for student_perf grading (rubric criteria names) */
   objectives?: string[];
   /** PR-SIM-3 D3: 默认 user_message（学生发文字）；config_submission 表示
@@ -1174,14 +1177,15 @@ async function finalizeChatReply(
     ? KEY_TO_LABEL[moodKey]
     : parsed.mood_label;
 
-  const currentTurn = data.transcript.filter((m) => m.role === "student").length;
+  const earlierTurns = data.earlierStudentTurns ?? 0;
+  const currentTurn = earlierTurns + data.transcript.filter((m) => m.role === "student").length;
 
   // PR-FIX-2 B1: 服务端从 transcript 自行推导 lastHintTurn（不信任客户端 optional 字段）。
   // 走 transcript 找最近一条带 hint 的 ai 消息，并以"截止该 ai 消息为止的 student-turn 计数"作为 lastHintTurn。
   // 与客户端值取较大者（保守，节流更严，防客户端漏报刷 token）。最终 clamp 到 [0, currentTurn]。
   let serverDerivedLastHintTurn: number | undefined;
   {
-    let runningStudentTurns = 0;
+    let runningStudentTurns = earlierTurns;
     for (const m of data.transcript) {
       if (m.role === "student") runningStudentTurns++;
       if (m.role === "ai" && typeof m.hint === "string" && m.hint.length > 0) {
@@ -1718,7 +1722,7 @@ export async function evaluateSimulation(
   const conversationText = data.transcript
     .map((m) => `${m.role === "student" ? "理财经理" : "客户"}: ${m.text.replace(/\[MOOD:.*?\]/g, "")}`)
     .join("\n")
-    .slice(0, 30000);
+    .slice(0, MAX_GRADED_CHARS);
 
   const finalAllocations = data.assets
     ? `最终资产配置方案（提交时刻）:\n${JSON.stringify({ sections: data.assets.sections }, null, 2)}\n\n`
