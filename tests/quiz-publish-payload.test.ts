@@ -105,7 +105,8 @@ describe("quiz 发布 payload", () => {
     );
     expect(modal).toContain("form.questions.map(buildQuizQuestionPayload)");
     expect(modal).toContain("!isQuizQuestionComplete(question)");
-    expect(modal).toContain("任务内容不完整，请检查题目、选项和正确答案");
+    // 哪一题、哪里不对由服务器说（tests/task-problem.test.ts），向导原样显示
+    expect(modal).toContain("发布失败：${json.error?.message");
   });
 });
 
