@@ -79,7 +79,10 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     // 到点后多留的 30 秒只给手上这一题，不再发新题
     if (attempt.completedAt || expired(frozen, attempt.createdAt) || (!unansweredId && (shouldStop(state, config) || !next || (left !== null && left <= 0)))) {
       await tx.quizAttempt.update({ where: { id: attempt.id }, data: { completedAt: attempt.completedAt ?? new Date() } });
-      return { attemptId: attempt.id, done: true, timedOut: left !== null && left <= 0, secondsLeft: left, handedIn, handedInBefore, answered: history.length, masteryReport: buildMasteryReport(state, judged) };
+      // 答完了还没点交卷的，页面到点自动交。作业先截止的，提前半分钟交，免得早就答完的被算成迟交
+      const toDue = instance.dueAt ? Math.round((instance.dueAt.getTime() - Date.now()) / 1000) : 0;
+      const handInLeft = left !== null && toDue > 0 ? Math.min(left, Math.max(0, toDue - 30)) : left;
+      return { attemptId: attempt.id, done: true, timedOut: left !== null && left <= 0, secondsLeft: handInLeft, handedIn, handedInBefore, answered: history.length, masteryReport: buildMasteryReport(state, judged) };
     }
     const question = frozen.quizQuestions.find(q => q.id === next?.id);
     if (!question) throw new Error("QUESTION_NOT_FOUND");

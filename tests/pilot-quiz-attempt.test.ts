@@ -187,6 +187,12 @@ describe("server-issued adaptive attempt", () => {
     Object.assign(attempt.taskSnapshot.quizConfig, { timeLimitMinutes: 10 });
     Object.assign(attempt, { createdAt: new Date(Date.now() - 4 * 60_000), issuedQuestionIds: ["q1"], answers: [{ questionId: "q1", correct: true }] });
     expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ done: true, timedOut: false, secondsLeft: 360, handedInBefore: false, answered: 1 });
+    // 作业先截止：提前半分钟交，早就答完的不会被算成迟交；已经过了截止时间的照旧按测验的时间
+    const due = (seconds: number) => fn(prisma.taskInstance.findUnique).mockResolvedValue({ id: "instance", taskId: "task", taskSnapshot: attempt.taskSnapshot, task, dueAt: new Date(Date.now() + seconds * 1000) });
+    for (const [seconds, left] of [[120, 90], [10, 0], [3600, 360], [-60, 360]]) {
+      due(seconds);
+      expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ timedOut: false, secondsLeft: left });
+    }
   });
   it("点进来看一眼、没答就过了时间的那次清空重来，不留下一堆没交的，也不算次数；以前交没交过都一样", async () => {
     Object.assign(attempt.taskSnapshot.quizConfig, { timeLimitMinutes: 10 });
