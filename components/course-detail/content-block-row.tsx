@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { findLink } from "@/lib/utils/find-link";
 
 export type ContentBlockRowKind =
   | "markdown"
@@ -55,14 +56,38 @@ interface ContentBlockRowProps {
   body?: string | null;
 }
 
-/** 讲义里最常用的两种写法：**加粗** 和 [文字](网址)；其他符号原样显示 */
+function TextLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-2">
+      {children}
+    </a>
+  );
+}
+
+/** 直接写在字里的网址，学生也能点 */
+function withLinks(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let rest = text;
+  for (let link = findLink(rest); link; link = findLink(rest)) {
+    parts.push(
+      rest.slice(0, link.start),
+      <TextLink key={parts.length} href={link.href}>{rest.slice(link.start, link.end)}</TextLink>,
+    );
+    rest = rest.slice(link.end);
+  }
+  return [...parts, rest];
+}
+
+/** 讲义里最常用的写法：**加粗**、[文字](网址) 和直接写的网址；其他符号原样显示 */
 function inlineText(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/).map((part, i) => {
-    const bold = /^\*\*(.+)\*\*$/.exec(part);
-    const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
-    if (bold) return <strong key={i}>{bold[1]}</strong>;
-    if (link) return <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-2">{link[1]}</a>;
-    return part;
+  // 网址里可以有一层成对的括号：[课件](https://a.com/第三章(上).pdf)
+  const marked = /(\*\*[^*]+\*\*|\[[^\][]+\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))+\))/i;
+  // 按这两种写法切开，单数位是它们，双数位是普通的字
+  return text.split(marked).map((part, i) => {
+    if (i % 2 === 0) return withLinks(part);
+    if (part.startsWith("**")) return <strong key={i}>{inlineText(part.slice(2, -2))}</strong>;
+    const middle = part.indexOf("](");
+    return <TextLink key={i} href={part.slice(middle + 2, -1)}>{part.slice(1, middle)}</TextLink>;
   });
 }
 
@@ -81,7 +106,7 @@ export function ContentBlockRow({ kind, title, meta, href, body }: ContentBlockR
       >
         <Icon className="size-3" />
       </span>
-      <span className="min-w-0 flex-1 text-[12.5px] text-ink-2">{title}</span>
+      <span className="min-w-0 flex-1 break-words text-[12.5px] text-ink-2">{title}</span>
       {meta && <span className="shrink-0 text-[11px] text-ink-5">{meta}</span>}
     </>
   );
@@ -103,8 +128,8 @@ export function ContentBlockRow({ kind, title, meta, href, body }: ContentBlockR
         <div className={row}>{head}</div>
       )}
       {body && (href || open) && (
-        <div className="space-y-1 border-t border-line-2 px-3 py-2.5 text-[13px] leading-relaxed text-ink-3">
-          {body.split(/\r?\n/).map((line, i) => {
+        <div className="space-y-1 break-words border-t border-line-2 px-3 py-2.5 text-[13px] leading-relaxed text-ink-3">
+          {body.split(/\r\n|[\n\r\u2028\u2029]/).map((line, i) => {
             const heading = /^#{1,6}\s+(.*)$/.exec(line);
             const item = /^\s*[-*]\s+(.*)$/.exec(line);
             if (heading) return <p key={i} className="pt-1 font-semibold text-ink">{inlineText(heading[1])}</p>;
