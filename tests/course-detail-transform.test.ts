@@ -99,6 +99,16 @@ describe("transformSectionBlocks", () => {
   });
 });
 
+describe("computeSectionState 完成数", () => {
+  it("交了还在批改的也算完成，和「我的课程」卡片一致", () => {
+    const task = (id: string) => ({ id, taskType: "quiz", status: "published", dueAt: "2026-05-01T00:00:00", slot: "post" });
+    const states = new Map<string, DashboardTaskState>(["submitted", "grading", "graded", "failed", "todo", "overdue"].map(
+      (studentStatus) => [studentStatus, { id: studentStatus, studentStatus, canSubmit: true }]));
+    const section = makeSection({ taskInstances: [...states.keys()].map(task) });
+    expect(computeSectionState(0, section, states, null)).toMatchObject({ taskCount: 6, completedTaskCount: 4 });
+  });
+});
+
 describe("transformSectionTasks", () => {
   const now = new Date("2026-04-23T10:00:00");
   const mkT = (id: string, status: string, due: string) => ({
