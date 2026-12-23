@@ -86,8 +86,8 @@ jobs:
         if: needs.changes.outputs.deploy == 'true'
         run: npx playwright install --with-deps chromium
 
-      # 主线 smoke 用演示账号真点一遍，调真的 AI。零重试：首次失败就保留证据并排查。
-      - name: Browser checks with the real AI
+      # 用演示账号真点一遍；AI 只在评分提示词或批改模型变了时才真调（tests/grading-samples）。零重试：首次失败就保留证据并排查。
+      - name: Browser checks
         if: needs.changes.outputs.deploy == 'true'
         env:
           CI: "true"

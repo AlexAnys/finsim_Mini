@@ -96,7 +96,7 @@ Reload 命令：`docker exec finsim-caddy caddy reload --config /etc/caddy/Caddy
 
 1. 用 PR 分叉处的 main 建库、灌演示数据（`prisma/seed.ts`）：这份改动的迁移要在有数据的旧库上跑。
 2. 用和生产同一个 `scripts/ops/deploy-release.sh`（`staging` 模式）构建镜像、备份、在备份副本上试跑迁移、迁移、旁路体检、切换、观察 1 分钟。
-3. Playwright smoke 用演示账号真点一遍，AI 用真的（`DEEPSEEK_API_KEY`）。
+3. Playwright smoke 用演示账号真点一遍。评分提示词或批改模型变了时，固定评分样本用真的 AI（`DEEPSEEK_API_KEY`）重批，见 `tests/grading-samples/`。
 
 它不连服务器，拿不到服务器钥匙，也没有真实师生数据。它验不到的，靠上线那一步兜住：
 

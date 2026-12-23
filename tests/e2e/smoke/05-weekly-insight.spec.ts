@@ -4,7 +4,7 @@ import { loginAs } from "./_setup";
 /**
  * Smoke 05: teacher/student 不能触发全教师周洞察。
  *
- * 共享 staging 只检查权限，避免生成全教师数据和额外 AI 花费。
+ * 这里只检查权限，避免生成全教师数据和额外 AI 花费。
  * 生成/失败/无数据计数由本地真实 service → cron 受控集成测试验证。
  */
 test("smoke-05 teacher/student 无权触发 weekly-insight cron", async ({ browser }) => {
