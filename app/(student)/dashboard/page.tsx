@@ -34,6 +34,7 @@ import {
   getCurrentWeekNumber,
   isSlotActiveForWeek,
 } from "@/lib/utils/schedule-dates";
+import { beijingDate } from "@/lib/utils/beijing-date";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface DashboardData {
@@ -191,14 +192,12 @@ export default function StudentDashboardPage() {
         const semesterStart = s.course?.semesterStartDate
           ? new Date(s.course.semesterStartDate)
           : null;
-        const weekNumber = semesterStart
-          ? getCurrentWeekNumber(semesterStart, date)
-          : 0;
         const weekType = (s.weekType || "all") as "all" | "odd" | "even";
+        // 还没开学时是第 0 周，也不显示课
         if (
-          weekNumber > 0 &&
+          semesterStart &&
           !isSlotActiveForWeek(
-            weekNumber,
+            getCurrentWeekNumber(semesterStart, date),
             s.startWeek,
             s.endWeek,
             weekType,
@@ -212,7 +211,7 @@ export default function StudentDashboardPage() {
         const sortKey =
           date.getTime() + (range ? range.start * 60 * 1000 : Number(s.slotIndex || 0));
         candidates.push({
-          id: `${String(s.id)}-${date.toISOString().slice(0, 10)}`,
+          id: `${String(s.id)}-${beijingDate(date)}`,
           courseId: String(s.course?.id ?? s.courseId ?? ""),
           courseTitle: s.course?.courseTitle || "未知课程",
           dateLabel: formatScheduleDate(date, now),

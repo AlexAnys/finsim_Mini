@@ -67,10 +67,23 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
     );
   }
 
+  // 唯一约束（P2002）：两个人同时加、或重复提交，同一个位置已经有了。
+  // 照旧记进故障记录：每次都撞上，就是程序给错了序号，得有人去修
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    recordServerFailure(err, by);
+    return error("ALREADY_EXISTS", "这一项已经添加过了，请刷新页面看看", 409);
+  }
+
   if (err instanceof Error) {
     if (err.message.startsWith("AI_PROVIDER_NOT_CONFIGURED")) {
       recordServerFailure(err, by);
       return error("AI_NOT_CONFIGURED", "AI 服务未配置", 500);
+    }
+
+    // 题目快照里少了一道题：是我们的错，照样记下来去修，只是话要说清楚
+    if (err.message === "QUESTION_NOT_FOUND") {
+      recordServerFailure(err, by);
+      return error("QUESTION_NOT_FOUND", "找不到这道题，请刷新页面后继续作答", 500);
     }
 
     const aiProviderError = getAIProviderError(err);
@@ -84,6 +97,7 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
     }
 
     if (err.message === "AI_TIMEOUT") return error("AI_TIMEOUT", "AI 处理超时，请稍后重试", 504);
+    if (err.message === "AI_EMPTY_RESPONSE" || err.message === "AI_GENERATE_FAILED") return error(err.message, "AI 这次没有给出内容，请再试一次", 502);
     const rosterErrors: Record<string, [string, number]> = {
       ROSTER_STUDENT_MISMATCH: ["所选学生的班级已变化，请刷新名单后重新选择", 409],
       ROSTER_PREVIEW_STALE: ["名单、分组或学习情况已变化，请重新预览", 409],
@@ -280,7 +294,7 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
       case "SUBMISSION_NOT_GRADED_YET":
         return error("SUBMISSION_NOT_GRADED_YET", "该提交尚未批改，无法撤销", 400);
       case "STUDY_BUDDY_POST_NOT_FOUND":
-        return notFound("Study Buddy 帖子不存在");
+        return notFound("这条提问不存在");
       case "KNOWLEDGE_SOURCE_OWNER_REQUIRES_CONFIRM":
         return error(
           "KNOWLEDGE_SOURCE_OWNER_REQUIRES_CONFIRM",

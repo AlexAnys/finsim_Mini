@@ -17,7 +17,6 @@ export const WIZARD_STEPS: WizardStep[] = [
 
 export interface TaskTypeMeta {
   label: string;
-  en: string;
   icon: LucideIcon;
   softClass: string;
   textClass: string;
@@ -31,7 +30,6 @@ export interface TaskTypeMeta {
 export const TASK_TYPE_META: Record<TaskType, TaskTypeMeta> = {
   simulation: {
     label: "模拟对话",
-    en: "SIMULATION",
     icon: MessageSquare,
     softClass: "bg-sim-soft",
     textClass: "text-sim",
@@ -43,7 +41,6 @@ export const TASK_TYPE_META: Record<TaskType, TaskTypeMeta> = {
   },
   quiz: {
     label: "测验",
-    en: "QUIZ",
     icon: HelpCircle,
     softClass: "bg-quiz-soft",
     textClass: "text-quiz",
@@ -55,7 +52,6 @@ export const TASK_TYPE_META: Record<TaskType, TaskTypeMeta> = {
   },
   subjective: {
     label: "主观题",
-    en: "SUBJECTIVE",
     icon: FileText,
     softClass: "bg-subj-soft",
     textClass: "text-subj",

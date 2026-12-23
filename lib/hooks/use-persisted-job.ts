@@ -71,8 +71,9 @@ const TTL_MS = 24 * 60 * 60 * 1000;
 export const PERSIST_KEY_PREFIX = "aiAssistant.lastJob.";
 export const ACTIVE_TOOL_KEY = "aiAssistant.activeTool";
 
-export function buildPersistKey(toolKey: AiToolKey): string {
-  return `${PERSIST_KEY_PREFIX}${toolKey}`;
+/** 键里带用户编号：老师共用电脑时，不能看到上一位粘贴的内容 */
+export function buildPersistKey(toolKey: AiToolKey, userId: string): string {
+  return `${PERSIST_KEY_PREFIX}${userId}.${toolKey}`;
 }
 
 const DEFAULT_STATE: PersistedJobState = {
@@ -100,12 +101,14 @@ function safeParse(raw: string | null): StoredEntry | null {
   }
 }
 
-function readEntry(toolKey: AiToolKey): PersistedJobState | null {
+function readEntry(toolKey: AiToolKey, userId: string): PersistedJobState | null {
   if (typeof window === "undefined") return null;
-  const raw = window.localStorage.getItem(buildPersistKey(toolKey));
+  // 2026-12 以前的键不带用户编号，分不清是谁的，直接清掉
+  window.localStorage.removeItem(PERSIST_KEY_PREFIX + toolKey);
+  const raw = window.localStorage.getItem(buildPersistKey(toolKey, userId));
   const parsed = safeParse(raw);
   if (!parsed) {
-    if (raw !== null) window.localStorage.removeItem(buildPersistKey(toolKey));
+    if (raw !== null) window.localStorage.removeItem(buildPersistKey(toolKey, userId));
     return null;
   }
   return {
@@ -121,73 +124,75 @@ function readEntry(toolKey: AiToolKey): PersistedJobState | null {
   };
 }
 
-function writeEntry(toolKey: AiToolKey, state: PersistedJobState): void {
-  if (typeof window === "undefined") return;
+function writeEntry(toolKey: AiToolKey, userId: string, state: PersistedJobState): void {
+  if (typeof window === "undefined" || !userId) return;
   const entry: StoredEntry = {
     schemaVersion: SCHEMA_VERSION,
     savedAt: Date.now(),
     ...state,
   };
   try {
-    window.localStorage.setItem(buildPersistKey(toolKey), JSON.stringify(entry));
+    window.localStorage.setItem(buildPersistKey(toolKey, userId), JSON.stringify(entry));
   } catch {
     // 配额满或私密浏览模式，忽略
   }
 }
 
-export function clearPersistedJob(toolKey: AiToolKey): void {
+export function clearPersistedJob(toolKey: AiToolKey, userId: string): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(buildPersistKey(toolKey));
+  window.localStorage.removeItem(buildPersistKey(toolKey, userId));
 }
 
 interface HookSlice {
   state: PersistedJobState;
-  forToolKey: AiToolKey | null;
+  /** 这份内容是从哪个键读出来的 */
+  forKey: string | null;
 }
 
-export function usePersistedJob(toolKey: AiToolKey) {
+export function usePersistedJob(toolKey: AiToolKey, userId: string) {
+  const key = buildPersistKey(toolKey, userId);
   const [slice, setSlice] = useState<HookSlice>({
     state: DEFAULT_STATE,
-    forToolKey: null,
+    forKey: null,
   });
 
   // Initial hydration & toolKey switch: read localStorage and apply.
   // This is a legitimate one-time SSR-safe hydration (Server returns DEFAULT_STATE,
   // client mounts and reads localStorage). Cascading renders here are intentional
-  // and bounded by `forToolKey` guard.
+  // and bounded by `forKey` guard.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSlice({ state: readEntry(toolKey) ?? DEFAULT_STATE, forToolKey: toolKey });
-  }, [toolKey]);
+    setSlice({ state: readEntry(toolKey, userId) ?? DEFAULT_STATE, forKey: key });
+  }, [key, toolKey, userId]);
 
   // Cross-tab sync: respond to other tabs' writes by re-reading.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const handler = (event: StorageEvent) => {
-      if (event.key !== buildPersistKey(toolKey)) return;
-      setSlice({ state: readEntry(toolKey) ?? DEFAULT_STATE, forToolKey: toolKey });
+      if (event.key !== key) return;
+      setSlice({ state: readEntry(toolKey, userId) ?? DEFAULT_STATE, forKey: key });
     };
     window.addEventListener("storage", handler);
     return () => window.removeEventListener("storage", handler);
-  }, [toolKey]);
+  }, [key, toolKey, userId]);
 
   const update = useCallback(
     (patch: Partial<PersistedJobState>) => {
       setSlice((prev) => {
         const nextState = { ...prev.state, ...patch };
-        writeEntry(toolKey, nextState);
-        return { state: nextState, forToolKey: toolKey };
+        writeEntry(toolKey, userId, nextState);
+        return { state: nextState, forKey: key };
       });
     },
-    [toolKey],
+    [key, toolKey, userId],
   );
 
   const reset = useCallback(() => {
-    clearPersistedJob(toolKey);
-    setSlice({ state: DEFAULT_STATE, forToolKey: toolKey });
-  }, [toolKey]);
+    clearPersistedJob(toolKey, userId);
+    setSlice({ state: DEFAULT_STATE, forKey: key });
+  }, [key, toolKey, userId]);
 
-  const hydrated = slice.forToolKey === toolKey;
+  const hydrated = slice.forKey === key;
   return { state: slice.state, hydrated, update, reset };
 }
 
@@ -203,6 +208,7 @@ export function readActiveTool(): AiToolKey | null {
 export function writeActiveTool(toolKey: AiToolKey): void {
   if (typeof window === "undefined") return;
   try {
+    // eslint-disable-next-line finsim/storage-key-needs-user -- 只记上次开的是哪个工具，和人无关
     window.localStorage.setItem(ACTIVE_TOOL_KEY, toolKey);
   } catch {
     // ignore

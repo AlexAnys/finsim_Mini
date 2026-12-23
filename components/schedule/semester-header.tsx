@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Loader2, CalendarDays, Pencil } from "lucide-react";
 import { getCurrentWeekNumber } from "@/lib/utils/schedule-dates";
+import { beijingDate } from "@/lib/utils/beijing-date";
 
 export interface SemesterHeaderCourse {
   id: string;
@@ -53,7 +54,7 @@ export function SemesterHeader({ courses, canEdit, onUpdated }: SemesterHeaderPr
   function openDialog() {
     // Default: select all courses, use earliest existing date (if any)
     setSelectedIds(new Set(courses.map((c) => c.id)));
-    setDateValue(earliest ? earliest.toISOString().slice(0, 10) : "");
+    setDateValue(earliest ? beijingDate(earliest) : "");
     setOpen(true);
   }
 
@@ -113,7 +114,7 @@ export function SemesterHeader({ courses, canEdit, onUpdated }: SemesterHeaderPr
           </span>
         ) : (
           <span>
-            <span className="font-medium">第 {currentWeek || 1} 周</span>
+            <span className="font-medium">{currentWeek ? `第 ${currentWeek} 周` : "还没开学"}</span>
             <span className="text-muted-foreground">
               {" · "}学期从 {earliest!.toLocaleDateString("zh-CN")} 开始
             </span>
@@ -138,7 +139,7 @@ export function SemesterHeader({ courses, canEdit, onUpdated }: SemesterHeaderPr
           <DialogHeader>
             <DialogTitle>批量设置学期开始日期</DialogTitle>
             <DialogDescription>
-              选中的课程将同步更新学期开始日期。系统按该日期计算教学周。
+              选中的课程会一起改成这个开学日期，从那一周算第 1 周；开学日是周末的，从那天起算第 1 周。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">

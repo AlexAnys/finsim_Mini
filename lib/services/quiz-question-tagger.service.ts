@@ -1,3 +1,4 @@
+import { quizOptions } from "@/lib/utils/task-quiz-options";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { aiGenerateJSON } from "./ai.service";
@@ -67,15 +68,7 @@ export async function tagQuizQuestions(
 
   const questionsBlock = targetQuestions
     .map((q, i) => {
-      const options = Array.isArray(q.options)
-        ? q.options
-            .map((o) => {
-              const opt = o as { id?: string; label?: string; text?: string; content?: string };
-              return `${opt.id ?? opt.label ?? ""}: ${opt.text ?? opt.content ?? ""}`;
-            })
-            .filter(Boolean)
-            .join(" / ")
-        : "";
+      const options = quizOptions(q.options).map((o) => `${o.label}: ${o.content}`).join(" / ");
       return `[${i + 1}] questionId=${q.id} 类型=${q.type} 题干=${q.prompt}${options ? ` 选项=${options}` : ""}${
         q.correctAnswer ? ` 参考答案=${q.correctAnswer.slice(0, 100)}` : ""
       }`;
@@ -144,12 +137,4 @@ export async function tagQuizQuestions(
     failed,
     totalQuestions: task.quizQuestions.length,
   };
-}
-
-/** 检查 task 下 quiz 题目是否都已 tag，返回未 tag 题数 */
-export async function getUntaggedCount(taskId: string): Promise<number> {
-  const count = await prisma.quizQuestion.count({
-    where: { taskId, knowledgeTagIds: { isEmpty: true } },
-  });
-  return count;
 }

@@ -9,9 +9,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[3] / 'scripts/ops/rescue.sh'
+REAL = {name: shutil.which(name) for name in ('sleep', 'flock', 'setsid')}   # the fake sleep returns at once
 FAKES = {
     'docker': r'''#!/bin/bash
 echo "docker $*" >> "$CALLS"
@@ -67,8 +69,26 @@ class RescueTests(unittest.TestCase):
                    CLEAN_FIXES=options.get('clean_fixes', '0'), UP_FIXES=options.get('up_fixes', '0'),
                    RESTART_FIXES=options.get('restart_fixes', '0'), READY_AFTER=str(options.get('ready_after', '')),
                    ENTRY_DOWN=options.get('entry_down', '0'), RESCUE_BUSY=options.get('rescue_busy', '0'))
-        result = subprocess.run(['bash', str(binary / 'rescue.sh')], capture_output=True, text=True, env=env, timeout=60)
-        return result.returncode, result.stdout, (temp / 'calls').read_text()
+        env.update(options.get('env', {}))
+        for name in options.get('real', ()):   # the real command instead of the fake one
+            (binary / name).unlink()
+        for name, body in options.get('fakes', {}).items():
+            (binary / name).write_text(body)
+        if 'down_since' in options:   # production was already down during a deploy this many seconds ago
+            (root / 'rescue-deploy-down').write_text(f'{int(time.time()) - options["down_since"]}\n')
+        self.root, self.locks = root, temp / 'lock'
+        # Its own session, so a run that hangs can be stopped together with everything it started.
+        process = subprocess.Popen(['bash', str(binary / 'rescue.sh')], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
+        try:
+            out, _ = process.communicate(timeout=options.get('limit', 60))
+        except subprocess.TimeoutExpired:
+            subprocess.run(['pkill', '-KILL', '-s', str(process.pid)])
+            process.communicate()
+            self.fail(f'rescue.sh was still running after {options.get("limit", 60)} seconds')
+        return process.returncode, out, (temp / 'calls').read_text()
+
+    def lock_is_free(self, path):
+        return subprocess.run([REAL['flock'], '-n', str(path), 'true']).returncode == 0
 
     def test_healthy_site_is_left_alone(self):
         code, out, calls = self.rescue()
@@ -155,6 +175,57 @@ class RescueTests(unittest.TestCase):
     def test_engine_is_not_restarted_without_live_restore(self):
         code, out, calls = self.rescue(free=2, engine=2900, live_restore='false')
         self.assertNotIn('systemctl', calls)
+
+    def test_deploy_that_leaves_the_site_down_for_long_needs_a_person(self):
+        # A deploy can hold its lock for two hours (40 minutes building, 90 waiting for a quiet moment). The switch
+        # itself is a short outage, so one failed check is not news; down for 15 minutes is.
+        code, out, calls = self.rescue(ready=0, db='unhealthy', deploy_busy='1')
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.root / 'rescue-deploy-down').exists())
+        code, out, calls = self.rescue(ready=0, db='unhealthy', deploy_busy='1', down_since=300)
+        self.assertEqual(code, 0, out)
+        code, out, calls = self.rescue(ready=0, db='unhealthy', free=0, engine=2900, deploy_busy='1', down_since=1000)
+        self.assertEqual(code, 20, out)
+        self.assertIn('需要人处理：正式站正在更新', out)
+        self.assertIn('16 分钟', out)
+        self.assertIn('没有自动处理', out)
+        for touched in ('systemctl', 'up -d', 'restart', 'docker-cleanup'):
+            self.assertNotIn(touched, calls)
+
+    def test_site_back_during_or_after_a_deploy_forgets_the_outage(self):
+        code, out, calls = self.rescue(deploy_busy='1', down_since=1000)
+        self.assertEqual(code, 0, out)
+        self.assertIn('正式站正在更新', out)
+        self.assertFalse((self.root / 'rescue-deploy-down').exists())
+        code, out, calls = self.rescue(down_since=1000)   # the deploy ended
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.root / 'rescue-deploy-down').exists())
+
+    def test_docker_that_never_answers_does_not_hang_the_rescue(self):
+        # 2026-12-23: with a Docker engine that never answers, the rescue waited for ever and kept its two locks;
+        # every later run said "another rescue is running" and nobody was told.
+        hang = FAKES['docker'].replace('exit 0', f'case "$*" in compose*|restart*) exec {REAL["sleep"]} 300 ;; esac\nexit 0')
+        code, out, calls = self.rescue(ready=0, real=['timeout'], fakes={'docker': hang}, env={'STEP_SECONDS': '1'}, limit=30)
+        self.assertEqual(code, 20, out)
+        self.assertIn('没做成：把没在运行的正式站容器拉起来，命令 1 秒没有返回', out)
+        self.assertIn('没做成：重启正式站网站程序，命令 1 秒没有返回', out)
+        self.assertIn('需要人处理', out)
+
+    def test_engine_restart_that_never_returns_does_not_hang_the_rescue(self):
+        hang = f'#!/bin/bash\necho "systemctl $*" >> "$CALLS"\nexec {REAL["sleep"]} 300\n'
+        code, out, calls = self.rescue(free=2, engine=2900, real=['timeout'], fakes={'systemctl': hang}, env={'STEP_SECONDS': '1'}, limit=30)
+        self.assertIn('没做成：重启编译引擎，命令 1 秒没有返回', out)
+        self.assertIn('docker-cleanup 1h', calls)   # the next steps still run
+
+    def test_a_docker_child_left_behind_does_not_keep_the_locks(self):
+        # Children inherit the lock descriptors; one that outlives the rescue would block the next rescue and deploys.
+        linger = FAKES['docker'].replace('exit 0', f'case "$*" in compose*) {REAL["setsid"]} {REAL["sleep"]} 20 >/dev/null 2>&1 & echo $! > "$S/left" ;; esac\nexit 0')
+        self.addCleanup(lambda: subprocess.run(['pkill', '-KILL', '-F', str(self.root.parents[1] / 'state/left')], capture_output=True))
+        code, out, calls = self.rescue(ready=0, up_fixes='1', real=['flock'], fakes={'docker': linger})
+        self.assertEqual(code, 10, out)
+        self.assertEqual(subprocess.run(['pkill', '-0', '-F', str(self.root.parents[1] / 'state/left')]).returncode, 0)   # it is still alive
+        self.assertTrue(self.lock_is_free(self.locks / 'finsim-rescue.lock'))
+        self.assertTrue(self.lock_is_free(self.root / '.deploy.lock'))
 
 
 if __name__ == '__main__':

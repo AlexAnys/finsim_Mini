@@ -155,6 +155,12 @@ describe("evaluateSimulation evidence wiring", () => {
     const result = await evaluateSimulation("u", input);
     expect(result.rubricBreakdown[0].evidence[0]).toMatchObject({ studentText: "收益与风险相关", unverified: false });
   });
+  it("把 AI 给的概念标签交回去，全班薄弱点汇总靠它", async () => {
+    const graded = JSON.parse(response([{ studentText: "收益与风险相关", comment: "依据" }]).text);
+    mk(generateText).mockResolvedValue({ text: JSON.stringify({ ...graded, conceptTags: ["复利", "风险"] }), usage: {} });
+    const { evaluateSimulation } = await import("@/lib/services/ai.service");
+    expect((await evaluateSimulation("u", input)).conceptTags).toEqual(["复利", "风险"]);
+  });
   it("keeps the score but holds it for teacher review when quotes still don't match after one retry (owner decision 12-18)", async () => {
     mk(generateText).mockResolvedValue(response([{ studentText: "学生没说过", comment: "编造" }]));
     const { evaluateSimulation } = await import("@/lib/services/ai.service");

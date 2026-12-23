@@ -1,13 +1,14 @@
+import { latestGradedPerStudent } from "@/lib/metrics/scores";
+import { alignEvaluation, instanceCriteria, retiredCriteria } from "@/lib/utils/task-frozen-criteria";
 import { prisma } from "@/lib/db/prisma";
 import {
   summarizeEngagement,
   buildAllocationProfile,
-  buildClassDimensionShortfall,
   buildConceptHeatmap,
   type EngagementResult,
-  type ClassDimensionShortfall,
   type ConceptHeatmap,
 } from "@/lib/utils/sim-objective-stats";
+import { buildClassDimensionShortfall, type ClassDimensionShortfall } from "@/lib/utils/task-dimension-shortfall";
 
 /**
  * S4a 班级「客观体检」数据层（DB 访问 + 编排 = 正确的 service 层）。
@@ -68,6 +69,7 @@ export async function getInstanceObjectiveStats(
     select: {
       id: true,
       taskType: true,
+      taskSnapshot: true,
       task: {
         select: {
           scoringCriteria: {
@@ -83,9 +85,15 @@ export async function getInstanceObjectiveStats(
   const isSimulation = instance.taskType === "simulation";
 
   // 仅 select 客观面板必要字段，避免过取（QA caution + spec 风险登记）
-  const submissions = await prisma.submission.findMany({
+  const graded = await prisma.submission.findMany({
     where: { deletedAt: null, taskInstanceId: instanceId, status: "graded" },
     select: {
+      studentId: true,
+      status: true,
+      score: true,
+      maxScore: true,
+      submittedAt: true,
+      taskSnapshot: true,
       student: { select: { id: true, name: true } },
       simulationSubmission: {
         select: {
@@ -97,13 +105,11 @@ export async function getInstanceObjectiveStats(
       },
     },
     orderBy: { gradedAt: "desc" },
-    take: 200,
+    take: 1000,
   });
-
-  const criteria = (instance.task?.scoringCriteria ?? []).map((c) => ({
-    id: c.id,
-    name: c.name,
-  }));
+  // 和「数据分析」同一口径：每个学生取最近一次已批改的有效成绩，交过两次的不算两个人
+  const submissions = latestGradedPerStudent(graded);
+  const criteria = instanceCriteria(instance);
 
   // 非 simulation：结构完整但 section 不渲染（面板按 isSimulation 门控）
   if (!isSimulation) {
@@ -125,8 +131,8 @@ export async function getInstanceObjectiveStats(
 
   // 维度短板（扣分前原始分 + basisLabel）
   const dimensionShortfall = buildClassDimensionShortfall(
-    sims.map((s) => ({ evaluation: s.sim?.evaluation })),
-    criteria,
+    submissions.map((s) => ({ evaluation: alignEvaluation(s.simulationSubmission?.evaluation, s.taskSnapshot, criteria) })),
+    [...retiredCriteria(submissions.map((s) => s.taskSnapshot), criteria), ...criteria],
   );
 
   // 概念热力（每人一组 conceptTags → 归并 → 频次）

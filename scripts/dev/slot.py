@@ -336,7 +336,7 @@ def check(a):
     if lease['ai'] != 'mock':
         raise Refused('the pilot suite needs a slot started with --ai mock (deterministic and free)')
     env = dict(base_env(), PILOT_BASE_URL=f'http://127.0.0.1:{p["app"]}', PILOT_DATABASE_URL=rt['databaseUrl'],
-               PILOT_MOCK_AI_URL=f'http://127.0.0.1:{p["ai"]}')
+               PILOT_MOCK_AI_URL=f'http://127.0.0.1:{p["ai"]}', FILE_STORAGE_PATH=str(sdir(n) / 'uploads'))
     if not lease['wip']:
         env['PLAYWRIGHT_EXPECTED_SHA'] = lease['sha']
     path = sdir(n) / 'check.log'

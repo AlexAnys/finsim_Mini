@@ -1,3 +1,4 @@
+/* eslint-disable finsim/test-runs-product-code -- 跑的是脚本 new-feature.mjs，并扫全部 features/ */
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
