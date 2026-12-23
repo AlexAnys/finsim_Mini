@@ -19,6 +19,7 @@ import {
   type AsyncJobSnapshot,
 } from "@/components/runner/submission-processing-card";
 import { QuizMasteryReport, type MasteryReport } from "./quiz-mastery-report";
+import { trueFalseOptions } from "@/lib/utils/task-quiz-options";
 
 // ---------- Types ----------
 
@@ -141,7 +142,9 @@ export function QuizAdaptiveRunner({
           id: data.data.nextQuestion.id,
           type: data.data.nextQuestion.type,
           prompt: data.data.nextQuestion.prompt,
-          options: normalizeOptions(data.data.nextQuestion.options),
+          options: data.data.nextQuestion.type === "true_false"
+            ? trueFalseOptions(data.data.nextQuestion.options)
+            : normalizeOptions(data.data.nextQuestion.options),
           points: data.data.nextQuestion.points,
         });
         setProgress(data.data.progress);
@@ -451,7 +454,7 @@ export function QuizAdaptiveRunner({
                 <div key={o.label} className="flex items-center gap-2">
                   <RadioGroupItem value={o.label} id={`opt-${o.label}`} />
                   <Label htmlFor={`opt-${o.label}`} className="cursor-pointer">
-                    {o.label}. {o.content}
+                    {currentQuestion.type === "true_false" ? o.content || o.label : `${o.label}. ${o.content}`}
                   </Label>
                 </div>
               ))}
