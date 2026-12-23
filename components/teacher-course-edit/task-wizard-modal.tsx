@@ -1239,7 +1239,7 @@ export function TaskWizardModal({
             variant="ghost"
             size="sm"
             onClick={handleClose}
-            disabled={submitting}
+            disabled={submitting || savingDraft}
             aria-label="关闭"
           >
             <X className="size-3.5" />
