@@ -18,6 +18,7 @@ import {
   SIMULATION_CHAT_PROMPT_VERSION,
 } from "@/lib/ai/prompts/simulation-chat";
 import {
+  buildAllocationBlocks,
   buildSimulationEvaluatePrompt,
   buildEvidenceRetryHint,
   SIMULATION_EVALUATE_PROMPT_VERSION,
@@ -1728,23 +1729,6 @@ export async function evaluateSimulation(
     .join("\n")
     .slice(0, 30000);
 
-  const finalAllocations = data.assets
-    ? `最终资产配置方案（提交时刻）:\n${JSON.stringify({ sections: data.assets.sections }, null, 2)}\n\n`
-    : "";
-
-  const snapshots = data.assets?.snapshots || [];
-  const snapshotsBlock =
-    snapshots.length > 0
-      ? `资产配置演变（共 ${snapshots.length} 次"记录当前配比"快照）:\n${snapshots
-          .map(
-            (s) =>
-              `[第 ${s.turn} 轮 · ${s.ts}] ${s.allocations
-                .map((a) => `${a.label}=${a.value}%`)
-                .join(", ")}`
-          )
-          .join("\n")}\n\n请参考资产配置演变：留意学生在对话中根据客户偏好/顾虑的变化是否调整了配置（积极信号），或反复在风险/保守之间摇摆（潜在问题）。把"是否随对话信息更新配置决策"作为"专业度/方案完整性"维度的判分依据之一。\n\n`
-      : "";
-
   const builtEval = buildSimulationEvaluatePrompt({
     taskName: data.taskName,
     requirements: data.requirements,
@@ -1753,8 +1737,7 @@ export async function evaluateSimulation(
     strictnessLevel: data.strictnessLevel,
     rubric: data.rubric,
     transcriptText: conversationText,
-    finalAllocations,
-    snapshotsBlock,
+    ...buildAllocationBlocks(data.assets),
   });
   const systemPrompt = builtEval.systemPrompt;
   const userPrompt = builtEval.userPrompt;
