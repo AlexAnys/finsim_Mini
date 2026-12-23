@@ -175,6 +175,9 @@ describe("GET /api/tasks/:id（学生）", () => {
     const body = await readJson<{ data: { taskName: string; quizQuestions: Array<Record<string, unknown>> } }>(await get());
     expect(body.data.taskName).toBe("改后的名字");
     expect(body.data.quizQuestions[0]).not.toHaveProperty("correctAnswer");
+    // 别班的发布情况、老师的邮箱不给学生
+    expect(body.data).not.toHaveProperty("taskInstances");
+    expect(JSON.stringify(body)).not.toContain("t@example.com");
   });
 
   it("老师看到的不变：现行模板、带答案", async () => {

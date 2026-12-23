@@ -254,7 +254,7 @@ export async function getTaskById(taskId: string) {
 
 /**
  * 学生按模板编号看任务：给他能看的那次发布时冻结的内容，老师之后改了模板、还没同步的不带出去。
- * 旧实例没有快照的照旧返回现行模板。没有能看的实例（含只发给别的小组的）→ FORBIDDEN。
+ * 旧实例没有快照的照旧返回现行模板（去掉别班的发布情况和老师邮箱）。没有能看的实例（含只发给别的小组的）→ FORBIDDEN。
  */
 export async function getTaskForStudent(taskId: string, student: { id: string; classId?: string | null }) {
   const readable = await assertTaskReadableByStudent(taskId, student);
@@ -262,7 +262,8 @@ export async function getTaskForStudent(taskId: string, student: { id: string; c
     prisma.taskInstance.findUnique({ where: { id: readable.id }, select: { taskSnapshot: true } }),
     getTaskById(taskId),
   ]);
-  return live && resolveGradingTask(instance?.taskSnapshot, live);
+  // 这个模板在别的班的发布情况、老师的邮箱只给老师看
+  return live && resolveGradingTask(instance?.taskSnapshot, { ...live, taskInstances: undefined, creator: undefined });
 }
 
 export async function getTasksByCreator(
