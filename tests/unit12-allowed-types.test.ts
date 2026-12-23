@@ -1,11 +1,16 @@
 import fs from "node:fs";
-import { describe, it, expect } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, it, expect, vi } from "vitest";
 import {
   normalizeAllowedTypes,
   DEFAULT_ALLOWED_EXTENSIONS,
+  SubjectiveRunner,
   uploadTimeoutMs,
 } from "@/components/subjective/subjective-runner";
 import { attachmentExtensions, toggleAttachmentType } from "@/lib/utils/task-attachment-types";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 describe("normalizeAllowedTypes", () => {
   it("returns default fallback when input is undefined", () => {
@@ -66,8 +71,14 @@ describe("主观题附件类型", () => {
     expect(toggleAttachmentType(off, "pdf")).toEqual(["docx"]);
   });
 
-  it("手机上不强制开相机，学生能从相册和文件里选", () => {
-    expect(fs.readFileSync("components/subjective/subjective-runner.tsx", "utf8")).not.toMatch(/\bcapture\b/);
+  it("手机上不强制开相机，学生能从相册和文件里选；老师允许图片时 png、jpg、jpeg 都选得到", () => {
+    const page = renderToStaticMarkup(createElement(SubjectiveRunner, {
+      taskConfig: { prompt: "写一份方案", allowAttachment: true, allowedTypes: ["image"] } as never,
+      taskId: "t1", taskInstanceId: "i1", taskName: "方案", userId: "u1",
+    }));
+    const input = page.match(/<input[^>]*type="file"[^>]*>/)?.[0];
+    expect(input).toContain('accept=".png,.jpg,.jpeg"');
+    expect(input).not.toContain("capture");
   });
 
   it("上传卡住会自己停下，不会一直占着「提交」按钮", () => {
