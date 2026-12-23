@@ -160,11 +160,18 @@ describe("unreleased grades on the teacher dashboard", () => {
 
   it("counts graded-but-unreleased in the teacher's scope, leaving out ones the teacher pulled back", async () => {
     m(prisma.submission.count).mockImplementation(async (args: { where: Record<string, unknown> }) =>
-      args.where.releasedAt === null ? 4 : 0,
+      args.where.releasedAt !== null ? 0 : args.where.releaseSuppressedAt === null ? 4 : 3,
     );
     const dashboard = await getTeacherDashboard("teacher-1");
     expect(dashboard.stats.unreleasedCount).toBe(4);
-    const where = m(prisma.submission.count).mock.calls.map((c) => c[0].where).find((w) => w.releasedAt === null);
+    // Graded, marked "not released automatically", not waiting for review: counted on their own so the teacher
+    // sees on the home page that students cannot see these yet. Same scope as the ones that can be released in one go.
+    expect(dashboard.stats.heldUnreleasedCount).toBe(3);
+    const wheres = m(prisma.submission.count).mock.calls.map((c) => c[0].where);
+    const heldWhere = wheres.find((w) => w.releasedAt === null && w.releaseSuppressedAt !== null);
+    expect(heldWhere).toMatchObject({ deletedAt: null, status: "graded", releasedAt: null, releaseSuppressedAt: { not: null }, reviewReason: null });
+    const where = wheres.find((w) => w.releasedAt === null && w.releaseSuppressedAt === null);
+    expect(heldWhere.OR).toEqual(where.OR);
     expect(where).toMatchObject({ deletedAt: null, status: "graded", releasedAt: null, releaseSuppressedAt: null });
     // Same scope as who may release them (assertTaskInstanceWritable), so 「全部公布」 never hits a forbidden one:
     // a task the teacher published (even from someone else's template), or one in a course they teach; standalone
@@ -177,8 +184,14 @@ describe("unreleased grades on the teacher dashboard", () => {
   });
 
   it("lists them grouped by task, newest first, capped at the batch-release limit", async () => {
-    m(prisma.submission.count).mockResolvedValue(3);
-    m(prisma.submission.findMany).mockResolvedValue([
+    // more than fits on one page: the total still says how many there really are
+    m(prisma.submission.count).mockImplementation(async (args: { where: { releaseSuppressedAt: unknown } }) => args.where.releaseSuppressedAt !== null ? 620 : 3);
+    const held = [
+      { id: "h1", task: { taskName: "T" }, taskInstance: { id: "ti-1", title: "预算作业", class: { name: "金融1班" } } },
+      { id: "h2", task: { taskName: "T" }, taskInstance: { id: "ti-1", title: "预算作业", class: { name: "金融1班" } } },
+      { id: "h3", task: { taskName: "独立任务" }, taskInstance: null },
+    ];
+    m(prisma.submission.findMany).mockImplementation(async (args: { where: { releaseSuppressedAt: unknown } }) => args.where.releaseSuppressedAt !== null ? held : [
       { id: "s1", score: 56, maxScore: 70, gradedAt: new Date(), student: { name: "张三" }, task: { taskName: "T" }, taskInstance: { id: "ti-1", title: "预算作业", class: { name: "金融1班" } } },
       { id: "s2", score: 60, maxScore: 70, gradedAt: new Date(), student: { name: "李四" }, task: { taskName: "T" }, taskInstance: { id: "ti-1", title: "预算作业", class: { name: "金融1班" } } },
       { id: "s3", score: 8, maxScore: 9, gradedAt: new Date(), student: { name: "王五" }, task: { taskName: "Q" }, taskInstance: { id: "ti-2", title: "测验", class: { name: "金融1班" } } },
@@ -191,5 +204,11 @@ describe("unreleased grades on the teacher dashboard", () => {
       ["ti-2", ["s3"]],
     ]);
     expect(out.groups[0].submissions[0]).toEqual({ id: "s1", studentName: "张三", score: 56, maxScore: 70 });
+    // The ones that are not released automatically never join the one-click list; they are counted per task with a way in.
+    expect(out.groups.flatMap((g) => g.submissions.map((s) => s.id))).not.toContain("h1");
+    expect(out.held).toEqual({ total: 620, tasks: [
+      { instanceId: "ti-1", title: "预算作业", className: "金融1班", count: 2 },
+      { instanceId: null, title: "独立任务", className: null, count: 1 },
+    ] });
   });
 });

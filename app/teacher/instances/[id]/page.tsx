@@ -1228,6 +1228,8 @@ export default function InstanceDetailPage() {
         showAiSuggestion={true}
         onSaved={handleDrawerSaved}
         onNext={handleDrawerNext}
+        releaseMode={(instance.releaseMode ?? "manual") as ReleaseMode}
+        autoReleaseAt={instance.autoReleaseAt ?? null}
       />
     </div>
   );
