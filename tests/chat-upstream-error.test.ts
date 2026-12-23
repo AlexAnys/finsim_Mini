@@ -50,7 +50,7 @@ const stream = (pieces: string[], after: "end" | "cut" | "break" | "hang" = "end
 /** 接了请求却一直不回 */
 const silent: Script = (signal) => new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)));
 
-const FLASH = "deepseek-v4-flash";
+const FLASH = "deepseek-flash";
 const PRO = "deepseek-v4-pro";
 
 beforeEach(() => {

@@ -88,7 +88,7 @@ export function getProviderConfig(name: string): ProviderConfig | null {
         name: "deepseek",
         apiKey: process.env.DEEPSEEK_API_KEY || "",
         baseURL: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
-        defaultModel: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
+        defaultModel: currentModelName(process.env.DEEPSEEK_MODEL || "deepseek-flash"),
       };
     case "openai":
       return {
@@ -235,10 +235,18 @@ export function getProviderForFeature(
   return { provider, model: resolveFeatureModel(feature, provider, requestedModel) };
 }
 
+/**
+ * 官方改过名、旧名只是暂时还能用的模型，一律按新名请求（同一个模型，见 text-model-policy.json 的 renamedModels）。
+ * 老师在「AI 设置」里存过的、服务器环境变量里的旧名都会走到这里，不用改数据库。
+ */
+export function currentModelName(model: string): string {
+  return (textModelPolicy.renamedModels as Partial<Record<string, string>>)[model] ?? model;
+}
+
 export function resolveFeatureModel(feature: AIFeature, provider: ProviderConfig, requestedModel: string): string {
-  if (requestedModel && isModelCompatible(provider, requestedModel)) return requestedModel;
+  if (requestedModel && isModelCompatible(provider, requestedModel)) return currentModelName(requestedModel);
   if (provider.name === "deepseek") {
-    return process.env.DEEPSEEK_MODEL || textModelPolicy.tools[FEATURE_TOOL_KEYS[feature] as keyof typeof textModelPolicy.tools];
+    return currentModelName(process.env.DEEPSEEK_MODEL || "") || textModelPolicy.tools[FEATURE_TOOL_KEYS[feature] as keyof typeof textModelPolicy.tools];
   }
   return provider.defaultModel;
 }
@@ -246,7 +254,7 @@ export function resolveFeatureModel(feature: AIFeature, provider: ProviderConfig
 export function resolveModelForProvider(provider: ProviderConfig, requestedModel: string): string {
   if (!requestedModel) return provider.defaultModel;
   return isModelCompatible(provider, requestedModel)
-    ? requestedModel
+    ? currentModelName(requestedModel)
     : provider.defaultModel;
 }
 
@@ -518,7 +526,7 @@ const COST_PER_1K_TOKENS: Record<string, { input: number; output: number }> = {
   "qwen-max": { input: 0.0028, output: 0.0084 },
   // DeepSeek 官方价目 https://api-docs.deepseek.com/quick_start/pricing（2026-12-15 核对）：
   // 取高峰时段、未命中缓存的价格作为上限；非高峰半价、命中缓存更低，实际账单会更少。
-  // deepseek-v4-flash 已退役但仍被接受，按 deepseek-flash 计价。
+  // deepseek-v4-flash 是 deepseek-flash 的旧名，留着给以前的调用记录算费用。
   "deepseek-flash": { input: 0.0003, output: 0.0012 },
   "deepseek-v4-flash": { input: 0.0003, output: 0.0012 },
   "deepseek-v4-pro": { input: 0.00132, output: 0.00396 },
@@ -932,7 +940,7 @@ async function executeAi<T>(
   // Diagnostics must fail for the exact requested configuration, without fallback or model substitution.
   const primary = getProviderForFeature(feature, setting);
   if (options.runtimeSetting && (
-    primary.provider.name !== setting?.provider || (setting?.model && primary.model !== setting.model)
+    primary.provider.name !== setting?.provider || (setting?.model && primary.model !== currentModelName(setting.model))
   )) throw new Error("AI_PROVIDER_MODEL_MISMATCH");
   const fallback = options.allowFallback === false ? null : requestFallback(feature, primary.provider, primary.model);
   const candidates = fallback ? [primary, fallback] : [primary];

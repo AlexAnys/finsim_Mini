@@ -28,7 +28,7 @@ async function verifyProbe(path) {
   };
   if (probe.ok !== true || !Number.isFinite(age) || age < 0 || age > 10 * 60_000 ||
       url.protocol !== 'https:' || url.hostname !== 'api.deepseek.com' || normalizedBase(url) !== normalizedBase(configured) ||
-      !['deepseek-v4-flash', 'deepseek-v4-pro'].every((model) => probe.models?.includes(model)) ||
+      !['deepseek-flash', 'deepseek-v4-pro'].every((model) => probe.models?.includes(model)) ||
       (process.env.APP_GIT_SHA && probe.gitSha !== process.env.APP_GIT_SHA) ||
       !process.env.DEEPSEEK_API_KEY || probe.keySha256 !== sha256(process.env.DEEPSEEK_API_KEY)) {
     throw new Error('DeepSeek probe is missing, expired or does not match the active key');

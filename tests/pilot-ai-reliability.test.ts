@@ -77,9 +77,9 @@ describe("pilot AI contracts", () => {
   it("sends DeepSeek thinking as a real HTTP body field", async () => {
     process.env.DEEPSEEK_API_KEY = "mock";
     const fetch = vi.fn().mockResolvedValue(new Response("{}")); vi.stubGlobal("fetch", fetch);
-    await aiGenerateText("simulation", "u", "s", "p", { runtimeSetting: { provider: "deepseek", model: "deepseek-v4-flash" } });
+    await aiGenerateText("simulation", "u", "s", "p", { runtimeSetting: { provider: "deepseek", model: "deepseek-flash" } });
     const config = vi.mocked(createOpenAI).mock.calls[0][0]!;
-    await config.fetch!("https://example.invalid/chat/completions", { body: JSON.stringify({ model: "deepseek-v4-flash", reasoning_effort: "low" }) });
+    await config.fetch!("https://example.invalid/chat/completions", { body: JSON.stringify({ model: "deepseek-flash", reasoning_effort: "low" }) });
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ thinking: { type: "disabled" } });
   });
   it("rejects incomplete rubric rather than filling an omitted criterion with zero", async () => {
