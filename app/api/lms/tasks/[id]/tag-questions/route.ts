@@ -53,29 +53,3 @@ export async function POST(
     return handleServiceError(err);
   }
 }
-
-/** GET 返回当前 task 下未 tag 的题目数 + 最近一次 tag job 状态（供学生侧显示"准备中"） */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const { id: taskId } = await params;
-  try {
-    const result = await requireRole(["teacher", "admin", "student"]);
-    if (result.error) return result.error;
-
-    const untagged = await getUntaggedCount(taskId);
-    const latestJob = await prisma.asyncJob.findFirst({
-      where: { type: "quiz_question_tag", entityId: taskId },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, status: true, progress: true, error: true, createdAt: true },
-    });
-
-    return success({
-      untaggedCount: untagged,
-      latestJob: latestJob ?? null,
-    });
-  } catch (err) {
-    return handleServiceError(err);
-  }
-}

@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from "@/lib/auth/guards";
 import { createTaskInstance, getTaskInstances } from "@/lib/services/task-instance.service";
 import { createTaskInstanceSchema } from "@/lib/validators/task.schema";
 import {
+  assertClassAccessForTeacher,
   assertTaskReadable,
 } from "@/lib/auth/resource-access";
 import { assertCourseAccessForStudent, assertCourseAccess, assertCourseNotArchived } from "@/lib/auth/course-access";
@@ -48,6 +49,9 @@ export async function POST(request: NextRequest) {
         cls.classId === data.classId ||
         cls.classes.some((cc) => cc.classId === data.classId);
       if (!ok) throw new Error("CLASS_COURSE_MISMATCH");
+    } else {
+      // 不挂课程时没有「班级属于这门课」可查，要单独确认是自己能管的班
+      await assertClassAccessForTeacher(data.classId, user);
     }
 
     const instance = await createTaskInstance(user.id, data);
