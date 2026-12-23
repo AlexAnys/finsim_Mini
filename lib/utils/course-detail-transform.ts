@@ -162,13 +162,14 @@ function blockMeta(b: RawContentBlock): string | null {
 function blockLink(b: RawContentBlock): { href?: string; note?: string } {
   const text = typeof b.data?.url === "string" ? b.data.url.trim() : "";
   if (!text) return {};
-  const found = /https?:\/\/[^\s\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]+/i.exec(text)?.[0];
+  // 网址里可以有中文（课件.pdf）；到空白、中文标点、引号括号，或「提取码」这样的说明为止
+  const found = /https?:\/\/[^\s\u3000-\u303f\uff00-\uffef“”‘’"'<>]+?(?=(提取码|访问码|密码|口令|验证码)\s*[:：是为]?\s*[a-z0-9]|[\s\u3000-\u303f\uff00-\uffef“”‘’"'<>]|$)/i.exec(text)?.[0];
   // 没写 https:// 的，像网址才补：「第三章.pdf」只是个文件名
   const bare = /^(www\.\S+|[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*|\S+\.(com|cn|net|org|edu))$/i.test(text) && !text.includes(":");
   if (!found && !bare) return { note: text };
   try {
     const href = new URL(found ?? `https://${text}`).href;
-    const note = found ? text.replace(found, "").replace(/^\s*(链接|网址|地址)\s*[:：]?/, "").replace(/^[\s，,、;；]+/, "").trim() : "";
+    const note = found ? text.replace(found, "").replace(/^\s*(链接|网址|地址)\s*[:：]?/, "").replace(/^[\s，,、;；<>"'“”‘’]+/, "").trim() : "";
     return note ? { href, note } : { href };
   } catch {
     return { note: text };

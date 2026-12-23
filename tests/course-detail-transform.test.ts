@@ -98,6 +98,12 @@ describe("transformSectionBlocks", () => {
     const open = (url: string) => transformSectionBlocks([makeBlock({ blockType: "resource", data: { title: "课件", description: "第 3 章", url } })])[0];
     expect(open("链接: https://pan.baidu.com/s/1abc?pwd=1234 提取码: 1234")).toMatchObject({ href: "https://pan.baidu.com/s/1abc?pwd=1234", body: "第 3 章\n\n提取码: 1234" });
     expect(open("https://pan.baidu.com/s/1abc，提取码1234")).toMatchObject({ href: "https://pan.baidu.com/s/1abc", body: "第 3 章\n\n提取码1234" });
+    expect(open("https://pan.baidu.com/s/1abc提取码1234")).toMatchObject({ href: "https://pan.baidu.com/s/1abc", body: "第 3 章\n\n提取码1234" });
+    // 网址里带中文的整条都要留着，不能截成首页
+    for (const url of ["https://example.com/课件.pdf", "https://a.com/第三章/a.pdf", "https://a.com/f?name=第三章&v=2", "https://a.com/密码学导论.pdf"]) {
+      expect(open(url)).toMatchObject({ href: new URL(url).href, body: "第 3 章" });
+    }
+    expect(open("<https://example.com/a.pdf>")).toMatchObject({ href: "https://example.com/a.pdf", body: "第 3 章" });
     expect(open("课件在班级群文件里")).toMatchObject({ href: undefined, body: "第 3 章\n\n课件在班级群文件里" });
   });
 
