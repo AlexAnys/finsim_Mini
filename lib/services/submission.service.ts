@@ -19,6 +19,7 @@ import { checkSpendingCard, parseSpendingCardConfig, spendingRangeIssue } from "
 import { isFeaturePaused } from "./feature-flag.service";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { recordUsage } from "@/lib/services/usage.service";
+import { attachmentExtensions } from "@/lib/utils/task-attachment-types";
 import { notifyGradesReleased } from "@/lib/services/notification.service";
 
 type UserLike = { id: string; role: string; classId?: string | null };
@@ -54,7 +55,9 @@ export function deriveAnalysisStatus(args: {
  * - 不动 transcript / answers / textAnswer / attachments（学生自己提交的内容仍可见）
  * - 总是附 analysisStatus 字段
  *
- * status="failed"（三次自动重批都失败、等老师处理）对学生显示为「submitted」，不带失败提示。
+ * 公布前不分在排队、批改中、批改失败、已批改还是需复核，对学生一律是 status="submitted"、
+ * analysisStatus="pending"，也不带批改时间（负责人 2026-12-18：无论批改失不失败，他们看到的都一样，
+ * 都是提交完了，等待成绩公布）。
  *
  * 注：当 releasedAt 非 null 时，此函数仍返回原始数据（仅加 analysisStatus="released"），不剥离。
  */
@@ -107,13 +110,14 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
     return { ...view, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
   }
 
-  // pending / analyzed_unreleased: 剥离敏感字段
+  // 公布前：剥离敏感字段，也不透露后台批到哪一步
   const stripped: Record<string, unknown> = { ...studentTaskView(submission) };
   stripped.score = null;
   stripped.maxScore = null;
-  // 批改失败是后台的事（会自动重批，三次都失败才交老师）：学生看到的和「已提交」一样，
-  // 不给失败提示（负责人 2026-12-18 卡片「自动重批并放宽核对」，取代 Fix 6 的失败文案）
-  if (status === "failed") stripped.status = "submitted";
+  stripped.status = "submitted";
+  // 这几个时间也会说出后台动过没有、老师撤回过没有
+  for (const key of ["gradedAt", "releaseSuppressedAt"]) if (key in stripped) stripped[key] = null;
+  delete stripped.updatedAt;
 
   for (const sub of ["simulationSubmission", "quizSubmission", "subjectiveSubmission"] as const) {
     const detail = stripped[sub] as Record<string, unknown> | null | undefined;
@@ -121,15 +125,22 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
       const card = detail.studentCard as Record<string, unknown> | null | undefined;
       stripped[sub] = {
         ...detail,
+        updatedAt: undefined,
         evaluation: null,
         conceptTags: [],
+        // 附件里的文字是批改时才读出来的，有没有它也会说出后台批到了哪
+        ...("extractedText" in detail ? { extractedText: null } : {}),
+        // 自适应测验边做边批，简答题的得分和 AI 评语记在作答里，公布前一样不给
+        ...(Array.isArray(detail.answers)
+          ? { answers: (detail.answers as Array<Record<string, unknown>>).map((answer) => (answer?.grade === undefined ? answer : { ...answer, grade: undefined })) }
+          : {}),
         // 作答卡的计算 / 原话核对结果和分数一样，公布前不给学生看
         ...(card && typeof card === "object" ? { studentCard: { ...card, check: null } } : {}),
       };
     }
   }
 
-  return { ...stripped, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
+  return { ...stripped, analysisStatus: "pending" } as T & { analysisStatus: SubmissionAnalysisStatus };
 }
 
 export async function createSubmission(studentId: string, input: CreateSubmissionInput) {
@@ -203,9 +214,9 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
           ? await tx.fileUpload.findUnique({ where: { id: attachment.uploadId } })
           : await tx.fileUpload.findUnique({ where: { filePath: attachment.filePath } });
         if (!upload || upload.ownerId !== studentId) throw new Error("ATTACHMENT_FORBIDDEN");
-        const allowed = task.subjectiveConfig?.allowedAttachmentTypes ?? [];
+        const allowed = attachmentExtensions(task.subjectiveConfig?.allowedAttachmentTypes);
         const ext = upload.fileName.split(".").pop()?.toLowerCase();
-        if (!ext || !allowed.map(t => t.replace(/^\./, "").toLowerCase()).includes(ext)) throw new Error("ATTACHMENT_TYPE_NOT_ALLOWED");
+        if (!ext || !allowed.includes(ext)) throw new Error("ATTACHMENT_TYPE_NOT_ALLOWED");
         uploads.push(upload);
       }
       if (!input.textAnswer?.trim() && uploads.length === 0) throw new Error("SUBMISSION_CONTENT_REQUIRED");
