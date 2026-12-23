@@ -21,6 +21,7 @@ import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { QuizAdaptiveRunner } from "@/components/quiz/quiz-adaptive-runner";
 import { SubjectiveRunner } from "@/components/subjective/subjective-runner";
 import { NotFoundState, ForbiddenState } from "@/components/states";
+import { MAX_ATTACHMENTS } from "@/lib/utils/task-attachment-types";
 import { useFeatureOpen } from "@/lib/usage/track-client";
 
 interface ScoringCriterion {
@@ -205,7 +206,7 @@ function renderRunner(
           wordLimit: null,
           allowAttachment: task.subjectiveConfig.allowedAttachmentTypes.length > 0,
           allowedTypes: task.subjectiveConfig.allowedAttachmentTypes,
-          maxAttachments: 5,
+          maxAttachments: MAX_ATTACHMENTS,
           scoringCriteria: task.scoringCriteria.map((c) => ({
             id: c.id,
             label: c.name,

@@ -25,6 +25,16 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -122,14 +132,11 @@ interface FormData {
   // Quiz
   timeLimitMinutes: string;
   quizMode: "fixed" | "adaptive";
-  shuffleQuestions: boolean;
   showResult: boolean;
   questions: QuizQuestion[];
   // Subjective
   prompt: string;
-  wordLimit: string;
   allowAttachment: boolean;
-  maxAttachments: string;
   // Instance
   dueAt: string;
 }
@@ -251,7 +258,6 @@ function makeInitialForm(): FormData {
     simConstraints: DEFAULT_SIM_CONSTRAINTS,
     timeLimitMinutes: "",
     quizMode: "fixed",
-    shuffleQuestions: false,
     showResult: false,
     questions: [
       {
@@ -270,9 +276,7 @@ function makeInitialForm(): FormData {
       },
     ],
     prompt: "",
-    wordLimit: "",
     allowAttachment: false,
-    maxAttachments: "3",
     dueAt: "",
   };
 }
@@ -359,6 +363,9 @@ export function TaskWizardModal({
   const [activeJob, setActiveJob] = useState<AsyncJobSnapshot | null>(null);
   const [questionBankWorking, setQuestionBankWorking] = useState<"import" | "checkOptimize" | null>(null);
   const [questionBankIssues, setQuestionBankIssues] = useState<QuestionBankIssue[]>([]);
+  /** 有没有还没存下来的改动：有的话，按 Esc、点外面或点取消都先问一句 */
+  const [edited, setEdited] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
 
   useEffect(() => {
     if (!open || !initialDraft) return;
@@ -457,15 +464,26 @@ export function TaskWizardModal({
     setActiveJob(null);
     setQuestionBankWorking(null);
     setQuestionBankIssues([]);
+    setEdited(false);
+    setConfirmClose(false);
   }
 
   function handleClose() {
-    if (submitting) return;
+    if (submitting || savingDraft) return;
+    if (edited) {
+      setConfirmClose(true);
+      return;
+    }
+    closeWithoutSaving();
+  }
+
+  function closeWithoutSaving() {
     resetState();
     onClose();
   }
 
   function updateForm<K extends keyof FormData>(key: K, value: FormData[K]) {
+    setEdited(true);
     setForm((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => {
       const next = { ...prev };
@@ -541,6 +559,7 @@ export function TaskWizardModal({
     }
     const draft = json.data as InitialTaskBuildDraft;
     setEditingDraftId(draft.id);
+    setEdited(false);
     return draft.id;
   }
 
@@ -808,6 +827,7 @@ export function TaskWizardModal({
   }
 
   function applyContextDraft(draft: ContextDraftResponse) {
+    setEdited(true);
     setForm((prev) => {
       const next: FormData = {
         ...prev,
@@ -1126,11 +1146,8 @@ export function TaskWizardModal({
       });
       const json = await res.json();
       if (!json.success) {
-        const taskErrors = json.error?.details?.fieldErrors?.task;
         toast.error(
-          Array.isArray(taskErrors)
-            ? "发布失败：任务内容不完整，请检查题目、选项和正确答案"
-            : json.error?.message || "创建并发布失败",
+          `发布失败：${json.error?.message || "请稍后重试"}`,
         );
         return;
       }
@@ -1291,7 +1308,10 @@ export function TaskWizardModal({
                 questionBankWorking={questionBankWorking}
                 selectedQuestionCount={form.questions.length}
                 onSelectedSourceIdsChange={setSelectedSourceIds}
-                onTeacherBriefChange={setTeacherBrief}
+                onTeacherBriefChange={(next) => {
+                  setEdited(true);
+                  setTeacherBrief(next);
+                }}
                 onGenerateDraft={handleGenerateFromContext}
                 onImportQuestionBank={
                   form.taskType === "quiz"
@@ -1350,7 +1370,10 @@ export function TaskWizardModal({
             {step === 2 && form.taskType === "simulation" && studentCardFeature && (
               <StudentCardWizardSection
                 value={studentCardForm}
-                onChange={setStudentCardForm}
+                onChange={(next) => {
+                  setEdited(true);
+                  setStudentCardForm(next);
+                }}
                 error={errors.studentCard}
               />
             )}
@@ -1358,13 +1381,11 @@ export function TaskWizardModal({
               <WizardStepQuiz
                 timeLimitMinutes={form.timeLimitMinutes}
                 quizMode={form.quizMode}
-                shuffleQuestions={form.shuffleQuestions}
                 showResult={form.showResult}
                 questions={form.questions}
                 errors={errors}
                 onTimeLimit={(v) => updateForm("timeLimitMinutes", v)}
                 onQuizMode={(v) => updateForm("quizMode", v)}
-                onShuffle={(v) => updateForm("shuffleQuestions", v)}
                 onShowResult={(v) => updateForm("showResult", v)}
                 onQuestionAdd={addQuestion}
                 onQuestionRemove={removeQuestion}
@@ -1380,18 +1401,14 @@ export function TaskWizardModal({
             {step === 2 && form.taskType === "subjective" && (
               <WizardStepSubjective
                 prompt={form.prompt}
-                wordLimit={form.wordLimit}
                 allowAttachment={form.allowAttachment}
-                maxAttachments={form.maxAttachments}
                 requirements={form.requirements}
                 scoringCriteria={form.scoringCriteria}
                 aiGenerating={contextGenerating}
                 aiButtonLabel="基于素材生成"
                 errors={errors}
                 onPrompt={(v) => updateForm("prompt", v)}
-                onWordLimit={(v) => updateForm("wordLimit", v)}
                 onAllowAttachment={(v) => updateForm("allowAttachment", v)}
-                onMaxAttachments={(v) => updateForm("maxAttachments", v)}
                 onRequirementAdd={addRequirement}
                 onRequirementRemove={removeRequirement}
                 onRequirementChange={setRequirement}
@@ -1414,13 +1431,10 @@ export function TaskWizardModal({
                 scoringCriteria={form.scoringCriteria}
                 allocationSections={form.allocationSections}
                 quizMode={form.quizMode}
-                shuffleQuestions={form.shuffleQuestions}
                 showResult={form.showResult}
                 questions={form.questions}
                 prompt={form.prompt}
-                wordLimit={form.wordLimit}
                 allowAttachment={form.allowAttachment}
-                maxAttachments={form.maxAttachments}
                 draftSourceLabel={draftSourceLabel}
                 draftStatus={editingDraftStatus}
                 draftId={editingDraftId}
@@ -1500,6 +1514,26 @@ export function TaskWizardModal({
           description={form.description}
           onAccept={handleAIQuizAccept}
         />
+
+        <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>填的内容还没保存</AlertDialogTitle>
+              <AlertDialogDescription>
+                现在关掉，这次填的会丢。想留着以后接着写，先点下面的「保存草稿」。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>继续编辑</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={closeWithoutSaving}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                不保存，关掉
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );

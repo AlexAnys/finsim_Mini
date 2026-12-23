@@ -300,6 +300,7 @@ export default function TeacherCourseDetailPage() {
   const [teacherEmail, setTeacherEmail] = useState("");
   const [addingTeacher, setAddingTeacher] = useState(false);
   // Unit 13: 移除协作教师二次 confirm
+  const [removeClassTarget, setRemoveClassTarget] = useState<{ classId: string; name: string } | null>(null);
   const [removeTeacherTarget, setRemoveTeacherTarget] = useState<{
     teacherId: string;
     name: string;
@@ -1175,7 +1176,9 @@ export default function TeacherCourseDetailPage() {
           setEditSemesterDate(course.semesterStartDate?.slice(0, 10) ?? "");
           setEditingSemesterDate(true);
         }}
-        onRemoveClass={handleRemoveClass}
+        onRemoveClass={(classId) =>
+          setRemoveClassTarget({ classId, name: courseClasses.find((c) => c.classId === classId)?.class.name ?? "这个班" })
+        }
         onRemoveTeacher={(teacherId) => {
           const target = courseTeachers.find((t) => t.teacherId === teacherId);
           setRemoveTeacherTarget({
@@ -1577,6 +1580,30 @@ export default function TeacherCourseDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* 移除班级先问一句：点一下就会让整个班看不到这门课 */}
+      <AlertDialog open={removeClassTarget !== null} onOpenChange={(open) => !open && setRemoveClassTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>移除班级</AlertDialogTitle>
+            <AlertDialogDescription>
+              把 <b>{removeClassTarget?.name}</b> 移出后，这个班的学生就看不到这门课了。已经交的作业和成绩还在，重新添加班级就能恢复。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                if (removeClassTarget) await handleRemoveClass(removeClassTarget.classId);
+                setRemoveClassTarget(null);
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              确认移除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Unit 13: 移除协作教师二次 confirm */}
       <AlertDialog

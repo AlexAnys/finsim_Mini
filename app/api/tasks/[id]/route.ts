@@ -1,3 +1,4 @@
+import { taskProblem } from "@/lib/utils/task-problem";
 import { studentTaskView } from "@/lib/utils/student-task-view";
 import { NextRequest } from "next/server";
 import { requireAuth, requireRole } from "@/lib/auth/guards";
@@ -35,7 +36,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const body = await request.json();
     const parsed = updateTaskSchema.safeParse(body);
     if (!parsed.success) {
-      return validationError("请求参数错误", parsed.error.flatten());
+      return validationError(taskProblem(parsed.error), parsed.error.flatten());
     }
 
     const task = await updateTask(id, result.session.user.id, parsed.data);

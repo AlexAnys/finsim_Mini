@@ -20,3 +20,6 @@ export function toggleAttachmentType(types: string[], type: string): string[] {
     ? current.filter((ext) => !group.includes(ext))
     : [...current, ...group];
 }
+
+/** 主观题每人最多交几个附件。老师目前不能改，新建任务和作答页都按这个数写 */
+export const MAX_ATTACHMENTS = 5;
