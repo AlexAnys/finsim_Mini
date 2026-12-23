@@ -42,6 +42,9 @@ CHANNELS = ("Claude Code", "Claude Duet", "飞书", "GitHub")
 FEISHU_REF = re.compile(r"^finsim-feedback#\d+$")   # 飞书 consent is first recorded on that private issue
 CONSENT_LINE = re.compile(r"^[ \t]*合并许可：\s*\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?\s*(?:UTC|Z)\s*在\s*(?P<channel>[^，,\n]+?)"
                           r"\s*同意(?:[，,]\s*见\s*(?P<ref>[^，,\s]+))?[，,]\s*版本\s*(?P<sha>[0-9a-f]{40})\s*$", re.M)
+# What the owner agreed to for tier 2, with the day he did: "合并许可：负责人 2026-12-22 15:44 UTC 在 Claude Duet 同意…".
+# The words alone ("合并许可：还没有") are not a record.
+DATED_PERMISSION = re.compile(r"^[ \t>*-]*合并许可[*]*[:：][^\n]*?20\d\d-\d\d-\d\d", re.M)
 OWNER = "AlexAnys"
 GATE_BOT = "github-actions[bot]"    # the gate's own tier labels never raise the tier
 LARGE_PR = 100
@@ -78,10 +81,11 @@ RED_PATHS = [
     (r"^\.github/|(^|/)AGENTS\.md$|^CLAUDE\.md$|^agent_docs/validation-routing\.md$", "改了门禁规则", True, 2),
     (r"^\.claude/|^\.harness/|^\.codex/|^agent_docs/deployment\.md$", "改了 Agent 规则或部署说明", True, 2),
     (r"(^|/)Dockerfile|^\.dockerignore$|^docker-compose|^scripts/ops/", "改了部署或服务器脚本", True, 2),
-    (r"^package(-lock)?\.json$|^next\.config\.|^tsconfig\.json$|^(vitest|playwright|eslint)\.config\.|^tests/e2e/infra/",
+    (r"^package(-lock)?\.json$|^next\.config\.|^tsconfig\.json$|^(vitest|playwright|eslint|postcss)[\w.-]*\.config\.|^tests/e2e/infra/",
      "改了依赖、构建或测试配置", True, 2),
     (r"^prisma/|\.sql$", "改了数据库或数据迁移", True, 2),
-    (r"^lib/auth/|^app/api/auth/|^app/\(auth\)/|^app/api/users/|^middleware\.ts$", "碰到登录、账号或权限", False, 2),
+    # Importing a class list creates accounts and sets their first passwords.
+    (r"^lib/auth/|^app/api/auth/|^app/\(auth\)/|^app/api/users/|^middleware\.ts$|^lib/services/roster", "碰到登录、账号或权限", False, 2),
     (r"(access|permission|guard)[^/]*$", "碰到权限或数据范围", False, 2),
     (r"(password|session|secret)[^/]*$", "碰到登录、账号或权限", False, 2),
     (r"^lib/services/(grading|ai-grade-validation|release|submission|quiz-attempt|quiz-adaptive)\b",
@@ -115,7 +119,8 @@ RED_LINES = [
     (r"\b(releasedAt|releaseSuppressedAt|autoReleaseAt|releaseMode|reviewReason)\b|\bsubmissions\s*:\s*\{"
      r"|\b(submission|simulationSubmission|quizSubmission|subjectiveSubmission|quizAttempt)"
      r"\.(find|count|aggregate|groupBy|create|update|upsert)\w*\(", GRADE_SURFACE, 2),
-    (r"\b(prisma|tx)\.\w+\.(delete|deleteMany|updateMany)\(|\$executeRaw|\$queryRawUnsafe|\bTRUNCATE\b|\bDROP\s+TABLE\b",
+    (r"\bpasswordHash\b", "碰到登录、账号或权限", 2),
+    (r"\b(prisma|tx)\.\w+\.(delete|deleteMany|updateMany)\(|^\s*\.((deleteMany|updateMany)\(|delete\(\s*(\{|$))|\$executeRaw|\$queryRawUnsafe|\bTRUNCATE\b|\bDROP\s+TABLE\b",
      "删改已有数据", 2),
     (r"\b(aiGenerateText|aiGenerateJSON|chatReply|chatReplyStream|evaluateSimulation|generateText|generateObject|streamText)\(",
      "新增或改动 AI 调用（花钱）", 2),
@@ -132,8 +137,14 @@ REVIEWABLE_REASONS = {"碰到评分、提交或成绩公布", "碰到评分或�
 REVIEWABLE_KINDS = {"fix", "refactor", "perf", "test"}
 STATS_TITLE = re.compile(r"^feat\((usage|metrics|stats)\):")   # 统计汇总: its feature need not sit behind a flag
 NOT_OFF_BY_DEFAULT = "新功能看不出默认关闭（没有新开关，也没有按开关判断）"
-CLEARANCE_LINE = re.compile(r"^[ \t]*独立审查[:：]\s*(?P<who>[^，,\n]{2,40}?)\s*[，,]\s*版本\s*(?P<sha>[0-9a-f]{40})\s*[，,]"
-                            r"\s*不属于第三档\s*[，,]\s*理由[:：]\s*(?P<why>\S[^\n]{9,})$", re.M)
+# What an independent reviewer writes about a version, either way having read it: nothing in it needs the owner beyond
+# what the tiers say ("不属于第三档"), or it does ("要负责人同意": it widens access, adds spending …), which means tier 2.
+CLEARED, FOR_OWNER = "不属于第三档", "要负责人同意"
+REVIEW_LINE = re.compile(r"^[ \t]*独立审查[:：]\s*(?P<who>[^，,\n<>]{2,40}?)\s*[，,]\s*版本\s*(?P<sha>[0-9a-f]{40})\s*[，,]"
+                         rf"\s*(?P<says>{CLEARED}|{FOR_OWNER})\s*[，,]\s*理由[:：]\s*(?P<why>[^\s<][^\n]{{9,}})$", re.M)
+# Read by a person, never run: only these need no second reader. Kept here, not shared with change_policy.py: a PR that
+# edits that file must not change how the gate judges.
+ONLY_WORDS_OR_TESTS = re.compile(r"\.md$|^tests/|\.(test|spec)\.[jt]sx?$")
 
 TEST_FILE = re.compile(r"(^|/)tests?/|\.(test|spec)\.(t|j)sx?$")
 TEST_CASE = re.compile(r"(^|[^\w.])(it|test)(\.each\([^)]*\))?\(")
@@ -193,7 +204,7 @@ def off_by_default(registry_text):
         if match:
             current = match.group(1)
             keys.add(current)
-        elif current and re.search(r'defaultRollout:\s*"all"', line):
+        elif current and re.search(r"""defaultRollout:\s*["']all["']""", line):
             keys.discard(current)
     return keys
 
@@ -278,7 +289,7 @@ def classify(title, labels, files, catalog_text=None, registry_text=None, change
                 reasons.append(f"{reason}：{name}")
                 top = max(top, level)
         if name == REGISTRY:
-            if any(re.search(r'defaultRollout:\s*"all"', t) for _, t in added):
+            if any(re.search(r"""defaultRollout:\s*["']all["']""", t) for _, t in added):
                 reasons.append("新功能默认对所有人打开")
             if any(m and m.group(1) in off_flags for m in (re.search(r'\bkey:\s*"([\w-]+)"', t) for _, t in added)):
                 flag_evidence = True
@@ -309,20 +320,38 @@ def classify(title, labels, files, catalog_text=None, registry_text=None, change
             "gate_self": gate_self, "reviewable": reviewable}
 
 
-def review_clearance(comments, head, same_change):
-    """Who cleared this version, or None. An independent reviewer's statement that this version is neither tier-3 class, as a
-    CLEARANCE_LINE in a PR comment by Codex or by the owner's account (the other Claude sessions write as him;
-    anyone else's comments are ignored, since the repository is public):
+def review_statement(comments, head, same_change):
+    """(who, says) of the latest REVIEW_LINE for this version, or (None, None). Written by an independent reviewer in a
+    PR comment, by Codex or by the owner's account (the other Claude sessions write as him; anyone else's comments are
+    ignored, since the repository is public):
     独立审查：Codex，版本 <40-char sha>，不属于第三档，理由：只修 … 的边界，没改合并规则、线上成绩口径或公布方式
     It holds when the version is head or head only caught up with main since then."""
     for comment in reversed(comments):
         user = comment.get("user") or {}
         if not ((user.get("login") == CODEX and user.get("type") == "Bot") or (user.get("login") == OWNER and user.get("type") == "User")):
             continue
-        for match in CLEARANCE_LINE.finditer(comment.get("body") or ""):
+        for match in reversed(list(REVIEW_LINE.finditer(comment.get("body") or ""))):
             if match.group("sha") == head or same_change(match.group("sha"), head):
-                return match.group("who").strip()
-    return None
+                return match.group("who").strip(), match.group("says")
+    return None, None
+
+
+def approved_before_the_objection(comments, timeline, head, same_change):
+    """The owner's approval was recorded before a reader said this version needs him, so it does not answer that. An agent
+    takes the label off and adds it again once he has."""
+    said = max((comment.get("updated_at") or comment.get("created_at") or "" for comment in comments
+                if review_statement([comment], head, same_change)[1] == FOR_OWNER), default="")
+    added = max((item.get("created_at") or "" for item in timeline
+                 if item.get("event") == "labeled" and (item.get("label") or {}).get("name") == OWNER_APPROVED), default="")
+    return added < said
+
+
+def needs_second_reader(files):
+    """An agent that did not write the change reads it and says so in a REVIEW_LINE (owner, 2026-12-22: 改的那个 agent 和
+    review 的 agent 要相互独立). No list of risky paths keeps up with what an ordinary file may do. Reverts too: they are
+    read while their checks run."""
+    paths = [path for entry in files for path in (entry.get("filename"), entry.get("previous_filename")) if path]
+    return any(not ONLY_WORDS_OR_TESTS.search(path) for path in paths)
 
 
 def clear_for_tier1(result, who):
@@ -458,20 +487,31 @@ def review_status(state, head, same_change):
     return True, None
 
 
-def verdict(result, labels, body, covered, why_not, owner_ok=False, consent_why=None):
-    """(state, description) for the merge-gate commit status. owner_ok: tier3_consent() for tier 3."""
-    approved = OWNER_APPROVED in labels and "合并许可" in (body or "")
+def owner_approved(labels, body):
+    """Tier 2: the owner agreed (or asked for it himself), recorded with its date. Agents add the label for him.
+    Like CONSENT_LINE this checks the form; that he said so rests on agents recording honestly."""
+    return OWNER_APPROVED in labels and bool(DATED_PERMISSION.search(body or ""))
+
+
+def verdict(result, labels, body, covered, why_not, owner_ok=False, consent_why=None, second_reader=True):
+    """(state, description) for the merge-gate commit status. owner_ok: tier3_consent() for tier 3.
+    second_reader: False when the change needs one (needs_second_reader) and nobody has stated this version is read."""
+    approved = owner_approved(labels, body)
     if result["tier"] == 3 and not owner_ok:
         prefix = "第三档，不能自动合并" if result["blocking"] else f"第三档，{consent_why or '等负责人同意'}"
         return ("failure" if result["blocking"] else "pending"), f"{prefix}：{result['reasons'][0]}"
     if result["tier"] == 2 and not approved:
         if result["blocking"]:
             return "failure", f"第二档，不能自动合并：{result['reasons'][0]}"
+        if OWNER_APPROVED in labels:
+            return "pending", "有 owner-approved，但正文「合并许可：」那一行没有同意的日期（写成 2026-12-22 这样）；补上再重判，不用再问负责人"
         if result.get("reviewable"):
             return "pending", f"第二档，等负责人，或由独立审查者写明不属第三档后按第一档：{result['reasons'][0]}"
         return "pending", f"第二档，等负责人：{result['reasons'][0]}"
     if not covered:
         return "pending", why_not
+    if not second_reader and result["tier"] < 3:
+        return "pending", "等没写它的 Agent 审过这一版，并在评论里写「独立审查：…」那一行（格式见 AGENTS.md「十二」）；不用问负责人"
     if result["tier"] == 3:
         return "success", "第三档，负责人已同意这一版，Codex 已审到；不自动合并，由 Agent 带 sha 手动合并"
     if result.get("gate_self"):
@@ -588,11 +628,14 @@ def main():
     result = classify(pr.get("title", ""), labels, files, texts[CATALOG], texts[REGISTRY], pr.get("changed_files"))
     comments = gh_pages(f"repos/{repo}/issues/{number}/comments")
     run("git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:refs/remotes/pr/{number}", check=False)
-    if result.get("reviewable"):
-        who = review_clearance(comments, head, caught_up_with_main)
-        if who:
-            result = clear_for_tier1(result, who)
+    who, says = review_statement(comments, head, caught_up_with_main)
+    if result.get("reviewable") and says == CLEARED:
+        result = clear_for_tier1(result, who)
+    if says == FOR_OWNER and result["tier"] == 1:
+        result = dict(result, tier=2, reasons=[f"独立审查（{who}）认为要负责人同意"])
     timeline = gh_pages(f"repos/{repo}/issues/{number}/timeline")
+    if says == FOR_OWNER and approved_before_the_objection(comments, timeline, head, caught_up_with_main):
+        labels = [name for name in labels if name != OWNER_APPROVED]
     result = apply_tier_labels(result, labels, timeline)
 
     owner_ok, consent_why, label_stale, label_bad = False, None, False, False
@@ -603,7 +646,12 @@ def main():
         label_sha, label_why, label_bad = label_consent(labels, timeline, runs, number)
         owner_ok, consent_why, label_stale = tier3_consent(head, pr.get("body"), label_sha, label_why, caught_up_with_main)
     covered, why_not = review_status(codex_state(comments), head, caught_up_with_main)
-    state, description = verdict(result, labels, pr.get("body"), covered, why_not, owner_ok, consent_why)
+    second_reader = says is not None or not needs_second_reader(files)
+    state, description = verdict(result, labels, pr.get("body"), covered, why_not, owner_ok, consent_why, second_reader)
+    base = pr["base"]["ref"]
+    if state == "success" and base != "main":
+        # The status sits on the commit, not on the PR: judged against another branch, it would also open main.
+        state, description = "pending", f"这个 PR 要合到 {base}，不是 main；改成合到 main 后重判"
     if pr.get("draft") and state == "success":
         description = "草稿：" + description
 
@@ -611,7 +659,7 @@ def main():
     # so a success written first could merge a PR that must not merge on its own (tier 3, gate_self).
     protection = gh_json(f"repos/{repo}/branches/{pr['base']['ref']}").get("protection") or {}
     gate_required = CONTEXT in ((protection.get("required_status_checks") or {}).get("contexts") or [])
-    approved = OWNER_APPROVED in labels and "合并许可" in (pr.get("body") or "")
+    approved = owner_approved(labels, pr.get("body"))
     never_auto = result.get("gate_self", False) or result["tier"] == 3   # never merges on its own
     auto_merge_off = pr.get("auto_merge") and not keep_auto_merge(state, result["tier"], approved, gate_required, never_auto)
     if auto_merge_off and not args.dry_run:
