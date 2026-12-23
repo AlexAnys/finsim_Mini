@@ -168,7 +168,7 @@ agent_docs/            部署、运维、专题文档
 > 详见 [`AGENTS.md`](AGENTS.md)（多 agent 协作约定）和 [`agent_docs/deployment.md`](agent_docs/deployment.md)（部署细节）。
 
 ```
-feat 分支 → push → 开 PR
+feat 分支 → push → 先审先测 → 开 PR
   ↓
 GitHub Actions 并行：
   · ci.yml#quality           typecheck / lint / vitest
