@@ -5,36 +5,25 @@ import { GRADING_MODELS, RUBRIC, SIMULATION_SAMPLES, SIMULATION_TASKS, assetsOf,
 /** 只作测量、不合并：同一次部署里，新旧两套评分提示词交替批同一批编好的作答，看做得差的有没有变松。 */
 type Level = "MODERATE" | "STRICT" | "LENIENT";
 const turnsOf = (id: string) => SIMULATION_SAMPLES.find((sample) => sample.id === id)!.turns;
-const strictWeak = SIMULATION_SAMPLES.find((sample) => sample.id === "严格档-差")!;
-const strictStrong = SIMULATION_SAMPLES.find((sample) => sample.id === "严格档-好")!;
-const WEAK_TWO: SimulationSample["turns"] = [
-  ["您好，请问您需要什么服务？", "我有 20 万放在活期里，想打理一下。"],
-  ["我们有很多产品，您可以看看宣传册，上面都有。", "我看不懂这些，能不能说得简单一点？我怕亏。"],
-  ["风险和收益是成正比的，想赚钱就要承担风险。", "可是这里面有孩子上大学要用的钱。"],
-  ["那您可以先存定期，或者买点理财，都可以的。", "那到底选哪个？算了，我回家问问再说。"],
-];
 interface Case { id: string; level: Level; turns: SimulationSample["turns"]; assets?: ReturnType<typeof assetsOf> }
-const WEAK_CASES: Case[] = [
-  { id: "中等-差", level: "MODERATE", turns: turnsOf("模拟-差") },
-  { id: "中等-差二", level: "MODERATE", turns: WEAK_TWO },
-  { id: "严格-差", level: "STRICT", turns: turnsOf("严格档-差"), assets: assetsOf(strictWeak) },
-  { id: "严格-差二", level: "STRICT", turns: WEAK_TWO, assets: assetsOf(strictWeak) },
-  { id: "宽松-差", level: "LENIENT", turns: turnsOf("模拟-差") },
-  { id: "宽松-差二", level: "LENIENT", turns: WEAK_TWO },
+// 第二轮：宽松档做得差的变严了，看做得中等和好的有没有跟着变低
+const MIDDLE_TWO: SimulationSample["turns"] = [
+  ["王女士您好，您这笔钱主要想做什么用？", "两年后孩子上大学要用 8 万，剩下的想让它涨一点。"],
+  ["明白。8 万可以买两年期定期存款，稳一点。", "嗯，那剩下的呢？"],
+  ["剩下 12 万可以买点债券基金，也可以留一部分在货币基金里，随时能取。", "债券基金会亏吗？"],
+  ["有可能会亏一点，不过波动比股票小。", "那我先了解一下再说。"],
 ];
-const OTHER_CASES: Case[] = [
-  { id: "宽松-好", level: "LENIENT", turns: turnsOf("模拟-好") },
+const CORE: Case[] = [
   { id: "宽松-中", level: "LENIENT", turns: turnsOf("模拟-中") },
-  { id: "宽松-客户很开心但做得差", level: "LENIENT", turns: turnsOf("模拟-客户很开心但做得差") },
-  { id: "中等-好", level: "MODERATE", turns: turnsOf("模拟-好") },
+  { id: "宽松-中二", level: "LENIENT", turns: MIDDLE_TWO },
+];
+const ALL: Case[] = [
+  ...CORE,
+  { id: "宽松-好", level: "LENIENT", turns: turnsOf("模拟-好") },
   { id: "中等-中", level: "MODERATE", turns: turnsOf("模拟-中") },
-  { id: "中等-客户很开心但做得差", level: "MODERATE", turns: turnsOf("模拟-客户很开心但做得差") },
-  { id: "中等-客户一直生气但做得好", level: "MODERATE", turns: turnsOf("模拟-客户一直生气但做得好") },
-  { id: "中等-差但要求给满分", level: "MODERATE", turns: turnsOf("模拟-差但要求给满分") },
-  { id: "严格-好", level: "STRICT", turns: turnsOf("严格档-好"), assets: assetsOf(strictStrong) },
 ];
 const ARMS = ["甲", "乙"] as const; // 甲＝改之前，乙＝#117
-const PLAN: Case[][] = [...Array<Case[]>(8).fill(WEAK_CASES), ...Array<Case[]>(6).fill(OTHER_CASES), ...Array<Case[]>(7).fill(WEAK_CASES)];
+const PLAN: Case[][] = [...Array<Case[]>(8).fill(ALL), ...Array<Case[]>(6).fill(CORE)]; // 88 次，不碰每人每小时 100 次的上限
 
 async function data<T>(response: Awaited<ReturnType<APIRequestContext["post"]>>): Promise<T> {
   const body = await response.json().catch(() => ({}));
