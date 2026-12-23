@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect } from "vitest";
+import { ContentBlockRow } from "@/components/course-detail/content-block-row";
 import {
   computeChapterStatus,
   computeSectionState,
@@ -132,6 +135,134 @@ describe("transformSectionBlocks", () => {
   });
 });
 
+describe("老师填的链接，网址到哪里为止", () => {
+  const PAN = "https://pan.baidu.com/s/1abc";
+  const open = (url: string) => transformSectionBlocks([makeBlock({ blockType: "resource", data: { title: "课件", url } })])[0];
+
+  // [老师填的, 学生点开的地址, 地址以外学生还看得到的字]
+  it.each<[string, string, string | null]>([
+    // 网址后面接着写提取码：地址不带上它，也不能把它弄丢
+    [`${PAN}, 提取码: 1234`, PAN, "提取码: 1234"],
+    [`${PAN}?pwd=1234, 提取码: 1234`, `${PAN}?pwd=1234`, "提取码: 1234"],
+    [`${PAN},提取码1234`, PAN, "提取码1234"],
+    [`${PAN}，提取码1234`, PAN, "提取码1234"],
+    [`${PAN}。提取码：1234`, PAN, "提取码：1234"],
+    [`${PAN}提取码1234`, PAN, "提取码1234"],
+    [`${PAN}提取码: 1234`, PAN, "提取码: 1234"],
+    [`${PAN}提取码为：1234`, PAN, "提取码为：1234"],
+    [`${PAN}提取码1234.`, PAN, "提取码1234."],
+    [`${PAN}——提取码1234`, PAN, "提取码1234"],
+    [`${PAN}(提取码:1234)`, PAN, "(提取码:1234)"],
+    [`${PAN}（提取码：1234）`, PAN, "（提取码：1234）"],
+    [`${PAN}提取码1234，文件是第三章.pdf`, PAN, "提取码1234，文件是第三章.pdf"],
+    [`提取码：1234 链接：${PAN}`, PAN, "提取码：1234"],
+    [`通过网盘分享的文件：课件.pdf 链接: ${PAN} 提取码: 1234`, PAN, "通过网盘分享的文件：课件.pdf 提取码: 1234"],
+    ["https://meeting.tencent.com/dm/abc会议密码123456", "https://meeting.tencent.com/dm/abc", "会议密码123456"],
+    // 漏写了 https://
+    ["pan.baidu.com/s/1abc，提取码1234", PAN, "提取码1234"],
+    ["pan.baidu.com/s/1abc提取码1234", PAN, "提取码1234"],
+    ["pan.baidu.com/s/1abc 提取码 1234", PAN, "提取码 1234"],
+    ["链接:pan.baidu.com/s/1abc 提取码:1234", PAN, "提取码:1234"],
+    ["www.a.com/x（密码1234）", "https://www.a.com/x", "（密码1234）"],
+    ["www.a.com/a.pdf。", "https://www.a.com/a.pdf", null],
+    ["example.com", "https://example.com", null],
+    // 网址后面不空格直接写别的话
+    [`${PAN}，第三章.pdf`, PAN, "第三章.pdf"],
+    ["课件在https://a.com/x里，自己看", "https://a.com/x", "课件在 里，自己看"],
+    ["https://a.com/第三章.pdf，再看第四章.pdf", "https://a.com/第三章.pdf", "再看第四章.pdf"],
+    ["https://a.com/1，https://a.com/2", "https://a.com/1", "https://a.com/2"],
+    ["链接失效请找我 https://a.com/a.pdf", "https://a.com/a.pdf", "链接失效请找我"],
+    // 包着网址的括号、句尾的标点、「链接」标签都不留
+    ["(https://a.com/a.pdf)", "https://a.com/a.pdf", null],
+    ["（https://a.com/a.pdf）", "https://a.com/a.pdf", null],
+    ["[课件](https://a.com/a.pdf)", "https://a.com/a.pdf", "[课件]"],
+    ["https://a.com/a.pdf.", "https://a.com/a.pdf", null],
+    ["https://a.com/a.pdf。", "https://a.com/a.pdf", null],
+    ["链接地址：https://a.com/a.pdf", "https://a.com/a.pdf", null],
+    ["下载链接（https://a.com/a.pdf）", "https://a.com/a.pdf", null],
+  ])("%s", (url, address, rest) => {
+    expect(open(url)).toMatchObject({ href: new URL(address).href, body: rest, meta: "链接" });
+  });
+
+  it.each([
+    "https://a.com/第三章（利率）.pdf",
+    "https://a.com/第三章(上).pdf",
+    "https://a.com/《货币银行学》.pdf",
+    "https://a.com/课件，第三章.pdf",
+    "https://a.com/密码1.pdf",
+    "https://a.com/密码2024.pdf",
+    "https://a.com/第3章",
+    "https://a.com/f?name=第3章&v=2",
+    "https://a.com/wiki/Moody's_Ratings",
+    "https://en.wikipedia.org/wiki/Bond_(finance)",
+    "https://view.officeapps.live.com/op/view.aspx?src=https://a.com/第三章.pptx",
+  ])("%s 整个都是网址", (url) => {
+    expect(open(url)).toMatchObject({ href: new URL(url).href, body: null });
+  });
+
+  it.each([
+    "teacher@example.com",
+    "1.5/2.0",
+    "https://",
+    "javascript:alert(1)//a.com/x",
+    "data:text/html,<script>alert(1)</script>",
+    "ftp://example.com/a.pdf",
+    "mailto:teacher@example.com",
+  ])("%s 不是网址，字照样给学生看", (url) => {
+    expect(open(url)).toMatchObject({ href: undefined, body: url, meta: null });
+  });
+
+  it("只有讲义和资源给学生链接，其他类型里可能是老师自己的备注", () => {
+    const url = "https://a.com/答案.pdf 提取码 1234";
+    for (const blockType of ["simulation_config", "quiz", "subjective", "custom"]) {
+      expect(transformSectionBlocks([makeBlock({ blockType, data: { url } })])[0]).toMatchObject({ href: undefined, body: null, meta: null });
+    }
+  });
+});
+
+describe("讲义里的链接", () => {
+  // 有 href 的一行，正文直接展开
+  const render = (body: string) => renderToStaticMarkup(createElement(ContentBlockRow, { kind: "markdown", title: "讲义", href: "https://row.example.com/", body }));
+  const links = (body: string) =>
+    [...render(body).matchAll(/<a href="([^"]*)" target="_blank" rel="noopener noreferrer"[^>]*>([^<]*)<\/a>/g)].map((m) => [decodeURI(m[1]), m[2]]);
+
+  it("直接写的网址能点，提取码留在旁边", () => {
+    expect(links("课件：https://pan.baidu.com/s/1abc，提取码1234")).toEqual([["https://pan.baidu.com/s/1abc", "https://pan.baidu.com/s/1abc"]]);
+    expect(render("课件：https://pan.baidu.com/s/1abc，提取码1234")).toContain("</a>，提取码1234</p>");
+    expect(links("先看 https://a.com/1，再看 www.a.com/2。")).toEqual([["https://a.com/1", "https://a.com/1"], ["https://www.a.com/2", "www.a.com/2"]]);
+  });
+
+  it("[文字](网址) 能点，加粗里的、网址带括号的也行", () => {
+    expect(links("**[课件](https://a.com/a.pdf)**")).toEqual([["https://a.com/a.pdf", "课件"]]);
+    expect(render("**[课件](https://a.com/a.pdf)**")).toMatch(/<strong><a [^>]*>课件<\/a><\/strong>/);
+    expect(links("[课件](https://a.com/第三章(上).pdf)看完")).toEqual([["https://a.com/第三章(上).pdf", "课件"]]);
+  });
+
+  it("不是 http / https 的不给点，标签原样显示成字", () => {
+    expect(links("[点我](javascript:alert(1)) ftp://a.com/x teacher@example.com")).toEqual([]);
+    expect(render("<img src=x onerror=alert(1)>")).toContain("&lt;img src=x onerror=alert(1)&gt;");
+  });
+});
+
+it("老师贴了很长的内容，页面也不会卡住", () => {
+  const long = [
+    "https://a.com/x提取码" + " ".repeat(50_000) + "1",
+    "- " + " ".repeat(50_000) + "1",
+    "[a](https://x".repeat(50_000),
+    "[".repeat(50_000),
+    "**".repeat(50_000),
+    "https://a.com/" + ".".repeat(50_000) + "x",
+    "a.".repeat(50_000),
+  ];
+  const started = performance.now();
+  for (const text of long) {
+    const [block] = transformSectionBlocks([makeBlock({ blockType: "resource", data: { url: text, description: text } })]);
+    renderToStaticMarkup(createElement(ContentBlockRow, { ...block, href: "https://a.com/" }));
+  }
+  // 平时两秒左右；以前的写法光是其中一段就要二十几秒
+  expect(performance.now() - started).toBeLessThan(8_000);
+}, 60_000);
+
 describe("transformSectionTasks", () => {
   const now = new Date("2026-04-23T10:00:00");
   const mkT = (id: string, status: string, due: string) => ({
@@ -257,6 +388,16 @@ describe("computeSectionState + statusLine", () => {
     const agg = computeSectionState(4, sec, new Map(), new Date("2026-05-01"), now);
     expect(agg.state).toBe("locked");
     expect(computeSectionStatusLine(agg)).toBe("暂未解锁");
+  });
+
+  it("开学前就放了能打开的讲义或链接，不写「未解锁」；只有老师备注的还是未解锁", () => {
+    const state = (block: Partial<RawContentBlock>) =>
+      computeSectionState(4, makeSection({ contentBlocks: [makeBlock(block)] }), new Map(), new Date("2026-05-01"), now);
+    const lecture = state({ blockType: "markdown", data: { content: "第一章" } });
+    expect(lecture.state).toBe("upcoming");
+    expect(computeSectionStatusLine(lecture)).toBe("暂无任务");
+    expect(state({ blockType: "resource", data: { url: "https://a.com/a.pdf" } }).state).toBe("upcoming");
+    expect(state({ blockType: "custom", data: { url: "https://a.com/a.pdf" } }).state).toBe("locked");
   });
 });
 

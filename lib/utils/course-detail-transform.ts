@@ -12,6 +12,7 @@ import type {
   TaskRowStatus,
   TaskRowType,
 } from "@/components/course-detail/section-task-row";
+import { findLink } from "@/lib/utils/find-link";
 
 const TASK_TYPES: readonly TaskRowType[] = ["simulation", "quiz", "subjective"];
 const BLOCK_KINDS: readonly ContentBlockRowKind[] = [
@@ -147,55 +148,69 @@ function blockTitle(b: RawContentBlock): string {
   return labels[normalizeBlockKind(b.blockType)];
 }
 
-function blockMeta(b: RawContentBlock): string | null {
+function blockMeta(b: RawContentBlock, link: BlockLink): string | null {
   const d = b.data ?? {};
   if (typeof d.duration === "string") return d.duration;
   if (typeof d.duration === "number") return `${d.duration} 分钟`;
-  if (blockLink(b).href) return "链接";
+  if (link.href) return "链接";
   return null;
 }
 
-/**
- * 老师填的链接。只认 http / https（javascript: 等不给点），漏写 https:// 的补上。
- * 从网盘整段粘过来的（「链接: https://… 提取码: 1234」）取出网址，剩下的字一起给学生看，不然没有提取码打不开。
- */
-function blockLink(b: RawContentBlock): { href?: string; note?: string } {
-  const text = typeof b.data?.url === "string" ? b.data.url.trim() : "";
-  if (!text) return {};
-  // 网址里可以有中文（课件.pdf）；到空白、中文标点、引号括号，或「提取码」这样的说明为止
-  const found = /https?:\/\/[^\s\u3000-\u303f\uff00-\uffef“”‘’"'<>]+?(?=(提取码|访问码|密码|口令|验证码)\s*[:：是为]?\s*[a-z0-9]|[\s\u3000-\u303f\uff00-\uffef“”‘’"'<>]|$)/i.exec(text)?.[0];
-  // 没写 https:// 的，像网址才补：「第三章.pdf」只是个文件名
-  const bare = /^(www\.\S+|[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*|\S+\.(com|cn|net|org|edu))$/i.test(text) && !text.includes(":");
-  if (!found && !bare) return { note: text };
-  try {
-    const href = new URL(found ?? `https://${text}`).href;
-    const note = found ? text.replace(found, "").replace(/^\s*(链接|网址|地址)\s*[:：]?/, "").replace(/^[\s，,、;；<>"'“”‘’]+/, "").trim() : "";
-    return note ? { href, note } : { href };
-  } catch {
-    return { note: text };
-  }
+/** href 是学生点开的地址，note 是地址以外的字（提取码等） */
+type BlockLink = { href?: string; note?: string };
+
+/** 只有讲义和资源是给学生看的；其他类型里可能是老师写给自己看的备注，链接和文字都不显示 */
+function isForStudents(b: RawContentBlock): boolean {
+  return b.blockType === "markdown" || b.blockType === "resource";
 }
 
-/** 讲义正文、资源说明：学生点开能看到。其他类型里可能是老师写给自己看的备注，不显示 */
-function blockBody(b: RawContentBlock): string | null {
-  if (b.blockType !== "markdown" && b.blockType !== "resource") return null;
+/** 网址前面「链接：」「下载地址：」这样的标签，网址拿掉后就不用留了 */
+const LINK_LABEL = /(^|[\s，。；,;])(百度网盘|网盘|下载|课件|分享|链接)?(链接|网址|地址)\s{0,3}[:：]?$/;
+
+/**
+ * 老师填的链接。从网盘整段粘过来的（「链接: https://… 提取码: 1234」）取出网址，
+ * 剩下的字一起给学生看，不然没有提取码打不开。
+ */
+function blockLink(b: RawContentBlock): BlockLink {
+  const text = isForStudents(b) && typeof b.data?.url === "string" ? b.data.url.trim() : "";
+  if (!text) return {};
+  const link = findLink(text);
+  if (!link) return { note: text };
+  let before = text.slice(0, link.start).trimEnd();
+  let after = text.slice(link.end).trimStart();
+  // 正好包着网址的一对括号或引号：（https://…）
+  if (/[（(\[【<《“"'‘]$/.test(before) && /^[）)\]】>》”"'’]/.test(after)) {
+    before = before.slice(0, -1).trimEnd();
+    after = after.slice(1);
+  }
+  const note = `${before.replace(LINK_LABEL, "")} ${after.replace(/^[\s，。、；：！？,.;:!?…—-]+/, "")}`.trim();
+  // 只剩标点就不用显示了
+  return /[\p{L}\p{N}]/u.test(note) ? { href: link.href, note } : { href: link.href };
+}
+
+/** 讲义正文、资源说明：学生点开能看到 */
+function blockBody(b: RawContentBlock, link: BlockLink): string | null {
+  if (!isForStudents(b)) return null;
   const value = b.blockType === "markdown" ? b.data?.content : b.data?.description;
-  const parts = [value, blockLink(b).note].filter((part): part is string => typeof part === "string" && !!part.trim());
+  const parts = [value, link.note].filter((part): part is string => typeof part === "string" && !!part.trim());
   return parts.length ? parts.map((part) => part.trim()).join("\n\n") : null;
 }
 
 export function transformSectionBlocks(
   rawBlocks: RawContentBlock[],
 ): SectionContentBlock[] {
-  return rawBlocks.map((b) => ({
-    id: b.id,
-    kind: normalizeBlockKind(b.blockType),
-    slot: normalizeSlot(b.slot),
-    title: blockTitle(b),
-    meta: blockMeta(b),
-    href: blockLink(b).href,
-    body: blockBody(b),
-  }));
+  return rawBlocks.map((b) => {
+    const link = blockLink(b);
+    return {
+      id: b.id,
+      kind: normalizeBlockKind(b.blockType),
+      slot: normalizeSlot(b.slot),
+      title: blockTitle(b),
+      meta: blockMeta(b, link),
+      href: link.href,
+      body: blockBody(b, link),
+    };
+  });
 }
 
 export interface SectionAggregate {
@@ -250,7 +265,9 @@ export function computeSectionState(
       return due.getTime() - now.getTime() > 0;
     });
     if (taskCount === 0) {
-      state = semesterStart && now < semesterStart ? "locked" : "upcoming";
+      // 开学前老师先放了讲义或链接的，学生现在就能打开，不能写「未解锁」
+      const canOpen = transformSectionBlocks(section.contentBlocks).some((b) => b.href || b.body);
+      state = semesterStart && now < semesterStart && !canOpen ? "locked" : "upcoming";
     } else if (anyUpcoming) {
       state = "upcoming";
     } else {
