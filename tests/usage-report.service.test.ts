@@ -11,6 +11,7 @@ const prismaMock = {
   feedback: { findMany: vi.fn() },
   user: { groupBy: vi.fn() },
   submission: { findMany: vi.fn() },
+  quizSubmission: { findMany: vi.fn() },
   auditLog: { findMany: vi.fn() },
   aiToolSetting: { findMany: vi.fn() },
 };
@@ -27,6 +28,7 @@ beforeEach(() => {
   prismaMock.feedback.findMany.mockResolvedValue([]);
   prismaMock.user.groupBy.mockResolvedValue([]);
   prismaMock.submission.findMany.mockResolvedValue([]);
+  prismaMock.quizSubmission.findMany.mockResolvedValue([]);
   prismaMock.auditLog.findMany.mockResolvedValue([]);
   prismaMock.aiRun.findMany.mockResolvedValue([]);
   prismaMock.taskInstance.findMany.mockResolvedValue([]);
@@ -362,5 +364,40 @@ describe("getUsageReport", () => {
   it("批改服务没配置时，默认设置写 null，不让整份汇总失败", async () => {
     const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
     expect(report.gradingSettings).toEqual({ defaults: null, teacherOverrides: [] });
+  });
+
+  it("以前选对却记 0 分的判断题：按份、题、人、任务数，本来就选错的不算，只出数字", async () => {
+    const AB = [{ id: "A", text: "正确" }, { id: "B", text: "错误" }];
+    const question = (id: string, key: string, options: unknown = AB, type = "true_false") => ({ id, type, options, correctOptionIds: [key], points: 2 });
+    const hand = (studentId: string, taskId: string, questions: ReturnType<typeof question>[], picks: Record<string, string>, more: { correct?: string[]; released?: boolean; byTeacher?: boolean; frozen?: unknown } = {}) => ({
+      answers: Object.entries(picks).map(([questionId, id]) => ({ questionId, selectedOptionIds: [id] })),
+      evaluation: {
+        quizBreakdown: Object.keys(picks).map((questionId) => ({ questionId, score: more.correct?.includes(questionId) ? 2 : 0, correct: !!more.correct?.includes(questionId) })),
+        ...(more.byTeacher && { gradedByTeacher: true }),
+      },
+      submission: {
+        taskId, studentId, releasedAt: more.released ? new Date("2026-12-01T00:00:00Z") : null,
+        taskSnapshot: null, taskInstance: { taskSnapshot: more.frozen ?? null },
+        task: { taskName: "测验", taskType: "quiz", quizQuestions: questions },
+      },
+    });
+    const [yes, no] = [question("q-yes", "A"), question("q-no", "B")];
+    prismaMock.quizSubmission.findMany.mockResolvedValue([
+      hand("stu-1", "task-1", [yes, no], { "q-yes": "true", "q-no": "false" }, { released: true }),
+      hand("stu-1", "task-2", [question("q-tf", "T", [{ label: "T", content: "对" }, { label: "F", content: "不对" }])], { "q-tf": "true" }, { byTeacher: true }),
+      // 题目后来被老师改过：按批改时那一版的答案算
+      hand("stu-2", "task-1", [question("q-yes", "B")], { "q-yes": "true" }, { frozen: { taskName: "测验", taskType: "quiz", quizQuestions: [yes] } }),
+      // 下面都不算：选错了；标准答案本来就写 true，当时判对；答过但那道不是判断题
+      hand("stu-3", "task-1", [yes, no], { "q-yes": "false", "q-no": "true" }),
+      hand("stu-4", "task-3", [question("q-old", "true", null)], { "q-old": "true" }, { correct: ["q-old"] }),
+      hand("stu-5", "task-4", [question("q-single", "true", [{ id: "true", text: "甲" }, { id: "x", text: "乙" }], "single_choice")], { "q-single": "true" }),
+    ]);
+    const report = await getUsageReport({ days: 14, now: new Date("2026-12-24T00:00:00Z") });
+    expect(report.misjudgedTrueFalse).toEqual({
+      checked: 6, submissions: 3, questions: 4, students: 2, tasks: 2, released: 1, gradedByTeacher: 1, missingPoints: 8,
+    });
+    expect(JSON.stringify(report)).not.toMatch(/stu-|task-\d|q-/);
+    const { where } = prismaMock.quizSubmission.findMany.mock.calls[0][0];
+    expect(where.submission).toEqual({ status: "graded", deletedAt: null });
   });
 });

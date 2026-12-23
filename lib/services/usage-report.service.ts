@@ -11,7 +11,9 @@ import type { AIFeature } from "@/lib/types";
 import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
 import { currentModelName, defaultTemperatureFor, getProviderForFeature, type EvidenceCounts } from "@/lib/services/ai.service";
 import { NOT_USAGE_ACTIONS } from "@/lib/services/server-failure-log";
+import { resolveGradingTask } from "@/lib/services/task-version";
 import { beijingDate } from "@/lib/utils/beijing-date";
+import { answerLabels } from "@/lib/utils/task-quiz-options";
 
 /**
  * 功能使用汇总：给管理员「功能使用」页和两周一次的功能评审用。
@@ -25,6 +27,7 @@ import { beijingDate } from "@/lib/utils/beijing-date";
  * - 任务结果：这段时间交的作业按类型汇总，成绩口径全部来自 lib/metrics/scores.ts。
  * - 批改失败：按审计日志里的 ai_grading.failed 归类原因、按北京日期数次数；报错原文只在服务器上归类，不出现在汇总里。
  * - AI 批改调用：次数、失败、第一遍引用对不上而重批的次数、耗时；公布方式：这段时间有人交的任务各用哪种。
+ * - 判断题旧错：#118 以前选对却记 0 分的有多少，不限这段时间；只数，不改分。
  */
 
 export interface FeatureUsageRow {
@@ -335,6 +338,64 @@ export function summarizeTaskOutcomes(
   });
 }
 
+/** 判断题选对却记了 0 分的（#118 以前的作答页把答案写死成 true / false，和选项名 A / B 比不上） */
+export interface MisjudgedTrueFalseSummary {
+  /** 用旧写法答过判断题、已批改的份数，也就是查过多少份 */
+  checked: number;
+  submissions: number;
+  questions: number;
+  students: number;
+  tasks: number;
+  released: number;
+  /** 老师手动改过总分的份数：可能已经补过分，不能直接再加 */
+  gradedByTeacher: number;
+  missingPoints: number;
+}
+
+interface OldTrueFalseRow {
+  answers: unknown;
+  evaluation: unknown;
+  submission: {
+    taskId: string;
+    studentId: string;
+    releasedAt: Date | null;
+    taskSnapshot: unknown;
+    taskInstance: { taskSnapshot: unknown } | null;
+    task: {
+      taskName: string;
+      taskType: string;
+      quizQuestions: Array<{ id: string; type: string; options: unknown; correctOptionIds: string[]; points: number }>;
+    };
+  };
+}
+
+/** 题目按批改时用的那一版取，对错用现在批改的同一套读法重新比；原来就选错的、批改当时判对的都不算 */
+export function summarizeMisjudgedTrueFalse(rows: readonly OldTrueFalseRow[]): MisjudgedTrueFalseSummary {
+  const students = new Set<string>();
+  const tasks = new Set<string>();
+  const summary = { checked: rows.length, submissions: 0, questions: 0, released: 0, gradedByTeacher: 0, missingPoints: 0 };
+  for (const { answers, evaluation, submission } of rows) {
+    const picks = (Array.isArray(answers) ? answers : []) as Array<{ questionId?: string; selectedOptionIds?: string[] }>;
+    const graded = (evaluation ?? {}) as { quizBreakdown?: Array<{ questionId?: string; score?: number; correct?: boolean }>; gradedByTeacher?: boolean };
+    const task = resolveGradingTask(submission.taskSnapshot ?? submission.taskInstance?.taskSnapshot, submission.task);
+    const wronged = (task.quizQuestions ?? []).filter((q) => {
+      if (q.type !== "true_false") return false;
+      const [picked] = answerLabels(q.type, picks.find((a) => a.questionId === q.id)?.selectedOptionIds, q.options);
+      const [key] = answerLabels(q.type, q.correctOptionIds, q.options);
+      return !!picked && picked === key && graded.quizBreakdown?.find((b) => b.questionId === q.id)?.correct === false;
+    });
+    if (wronged.length === 0) continue;
+    summary.submissions += 1;
+    summary.questions += wronged.length;
+    summary.missingPoints += wronged.reduce((sum, q) => sum + q.points, 0);
+    if (submission.releasedAt) summary.released += 1;
+    if (graded.gradedByTeacher) summary.gradedByTeacher += 1;
+    students.add(submission.studentId);
+    tasks.add(submission.taskId);
+  }
+  return { ...summary, students: students.size, tasks: tasks.size };
+}
+
 export interface UsageReport {
   since: string;
   until: string;
@@ -351,6 +412,8 @@ export interface UsageReport {
   gradingSettings: GradingSettingsSummary;
   /** 这段时间有人交的任务（发布实例）按公布方式 */
   releaseModes: ReleaseModeRow[];
+  /** 全部时间，不限这段时间。以前判错的分补不补定下来以后，这一项就可以删 */
+  misjudgedTrueFalse: MisjudgedTrueFalseSummary;
   /** 记录里有、目录里已经没有的功能（改名或删掉后的旧记录） */
   unknownFeatures: Array<{ feature: string; events: number }>;
 }
@@ -361,6 +424,27 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const OUTCOME_SELECT = {
   taskType: true, taskId: true, taskInstanceId: true, studentId: true, status: true, score: true, maxScore: true,
   submittedAt: true, releasedAt: true, reviewReason: true,
+} as const;
+
+const OLD_TRUE_FALSE_SELECT = {
+  answers: true,
+  evaluation: true,
+  submission: {
+    select: {
+      taskId: true,
+      studentId: true,
+      releasedAt: true,
+      taskSnapshot: true,
+      taskInstance: { select: { taskSnapshot: true } },
+      task: {
+        select: {
+          taskName: true,
+          taskType: true,
+          quizQuestions: { select: { id: true, type: true, options: true, correctOptionIds: true, points: true } },
+        },
+      },
+    },
+  },
 } as const;
 
 function pathOf(pageUrl: string): string | null {
@@ -377,7 +461,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
   const since = new Date(until.getTime() - days * DAY_MS);
   const range = { gte: since, lte: until };
 
-  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingAuditRows, gradingRunRows, instanceRows, gradingSettingRows] = await Promise.all([
+  const [events, aiByStatus, aiByUser, feedbacks, accountRows, submissions, gradingAuditRows, gradingRunRows, instanceRows, gradingSettingRows, oldTrueFalseRows] = await Promise.all([
     prisma.usageEvent.groupBy({
       by: ["feature", "action", "role", "userId"],
       where: { action: { notIn: [...NOT_USAGE_ACTIONS] }, createdAt: range },
@@ -410,6 +494,14 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     prisma.aiToolSetting.findMany({
       where: { toolKey: "simulationGrading" },
       select: { provider: true, model: true, thinking: true, temperature: true, systemPromptSuffix: true },
+    }),
+    // 只有旧作答页会把答案存成 true / false，先在库里按这个挑，不把全部测验读出来
+    prisma.quizSubmission.findMany({
+      where: {
+        OR: ["true", "false"].map((id) => ({ answers: { array_contains: [{ selectedOptionIds: [id] }] } })),
+        submission: { status: "graded", deletedAt: null },
+      },
+      select: OLD_TRUE_FALSE_SELECT,
     }),
   ]);
 
@@ -548,6 +640,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     gradingChecks: summarizeGradingChecks(gradingAuditRows.filter((r) => r.action === "ai_grading.complete")),
     gradingSettings: summarizeGradingSettings(gradingSettingRows),
     releaseModes: summarizeReleaseModes(instanceRows),
+    misjudgedTrueFalse: summarizeMisjudgedTrueFalse(oldTrueFalseRows),
     unknownFeatures: [...unknown.entries()].map(([feature, n]) => ({ feature, events: n })),
   };
 }
