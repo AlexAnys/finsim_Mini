@@ -2,20 +2,60 @@ import { mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import type { Browser, Page } from "@playwright/test";
-import { test, expect, api, createPublished, gradeRow, login, submitSimulation, answerDocx } from "./fixtures";
+import { test, api, createPublished, gradeRow, login, submitSimulation, answerDocx } from "./fixtures";
 import { pilotDatabase, pilotTarget } from "./target";
 import { ROLE_PAGES, pageShape, sweepPages } from "../infra/page-sweep";
 import { PHONE } from "../infra/ui-checks";
 
 // 只在走查用的临时分支上：把每个页面、每个标签页、出错和空数据的样子都截下来，最后一条故意失败，让截图打包上传。
 const DIR = "test-results/pilot/walk";
-const note = (line: string) => { mkdirSync(DIR, { recursive: true }); appendFileSync(`${DIR}/notes.txt`, line + "\n"); };
+const note = (line: string) => { mkdirSync(DIR, { recursive: true }); appendFileSync(`${DIR}/notes.txt`, line + "\n"); console.log(`@@ ${line}`); };
+const seen = new Set<string>();
+/** 不看图也能发现的样子问题：横向溢出、字被截掉、字叠在一起、按钮太小、代码字样、一直在加载 */
+const looks = (page: Page) => page.evaluate(() => {
+  const out: string[] = [];
+  const W = window.innerWidth;
+  const text = (el: Element) => ((el as HTMLElement).innerText || el.getAttribute("aria-label") || el.tagName).trim().replace(/\s+/g, " ").slice(0, 30);
+  const visible = (el: Element) => { const r = el.getBoundingClientRect(), c = getComputedStyle(el); return r.width > 1 && r.height > 1 && c.visibility !== "hidden" && c.display !== "none" && Number(c.opacity) > 0.05; };
+  const scrolls = (el: Element | null): boolean => { for (let e = el; e && e !== document.body; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 2) return true; return false; };
+  if (document.documentElement.scrollWidth > W + 2) out.push(`页面比屏幕宽 ${document.documentElement.scrollWidth - W}px`);
+  const leaves = [...document.querySelectorAll("body *")].filter((el) => visible(el) && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()));
+  let tiny = 0;
+  for (const el of leaves) {
+    const r = el.getBoundingClientRect(), c = getComputedStyle(el);
+    if (parseFloat(c.fontSize) < 11) tiny++;
+    if (r.right > W + 2 && !scrolls(el.parentElement)) out.push(`跑出右边「${text(el)}」`);
+    if (el.scrollWidth > el.clientWidth + 2 && /hidden|clip/.test(c.overflowX) && c.textOverflow !== "ellipsis" && c.display !== "inline" && r.width > 8) out.push(`字被截掉「${text(el)}」`);
+  }
+  if (tiny > 3) out.push(`${tiny} 处字小于 11px`);
+  const boxes = leaves.slice(0, 600).map((el) => { const g = document.createRange(); g.selectNodeContents(el); return { el, r: g.getBoundingClientRect(), fixed: (() => { for (let e: Element | null = el; e; e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) return true; return false; })() }; }).filter((b) => b.r.width > 4 && !b.fixed);
+  let stacked = 0;
+  for (let i = 0; i < boxes.length && stacked < 4; i++) for (let j = i + 1; j < boxes.length && stacked < 4; j++) {
+    const a = boxes[i], b = boxes[j];
+    if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+    const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+    if (w > 6 && h > 6 && w * h > 0.35 * Math.min(a.r.width * a.r.height, b.r.width * b.r.height)) { stacked++; out.push(`字叠在一起「${text(a.el)}」和「${text(b.el)}」`); }
+  }
+  if (W < 500) {
+    const small = [...document.querySelectorAll("button, a[href], [role=tab], input[type=checkbox], [role=checkbox], [role=radio]")].filter((el) => { const r = el.getBoundingClientRect(); return visible(el) && (r.height < 24 || r.width < 24); });
+    if (small.length) out.push(`手机上 ${small.length} 个点按处小于 24px：${[...new Set(small.map(text))].slice(0, 6).join("、")}`);
+  }
+  const all = document.body.innerText;
+  for (const m of new Set(all.match(/undefined|NaN|\[object|Invalid Date|\bnull\b|UUID|[A-Z]{3,}_[A-Z_]{3,}|\b(?:draft|published|graded|submitted|failed|queued|Loading|Error|Failed)\b/g) ?? [])) out.push(`代码字样「${m}」`);
+  if (/加载中|正在加载|载入中/.test(all)) out.push("还在显示加载中");
+  return [...new Set(out)].slice(0, 14);
+});
 let n = 0;
 async function shot(page: Page, name: string) {
   mkdirSync(DIR, { recursive: true });
   const file = `${DIR}/${String(++n).padStart(3, "0")}-${name.replace(/[^\w一-鿿-]+/g, "_").slice(0, 90)}`;
   await page.screenshot({ path: `${file}.jpg`, type: "jpeg", quality: 50, fullPage: true }).catch((e: Error) => note(`${name}: 截图失败 ${e.message.split("\n")[0]}`));
-  writeFileSync(`${file}.txt`, page.url() + "\n" + (await page.evaluate(() => document.body.innerText).catch(() => "")));
+  const words = await page.evaluate(() => document.body.innerText).catch(() => "");
+  writeFileSync(`${file}.txt`, page.url() + "\n" + words);
+  const found = await looks(page).catch((e: Error) => [`没看成：${e.message.split("\n")[0]}`]);
+  if (found.length) note(`〔样子〕${name}: ${found.join("；")}`);
+  const flat = words.replace(/[a-z]+-[0-9a-f-]{36}/g, "ID").replace(/\s*\n\s*/g, " / ").slice(0, 2_600);
+  if (!seen.has(flat) && !(name.includes("phone") && /^(teacher|student|admin)/.test(name))) { seen.add(flat); console.log(`## ${name} ${new URL(page.url()).pathname}\n${flat}`); }
 }
 async function step(name: string, page: Page, run: () => Promise<unknown>) {
   try { await run(); } catch (e) { note(`【没走通】${name}: ${(e as Error).message.split("\n").slice(0, 3).join(" ")}`); }
@@ -84,7 +124,7 @@ const quiz = { taskType: "quiz", quizConfig: { mode: "fixed", timeLimitMinutes: 
   { type: "single_choice", prompt: "分散投资主要降低哪种风险？", options: [{ id: "A", text: "非系统性风险" }, { id: "B", text: "系统性风险" }], correctOptionIds: ["A"], points: 2, order: 0, explanation: "分散只能降低个别资产的风险" },
   { type: "multiple_choice", prompt: "下面哪些属于固定收益类产品？", options: [{ id: "A", text: "国债" }, { id: "B", text: "股票" }, { id: "C", text: "企业债" }], correctOptionIds: ["A", "C"], points: 3, order: 1 },
   { type: "true_false", prompt: "高收益通常伴随高风险。", options: [{ id: "A", text: "正确" }, { id: "B", text: "错误" }], correctOptionIds: ["A"], points: 1, order: 2 },
-  { type: "short_answer", prompt: "用一句话解释什么是流动性。", correctAnswer: "资产快速变现且不明显损失价值的能力", points: 4, order: 3 },
+  { type: "short_answer", prompt: "用一句话解释什么是流动性。", correctAnswer: "资产快速变现且不明显损失价值的能力", points: 3, order: 3 },
 ] };
 const criteria = [{ name: "风险解释", maxPoints: 60, order: 0 }, { name: "建议可行", maxPoints: 40, order: 1 }];
 
@@ -221,5 +261,3 @@ test("没登录、走错门", async ({ pilot, browser }) => {
   for (const path of ["/teacher/dashboard", "/admin/audit", "/tasks/00000000-0000-4000-8000-000000000000", "/courses/00000000-0000-4000-8000-000000000000", "/no-such-page"]) { await pilot.student.goto(path); await settle(pilot.student); await shot(pilot.student, `学生走错-${path}`); }
   for (const path of ["/dashboard", "/admin/audit", "/teacher/instances/00000000-0000-4000-8000-000000000000", "/teacher/courses/00000000-0000-4000-8000-000000000000"]) { await pilot.teacher.goto(path); await settle(pilot.teacher); await shot(pilot.teacher, `老师走错-${path}`); }
 });
-
-test("故意失败：让截图打包上传", () => { expect("截图已经存好").toBe("故意不相等"); });
