@@ -61,7 +61,7 @@ import { ImportProgressDialog } from "@/components/task-edit/import-progress-dia
 import {
   editedQuestions,
   normalizeStoredQuizOptions,
-  optionsForType,
+  questionForEdit,
   retypeQuestion,
 } from "@/lib/utils/quiz-question-payload";
 import { clearedSystemPrompt, mergeForCopy, parsePromptSections } from "@/lib/utils/task-edit-payload";
@@ -237,7 +237,7 @@ export default function TaskDetailPage() {
     }
     const byOrder = <T extends { order: number }>(rows: T[] | undefined) =>
       [...(rows ?? [])].sort((a, b) => a.order - b.order).map((row) => ({ ...row }));
-    setEditQuestions(byOrder(data.quizQuestions).map((q) => ({ ...q, options: optionsForType(q.type, q.options) })));
+    setEditQuestions(byOrder(data.quizQuestions).map(questionForEdit));
     setEditCriteria(byOrder(data.scoringCriteria));
     setEditAllocations(byOrder(data.allocationSections).map((sec) => ({ ...sec, items: byOrder(sec.items) })));
   }, []);
