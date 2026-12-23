@@ -16,6 +16,13 @@ export function resolveGradingTask<T extends { taskName: string; taskType: strin
   }
   return liveTask;
 }
+/**
+ * 学生看到的任务实例：task 字段换成发布时冻结的那一版，老师之后改了模板、还没同步的内容不带出去。
+ * 旧实例没有快照的照旧用现行模板。
+ */
+export function withFrozenTask<T extends { taskSnapshot: unknown; task: { taskName: string; taskType: string } }>(instance: T): T {
+  return { ...instance, task: resolveGradingTask(instance.taskSnapshot, instance.task) };
+}
 export function freezeTask(task: GradingTask): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(task)) as Prisma.InputJsonValue;
 }

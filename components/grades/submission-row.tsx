@@ -3,10 +3,7 @@
 // PR-STU-1 · 学生 /grades 提交记录列表项
 // - 单行：左 type chip + 课程 tag + 实例标题 + 提交时间；中 分数；右 trend chip + chevron
 // - 选中态：bg-paper-alt + 左 3px 深靛条 + 减少 paddingLeft 视觉对齐
-// - D1 防作弊三态：
-//     pending          → "等待 AI 分析"
-//     analyzed_unreleased → "已分析 · 等待教师公布"
-//     released         → 显示真实分数 + trend
+// - D1 防作弊：公布前一律「已提交 · 等待公布」，不说后台批到哪一步；公布后显示真实分数 + trend
 // - 课程 tag 色：courseId 不存在则用 taskInstanceId hash（保持可视稳定）
 
 import { ChevronRight, Clock3, FileText, HelpCircle, MessageSquare } from "lucide-react";
@@ -154,17 +151,9 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
               / {row.maxScore}
             </div>
           </>
-        ) : row.analysisStatus === "analyzed_unreleased" ? (
-          <span className="inline-block rounded-md border border-ochre/20 bg-ochre/10 px-2 py-0.5 text-[10.5px] font-medium text-ochre">
-            已分析 · 等待教师公布
-          </span>
-        ) : row.status === "grading" ? (
-          <span className="inline-block rounded-md border border-brand/20 bg-brand-soft px-2 py-0.5 text-[10.5px] font-medium text-brand">
-            批改中
-          </span>
         ) : (
-          <span className="inline-block rounded-md border border-line bg-paper-alt px-2 py-0.5 text-[10.5px] font-medium text-ink-4">
-            等待 AI 分析
+          <span className="inline-block rounded-md border border-ochre/20 bg-ochre/10 px-2 py-0.5 text-[10.5px] font-medium text-ochre">
+            已提交 · 等待公布
           </span>
         )}
       </div>

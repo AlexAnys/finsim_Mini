@@ -163,7 +163,7 @@ test("on a phone a grade opens a feedback drawer whose first screen holds the sc
   // A grade that is not released: only its state. Its score, comment and evidence are not on the page or in the data.
   await student.locator(`[data-grade-row="${hidden.id}"]`).click();
   const hiddenDrawer = drawerOf(student);
-  await expect(hiddenDrawer.getByTestId("drawer-unreleased")).toContainText("等老师公布后");
+  await expect(hiddenDrawer.getByTestId("drawer-unreleased")).toContainText("成绩公布后就能看到");
   await expect(hiddenDrawer.getByTestId("drawer-score")).toHaveCount(0);
   // (the score as it would show, not the bare digits: the random test prefix in the title can contain "93")
   await expect(hiddenDrawer).not.toContainText(/93\s*\/\s*100|得分率|AI 评语|评分依据 ·/);
@@ -283,13 +283,13 @@ test("a grade withdrawn after the list loaded is checked again on every open: no
   await expect(drawer.getByTestId("drawer-score")).toHaveCount(0);
   await expect(drawer).not.toContainText(STALE);
   letThrough();
-  await expect(drawer.getByTestId("drawer-unreleased")).toContainText("等老师公布后");
+  await expect(drawer.getByTestId("drawer-unreleased")).toContainText("成绩公布后就能看到");
   await expect(drawer).not.toContainText(STALE);
   await student.unroute(single);
   await drawer.getByRole("button", { name: "回到列表" }).click();
   await expect(drawer).toHaveCount(0);
   // The list summary follows: no score on the row any more.
-  await expect(row).toContainText("已分析 · 等待教师公布");
+  await expect(row).toContainText("已提交 · 等待公布");
   await expect(row).not.toContainText("/ 100");
 
   // Released again: the next open checks again and shows it.
@@ -327,7 +327,7 @@ test("a grade withdrawn after the list loaded is checked again on every open: no
   await expect(drawer).not.toContainText(STALE);
   await student.unroute(single);
   await drawer.getByRole("button", { name: "回到列表" }).click();
-  await expect(row).toContainText("已分析 · 等待教师公布");
+  await expect(row).toContainText("已提交 · 等待公布");
 
   // The check fails: still no details, only a way to retry; the retry shows the real state.
   await withdraw(true);
@@ -370,7 +370,7 @@ test("while a withdrawn grade is being checked, and after the check gets a 503 o
     await expect(summary).toContainText("1 条待核实");
   };
   const expectWithdrawn = async (released: number) => {
-    await expect(row).toContainText("已分析 · 等待教师公布");
+    await expect(row).toContainText("已提交 · 等待公布");
     await expect(row.getByTestId("grade-row-unchecked")).toHaveCount(0);
     await expect(row).not.toContainText("/ 100");
     await expect(summary).toContainText(`已公布 ${released} 次`);
@@ -416,7 +416,7 @@ test("while a withdrawn grade is being checked, and after the check gets a 503 o
   // Recovery: 重试 on the desktop gets the real state (withdrawn) and every place follows it.
   await student.unroute(single);
   await detail.getByRole("button", { name: "重试" }).click();
-  await expect(detail).toContainText("等待教师公布后即可查看分数与评语");
+  await expect(detail).toContainText("成绩公布后就能看到分数和评语");
   await expect(detail).not.toContainText(OLD);
   await expectWithdrawn(releasedAtLoad - 1);
 
@@ -447,7 +447,7 @@ test("while a withdrawn grade is being checked, and after the check gets a 503 o
   // Online again: 重试 in the drawer gets the real state (withdrawn); after closing the list and the summary follow it.
   await student.context().setOffline(false);
   await drawer.getByRole("button", { name: "重试" }).click();
-  await expect(drawer.getByTestId("drawer-unreleased")).toContainText("等老师公布后");
+  await expect(drawer.getByTestId("drawer-unreleased")).toContainText("成绩公布后就能看到");
   await expect(drawer).not.toContainText(OLD);
   await drawer.getByRole("button", { name: "回到列表" }).click();
   await expect(drawer).toHaveCount(0);
