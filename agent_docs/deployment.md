@@ -119,7 +119,7 @@ rm /tmp/dump.sql
 先分类。纯说明文档只运行轻量检查，并确认新增媒体的实际展示；两个必需检查成功后正常合并，不部署 staging 或生产。只改测试、CI、Agent 工具（`deploy.yml` 除外）的 PR 照常完整验证，合并后不部署生产，见 [按变更范围验证](validation-routing.md)。以下为完整验证路径：
 
 ```
-feat 分支开发 → push → 自动开 PR
+feat 分支开发 → push → 先审先测 → 开 PR
     ↓
 GitHub Actions 并行跑：
   - ci.yml#quality        类型/lint/test
