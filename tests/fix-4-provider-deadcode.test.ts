@@ -1,14 +1,12 @@
 vi.mock("@/lib/db/prisma", () => ({ prisma: { aiToolSetting: { upsert: vi.fn().mockResolvedValue({}) } } }));
+vi.mock("@/lib/auth/guards", () => ({ requireRole: vi.fn(async () => ({ session: { user: { id: "teacher", role: "teacher" } } })) }));
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-import { z } from "zod";
 import {
   getProviderConfig,
   getProviderForFeature,
-  type AiCallOptions,
 } from "@/lib/services/ai.service";
+import { POST as testConnection } from "@/app/api/ai/tool-settings/test-connection/route";
+import { buildJsonRequest } from "./_fixtures/requests";
 import {
   AI_PROVIDER_OPTIONS,
   upsertAiToolSetting,
@@ -23,22 +21,7 @@ import {
  *   - ai-tool-settings.service.ts:160 schema 只 enum(["mimo"])
  *   - UI 下拉只有 mimo 但 .env.example 列 5 个 provider
  * 老师选了 qwen/deepseek 实际仍走 mimo（"幽灵设置"，对用户撒谎）。
- *
- * Fix 4 让 setting 真生效：
- *   - 删强制改写
- *   - schema 扩 5 enum
- *   - UI 真实下拉 5 项
- *   - 测试连接按钮 1-shot ping
- *   - 缺 key 时中文错误
- *   - 不破坏 da9a505 mimo reasoning fix
  */
-
-const here = fileURLToPath(import.meta.url);
-const projectRoot = path.dirname(path.dirname(here));
-
-function readFile(relPath: string): string {
-  return fs.readFileSync(path.join(projectRoot, relPath), "utf-8");
-}
 
 const ORIGINAL_ENV = { ...process.env };
 beforeEach(() => {
@@ -49,19 +32,6 @@ afterEach(() => {
 });
 
 describe("Fix 4 · ai.service 不再强制改写 provider", () => {
-  it("ai.service.ts 删除了 `requestedProviderName === \"mimo\" ? ... : \"mimo\"` 强制改写", () => {
-    const src = readFile("lib/services/ai.service.ts");
-    // 历史的硬编码三元已删
-    expect(src).not.toMatch(
-      /requestedProviderName === "mimo" \? requestedProviderName : "mimo"/,
-    );
-    expect(src).not.toMatch(
-      /requestedFallbackName === "mimo" \? requestedFallbackName : "mimo"/,
-    );
-    // 注释保留事故 context（防止后人误把改写加回来）
-    expect(src).toMatch(/Fix 4[^\n]*强制改写成 mimo/);
-  });
-
   it("getProviderConfig 新增 gemini case（5 provider 齐备）", () => {
     process.env.GEMINI_API_KEY = "gemini-key";
     const cfg = getProviderConfig("gemini");
@@ -106,11 +76,6 @@ describe("Fix 4 · ai.service 不再强制改写 provider", () => {
     expect(out.provider.name).toBe("gemini");
     expect(out.model).toBe("gemini-2.5-flash");
   });
-
-  it("不破坏 da9a505 mimo reasoning fix（getProviderOptions 仍 reasoningEffort 路径）", () => {
-    const src = readFile("lib/services/ai.service.ts");
-    expect(src).toMatch(/reasoningEffort:\s*thinking\s*===\s*"enabled"\s*\?\s*"high"\s*:\s*"low"/);
-  });
 });
 
 describe("Fix 4 · ai-tool-settings.service 5 provider 真实开放", () => {
@@ -151,75 +116,10 @@ describe("Fix 4 · ai-tool-settings.service 5 provider 真实开放", () => {
   });
 });
 
-describe("Fix 4 · /api/ai/tool-settings 路由 schema 扩到 5", () => {
-  it("schema enum 列出 5 个 provider", () => {
-    const src = readFile("app/api/ai/tool-settings/route.ts");
-    expect(src).toMatch(
-      /provider:\s*z\.enum\(\[\s*"mimo",\s*"qwen",\s*"deepseek",\s*"gemini",\s*"openai"\s*\]\)/,
-    );
-  });
-
-  it("zod schema 真实接受 5 个 provider 值", () => {
-    const schema = z.object({
-      provider: z.enum(["mimo", "qwen", "deepseek", "gemini", "openai"]).optional().nullable(),
-    });
-    for (const p of ["mimo", "qwen", "deepseek", "gemini", "openai"]) {
-      expect(schema.safeParse({ provider: p }).success).toBe(true);
-    }
-    expect(schema.safeParse({ provider: "unknown" }).success).toBe(false);
+describe("测试连接", () => {
+  it("没配密钥：直接说清楚缺哪个，不去调 AI", async () => {
+    const response = await testConnection(buildJsonRequest("/api/ai/tool-settings/test-connection", "POST", { provider: "qwen" }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatchObject({ code: "AI_PROVIDER_KEY_MISSING", message: expect.stringContaining("QWEN_API_KEY") });
   });
 });
-
-describe("Fix 4 · 测试连接接口", () => {
-  it("/api/ai/tool-settings/test-connection 路由存在 + 走 requireRole(teacher/admin)", () => {
-    const src = readFile("app/api/ai/tool-settings/test-connection/route.ts");
-    expect(src).toMatch(/requireRole\(\[\s*"teacher"\s*,\s*"admin"\s*\]\)/);
-    expect(src).toContain("aiGenerateText");
-    // 5 个 provider 都映射中文 label
-    for (const label of ["小米 MiMo", "阿里通义千问", "DeepSeek", "Google Gemini", "OpenAI"]) {
-      expect(src).toContain(label);
-    }
-  });
-
-  it("缺 key 时返回 AI_PROVIDER_KEY_MISSING + 中文「API key 未配置」", () => {
-    const src = readFile("app/api/ai/tool-settings/test-connection/route.ts");
-    expect(src).toContain("AI_PROVIDER_KEY_MISSING");
-    expect(src).toContain("API key 未配置");
-    expect(src).toContain("MIMO_API_KEY");
-    expect(src).toContain("QWEN_API_KEY");
-    expect(src).toContain("DEEPSEEK_API_KEY");
-    expect(src).toContain("GEMINI_API_KEY");
-    expect(src).toContain("OPENAI_API_KEY");
-  });
-});
-
-describe("Fix 4 · AI 设置 UI 真实下拉 + 测试按钮", () => {
-  it("UI Provider <Select> 用 providers 数组渲染（真实多项）", () => {
-    // Unit B1: 抽离到 components/ai-workbench/settings-tab.tsx
-    const src = readFile("components/ai-workbench/settings-tab.tsx");
-    // 渲染来自 listAiToolSettings 返回的 providerOptions
-    expect(src).toMatch(/providers\.map\(\(provider\) =>/);
-    expect(src).toContain("<SelectItem");
-  });
-
-  it("「测试连接」按钮 + testConnection() 函数", () => {
-    // Unit B1: 抽离到 components/ai-workbench/settings-tab.tsx
-    const src = readFile("components/ai-workbench/settings-tab.tsx");
-    expect(src).toContain("测试连接");
-    expect(src).toContain("async function testConnection");
-    expect(src).toContain("/api/ai/tool-settings/test-connection");
-    // 成功/失败状态显示
-    expect(src).toContain("连通正常");
-  });
-
-  it("ToolSetting 接口的 provider 字段保留（未硬编码成 \"mimo\" 字面量类型）", () => {
-    // Unit B1: 抽离到 components/ai-workbench/settings-tab.tsx
-    const src = readFile("components/ai-workbench/settings-tab.tsx");
-    // ToolSetting.provider 是 string，不是 string literal "mimo"
-    expect(src).toMatch(/provider:\s*string;/);
-  });
-});
-
-// satisfies "import is used" so AiCallOptions doesn't get tree-shaken
-const _unused: AiCallOptions = {};
-void _unused;

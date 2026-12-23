@@ -225,7 +225,7 @@ describe("POST /api/lms/task-instances", () => {
     expect(res.status).toBe(401);
   });
 
-  it("403: 跨班 — teacher 试图创建他人 class 的 instance", async () => {
+  it("403: 拿自己看不到的任务来发布", async () => {
     mk(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1));
     mk(assertTaskReadable).mockRejectedValue(new Error("FORBIDDEN"));
     const req = buildJsonRequest("/api/lms/task-instances", "POST", {
@@ -233,6 +233,7 @@ describe("POST /api/lms/task-instances", () => {
       taskId: TASK_ID,
       taskType: "quiz",
       classId: fixtureClasses.classB.id,
+      courseId: COURSE_ID,
       dueAt: "2026-12-31T00:00:00.000Z",
     });
     const res = await instPOST(req);

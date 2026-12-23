@@ -307,7 +307,7 @@ export function StudentQuestionsPanel() {
           <AlertDialogHeader>
             <AlertDialogTitle>删除（隐藏）此提问</AlertDialogTitle>
             <AlertDialogDescription>
-              确认删除「{deleteTarget?.title}」？此操作会把帖子从老师与学生的列表中移除（软删，DB 仍保留记录）。
+              确认删除「{deleteTarget?.title}」？删掉后老师和学生的列表里都不再显示。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

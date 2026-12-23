@@ -320,7 +320,8 @@ export async function listStudyBuddyPosts(
   if (filters.taskId) {
     await assertTaskReadable(filters.taskId, user);
   }
-  if (user.role !== "student" && !filters.taskId && !filters.taskInstanceId) {
+  // 老师看学生的提问要指明是哪次发布：只给任务编号会带出别的课用同一个任务的学生
+  if (user.role !== "student" && !filters.taskInstanceId && !filters.preview) {
     throw new Error("FORBIDDEN");
   }
 

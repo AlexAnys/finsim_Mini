@@ -779,7 +779,7 @@ describe("buildUpcomingSchedule", () => {
     }
   });
 
-  it("falls back to course.classes[0].name when course.class is absent", () => {
+  it("课程没有 course.class 时用关联的班级名（2026-05 起新建的课都这样）", () => {
     const slots = buildUpcomingSchedule(
       [
         {
@@ -792,7 +792,7 @@ describe("buildUpcomingSchedule", () => {
           course: {
             id: "c",
             courseTitle: "C",
-            classes: [{ class: { id: "x" }, name: "金融2024C" }],
+            classes: [{ class: { id: "x", name: "金融2024C" } }],
             semesterStartDate: SEM_START,
           },
         },

@@ -15,7 +15,8 @@ export async function getTeacherDashboard(teacherId: string) {
     // 课程列表
     prisma.course.findMany({
       where: teacherCourseFilter(teacherId),
-      include: { class: { select: { id: true, name: true } } },
+      // 新建的课只在 classes 里记班级（course.class 已弃用），少了它「在教班级」会显示 0
+      include: { class: { select: { id: true, name: true } }, classes: { select: { class: { select: { id: true, name: true, _count: { select: { students: true } } } } } } },
       orderBy: { createdAt: "desc" },
     }),
     // 任务实例统计（含 standalone 实例，即 courseId=null 的实例）
@@ -48,11 +49,11 @@ export async function getTeacherDashboard(teacherId: string) {
       orderBy: { submittedAt: "desc" },
       take: 10,
     }),
-    // 近 9 周的全部提交，只取计数和算分需要的字段
+    // 近 9 周的全部提交，只取计数和算分需要的字段；还等着处理的不管多久都要，不然顶上写着「待批改 1 份」、卡片上却找不到
     prisma.submission.findMany({
       where: {
         deletedAt: null,
-        AND: [teacherSubmissionScope(teacherId), { OR: [{ submittedAt: { gte: periodStart } }, { gradedAt: { gte: periodStart } }] }],
+        AND: [teacherSubmissionScope(teacherId), { OR: [{ submittedAt: { gte: periodStart } }, { gradedAt: { gte: periodStart } }, { status: { in: ["submitted", "grading", "failed"] } }] }],
       },
       select: { taskInstanceId: true, status: true, score: true, maxScore: true, submittedAt: true, gradedAt: true },
     }),
@@ -73,6 +74,7 @@ export async function getTeacherDashboard(teacherId: string) {
             courseTitle: true,
             semesterStartDate: true,
             class: { select: { id: true, name: true } },
+            classes: { select: { class: { select: { id: true, name: true } } } },
           },
         },
       },
@@ -89,8 +91,9 @@ export async function getTeacherDashboard(teacherId: string) {
     prisma.submission.count({
       where: { deletedAt: null, ...submissionFilter, status: "graded" },
     }),
+    // 批改失败的（后台自动重批三次都没成）要老师处理，也算待批改，不然首页上看不出来
     prisma.submission.count({
-      where: { deletedAt: null, ...submissionFilter, status: { in: ["submitted", "grading"] } },
+      where: { deletedAt: null, ...submissionFilter, status: { in: ["submitted", "grading", "failed"] } },
     }),
     // 体检 D7：已批改、还没公布给学生的（老师主动撤回过的不算，那是有意不公布）
     prisma.submission.count({ where: { ...unreleasedWhere(teacherId) } }),

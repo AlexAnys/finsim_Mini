@@ -101,7 +101,26 @@ export const createTaskSchema = z.object({
   quizQuestions: z.array(quizQuestionSchema).optional(),
 });
 
+// 修改任务：可清空的字段收 null（清掉原来的值），没传的字段保持原样。
+// simulationConfig / quizConfig / subjectiveConfig 是整份替换：里面没传的按创建时的默认值算，页面每次都要传全
+const clearableText = z.string().nullable().optional();
+
 export const updateTaskSchema = createTaskSchema.partial().extend({
+  requirements: clearableText,
+  // 不能沿用创建时的默认值，否则没传就被改成 false
+  practiceEnabled: z.boolean().optional(),
+  simulationConfig: simulationConfigSchema.extend({
+    dialogueRequirements: clearableText,
+    systemPrompt: clearableText,
+  }).optional(),
+  quizConfig: quizConfigSchema.extend({
+    timeLimitMinutes: z.number().int().min(1).nullable().optional(),
+  }).optional(),
+  quizQuestions: z.array(quizQuestionSchema.extend({
+    id: z.string().max(120).optional(),
+    correctAnswer: clearableText,
+    explanation: clearableText,
+  })).optional(),
   /** Unit 4: 高危拦截 — 已有 graded submission 时第一次 PATCH 会被服务端拒绝。
    *  用户在客户端 dialog 明确点"直接保存"后，前端会重发同 body + force:true 跳过拦截。
    *  audit log 会记录 force=true。
@@ -117,7 +136,7 @@ export const createTaskInstanceSchema = z.object({
   taskType: taskTypeEnum,
   classId: z.string().uuid(),
   groupIds: z.array(z.string().uuid()).default([]),
-  courseId: z.string().uuid().optional(),
+  courseId: z.string().uuid(),
   chapterId: z.string().uuid().optional(),
   sectionId: z.string().uuid().optional(),
   slot: z.enum(["pre", "in", "post"]).optional(),
@@ -152,7 +171,9 @@ export const updateTaskInstanceSchema = z.object({
 // Slice 1 (B1): patch 内 optional 标量字段允许 `null` = clear 语义。
 // service 收到 null 显式从 snapshot 删除该 key；缺字段（undefined）保留旧值。
 // 作答卡和新教学模式不走快照编辑：已发布任务的这两项设置保持发布时的样子。
+// 带默认值的字段要在这里去掉默认值：没传就是不改，不能悄悄改回默认。
 const simulationConfigPatchSchema = simulationConfigSchema.omit({ studentCard: true, teachingPlan: true }).partial().extend({
+  strictnessLevel: strictnessEnum.optional(),
   dialogueRequirements: z.string().nullable().optional(),
   studyBuddyContext: z.string().nullable().optional(),
   evaluatorPersona: z.string().nullable().optional(),
@@ -160,6 +181,7 @@ const simulationConfigPatchSchema = simulationConfigSchema.omit({ studentCard: t
 });
 
 const quizConfigPatchSchema = quizConfigSchema.partial().extend({
+  showCorrectAnswer: z.boolean().optional(),
   timeLimitMinutes: z.number().int().min(1).nullable().optional(),
   maxQuestions: z.number().int().min(1).nullable().optional(),
   startDifficulty: z.number().int().min(1).max(5).nullable().optional(),
@@ -167,6 +189,9 @@ const quizConfigPatchSchema = quizConfigSchema.partial().extend({
 });
 
 const subjectiveConfigPatchSchema = subjectiveConfigSchema.partial().extend({
+  allowTextAnswer: z.boolean().optional(),
+  allowedAttachmentTypes: z.array(z.string()).optional(),
+  strictnessLevel: strictnessEnum.optional(),
   referenceAnswer: z.string().nullable().optional(),
   evaluatorPersona: z.string().nullable().optional(),
 });
