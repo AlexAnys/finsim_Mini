@@ -141,9 +141,10 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
     }
   }, []);
 
+  // 点重试时格子也要重新读，不然课程有了、课表是空的
   useEffect(() => {
     fetchSlots();
-  }, [fetchSlots]);
+  }, [fetchSlots, attempt]);
 
   function getSlotsForCell(dayOfWeek: number, slotIndex: number): ScheduleSlot[] {
     return slots.filter((s) => s.dayOfWeek === dayOfWeek && s.slotIndex === slotIndex);
