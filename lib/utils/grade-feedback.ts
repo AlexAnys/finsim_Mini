@@ -27,7 +27,7 @@ export interface FeedbackDimension {
 }
 
 export type GradeFeedback =
-  | { released: false; state: "waiting_release" | "grading" }
+  | { released: false }
   | {
       released: true;
       score: number;
@@ -97,7 +97,7 @@ export function isGradeReleased(row: Pick<GradeRow, "analysisStatus" | "score">)
 
 export function buildGradeFeedback(row: GradeRow): GradeFeedback {
   if (!isGradeReleased(row)) {
-    return { released: false, state: row.analysisStatus === "analyzed_unreleased" ? "waiting_release" : "grading" };
+    return { released: false };
   }
   const evaluation = (row.evaluation ?? {}) as { feedback?: unknown; rubricBreakdown?: unknown; quizBreakdown?: unknown; adaptiveMasteryReport?: { weakestTopics?: unknown } | null };
   const names = new Map((row.scoringCriteria ?? []).filter((c) => c?.id && c?.name).map((c) => [c.id, c.name]));

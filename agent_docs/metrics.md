@@ -14,6 +14,13 @@
 | 分数分布 | 按得分率 6 档：<40、40-55、55-70、70-80、80-90、90+ | `SCORE_BANDS`、`scoreBandIndex` |
 | 完成率 | 按人：交过的人数 ÷ 应交人数，封顶 100% | `submittedStudentCount`、`completionRate` |
 | 学生自己的平均得分 | 所有已公布成绩逐份算得分率再平均，最后才取整（这是学生的历史，不只取最后一次） | `averagePercent`（`lib/utils/grades-transforms.ts` 包了一层取整） |
+| 数据洞察「较上周」 | 现在的完成率 / 均分 − 截至上周日（北京时间）的同一个数；那之后发布的任务和之后交的作业不算进上周；上周交、之后才批的，只算交过，不算成绩（上周已公布过，或自动批改上周已完成、这周只是重新保存的，照样算） | `analytics-v2.service.ts` 的 `kpisAsOf` |
+| 数据洞察「近 7 天 / 近 30 天」 | 只挑任务（这段时间发布、截止或新建的），任务里的提交全部算；明细名单用同一个范围。「成绩待发布」例外：数和名单都不看范围，很早批好没公布的也要列 | `buildInstanceWhere`、`getDateFromRange` |
+| 任务页顶部漏斗 | 按人：知道名单时只算名单里的人；有一份有效成绩算已出分，否则有一份在批算批改中，剩下的（批改失败、需复核）要老师处理。旁边「需要你处理」按份数算，和处理进度面板一致 | `components/instance-detail/overview-utils.ts` 的 `overviewStats` |
+| 离开班级的学生 | 任务页漏斗和数据洞察不算；任务「数据分析」、导出表和首页均分还算他们交过的成绩 | `overviewStats`、`analytics-v2.service.ts` |
+| 各维度均分 | 每人先算这一项的得分率，再平均，乘现在的满分（老师改过满分时，旧批改也能一起算）。「维度短板排名」用同一个算法；还没有人批过的维度写「还没有数据」 | `lib/utils/task-frozen-criteria.ts` 的 `dimensionAverage` |
+| 待批改（首页、课程卡片） | 份数：排队、批改中、批改失败（自动重批也没成，要老师处理） | `dashboard.service.ts`、`teacher-courses-transforms.ts` |
+| 仪表盘和课程卡片的均分 | 各任务均分再平均，均分是 0 的任务也算 | `buildKpiSummary`、`buildCourseMetrics`、`buildClassPerformance` |
 | 仪表盘「较上周」 | 本周批改的所有成绩的平均得分率 − 上周的（按批改时间，不按人） | `teacher-dashboard-transforms.ts` 用 `scorePercent` |
 
 取整只在显示时做：任务均分一位小数（原始分）或两位（仪表盘内部百分制），学生均分取整数。

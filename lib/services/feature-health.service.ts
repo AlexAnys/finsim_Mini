@@ -1,6 +1,7 @@
 import type { AsyncJobType } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { ownerName } from "@/lib/features/api-owners";
+import { scorePercent } from "@/lib/metrics/scores";
 import type { AIFeature } from "@/lib/types";
 import { deploymentIdentity } from "@/lib/services/health.service";
 import { currentBuild, FAILED_ACTION, listUnsavedFailures } from "@/lib/services/server-failure-log";
@@ -124,6 +125,12 @@ const RECOVER_SUCCESSES = 8;
 const RECOVER_QUIET_MS = 120 * MINUTE;
 /** 接口和页面出错没有对应的成功记录：同一个功能 1 小时内 3 次，或一天里 5 次 */
 const API_WITHIN_MS = 60 * MINUTE;
+/**
+ * 浏览器报来的失败（page、script）谁登录了都能伪造，地址和错误类型随便填；一个页面坏了，也常一下子报出几种错误。
+ * 所以同一个人在同一个功能上 10 分钟内只算一次：一个账号连发几条凑不出「1 小时内 3 次」，
+ * 而真的打不开、过一会儿又来试的老师，一个人也能触发。服务器自己记下的失败（api、render、check）不在此列。
+ */
+const BROWSER_SAME_PERSON_MS = 10 * MINUTE;
 /** 一次最多取这么多条：一个接口整天报错能攒下上万条，看最近的就够判断 */
 export const MAX_FAILURE_ROWS = 5_000;
 /** 主模型失败后换备用模型，是同一次操作 */
@@ -453,20 +460,33 @@ export async function loadOutcomes(since: Date) {
     push(byJob, key, { at: job.completedAt, ok, who, error, model: cause?.model });
   }
 
-  const byOwner = new Map<string, Outcome[]>();
+  const reported: Array<{ feature: string; browser: boolean; outcome: Outcome }> = [];
   for (const row of failureRows) {
     const { code, route, source, place, build } = metaOf(row.metadata);
-    push(byOwner, row.feature, {
+    const browser = source === "page" || source === "script";
+    reported.push({ feature: row.feature, browser, outcome: {
       at: row.createdAt, ok: false, who: row.userId, error: String(code ?? ""), route: String(route ?? "unknown"), place: typeof place === "string" && build === currentBuild() ? place : null,
-      studentBrowser: (source === "page" || source === "script") && row.role === "student",
-    });
+      studentBrowser: browser && row.role === "student",
+    } });
   }
   // 数据库写不进去的那些，从内存里补
   for (const failure of listUnsavedFailures(since)) {
-    push(byOwner, failure.feature, {
+    const browser = failure.source === "page" || failure.source === "script";
+    reported.push({ feature: failure.feature, browser, outcome: {
       at: new Date(failure.at), ok: false, who: failure.userId, error: failure.code, route: failure.route, place: failure.place,
-      studentBrowser: (failure.source === "page" || failure.source === "script") && failure.role === "student",
-    });
+      studentBrowser: browser && failure.role === "student",
+    } });
+  }
+  const byOwner = new Map<string, Outcome[]>();
+  const counted = new Map<string, number>();
+  for (const { feature, browser, outcome } of reported.sort((a, b) => a.outcome.at.getTime() - b.outcome.at.getTime())) {
+    if (browser) {
+      const person = `${feature}|${outcome.who ?? ""}`;
+      const last = counted.get(person);
+      if (last !== undefined && outcome.at.getTime() - last < BROWSER_SAME_PERSON_MS) continue;
+      counted.set(person, outcome.at.getTime());
+    }
+    push(byOwner, feature, outcome);
   }
   return { byFunction, byJob, byOwner };
 }
@@ -535,7 +555,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
   return { generatedAt: now.toISOString(), windowHours: WINDOW_HOURS, gitSha: deploymentIdentity().gitSha, functions };
 }
 
-/** 只有一个学生的浏览器报错：可能是那台设备的问题，不开单，管理员页里看得到。老师本来就没几个人，一个人遇到也算 */
+/** 只有一个学生的浏览器报错：可能是那台设备的问题，不开单，管理员页里看得到。老师本来就没几个人，一个人遇到也算（10 分钟内只算一次，见 BROWSER_SAME_PERSON_MS） */
 function onlyOneStudentBrowser({ failures }: Incident): boolean {
   return failures.every((f) => f.studentBrowser) && new Set(failures.map((f) => f.who)).size < 2;
 }
@@ -562,7 +582,20 @@ function countWithoutScore(incident: Incident) {
   return countNotGraded(incident.failures.flatMap((f) => f.who ?? []));
 }
 
+/** 没批成、现在也没有成绩的作业数。同一个学生在同一个任务里后来重交、已经出了有效分数的不算：那个学生有成绩了，单子不用为它一直开着 */
 async function countNotGraded(submissionIds: string[]) {
   const ids = [...new Set(submissionIds)];
-  return prisma.submission.count({ where: { id: { in: ids }, deletedAt: null, status: { not: "graded" } } });
+  const where = { id: { in: ids }, deletedAt: null, status: { not: "graded" as const } };
+  const waiting = await prisma.submission.findMany({ where, select: { id: true, studentId: true, taskId: true, taskInstanceId: true, submittedAt: true } });
+  if (!waiting.length) return 0;
+  // 按任务和学生两头筛，下面再逐份对；不给每份各拼一个条件，全校都批不出来时条件会多到查不动
+  const distinct = (values: Array<string | null>) => [...new Set(values.filter((v): v is string => !!v))];
+  const later = await prisma.submission.findMany({
+    where: { deletedAt: null, status: "graded", taskId: { in: distinct(waiting.map((w) => w.taskId)) }, studentId: { in: distinct(waiting.map((w) => w.studentId)) } },
+    select: { studentId: true, taskId: true, taskInstanceId: true, submittedAt: true, score: true, maxScore: true },
+  });
+  const replaced = waiting.filter((w) => later.some((g) =>
+    g.studentId === w.studentId && g.taskId === w.taskId && g.taskInstanceId === w.taskInstanceId
+    && g.submittedAt.getTime() > w.submittedAt.getTime() && scorePercent(g.score, g.maxScore) !== null));
+  return waiting.length - replaced.length;
 }

@@ -10,6 +10,7 @@ vi.mock("@/lib/auth/course-access", () => ({
 }));
 
 vi.mock("@/lib/services/analytics-v2.service", () => ({
+  diagnosisForPage: (diagnosis: unknown) => diagnosis,
   getAnalyticsV2Diagnosis: vi.fn(),
 }));
 

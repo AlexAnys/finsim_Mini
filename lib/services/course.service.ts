@@ -98,7 +98,8 @@ export async function getCoursesByTeacher(
     where: teacherCourseFilter(teacherId),
     include: {
       class: true,
-      classes: { include: { class: true } },
+      // 带上每个班的人数：课程卡片显示「学生」，刚建、还没发任务的课也要有
+      classes: { include: { class: { include: { _count: { select: { students: true } } } } } },
       creator: { select: { id: true, name: true, email: true } },
       teachers: {
         include: {
@@ -261,13 +262,19 @@ export async function getCourseWithStructure(courseId: string, viewer?: { id: st
 // 章节 CRUD
 // ============================================
 
+/** 新加的排在最后。页面按「现有几个」给序号，删过中间的以后，照用会撞上别的，或排到前面去 */
+function lastOrder(wanted: number, taken: Array<{ order: number }>) {
+  return taken.length > 0 ? Math.max(...taken.map((row) => row.order)) + 1 : wanted;
+}
+
 export async function createChapter(data: {
   courseId: string;
   title: string;
   order: number;
   createdBy: string;
 }) {
-  return prisma.chapter.create({ data });
+  const taken = await prisma.chapter.findMany({ where: { courseId: data.courseId }, select: { order: true } });
+  return prisma.chapter.create({ data: { ...data, order: lastOrder(data.order, taken) } });
 }
 
 export async function getChaptersByCourse(courseId: string) {
@@ -303,7 +310,8 @@ export async function createSection(data: {
   order: number;
   createdBy: string;
 }) {
-  return prisma.section.create({ data });
+  const taken = await prisma.section.findMany({ where: { chapterId: data.chapterId }, select: { order: true } });
+  return prisma.section.create({ data: { ...data, order: lastOrder(data.order, taken) } });
 }
 
 export async function updateSection(

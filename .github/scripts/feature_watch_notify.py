@@ -295,11 +295,16 @@ def plan(health, issues, now, deployed_at='', run_url=''):
             told[key] = max(told.get(key, seen['last']), seen['last'], key=when)
 
     # Which problem does each failing feature belong to? One already tracked by an open issue stays there.
+    # An entry marked over='before' is history, not tracking: the feature had recovered before that issue was
+    # reopened for something else (follow_up counts it as over, recovered_text leaves it out). Taking it for a home
+    # filed new failures under that issue while the feature's own open issue stopped being updated. Without a
+    # home the feature is grouped by its cause, as any feature nobody follows: the same key as that issue brings
+    # it back there, another key reopens or opens the issue for that problem, and `told` keeps old failures out.
     groups = {}
     for f in functions:
         if not f['incident']:
             continue
-        home = next((m['key'] for _, m in open_issues if f['key'] in m['functions']), None)
+        home = next((m['key'] for _, m in open_issues if m['functions'].get(f['key'], {'over': 'before'}).get('over') != 'before'), None)
         groups.setdefault(home or SHARED.get(top_reason(f), f['key']), []).append(f)
 
     def judged(shown, tracked):

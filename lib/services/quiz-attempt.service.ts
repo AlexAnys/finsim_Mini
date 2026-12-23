@@ -1,3 +1,4 @@
+import { answerLabels } from "@/lib/utils/task-quiz-options";
 import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma, QuizAttempt } from "@prisma/client";
@@ -117,8 +118,8 @@ export async function checkQuizAttemptAnswer(attemptId: string, instanceId: stri
     return mine;
   });
   if (question.type !== "short_answer") {
-    const ids = [...new Set(answer.selectedOptionIds ?? [])].sort();
-    const correct = [...new Set(question.correctOptionIds)].sort();
+    const ids = [...new Set(answerLabels(question.type, answer.selectedOptionIds, question.options))].sort();
+    const correct = [...new Set(answerLabels(question.type, question.correctOptionIds, question.options))].sort();
     return reply(await save({ questionId, selectedOptionIds: ids, correct: correct.length > 0 && ids.length === correct.length && ids.every((id, i) => id === correct[i]) }));
   }
   const textAnswer = answer.textAnswer;

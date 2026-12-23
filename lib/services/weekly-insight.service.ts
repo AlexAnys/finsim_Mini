@@ -1,3 +1,5 @@
+import { getCurrentWeekNumber, isSlotActiveForWeek } from "@/lib/utils/schedule-dates";
+import { courseClassLabel } from "@/lib/utils/teacher-courses-transforms";
 import { prisma } from "@/lib/db/prisma";
 import { z } from "zod";
 import { aiGenerateJSON } from "./ai.service";
@@ -303,6 +305,7 @@ export async function generateWeeklyInsight(
           classId: true,
           semesterStartDate: true,
           class: { select: { id: true, name: true } },
+          classes: { select: { class: { select: { id: true, name: true } } } },
         },
       },
     },
@@ -463,7 +466,7 @@ export async function generateWeeklyInsight(
 }
 
 // ============================================
-// 课表 → 未来 7 天发生时间（简化算法，仅做"接下来 7 天内可能发生"的列举，不做精确周次复算）
+// 课表 → 未来 7 天的上课时间
 // ============================================
 
 const WEEKDAY_LABELS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -484,6 +487,7 @@ interface SlotRow {
     classId: string | null;
     semesterStartDate: Date | null;
     class: { id: string; name: string } | null;
+    classes?: Array<{ class: { id: string; name: string } }>;
   };
 }
 
@@ -493,23 +497,28 @@ export function computeUpcomingOccurrences(
   windowEnd: Date,
 ): PromptInput["upcomingSlots"] {
   const out: PromptInput["upcomingSlots"] = [];
-  // 对每个 slot 在未来 7 天内逐日扫描，命中 dayOfWeek 即视为"近期发生"。
-  // 不做严格周次校验（startWeek/endWeek/weekType）— 由 AI 兜底。本 PR 简化保证 dev 可跑。
+  // 对每个 slot 在未来 7 天内逐日扫描，命中 dayOfWeek 且那天在起止周、单双周内才算。
+  // 服务器是 UTC：星期几和日期按北京时间算，周一凌晨生成时才不会错一天。
   for (let dayOffset = 0; dayOffset <= 7; dayOffset++) {
     const candidate = new Date(now.getTime() + dayOffset * 24 * 60 * 60 * 1000);
     if (candidate > windowEnd) break;
-    const candidateDow = candidate.getDay();
+    const beijing = new Date(candidate.getTime() + 8 * 60 * 60 * 1000);
+    const candidateDow = beijing.getUTCDay();
+    const day = new Date(beijing.getUTCFullYear(), beijing.getUTCMonth(), beijing.getUTCDate());
     for (const slot of slots) {
-      if (slot.dayOfWeek !== candidateDow) continue;
+      if (slot.dayOfWeek !== (candidateDow || 7)) continue; // 课表里周日记的是 7
+      const start = slot.course.semesterStartDate;
+      const weekType = slot.weekType === "odd" || slot.weekType === "even" ? slot.weekType : "all";
+      if (start && !isSlotActiveForWeek(getCurrentWeekNumber(start, day), slot.startWeek, slot.endWeek, weekType)) continue;
       out.push({
         scheduleSlotId: slot.id,
         courseId: slot.courseId,
         courseTitle: slot.course.courseTitle,
-        date: candidate.toISOString().slice(0, 10),
+        date: beijing.toISOString().slice(0, 10),
         weekday: WEEKDAY_LABELS[candidateDow],
         time: slot.timeLabel,
         classroom: slot.classroom,
-        className: slot.course.class?.name ?? null,
+        className: courseClassLabel(slot.course),
       });
     }
   }

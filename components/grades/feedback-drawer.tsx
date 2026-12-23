@@ -277,9 +277,7 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
           <div className="mt-4 flex items-start gap-2 rounded-lg border border-ochre/20 bg-ochre-soft px-3.5 py-3 text-[12.5px] leading-relaxed text-ochre" data-testid="drawer-unreleased">
             <Clock3 className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
             <span>
-              {view.state === "waiting_release"
-                ? "已批改，等老师公布后就能看到分数、评语和评分依据。"
-                : "正在批改，批改完、老师公布后就能看到分数和评语。"}
+              已提交，成绩公布后就能看到分数、评语和评分依据。
             </span>
           </div>
         )}
