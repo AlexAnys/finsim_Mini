@@ -236,7 +236,7 @@ export function getProviderForFeature(
 }
 
 /**
- * 官方改过名、旧名只是暂时还能用的模型，一律按新名请求（同一个模型，见 text-model-policy.json 的 renamedModels）。
+ * 官方停用了的模型名，一律按现在的名字请求（旧名现在转到的就是同一个模型，见 text-model-policy.json 的 renamedModels）。
  * 老师在「AI 设置」里存过的、服务器环境变量里的旧名都会走到这里，不用改数据库。
  */
 export function currentModelName(model: string): string {

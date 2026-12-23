@@ -204,6 +204,6 @@ CI不再同时监听push与pull_request，避免同一候选重复跑完整E2E�
 
 迁移已于 2026-09 完成。2026-12-05 起部署不再真调 DeepSeek 做前置探测，也不再迁移 DB 设置：探测曾因接口抖动挡住部署，而每次重跑迁移会把 AI 设置里手动选的 MiMo 改回 DeepSeek。`scripts/ops/probe-deepseek.py`（对官方 Flash/Pro 各做一次真实 generation）与 `scripts/ops/migrate-text-ai-settings.mjs`（迁移前备份映射、事务内写 receipt）保留，需要时手动运行。
 
-旧请求名 `deepseek-v4-flash` [2026-09-10 起停用](https://api-docs.deepseek.com/updates)，官方只是暂时把它转到同一个模型的新名 `deepseek-flash`，没说转到哪天。新旧名对照写在 text-model-policy.json 的 `renamedModels`：应用把老师存过的、环境变量里的旧名都按新名请求，部署时 `sync-env.py` 把服务器 `.env` 里的旧名也换掉；只换名字，不会把 Flash 换成 Pro。以后再有模型改名，在 `renamedModels` 加一行，并把策略里的旧名换掉。探测脚本只接受 `deepseek-flash` 和 `deepseek-v4-pro` 各自返回原名，跨模型、未知后缀仍拒绝。
+旧请求名 `deepseek-v4-flash` [2026-09-10 起停用](https://api-docs.deepseek.com/updates)，官方暂时把它转到 V4.1 Flash，也就是 `deepseek-flash` 现在用的模型，没说转到哪天。新旧名对照写在 text-model-policy.json 的 `renamedModels`：应用把老师存过的、环境变量里的旧名都按新名请求，部署时 `sync-env.py` 把服务器 `.env` 里的旧名也换掉；只换名字，不会把 Flash 换成 Pro。以后再有模型改名，在 `renamedModels` 加一行，并把策略里的旧名换掉。探测脚本只接受 `deepseek-flash` 和 `deepseek-v4-pro` 各自返回原名，跨模型、未知后缀仍拒绝。
 
 CI使用同DeepSeek调用路径、loopback协议fixture，正式业务的真实模型验证单独记录。协议E2E不能替代官方模型/密钥成功及教学效果评估。
