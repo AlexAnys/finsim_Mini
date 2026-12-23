@@ -73,7 +73,7 @@ const STATUS_LABELS: Record<PriorityTask["studentStatus"], string> = {
   todo: "待办",
   overdue: "已过期",
   submitted: "已提交",
-  grading: "批改中",
+  grading: "已提交",
   graded: "已批改",
   failed: "已提交",
 };

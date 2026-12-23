@@ -1,3 +1,4 @@
+import { answerLabels } from "@/lib/utils/task-quiz-options";
 import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma } from "@prisma/client";
@@ -79,8 +80,8 @@ export async function checkQuizAttemptAnswer(attemptId: string, instanceId: stri
     const grade = await gradeShortAnswer(userId, attempt.taskInstance.createdBy, question.prompt, answer.textAnswer, question.correctAnswer ?? "", question.points);
     checked = { questionId, textAnswer: answer.textAnswer, correct: grade.correct, grade };
   } else {
-    const ids = [...new Set(answer.selectedOptionIds ?? [])].sort();
-    const correct = [...new Set(question.correctOptionIds)].sort();
+    const ids = [...new Set(answerLabels(question.type, answer.selectedOptionIds, question.options))].sort();
+    const correct = [...new Set(answerLabels(question.type, question.correctOptionIds, question.options))].sort();
     checked = { questionId, selectedOptionIds: ids, correct: correct.length > 0 && ids.length === correct.length && ids.every((id, i) => id === correct[i]) };
   }
   return prisma.$transaction(async tx => {

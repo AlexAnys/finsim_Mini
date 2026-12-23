@@ -240,8 +240,8 @@ export function KpiRow({ diagnosis, onKpiClick }: KpiRowProps) {
         label="完成率"
         labelTooltip={
           <>
-            完成率 = 至少提交一次作业的学生数 ÷ 应交学生数。
-            本页与「教师仪表盘」口径不同：仪表盘按「各任务提交总数 ÷ 各任务应交总数（按班级人数 × 任务数累计）」。
+            完成率 = 交过的人次 ÷ 应交人次，按任务累计，同一人在一个任务里交多次只算一次。
+            首页的完成率算的是全部课程里进行中的任务，按全班人数算；这里只看这门课，也包括已关闭的任务，按分组布置的只算组里的人，所以两个数可能不一样。
           </>
         }
         value={formatRate(kpis.completionRate)}
@@ -269,7 +269,7 @@ export function KpiRow({ diagnosis, onKpiClick }: KpiRowProps) {
         icon={Clock3}
         label="成绩待发布"
         value={`${kpis.pendingReleaseCount} 项`}
-        sub={`涉及 ${kpis.pendingReleaseTaskCount} 个任务`}
+        sub={`已截止的任务里，涉及 ${kpis.pendingReleaseTaskCount} 个`}
         action={
           <Link
             href="/teacher/dashboard"

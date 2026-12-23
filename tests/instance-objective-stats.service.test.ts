@@ -43,10 +43,17 @@ function simSub(opts: {
   transcript?: Array<{ role: string; text: string }>;
   sections?: Array<{ label: string; items: Array<{ label: string; value: number }> }>;
   conceptTags?: string[];
+  submittedAt?: string;
+  taskSnapshot?: unknown;
 }) {
   return {
+    studentId: opts.studentId,
     student: { id: opts.studentId, name: opts.studentName },
     status: opts.status ?? "graded",
+    score: 60,
+    maxScore: 100,
+    submittedAt: opts.submittedAt ?? "2026-12-20T02:00:00Z",
+    taskSnapshot: opts.taskSnapshot ?? null,
     simulationSubmission: {
       transcript: opts.transcript ?? [],
       assets: opts.sections ? { sections: opts.sections } : null,
@@ -137,6 +144,26 @@ describe("getInstanceObjectiveStats", () => {
     expect(r.allocationDistribution.avgLowRiskPercent).toBe(40);
     // 仅 s1 合计=100
     expect(r.allocationDistribution.completeCount).toBe(1);
+  });
+
+  it("同一人交两次只算最近一次；老师改过设置后编号变了，按维度名对上", async () => {
+    const old = { taskName: "旧", scoringCriteria: [{ id: "old-1", name: "需求分析" }, { id: "old-2", name: "合规意识" }] };
+    mk(prisma.taskInstance.findUnique).mockResolvedValue({
+      ...SIM_INSTANCE,
+      // 发布时的快照为准，不是老师后来改过的任务
+      taskSnapshot: { taskName: "任务", ...SIM_INSTANCE.task },
+      task: { scoringCriteria: [{ id: "live", name: "需求分析", maxPoints: 25 }] },
+    });
+    mk(prisma.submission.findMany).mockResolvedValue([
+      simSub({ studentId: "s1", studentName: "张三", submittedAt: "2026-12-20T02:00:00Z", rubric: [{ criterionId: "c1", score: 0, maxScore: 25 }] }),
+      simSub({
+        studentId: "s1", studentName: "张三", submittedAt: "2026-12-21T02:00:00Z", taskSnapshot: old,
+        rubric: [{ criterionId: "old-1", score: 20, maxScore: 25 }, { criterionId: "old-2", score: 15, maxScore: 15 }],
+      }),
+    ]);
+    const r = await getInstanceObjectiveStats("inst-1");
+    expect(r.gradedCount).toBe(1);
+    expect(r.dimensionShortfall.dimensions.map((d) => d.criterionId)).toEqual(["c1", "c2"]);
   });
 
   it("simulation 但无已批改/无数据：聚合空但结构完整，不抛错", async () => {

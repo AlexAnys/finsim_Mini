@@ -28,10 +28,9 @@ export async function GET(request: NextRequest) {
     const posts = await prisma.studyBuddyPost.findMany({
       where: {
         isPreview: false,
-        OR: [
-          { taskInstance: { courseId } },
-          { task: { taskInstances: { some: { courseId } } } },
-        ],
+        // 只认这门课的发布：按任务找会把用同一个任务的另一门课的学生也带进来。
+        // 没有发布编号的（发布已删，或只带任务编号提问）看提问上记的课程，那是服务器写的
+        OR: [{ taskInstance: { courseId } }, { taskInstanceId: null, taskId: { not: null }, courseId }],
       },
       include: {
         student: { select: { id: true, name: true, email: true } },

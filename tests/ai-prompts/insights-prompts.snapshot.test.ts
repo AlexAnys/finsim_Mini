@@ -27,6 +27,18 @@ describe("insight prompt builders (PR-1 E)", () => {
     expect(r.version).toBe(WEEKLY_INSIGHT_PROMPT_VERSION);
   });
 
+  it("weekly-insight 不再要 AI 输出程序自己算的三块（以前要了又丢掉）", () => {
+    const r = buildWeeklyInsightPrompt({
+      windowStart: new Date("2026-05-10T00:00:00Z"),
+      windowEnd: new Date("2026-05-16T23:59:59Z"),
+      submissions: [],
+      upcomingSlots: [],
+    });
+    expect(r.userPrompt).not.toMatch(/"?(weakConceptsByCourse|classDifferences|studentClusters)"?/);
+    expect(r.userPrompt).toContain('"upcomingClassRecommendations"');
+    expect(r.userPrompt).toContain('"highlightSummary"');
+  });
+
   it("weekly-insight with one submission + one slot", () => {
     const r = buildWeeklyInsightPrompt({
       windowStart: new Date("2026-05-10T00:00:00Z"),

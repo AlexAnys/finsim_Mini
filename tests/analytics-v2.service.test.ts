@@ -7,11 +7,13 @@ vi.mock("@/lib/db/prisma", () => ({
     user: { findMany: vi.fn() },
     studentGroup: { findMany: vi.fn() },
     submission: { count: vi.fn(async () => 0), findMany: vi.fn(async () => []) },
+    asyncJob: { findMany: vi.fn(async () => []) },
   },
 }));
 
 import { prisma } from "@/lib/db/prisma";
 import {
+  diagnosisForPage,
   getScoreBinStudents,
   buildStudentInstanceAttempts,
   extractWeaknessSignals,
@@ -55,6 +57,8 @@ function submission(overrides: {
   score?: number | null;
   maxScore?: number | null;
   submittedAt: string;
+  gradedAt?: string;
+  releasedAt?: string;
   quizEvaluation?: unknown;
   quizConceptTags?: string[];
   subjectiveEvaluation?: unknown;
@@ -70,6 +74,8 @@ function submission(overrides: {
     score: overrides.score ?? null,
     maxScore: overrides.maxScore ?? null,
     submittedAt: new Date(overrides.submittedAt),
+    gradedAt: overrides.gradedAt ? new Date(overrides.gradedAt) : null,
+    releasedAt: overrides.releasedAt ? new Date(overrides.releasedAt) : null,
     student: { id: overrides.studentId, name: overrides.studentId.toUpperCase() },
     simulationSubmission: null,
     quizSubmission: {
@@ -784,6 +790,9 @@ describe("phase 7 KPI extension", () => {
     const lastWeek = result.kpis.weeklyHistory[result.kpis.weeklyHistory.length - 1];
     expect(lastWeek.weekStart).toBe("2026-01-12T00:00:00.000Z");
     expect(result.kpis.previousWeekAvgScore).toBe(60);
+    // 截至上周日：两个该交的人里交了一个，和页面上的完成率是同一种算法
+    expect(result.kpis.previousWeekCompletionRate).toBe(0.5);
+    expect(result.kpis.completionRate).toBe(1);
     expect(result.kpis.weeklyHistory[10].avgNormalizedScore).toBe(60);
     expect(result.kpis.weeklyHistory[11].avgNormalizedScore).toBe(80);
   });
@@ -815,7 +824,33 @@ describe("phase 7 KPI extension", () => {
     expect(result.kpis.pendingReleaseTaskCount).toBe(3);
   });
 
-  it("returns null previous week when nothing in that bucket", async () => {
+  it("时间范围只挑任务，不挑提交：早几天交的不会变成「未提交」", async () => {
+    mk(prisma.course.findUnique).mockResolvedValue(course);
+    mk(prisma.taskInstance.findMany).mockResolvedValueOnce([optionInstance]).mockResolvedValueOnce([instance({})]);
+    mk(prisma.user.findMany).mockResolvedValue([]);
+    mk(prisma.studentGroup.findMany).mockResolvedValue([]);
+    mk(prisma.submission.findMany).mockResolvedValue([]);
+    await getAnalyticsV2Diagnosis({ courseId: "course-1", range: "7d", now: new Date("2026-01-13T00:00:00Z") });
+    const query = mk(prisma.taskInstance.findMany).mock.calls.at(-1)![0];
+    expect(query.where.OR[1]).toEqual({ dueAt: { gte: new Date("2026-01-06T00:00:00Z") } });
+    expect(query.include.submissions.where).toEqual({ deletedAt: null });
+  });
+
+  it("需要关注的学生有多少列多少，不在 50 条处截断", async () => {
+    const students = Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, classId: "class-A" }));
+    mk(prisma.course.findUnique).mockResolvedValue(course);
+    mk(prisma.taskInstance.findMany).mockResolvedValueOnce([optionInstance]).mockResolvedValueOnce([instance({ submissions: [] })]);
+    mk(prisma.user.findMany).mockResolvedValue(students);
+    mk(prisma.studentGroup.findMany).mockResolvedValue([]);
+    mk(prisma.submission.findMany).mockResolvedValue([]);
+    const result = await getAnalyticsV2Diagnosis({ courseId: "course-1", now: new Date("2026-01-13T00:00:00Z") });
+    expect(result.studentInterventions).toHaveLength(60);
+    // 发给页面的那份每人一条：人数不变，不会因为任务多就几千条
+    const page = diagnosisForPage({ ...result, studentInterventions: [...result.studentInterventions, ...result.studentInterventions] });
+    expect(page.studentInterventions).toEqual(result.studentInterventions);
+  });
+
+  it("上周还没有成绩时，均分不给对比；完成率从 0 算起", async () => {
     mk(prisma.course.findUnique).mockResolvedValue(course);
     mk(prisma.taskInstance.findMany)
       .mockResolvedValueOnce([optionInstance])
@@ -845,7 +880,34 @@ describe("phase 7 KPI extension", () => {
     });
 
     expect(result.kpis.previousWeekAvgScore).toBeNull();
-    expect(result.kpis.previousWeekCompletionRate).toBeNull();
+    expect(result.kpis.previousWeekCompletionRate).toBe(0);
+  });
+
+  it.each([
+    ["上周交、这周才批：算进上周的完成率，不算进均分", {}, [], null],
+    ["AI 上周就批好、老师这周又保存一次：照样算上周的成绩", {}, [{ entityId: "sub" }], 80],
+    ["上周已公布、这周又保存一次：照样算上周的成绩", { releasedAt: "2026-01-09T00:00:00Z" }, [], 80],
+  ])("较上周：%s", async (_name, more, jobs, average) => {
+    mk(prisma.course.findUnique).mockResolvedValue(course);
+    mk(prisma.taskInstance.findMany)
+      .mockResolvedValueOnce([optionInstance])
+      .mockResolvedValueOnce([
+        instance({
+          submissions: [
+            submission({ id: "sub", studentId: "s1", status: "graded", score: 8, maxScore: 10, submittedAt: "2026-01-08T00:00:00Z", gradedAt: "2026-01-12T06:00:00Z", ...more }),
+          ],
+        }),
+      ]);
+    mk(prisma.user.findMany).mockResolvedValue([{ id: "s1", name: "S1", classId: "class-A" }]);
+    mk(prisma.studentGroup.findMany).mockResolvedValue([]);
+    mk(prisma.submission.findMany).mockResolvedValue([]);
+    mk(prisma.asyncJob.findMany).mockResolvedValueOnce(jobs);
+
+    const { kpis } = await getAnalyticsV2Diagnosis({ courseId: "course-1", now: new Date("2026-01-13T00:00:00Z") });
+    mk(prisma.asyncJob.findMany).mockReset().mockResolvedValue([]);
+    expect(kpis.avgNormalizedScore).toBe(80);
+    expect(kpis.previousWeekAvgScore).toBe(average);
+    expect(kpis.previousWeekCompletionRate).toBe(1);
   });
 });
 
