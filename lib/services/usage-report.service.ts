@@ -9,7 +9,7 @@ import {
 } from "@/lib/features/catalog";
 import type { AIFeature } from "@/lib/types";
 import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
-import { defaultTemperatureFor, getProviderForFeature, type EvidenceCounts } from "@/lib/services/ai.service";
+import { currentModelName, defaultTemperatureFor, getProviderForFeature, type EvidenceCounts } from "@/lib/services/ai.service";
 import { NOT_USAGE_ACTIONS } from "@/lib/services/server-failure-log";
 
 /**
@@ -168,7 +168,7 @@ export function summarizeGradingRuns(
     evidenceRetries: graded.filter((r) => flag(r.metadata, "evidenceRetry")).length,
     teachingReviews: graded.filter((r) => flag(r.metadata, "teachingReview")).length,
     seconds: latencies.length ? { median: rank(0.5), p90: rank(0.9), max: rank(1) } : null,
-    byModel: countBy(graded.map((r) => r.model || "unknown"))
+    byModel: countBy(graded.map((r) => currentModelName(r.model || "unknown")))
       .map(([model, runs]) => ({ model, runs })),
   };
 }
@@ -243,7 +243,7 @@ export function summarizeGradingSettings(
   }
   const groups = new Map<string, GradingSettingsSummary["teacherOverrides"][number]>();
   for (const row of rows) {
-    const entry = { provider: row.provider, model: row.model, thinking: row.thinking, temperature: row.temperature, extraPrompt: !!row.systemPromptSuffix?.trim() };
+    const entry = { provider: row.provider, model: row.model && currentModelName(row.model), thinking: row.thinking, temperature: row.temperature, extraPrompt: !!row.systemPromptSuffix?.trim() };
     const key = JSON.stringify(entry);
     const group = groups.get(key) ?? { ...entry, teachers: 0 };
     group.teachers++;
