@@ -22,6 +22,7 @@ import {
 } from "@/components/runner/submission-processing-card";
 import { QuizMasteryReport, type MasteryReport } from "./quiz-mastery-report";
 import { trueFalseOptions } from "@/lib/utils/task-quiz-options";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
 
@@ -388,7 +389,7 @@ export function QuizAdaptiveRunner({
       setGradingJob(data.data?.gradingJob ?? null);
       toast.success("提交成功，系统正在后台批改");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "提交失败");
+      toast.error(errorText(err, "提交失败"));
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);

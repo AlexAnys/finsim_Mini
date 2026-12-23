@@ -26,6 +26,7 @@ import { useFeatureOpen } from "@/lib/usage/track-client";
 import { HandedInNotice, type HandIns } from "@/components/student/handed-in-notice";
 import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
 import { forgetAcceptedSubmission } from "@/lib/utils/submission-request";
+import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
   id: string;
@@ -331,6 +332,10 @@ export default function StudentTaskPage() {
           fullPage={false}
         />
       );
+    }
+    // 只有真的找不到才说「不存在」；断网、服务器出错、登录过期都让学生能重试
+    if (error.code !== "NOT_FOUND") {
+      return <LoadError message={error.message} back={{ href: "/tasks", label: "返回作业列表" }} />;
     }
     return (
       <NotFoundState

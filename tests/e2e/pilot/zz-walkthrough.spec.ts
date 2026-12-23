@@ -138,12 +138,14 @@ for (const [size, options] of sizes) {
     const t = await onSize(browser, "teacher1@finsim.edu.cn", options);
     await s.goto(`/tasks/${instance.id}`); await settle(s); await shot(s, `测验-${size}-1打开`);
     await step(`测验-${size}-2作答完`, s, async () => {
-      await s.getByRole("radio", { name: /非系统性风险/ }).check({ timeout: 8_000 });
-      for (const next of ["下一题", "下一步"]) if (await s.getByRole("button", { name: next }).count()) note(`测验 ${size} 有「${next}」按钮（一题一页）`);
+      // 一题一页，要点「下一题」
+      const next = () => s.getByRole("button", { name: "下一题" }).click({ timeout: 8_000 });
+      await s.getByRole("radio", { name: /非系统性风险/ }).check({ timeout: 8_000 }); await next();
       await s.getByRole("checkbox", { name: /国债/ }).check({ timeout: 8_000 });
-      await s.getByRole("checkbox", { name: /企业债/ }).check({ timeout: 8_000 });
-      await s.getByRole("radio", { name: /^(A\. )?正确/ }).check({ timeout: 8_000 });
-      await s.getByPlaceholder("请输入你的答案...").fill("需要用钱时能很快换成现金，而且不怎么亏。", { timeout: 8_000 });
+      await s.getByRole("checkbox", { name: /企业债/ }).check({ timeout: 8_000 }); await next();
+      await shot(s, `测验-${size}-2判断题`);
+      await s.getByRole("radio", { name: /正确/ }).first().check({ timeout: 8_000 }); await next();
+      await s.locator("textarea").first().fill("需要用钱时能很快换成现金，而且不怎么亏。", { timeout: 8_000 });
     });
     await step(`测验-${size}-3断网交卷`, s, async () => {
       await s.context().setOffline(true);

@@ -31,6 +31,14 @@ export function isKnowledgeSourceRetryable(status: KnowledgeSourceStatus) {
   return RETRYABLE_STATUSES.has(status);
 }
 
+/** 存下来的错误有的是代码（如 DOCUMENT_OCR_REQUIRED），老师看不懂，换成怎么回事和怎么办 */
+export function knowledgeSourceErrorText(error: string): string {
+  if (error === "DOCUMENT_OCR_REQUIRED") return "文件里的字读不出来（多半是扫描件或照片），请换成文字能复制的 PDF、Word 或 TXT 再传。";
+  if (error === "KNOWLEDGE_SOURCE_EMPTY") return "文件里没有读到文字，请检查文件内容。";
+  if (error.startsWith("AI 摘要暂不可用")) return "AI 摘要暂不可用";
+  return /[\u4e00-\u9fff]/.test(error) ? error : "没有处理成功，可以再试一次。";
+}
+
 export function knowledgeSourceStatusLabel(status: KnowledgeSourceStatus): string {
   switch (status) {
     case "ready":
@@ -38,13 +46,13 @@ export function knowledgeSourceStatusLabel(status: KnowledgeSourceStatus): strin
     case "ai_summary_failed":
       return "AI 解析失败";
     case "ocr_required":
-      return "需 OCR";
+      return "没读出文字";
     case "failed":
       return "处理失败";
     case "extracting":
       return "正在抽取文本";
     case "ocr_processing":
-      return "OCR 识别中";
+      return "识别文字中";
     case "processing":
       return "AI 正在解析";
     case "uploaded":

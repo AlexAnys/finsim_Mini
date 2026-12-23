@@ -5,7 +5,6 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   Loader2,
-  AlertCircle,
   ChevronRight,
   Pencil,
   Save,
@@ -65,6 +64,7 @@ import {
   retypeQuestion,
 } from "@/lib/utils/quiz-question-payload";
 import { clearedSystemPrompt, mergeForCopy, parsePromptSections } from "@/lib/utils/task-edit-payload";
+import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
   id: string;
@@ -535,10 +535,7 @@ export default function TaskDetailPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} back={{ href: "/teacher/tasks", label: "回到任务" }} />
     );
   }
 
