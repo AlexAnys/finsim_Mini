@@ -1,6 +1,7 @@
 "use client";
 
 import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
+import { attachmentExtensions } from "@/lib/utils/task-attachment-types";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { toast } from "sonner";
@@ -100,8 +101,11 @@ function buildDraftKey(userId: string, isPreview: boolean, taskInstanceId: strin
 }
 const AUTO_SAVE_INTERVAL = 30_000;
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
+/** 上传最多等多久：至少 2 分钟，大文件按每 2MB 再加 1 分钟（慢网络传 20MB 的扫描件也来得及） */
+export function uploadTimeoutMs(bytes: number): number {
+  return (2 + bytes / (2 * 1024 * 1024)) * 60 * 1000;
+}
 export const DEFAULT_ALLOWED_EXTENSIONS = ["pdf", "doc", "docx", "jpg", "jpeg", "png", "xlsx"];
-export const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic"]);
 
 export function normalizeAllowedTypes(input: string[] | undefined): string[] {
   if (!input || input.length === 0) return DEFAULT_ALLOWED_EXTENSIONS;
@@ -157,8 +161,7 @@ export function SubjectiveRunner({
   const allowAttachment = config.allowAttachment ?? config.allowFileUpload ?? true;
   const maxAttachments = config.maxAttachments ?? config.maxFiles ?? 5;
   // Unit 12: 优先用教师配置的 allowedTypes，否则 fallback 到默认全集
-  const effectiveAllowedTypes = normalizeAllowedTypes(config.allowedTypes);
-  const acceptHasImage = effectiveAllowedTypes.some((t) => IMAGE_EXTENSIONS.has(t));
+  const effectiveAllowedTypes = attachmentExtensions(normalizeAllowedTypes(config.allowedTypes));
   const scoringCriteria = config.scoringCriteria ?? [];
   const requirements = config.requirements
     ?? (config.description ? config.description.split("\n").filter(Boolean) : undefined);
@@ -201,6 +204,7 @@ export function SubjectiveRunner({
   const [infoOpen, setInfoOpen] = useState(true);
   const [submitted, setSubmitted] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const wordCount = countWords(content);
@@ -257,11 +261,25 @@ export function SubjectiveRunner({
 
   // Add files — upload to server
   async function handleAddFiles(fileList: FileList | null) {
-    if (!fileList || !allowAttachment) return;
+    // 先抄成普通列表：选文件的框一清空，FileList 也跟着变空，后面几个文件就丢了
+    const picked = Array.from(fileList ?? []);
+    if (picked.length === 0 || !allowAttachment) return;
+    if (isUploading) {
+      toast.error("上一批附件还在上传，请等它传完再选");
+      return;
+    }
+    setIsUploading(true);
+    try {
+      await uploadFiles(picked);
+    } finally {
+      setIsUploading(false);
+    }
+  }
 
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i];
-      if (files.length >= maxAttachments) {
+  async function uploadFiles(picked: File[]) {
+    let total = files.length;
+    for (const file of picked) {
+      if (total >= maxAttachments) {
         toast.error(`最多允许上传 ${maxAttachments} 个附件`);
         break;
       }
@@ -274,10 +292,14 @@ export function SubjectiveRunner({
       const formData = new FormData();
       formData.append("file", file);
 
+      // 上传时不能交卷，所以不能无限等：网络卡住就停下，让学生先把写好的文字交上
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), uploadTimeoutMs(file.size));
       try {
         const res = await fetch("/api/files/upload", {
           method: "POST",
           body: formData,
+          signal: stop.signal,
         });
         if (!res.ok) {
           const errData = await res.json().catch(() => null);
@@ -295,9 +317,15 @@ export function SubjectiveRunner({
           uploadId: uploaded.uploadId,
           contentType: uploaded.contentType,
         }]);
+        total++;
         toast.success(`已上传 ${file.name}`);
       } catch {
-        toast.error(`上传 ${file.name} 失败`);
+        toast.error(stop.signal.aborted
+          ? `${file.name} 太久没传完，已停下，后面的也先不传了。可以换个网络再传，或先交文字内容`
+          : `上传 ${file.name} 失败`);
+        if (stop.signal.aborted) break; // 网络断着，后面的也传不完，别一直占着「提交」
+      } finally {
+        clearTimeout(timer);
       }
     }
   }
@@ -330,6 +358,11 @@ export function SubjectiveRunner({
   // Submit
   async function handleSubmit() {
     if (submitted || isSubmitting) return;
+
+    if (isUploading) {
+      toast.error("附件还在上传，传完再提交");
+      return;
+    }
 
     if ((!content.trim() || config.allowTextAnswer === false) && files.length === 0) {
       toast.error("请输入答案或上传附件");
@@ -432,7 +465,7 @@ export function SubjectiveRunner({
             variant: "primary",
             loading: isSubmitting,
             loadingLabel: isPreview ? "处理中..." : "提交中...",
-            disabled: isSubmitting || isOverLimit,
+            disabled: isSubmitting || isUploading || isOverLimit,
           },
         ]}
       />
@@ -597,11 +630,11 @@ export function SubjectiveRunner({
                       isDragging
                         ? "border-primary bg-primary/5"
                         : "border-muted-foreground/25 hover:border-muted-foreground/50"
-                    } ${files.length >= maxAttachments ? "pointer-events-none opacity-50" : ""}`}
+                    } ${files.length >= maxAttachments || isUploading ? "pointer-events-none opacity-50" : ""}`}
                   >
                     <Upload className="text-muted-foreground mb-2 size-8" />
                     <p className="text-muted-foreground text-sm">
-                      拖拽文件至此处，或点击选择文件
+                      {isUploading ? "正在上传，请稍等…" : "拖拽文件至此处，或点击选择文件"}
                     </p>
                     <input
                       ref={fileInputRef}
@@ -609,8 +642,6 @@ export function SubjectiveRunner({
                       className="hidden"
                       multiple
                       accept={effectiveAllowedTypes.map((e) => `.${e}`).join(",")}
-                      // Unit 12: 仅 accept 含 image 时加 capture，移动端唤起相机；桌面浏览器忽略
-                      {...(acceptHasImage ? { capture: "environment" as const } : {})}
                       onChange={(e) => {
                         handleAddFiles(e.target.files);
                         e.target.value = "";
