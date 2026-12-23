@@ -14,10 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
-import {
-  SubmissionProcessingCard,
-  type AsyncJobSnapshot,
-} from "@/components/runner/submission-processing-card";
+import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
 import { QuizMasteryReport, type MasteryReport } from "./quiz-mastery-report";
 
 // ---------- Types ----------
@@ -97,7 +94,6 @@ export function QuizAdaptiveRunner({
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [gradingJob, setGradingJob] = useState<AsyncJobSnapshot | null>(null);
   const startTimeRef = useRef(Date.now());
   const attemptKey = `finsim_quiz_attempt_${userId}_${taskInstanceId}`;
   const attemptIdRef = useRef<string | null>(typeof window === "undefined" ? null : localStorage.getItem(attemptKey));
@@ -293,12 +289,10 @@ export function QuizAdaptiveRunner({
           localStorage.removeItem(attemptKey);
         });
       }
-      const data = await res.json();
       localStorage.removeItem(attemptKey);
       finishSubmissionRequest(userId, taskInstanceId);
       setSubmitted(true);
-      setGradingJob(data.data?.gradingJob ?? null);
-      toast.success("提交成功，系统正在后台批改");
+      toast.success("提交成功，等待成绩公布");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "提交失败");
     } finally {
@@ -352,7 +346,6 @@ export function QuizAdaptiveRunner({
             <CardContent className="space-y-3">
               <SubmissionProcessingCard
                 title="测验提交"
-                job={gradingJob}
                 onBack={() => router.push("/tasks")}
                 onViewGrades={() => router.push("/grades")}
               />
