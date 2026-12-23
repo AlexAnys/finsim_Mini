@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatRelativeDue } from "@/lib/utils/dashboard-formatters";
+import { studentTaskAction } from "@/lib/utils/student-task-action";
+import { RedoTaskButton } from "@/components/student/redo-task-button";
 
 // One row of a student's task list: used by 「我的任务」 and by the 任务 tab of a course page.
 
@@ -76,32 +78,15 @@ export function classifyTab(task: TaskItem): TabKey | null {
   return "todo";
 }
 
-export function taskHref(task: TaskItem): string {
-  if (
-    task.status === "closed" &&
-    task.studentStatus === "graded" &&
-    task.latestSubmissionId
-  ) {
-    return `/grades?focus=${task.latestSubmissionId}`;
-  }
-  const type = task.task?.taskType ?? task.taskType;
-  if (type === "simulation") return `/sim/${task.id}`;
-  return `/tasks/${task.id}`;
-}
-
-export function getActionLabel(task: TaskItem): string {
-  if (task.status === "closed") {
-    return task.studentStatus === "graded" ? "查看结果" : "回看";
-  }
-  if (task.studentStatus === "graded") return "结果";
-  if (
-    task.studentStatus === "submitted" ||
-    task.studentStatus === "grading" ||
-    task.studentStatus === "failed"
-  ) {
-    return "查看";
-  }
-  return "开始";
+export function taskAction(task: TaskItem) {
+  return studentTaskAction({
+    id: task.id,
+    taskType: task.task?.taskType ?? task.taskType,
+    instanceStatus: task.status,
+    studentStatus: task.studentStatus,
+    latestSubmissionId: task.latestSubmissionId,
+    canSubmit: task.canSubmit,
+  });
 }
 
 export function TaskRow({ task, hideCourse = false }: { task: TaskItem; hideCourse?: boolean }) {
@@ -119,7 +104,7 @@ export function TaskRow({ task, hideCourse = false }: { task: TaskItem; hideCour
     task.section?.title,
   ].filter(Boolean) as string[];
 
-  const href = taskHref(task);
+  const action = taskAction(task);
   const canNavigate =
     Boolean(task.canSubmit) ||
     task.studentStatus === "submitted" ||
@@ -146,6 +131,11 @@ export function TaskRow({ task, hideCourse = false }: { task: TaskItem; hideCour
             {isClosed && (
               <Badge variant="outline" className="border-amber-300 bg-amber-50 text-[10.5px] text-amber-800">
                 已结束
+              </Badge>
+            )}
+            {task.studentStatus === "overdue" && !isClosed && (
+              <Badge variant="secondary" className="bg-warn-soft text-[10.5px] text-warn">
+                迟交扣 20%
               </Badge>
             )}
             {due && !isClosed && (
@@ -175,23 +165,26 @@ export function TaskRow({ task, hideCourse = false }: { task: TaskItem; hideCour
             </div>
           )}
         </div>
-        <Button
-          size="sm"
-          variant={task.studentStatus === "todo" && !isClosed ? "default" : "secondary"}
-          className="h-8 min-w-[64px] shrink-0 gap-1 rounded-lg px-3 text-[12px] font-semibold"
-          disabled={!canNavigate}
-          asChild={canNavigate}
-        >
-          {canNavigate ? (
-            <Link href={href}>
-              {!isClosed && <Play className="size-[11px]" />}
-              {getActionLabel(task)}
-              {isClosed && <ChevronRight className="size-[12px]" />}
-            </Link>
-          ) : (
-            <span>{getActionLabel(task)}</span>
-          )}
-        </Button>
+        <div className="flex shrink-0 flex-col items-end gap-0.5">
+          <Button
+            size="sm"
+            variant={task.studentStatus === "todo" && !isClosed ? "default" : "secondary"}
+            className="h-8 min-w-[64px] shrink-0 gap-1 rounded-lg px-3 text-[12px] font-semibold"
+            disabled={!canNavigate}
+            asChild={canNavigate}
+          >
+            {canNavigate ? (
+              <Link href={action.href}>
+                {!isClosed && <Play className="size-[11px]" />}
+                {action.label}
+                {isClosed && <ChevronRight className="size-[12px]" />}
+              </Link>
+            ) : (
+              <span>{action.label}</span>
+            )}
+          </Button>
+          {action.redoHref && <RedoTaskButton href={action.redoHref} taskName={taskName} taskType={type} dueAt={task.dueAt} />}
+        </div>
       </div>
     </div>
   );

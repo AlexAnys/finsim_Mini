@@ -121,6 +121,14 @@ describe("getStudentDashboard · grades the student can see (audit 4-7, 4-9)", (
     expect(result.recentSubmissions[0]).toMatchObject({ id: "s1", status: "submitted", score: null, maxScore: null });
   });
 
+  it("最近成绩不列已归档课程的：成绩页里没有这一份，点过去会落到别的", async () => {
+    const past = new Date(Date.now() - day);
+    const sub = (id: string, deletedAt: Date | null) => ({ id, taskInstanceId: id, status: "graded", score: 8, maxScore: 10, submittedAt: past, releasedAt: past, taskInstance: { courseId: id, course: { deletedAt } } });
+    (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (prisma.submission.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([sub("archived", past), sub("current", null)]);
+    expect((await getStudentDashboard("student-1", "class-A")).recentSubmissions.map((s) => s.id)).toEqual(["current"]);
+  });
+
   it("averages every released submission, not only the latest 10, per course and overall", async () => {
     const past = new Date(Date.now() - 30 * day);
     (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);

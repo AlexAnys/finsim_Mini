@@ -220,6 +220,20 @@ function buildDraftKey(userId: string, isPreview: boolean, taskInstanceId: strin
   return `${DRAFT_KEY_PREFIX}${userId}_${isPreview ? "preview" : "live"}_${taskInstanceId}`;
 }
 
+/**
+ * 这台设备上有没有这个学生还没交的对话：说过话、提交过方案，或者上一次交卷还没核对出结果。
+ * 只打开看过一眼也会存一份只有开场白的草稿，那种不算。
+ */
+export function hasSimulationDraft(userId: string, taskInstanceId: string): boolean {
+  if (peekSubmissionRequestId(userId, taskInstanceId) || readSentSubmissions(userId, taskInstanceId).length > 0) return true;
+  try {
+    const saved = JSON.parse(localStorage.getItem(buildDraftKey(userId, false, taskInstanceId)) ?? "{}") as { messages?: Array<{ role?: string }>; snapshots?: unknown[] };
+    return Boolean(saved.messages?.some((m) => m.role === "student") || saved.snapshots?.length);
+  } catch {
+    return false;
+  }
+}
+
 const DONUT_COLORS = [
   "#3b5a8c",
   "#5b7b9c",
