@@ -81,6 +81,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { checkQuote, emptySpendingAnswer, emptySpendingItem, interviewTurns, SPENDING_QUOTE_MAX, spendingCardAnswerSchema, spendingLimits, spendingRangeIssue, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
 
@@ -682,7 +683,7 @@ export function SimulationRunner({
       if (!receivedAnyChunk) {
         setMessages((prev) => prev.filter((m) => m.id !== aiMsgId));
       }
-      onError(isAbort ? "AI 回复超时，请稍后再试" : err instanceof Error ? err.message : "发送消息失败，请重试");
+      onError(isAbort ? "AI 回复超时，请稍后再试" : errorText(err, "发送消息失败，请重试"));
     } finally {
       window.clearTimeout(abortHandle);
     }
@@ -1106,7 +1107,7 @@ export function SimulationRunner({
         popReviewEntry();
         setEvaluation(data.data || data);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "评估失败，请重试";
+        const msg = errorText(err, "评估失败，请重试");
         setSubmitError(msg);
         toast.error(msg);
       } finally {
@@ -1263,9 +1264,7 @@ export function SimulationRunner({
       const msg =
         err instanceof TypeError
           ? "网络中断，没收到服务器回执"
-          : err instanceof Error
-            ? err.message
-            : "提交失败，请重试";
+          : errorText(err, "提交失败，请重试");
       setSubmitError(msg);
       if (opts.recovering) setReviewCheck({ state: "accepted" });
       toast.error(msg);
@@ -1311,7 +1310,7 @@ export function SimulationRunner({
       card.clear();
       toast.success("提交成功，AI 分析中");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "提交失败，请重试");
+      toast.error(errorText(err, "提交失败，请重试"));
     } finally {
       setIsSubmitting(false);
     }

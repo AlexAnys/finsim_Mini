@@ -39,7 +39,7 @@ interface ApiResult {
   aggregateByFeature: AggregateRow[];
 }
 
-const FEATURE_LABEL: Record<string, string> = {
+export const FEATURE_LABEL: Record<string, string> = {
   weeklyInsight: "本周洞察",
   scopeInsights: "数据洞察",
   scopeTeachingAdvice: "教学建议",
@@ -66,7 +66,7 @@ export function briefAiError(raw: string): string {
   return "调用没有成功";
 }
 
-const STATUS_LABEL: Record<string, string> = {
+export const STATUS_LABEL: Record<string, string> = {
   running: "进行中",
   succeeded: "成功",
   failed: "失败",

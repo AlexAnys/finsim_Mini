@@ -29,7 +29,6 @@ import { useSession } from "next-auth/react";
 import {
   BookOpen,
   Loader2,
-  AlertCircle,
   CalendarDays,
   Pencil,
   Check,
@@ -100,6 +99,7 @@ import {
   knowledgeSourceStatusLabel,
   knowledgeSourceProgressPercent,
 } from "@/lib/utils/knowledge-source-status";
+import { LoadError } from "@/components/states/load-error";
 
 // ---------- API types ----------
 
@@ -1107,10 +1107,7 @@ export default function TeacherCourseDetailPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} back={{ href: "/teacher/courses", label: "回到课程管理" }} />
     );
   }
 
@@ -1881,7 +1878,7 @@ export default function TeacherCourseDetailPage() {
               <p className="mt-2 text-xs text-muted-foreground">
                 {outlineDialogSourceType === "question_bank"
                   ? "支持 PDF、DOCX、TXT/MD、XLS/XLSX/CSV、ZIP。"
-                  : "支持 PDF、DOCX、TXT/MD、图片、ZIP、XLS/XLSX/CSV。扫描件会进入 OCR 流程。"}
+                  : "支持 PDF、DOCX、TXT/MD、图片、ZIP、XLS/XLSX/CSV。扫描件和照片会先识别文字，要多等一会儿。"}
               </p>
             </div>
             <div className="space-y-2">

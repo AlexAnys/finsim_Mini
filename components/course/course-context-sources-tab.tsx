@@ -90,13 +90,13 @@ function statusLabel(status: KnowledgeSourceItem["status"]) {
     case "ai_summary_failed":
       return "文本可用";
     case "ocr_required":
-      return "需 OCR";
+      return "没读出文字";
     case "failed":
       return "失败";
     case "extracting":
       return "抽取中";
     case "ocr_processing":
-      return "OCR 中";
+      return "识别文字中";
     default:
       return "处理中";
   }

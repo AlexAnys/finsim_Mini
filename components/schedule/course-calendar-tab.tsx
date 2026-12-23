@@ -29,6 +29,8 @@ import {
   type MonthAnnouncement,
   type CalendarDay,
 } from "@/lib/utils/month-calendar";
+import { LoadError } from "@/components/states/load-error";
+import { errorText } from "@/lib/utils/error-text";
 
 const WEEKDAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
@@ -66,7 +68,7 @@ export function CourseCalendarTab({ role }: CourseCalendarTabProps) {
         if (tasksJson.success) setTasks(tasksJson.data || []);
         if (annJson.success) setAnnouncements(annJson.data || []);
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "加载失败");
+        if (!cancelled) setError(errorText(e, "加载失败"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -115,10 +117,7 @@ export function CourseCalendarTab({ role }: CourseCalendarTabProps) {
   }
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 

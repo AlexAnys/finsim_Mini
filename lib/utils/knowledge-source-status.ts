@@ -38,13 +38,13 @@ export function knowledgeSourceStatusLabel(status: KnowledgeSourceStatus): strin
     case "ai_summary_failed":
       return "AI 解析失败";
     case "ocr_required":
-      return "需 OCR";
+      return "没读出文字";
     case "failed":
       return "处理失败";
     case "extracting":
       return "正在抽取文本";
     case "ocr_processing":
-      return "OCR 识别中";
+      return "识别文字中";
     case "processing":
       return "AI 正在解析";
     case "uploaded":

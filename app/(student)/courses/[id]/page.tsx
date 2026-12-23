@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Loader2, AlertCircle, BookOpen, Play } from "lucide-react";
+import { Loader2, BookOpen, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   CourseHero,
@@ -40,6 +40,8 @@ import {
 } from "@/lib/utils/course-detail-transform";
 import { useFeatureOpen } from "@/lib/usage/track-client";
 import type { CatalogKey } from "@/lib/features/catalog";
+import { LoadError } from "@/components/states/load-error";
+import { errorText } from "@/lib/utils/error-text";
 
 interface CourseDetailApi {
   id: string;
@@ -91,7 +93,7 @@ export default function StudentCourseDetailPage() {
       try {
         const submissionsPromise = fetchAllMySubmissions().then(
           (items) => ({ items, error: null as string | null }),
-          (err: unknown) => ({ items: [], error: err instanceof Error ? err.message : "成绩加载失败" }),
+          (err: unknown) => ({ items: [], error: errorText(err, "成绩加载失败") }),
         );
         const [courseRes, dashRes] = await Promise.all([
           fetch(`/api/lms/courses/${courseId}`),
@@ -291,10 +293,7 @@ export default function StudentCourseDetailPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20">
-        <AlertCircle className="size-8 text-danger" />
-        <p className="text-sm text-danger">{error}</p>
-      </div>
+      <LoadError message={error} back={{ href: "/courses", label: "回到我的课程" }} />
     );
   }
 

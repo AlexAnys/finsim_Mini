@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { AREA_LABEL, TIER_LABEL, type FeatureArea, type FeatureTier } from "@/lib/features/catalog";
+import { errorText } from "@/lib/utils/error-text";
 
 interface FeatureRow {
   key: string;
@@ -144,7 +145,7 @@ export default function AdminUsagePage() {
       setReport(await getJson<Report>(`/api/admin/usage?days=${d}`));
       setErrMsg(null);
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : "加载失败");
+      setErrMsg(errorText(e, "加载失败"));
     } finally {
       setLoading(false);
     }

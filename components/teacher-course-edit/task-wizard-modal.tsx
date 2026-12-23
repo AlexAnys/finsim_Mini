@@ -63,6 +63,7 @@ import {
   type TaskType,
 } from "@/components/task-wizard/wizard-types";
 import { FeatureOpen } from "@/lib/usage/track-client";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
 
@@ -976,7 +977,7 @@ export function TaskWizardModal({
       onSuccess();
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "网络错误，请稍后重试");
+      toast.error(errorText(err, "网络错误，请稍后重试"));
     } finally {
       setSavingDraft(false);
     }

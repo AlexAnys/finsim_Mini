@@ -28,6 +28,7 @@ import {
   SubmissionProcessingCard,
   type AsyncJobSnapshot,
 } from "@/components/runner/submission-processing-card";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
 
@@ -320,7 +321,7 @@ export function QuizRunner({
 
       toast.success("提交成功，系统正在后台批改");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "提交失败，请重试");
+      toast.error(errorText(err, "提交失败，请重试"));
     } finally {
       setIsSubmitting(false);
     }

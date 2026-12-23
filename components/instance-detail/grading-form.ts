@@ -52,9 +52,15 @@ export interface GradingForm {
   plainScore: number;
   totalMax: number;
   feedback: string;
+  /** AI 没批成时给老师看的原因和下一步 */
+  failedHint: string;
   /** 已经出分的：老师没动分数就保存时，得分保持这个不变 */
   saved: { score: number; maxScore: number } | null;
 }
+
+const FAILED_HINT = "AI 没批成这一份，没有评分建议。可以在这里手动评分，或回到列表点「重试」。";
+/** 附件读不全的，重试多半还是一样，要直接告诉老师，不然只会一直点重试 */
+const FAILED_ATTACHMENT_HINT = "AI 没批成这一份：学生附件里的字读不全（照片、扫描件、几乎没有字，或文件太长）。重试多半也不行，请打开附件看过后手动评分。";
 
 const sum = (values: Array<number | undefined>) => values.reduce<number>((total, value) => total + (value || 0), 0);
 
@@ -75,6 +81,7 @@ export function gradingForm(d: GradingSource): GradingForm {
     totalMax: sum(criteria.map((c) => c.maxPoints)) || sum((evaluation?.quizBreakdown ?? []).map((q) => q.maxScore))
       || evaluation?.maxScore || Number(d.maxScore) || sum((d.task.quizQuestions ?? []).map((q) => q.points)) || 100,
     feedback: raw ? String(withoutFailedGrading(raw as Record<string, unknown>).feedback ?? "") : "",
+    failedHint: raw?.failureReason === "ATTACHMENT_EXTRACTION_INCOMPLETE" ? FAILED_ATTACHMENT_HINT : FAILED_HINT,
     saved,
   };
 }

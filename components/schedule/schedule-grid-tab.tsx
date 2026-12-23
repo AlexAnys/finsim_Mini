@@ -32,8 +32,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Loader2, AlertCircle, Plus, Trash2, CalendarDays } from "lucide-react";
+import { Loader2, Plus, Trash2, CalendarDays } from "lucide-react";
 import { courseClassLabel } from "@/lib/utils/teacher-courses-transforms";
+import { LoadError } from "@/components/states/load-error";
 
 interface Course {
   id: string;
@@ -238,10 +239,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 
