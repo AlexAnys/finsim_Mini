@@ -133,7 +133,7 @@ export const AI_MODEL_OPTIONS = [
   { provider: "mimo", value: "mimo-v2-flash", label: "快速", description: "快速草稿" },
   { provider: "qwen", value: "qwen3-max", label: "通义", description: "常规生成" },
   { provider: "qwen", value: "qwen3.5-plus", label: "通义 Plus", description: "常规生成" },
-  { provider: "deepseek", value: "deepseek-v4-flash", label: "DeepSeek Flash", description: "常规生成" },
+  { provider: "deepseek", value: "deepseek-flash", label: "DeepSeek Flash", description: "常规生成" },
   { provider: "deepseek", value: "deepseek-v4-pro", label: "DeepSeek Pro", description: "复杂生成" },
   { provider: "gemini", value: "gemini-2.5-flash", label: "Gemini Flash", description: "常规生成" },
   { provider: "openai", value: "gpt-4o-mini", label: "GPT-4o mini", description: "常规生成" },
