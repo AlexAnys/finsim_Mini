@@ -1,3 +1,4 @@
+import { isHandedIn } from "@/lib/utils/student-task-action";
 import type { ChapterStatus } from "@/components/course-detail/chapter-nav";
 import type {
   SectionState,
@@ -64,6 +65,7 @@ export interface DashboardTaskState {
   canSubmit: boolean;
   latestScore?: number | null;
   latestMaxScore?: number | null;
+  latestSubmissionId?: string | null;
 }
 
 function normalizeBlockKind(raw: string): ContentBlockRowKind {
@@ -127,6 +129,8 @@ export function transformSectionTasks(
       dueLabel,
       scoreLabel,
       canSubmit: state?.canSubmit ?? false,
+      latestSubmissionId: state?.latestSubmissionId ?? null,
+      dueAt: t.dueAt,
       slot: normalizeSlot(t.slot),
     };
   });
@@ -233,10 +237,7 @@ export function computeSectionState(
 ): SectionAggregate {
   const published = section.taskInstances.filter((t) => t.status === "published");
   const taskCount = published.length;
-  const completedTaskCount = published.filter((t) => {
-    const s = studentStateById.get(t.id)?.studentStatus;
-    return s === "submitted" || s === "graded";
-  }).length;
+  const completedTaskCount = published.filter((t) => isHandedIn(studentStateById.get(t.id)?.studentStatus)).length;
 
   const graded = published.flatMap((t) => {
     const st = studentStateById.get(t.id);

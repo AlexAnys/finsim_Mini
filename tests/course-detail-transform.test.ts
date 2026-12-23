@@ -135,6 +135,16 @@ describe("transformSectionBlocks", () => {
   });
 });
 
+describe("computeSectionState 完成数", () => {
+  it("交了还在批改的也算完成，和「我的课程」卡片一致", () => {
+    const task = (id: string) => ({ id, taskType: "quiz", status: "published", dueAt: "2026-05-01T00:00:00", slot: "post" });
+    const states = new Map<string, DashboardTaskState>(["submitted", "grading", "graded", "failed", "todo", "overdue"].map(
+      (studentStatus) => [studentStatus, { id: studentStatus, studentStatus, canSubmit: true }]));
+    const section = makeSection({ taskInstances: [...states.keys()].map(task) });
+    expect(computeSectionState(0, section, states, null)).toMatchObject({ taskCount: 6, completedTaskCount: 4 });
+  });
+});
+
 describe("老师填的链接，网址到哪里为止", () => {
   const PAN = "https://pan.baidu.com/s/1abc";
   const open = (url: string) => transformSectionBlocks([makeBlock({ blockType: "resource", data: { title: "课件", url } })])[0];
