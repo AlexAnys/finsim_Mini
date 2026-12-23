@@ -142,9 +142,10 @@ NOT_OFF_BY_DEFAULT = "新功能看不出默认关闭（没有新开关，也没�
 CLEARED, FOR_OWNER = "不属于第三档", "要负责人同意"
 REVIEW_LINE = re.compile(r"^[ \t]*独立审查[:：]\s*(?P<who>[^，,\n<>]{2,40}?)\s*[，,]\s*版本\s*(?P<sha>[0-9a-f]{40})\s*[，,]"
                          rf"\s*(?P<says>{CLEARED}|{FOR_OWNER})\s*[，,]\s*理由[:：]\s*(?P<why>[^\s<][^\n]{{9,}})$", re.M)
-# Read by a person, never run: only these need no second reader. Kept here, not shared with change_policy.py: a PR that
-# edits that file must not change how the gate judges.
-ONLY_WORDS_OR_TESTS = re.compile(r"\.md$|^tests/|\.(test|spec)\.[jt]sx?$")
+# Descriptions for people, and tests: only these need no second reader. Not the files that tell agents what to do. Kept
+# here, not shared with change_policy.py: a PR that edits that file must not change how the gate judges.
+ONLY_WORDS_OR_TESTS = re.compile(r"^(README|CHANGELOG|CONTRIBUTING|LICENSE)\.md$|^(docs|agent_docs)/(?!(.*/)?(AGENTS|CLAUDE|SKILL)\.md$).*\.md$"
+                                 r"|^tests/|\.(test|spec)\.[jt]sx?$")
 
 TEST_FILE = re.compile(r"(^|/)tests?/|\.(test|spec)\.(t|j)sx?$")
 TEST_CASE = re.compile(r"(^|[^\w.])(it|test)(\.each\([^)]*\))?\(")
