@@ -6,7 +6,7 @@
 
 - 主分支：`main`（受 GitHub branch protection 保护）
 - 部署：应用或配置变更合并到 `main` 后自动部署；纯说明文档不重建生产。
-- Staging：会上线的改动部署 https://staging.finsim.anlanai.cn（共享栈）；纯说明文档，以及只改测试、CI、Agent 规则的，不占它。
+- Staging（试用站）：会上线的改动，每次推送都在 GitHub 自己的一台机器上按上线的步骤装一遍、点一遍，跑完就扔，没有网址；纯说明文档，以及只改测试、CI、Agent 规则的，不跑它。
 - 文档：`agent_docs/deployment.md` 是单一来源；`CLAUDE.md` 含项目架构
 
 ## 二、铁律
@@ -56,11 +56,11 @@ git commit -m "feat/fix/refactor/chore/docs(<scope>): <what>"
 git push -u origin <branch>
 gh pr create --base main --fill
 
-# 5. 等 quality + staging-deploy 成功；只有完整路径会产生 staging URL
+# 5. 等 quality + staging-deploy 成功
 gh pr checks
 gh pr view --web
 
-# 6. 文档查看实际排版/引用；应用变更完成 staging 自验，Codex 已审到最新一版（见「十一」）
+# 6. 文档查看实际排版/引用；应用变更用本地预览自验（agent_docs/preview-slots.md），Codex 已审到最新一版（见「十一」）
 #    合并前按「十、先问负责人」判断要不要先问，并在 PR 正文写明合并许可，再 squash merge
 # 7. 应用/配置变更部署生产；纯文档不部署，feature 分支自动删
 ```
@@ -92,11 +92,11 @@ git push --force-with-lease     # 你自己的 feature 分支安全 force-push
 
 ## 六、紧急 hotfix
 
-如果 staging 临时坏了急需上线，仍按保护要求处理；不要关闭保护或伪造检查结果。流程见 `agent_docs/deployment.md` 「紧急 hotfix 流程」章节。
+如果 GitHub 的检查临时坏了急需上线，仍按保护要求处理；不要关闭保护或伪造检查结果。流程见 `agent_docs/deployment.md` 「紧急 hotfix 流程」章节。
 
-## 七、staging 数据 reset
+## 七、想亲眼看页面
 
-staging 数据共享单一栈。如果某个 agent 在 staging 留了脏数据影响他人，admin 可走 `agent_docs/deployment.md` 「Staging 重置」章节命令重灌生产快照。
+试用站没有网址，也没有人登录它。要自己点，用本地预览槽位（`agent_docs/preview-slots.md`）；要给负责人看，截图或录屏。试用站失败时，截图、录屏和操作记录在那次运行的 artifact 里，应用日志在运行日志里，都只有演示数据。
 
 ## 八、典型 commit 消息
 

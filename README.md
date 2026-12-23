@@ -16,8 +16,6 @@
   <p>
     <a href="https://finsim.anlanai.cn">生产</a>
     ·
-    <a href="https://staging.finsim.anlanai.cn">Staging</a>
-    ·
     <a href="agent_docs/deployment.md">部署架构</a>
     ·
     <a href="AGENTS.md">协作流程</a>
@@ -175,15 +173,11 @@ feat 分支 → push → 开 PR
 GitHub Actions 并行：
   · ci.yml#quality           typecheck / lint / vitest
   · ci.yml#core-change-label 触摸 auth/grading/schema/deploy 时打红色 label
-  · deploy-staging.yml       部到 https://staging.finsim.anlanai.cn + 核心主线 Playwright smoke
+  · deploy-staging.yml       在 GitHub 的一台临时机器上按上线步骤装一遍 + 核心主线 Playwright smoke
   ↓
-PR 评论自动出现 staging URL
+按 AGENTS.md 第十节判断是否先问负责人 → Squash and merge
   ↓
-staging 实测 → 按 AGENTS.md 第十节判断是否先问负责人 → Squash and merge
-  ↓
-deploy.yml 触发 → 生产构建、等空闲、备份、体检、切换、观察（通常 6–12 分钟）
-  ↓
-cleanup-staging.yml 关 staging（仅当当前 staging 是这个 PR 时）
+deploy.yml 触发 → 生产构建、等空闲、备份、在备份副本上试跑迁移、体检、切换、观察
 ```
 
 `main` 受 GitHub branch protection 保护：必须 PR + `quality` + `staging-deploy` 双绿才能 merge（目前只约束非管理员）。强制 squash merge + 自动删 feature 分支。

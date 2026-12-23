@@ -40,10 +40,10 @@ python3 .github/scripts/check_docs.py --base origin/main --working-tree
 - `quality` 和 `staging-deploy` 两个必需检查名称不变，工作流也不使用路径过滤来跳过整个检查。
 - 纯文档完成检查后，两者明确报告成功；依赖安装、应用测试、构建和 staging 步骤均跳过。
 - 分类或文档检查失败，必需检查失败；不能把失败、缺失或未知结果当成文档成功。无法取得差异时保守选择完整路径。
-- 只有真正部署的任务占用共享 staging 锁。纯文档不等待该锁，关闭 PR 也不连接服务器清理环境。
+- 每次推送都跑，草稿也跑；同一个 PR 推了新的，旧的那次就取消。每份 PR 用自己的机器，不排队。
 - 合并到 `main` 后，按这次 push 的前后版本判断。纯文档只完成轻量检查，生产部署 job 跳过。
 - 同一分类器还给出 `shipped`：变更只落在 `tests/`、`.harness/`、`.claude/`、`.github/`（`deploy.yml` 除外，它把密钥和模型设置写进生产环境）、`agent_docs/`、根目录 `*.md`、`playwright.config.ts`、`vitest.config.ts` 时，这些都不进生产镜像，生产不重建也不重启。改名按删除加新增计算，从运行时目录移走文件也会部署。合并提交与 PR head 的 tree 相同且 PR 的两项必需检查已通过时，生产不再重跑 quality。
-- `staging`：这类不会上线的改动也不部署 staging，`staging-deploy` 直接报告成功并写明原因；`quality` 照常全跑。例外是 staging 这一步自己要用的文件（`deploy-staging.yml`、`staging_gate.py`、`change_policy.py`、`.github/actions/`、`tests/e2e/smoke/`、`tests/e2e/infra/`、`playwright.config.ts`），改了照样部署一次。
+- `staging`：这类不会上线的改动也不部署 staging，`staging-deploy` 直接报告成功并写明原因；`quality` 照常全跑。例外是 staging 这一步自己要用的文件（`deploy-staging.yml`、`rehearse-release.sh`、`change_policy.py`、`.github/actions/`、`tests/e2e/smoke/`、`tests/e2e/infra/`、`playwright.config.ts`），改了照样部署一次。
 - 分支保护保持不变；不关闭保护、不伪造成功状态、不绕过检查。
 
 修改分类规则时运行：

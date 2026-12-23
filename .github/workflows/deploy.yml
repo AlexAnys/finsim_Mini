@@ -17,7 +17,7 @@ on:
         default: false
 
 # 部署架构：确认合并内容就是已通过 PR 检查（含试用站）的那一份（否则不上线，等负责人手动确认）→ 打包源码 tarball → scp 到阿里云服务器 →
-# 服务器本地 docker compose build + up。镜像不含 commit SHA，内容与 staging 相同时直接命中构建缓存。
+# 服务器本地 docker compose build + up。
 # 不再走 ghcr.io 镜像推拉，规避国际带宽问题。
 #
 # 备用方案（A+E）：如本路径出现问题，可 git revert 此 workflow 切回 ghcr.io 推拉路径。
@@ -76,7 +76,7 @@ jobs:
           exit 1
 
   # Owner-started runs only: the same checks as PR quality in ci.yml (kept equal by test_deploy_workflow.py),
-  # including the isolated browser pilot. Shared-staging smoke cannot be replayed here.
+  # including the isolated browser pilot. The staging run belongs to the PR and is not replayed here.
   quality:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true'

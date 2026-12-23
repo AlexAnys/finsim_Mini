@@ -12,8 +12,8 @@ case "${1:-}" in
   database)
     sudo install -d -m 0700 -o "$(id -u)" "$ROOT"
     umask 077
-    PASSWORD="$(openssl rand -hex 20)"
-    printf '%s\n' "POSTGRES_PASSWORD=$PASSWORD" "AUTH_SECRET=$(openssl rand -hex 32)" "ADMIN_KEY=$(openssl rand -hex 20)" \
+    PASSWORD="$(openssl rand -hex 20)" AUTH="$(openssl rand -hex 32)"
+    printf '%s\n' "POSTGRES_PASSWORD=$PASSWORD" "AUTH_SECRET=$AUTH" "NEXTAUTH_SECRET=$AUTH" "ADMIN_KEY=$(openssl rand -hex 20)" \
       "CRON_TOKEN=$(openssl rand -hex 20)" "NEXTAUTH_URL=${PLAYWRIGHT_BASE_URL:?}" > "$ROOT/.env"
     docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f docker-compose.staging.yml -p finsim-staging \
       up -d --wait staging-postgres
