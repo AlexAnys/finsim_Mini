@@ -125,7 +125,7 @@ export default function SimulationPage() {
     }
     return (
       <NotFoundState
-        title="模拟任务不存在"
+        title={error.code?.startsWith("TASK_INSTANCE_CLOSED") ? "这个模拟已经结束了" : "模拟任务不存在"}
         description={error.message || "你访问的模拟任务不存在或已被删除。"}
         primaryAction={{ label: "退出模拟，返回作业列表", href: "/dashboard" }}
         secondaryAction={{ label: "查看课程", href: "/courses" }}
