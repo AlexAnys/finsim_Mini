@@ -16,9 +16,9 @@
 - **Symptom**: 教师 dashboard "本周" Tab 空; `tsc --noEmit` 通过; 41 tests 通过; 运行时页面渲染空白
 - **Root cause**: `prisma.schedule.findMany` 的 include 漏了 `semesterStartDate`; `CLAUDE.md` "Prisma Gotchas" 段已静态警告过此模式, 但静态文档不触发回放检查
 - **Detection**: 必须用 gstack `/qa-only` 真浏览器加载页面; `$B console` 查 "cannot read property of undefined"
-- **Prevention**: 已升级为 `qa.md` "Calibration · finsim 已知高频失败模式" 第 1 项静态规则 — Prisma runtime 缺 include 任何场景必跑真浏览器
+- **Prevention**: 改了 Prisma include 的页面必须真浏览器打开看一遍（`CLAUDE.md` "Prisma Gotchas" 也写了）
 - **Commit**: PR-CALENDAR-1 r2 (progress.tsv `2026-04-22T16:55:00Z`)
-- **Status**: superseded-by-static-rule (qa.md Calibration §1)
+- **Status**: active
 
 ---
 
@@ -27,7 +27,7 @@
 - **Symptom**: lockup PNG 实际渲染 256×85 (natural 比例); CSS `.lx-brand-logo { height: 56px; width: 36px }` 没生效
 - **Root cause**: next/image warning 修复加了 `style={{ height: "auto", width: "auto" }}`; inline style specificity 高于 class CSS, 把数值约束压死
 - **Detection**: `getComputedStyle(el).height` vs CSS 期望值; **必须真浏览器测**, diff review 看不出
-- **Prevention**: 任何在 `<img>` / `<Image>` 上加 inline style 的 PR, QA 必须验 computed style 与 CSS 数值一致 (写进 qa.md Calibration 的扩展项)
+- **Prevention**: 任何在 `<img>` / `<Image>` 上加 inline style 的 PR, QA 必须验 computed style 与 CSS 数值一致
 - **Commit**: `2a6abc7` (PR-AUTH-1 stageC r2)
 - **Status**: active
 

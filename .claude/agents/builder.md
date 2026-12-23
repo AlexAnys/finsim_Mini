@@ -2,7 +2,7 @@
 name: builder
 description: Implements FinSim changes within the approved task and provides reproducible checks for independent QA.
 tools: Skill, Read, Write, Edit, Bash, Glob, Grep, SendMessage, TaskUpdate, TaskList
-model: opus[1m]
+model: inherit
 permissionMode: acceptEdits
 ---
 
