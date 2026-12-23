@@ -15,7 +15,7 @@ for (const [role, account] of roles) {
       let pictures = 0;
       const inspect = async (current: Page) => {
         const name = new URL(current.url()).pathname.replace(/\W+/g, "-");
-        await current.screenshot({ path: test.info().outputPath(`${String(++pictures).padStart(2, "0")}${name}.png`), fullPage: true });
+        await current.screenshot({ path: test.info().outputPath(`${String(++pictures).padStart(2, "0")}${name}.png`), fullPage: true }).catch(() => undefined);
         return [];
       };
       const { visited, problems } = await sweepPages(page, ROLE_PAGES[role], { perShape: 1, limit: 25, settleMs: 5_000, expectedRefusal: /^\/api\/classes$/, inspect });

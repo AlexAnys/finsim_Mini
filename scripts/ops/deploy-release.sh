@@ -184,7 +184,8 @@ if [[ "$ENVIRONMENT" == production ]]; then
   rm -f /etc/cron.d/finsim-staging /etc/logrotate.d/finsim-staging || true
   for name in finsim-staging-app finsim-staging-postgres; do
     timeout 90 docker stop -t 30 "$name" >/dev/null 2>&1 || true
-    echo "old shared staging: $name $(timeout 30 docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null || echo 'not there')"
+    state="$(timeout 30 docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null)" || state='not there, or docker did not answer'
+    echo "old shared staging: $name $state"
   done
 fi
 # Old images and build cache filled the disk by 2026-12-07; trim them (never fails the deploy).

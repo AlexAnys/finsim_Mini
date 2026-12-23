@@ -66,7 +66,9 @@ class DeployWorkflowTests(unittest.TestCase):
         for command in ["bash .github/scripts/rehearse-release.sh database", "bash .github/scripts/rehearse-release.sh release", "npx playwright test"]:
             step = next(step for step in steps if f"        run: {command}\n" in step)
             self.assertIn("        if: needs.changes.outputs.deploy == 'true'\n", step, command)
-        self.assertNotIn("continue-on-error", staging)
+        # Only the upload of pictures may fail quietly.
+        self.assertEqual([step.splitlines()[0] for step in steps if "continue-on-error" in step], ["name: Upload page pictures and failure evidence"])
+        self.assertEqual(staging.count("continue-on-error"), 1)
 
     def test_staging_fails_when_the_release_script_does(self):
         """rehearse-release.sh itself, with fake git, python3 and sudo."""

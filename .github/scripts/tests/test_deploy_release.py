@@ -39,7 +39,7 @@ case "$*" in
   *" run -d "*) echo candidate-id ;;
   logs*candidate) echo 'the app said why' ;;
   stop*finsim-staging-*) [ "$FAIL" = old-staging ] && exit 1 ;;
-  inspect*finsim-staging-*) [ "$FAIL" = old-staging ] && exit 1; echo exited ;;
+  inspect*finsim-staging-*) [ "$FAIL" = old-staging ] && { echo; exit 1; }; echo exited ;;
 esac
 exit 0
 '''
@@ -304,7 +304,7 @@ class DeployReleaseTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 for name in ['finsim-staging-app', 'finsim-staging-postgres']:
                     self.assertLess(self.index(calls, 'live-check watch'), self.index(calls, f'docker stop -t 30 {name}'))
-                    self.assertIn(f"old shared staging: {name} {'not there' if fail else 'exited'}\n", result.stdout)
+                    self.assertIn(f"old shared staging: {name} {'not there, or docker did not answer' if fail else 'exited'}\n", result.stdout)
                 self.assertFalse((root.parent / 'cron.d/finsim-staging').exists())
                 self.assertEqual([call for call in calls if 'finsim-staging-' in call and 'docker-cleanup' not in call and not re.search(r'docker (stop|inspect) ', call)], [])
 

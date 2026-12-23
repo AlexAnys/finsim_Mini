@@ -97,6 +97,7 @@ jobs:
       # Every page as each role sees it, and what a failing check looked like.
       - name: Upload page pictures and failure evidence
         if: always() && steps.database.outcome == 'success'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: staging-pages-${{ github.event.pull_request.number }}
