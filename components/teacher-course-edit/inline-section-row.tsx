@@ -49,7 +49,7 @@ import {
   type BlockType,
   type SlotType,
 } from "@/lib/utils/course-editor-transforms";
-import { getDraftCardActions } from "@/lib/utils/draft-card-actions";
+import { canRetryDraft, getDraftCardActions } from "@/lib/utils/draft-card-actions";
 import { BlockEditorDispatch } from "./block-editors";
 import type { BlockEditorBlock } from "./block-editors/types";
 
@@ -588,7 +588,7 @@ export function InlineSectionRow({
                               {actions.reviewLabel}
                             </Link>
                           )}
-                          {job?.status === "failed" && (
+                          {canRetryDraft(draft) && (
                             <button
                               type="button"
                               onClick={() => onRetryDraftJob(draft, chapter.id, section.id, slot)}

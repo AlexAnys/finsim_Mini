@@ -1,3 +1,4 @@
+import { createRubricEvaluationSchema } from "@/lib/services/ai-grade-validation";
 import { describe, it, expect } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -15,11 +16,10 @@ describe("AI evaluation prompts include conceptTags extraction directive (PR-5C)
   });
 
   it("ai.service.evaluateSimulation evaluation schema includes conceptTags optional", () => {
-    const file = fs.readFileSync(
-      path.join(ROOT, "lib/services/ai-grade-validation.ts"),
-      "utf8"
-    );
-    expect(file).toContain("conceptTags: z.array(z.string()).max(5).optional()");
+    const schema = createRubricEvaluationSchema([{ id: "r1", maxPoints: 10 }]);
+    const result = { totalScore: 5, feedback: "评价", rubricBreakdown: [{ criterionId: "r1", score: 5, maxScore: 10, comment: "证据" }] };
+    expect(schema.parse(result).conceptTags).toBeUndefined();
+    expect(schema.parse({ ...result, conceptTags: ["风险"] }).conceptTags).toEqual(["风险"]);
   });
 
   it("ai.service.evaluateSimulation returns conceptTags from result", () => {

@@ -120,8 +120,9 @@ export function StudentQuestionsPanel() {
         return;
       }
       toast.success("已删除");
-      setPosts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
       setDeleteTarget(null);
+      // 重新取一次：上面的几个数也要跟着少一条
+      await fetchPosts(scope);
     } catch {
       toast.error("网络错误，请稍后重试");
     } finally {
@@ -290,6 +291,9 @@ export function StudentQuestionsPanel() {
               </Card>
             );
           })}
+          {stats && sortedPosts.length < (scope === "all" ? stats.total : stats[scope]) && (
+            <p className="py-2 text-center text-xs text-ink-4">只列出最近 {sortedPosts.length} 条，更早的没有显示</p>
+          )}
         </div>
       )}
 
