@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { Loader2 } from "lucide-react";
-import { SimulationRunner } from "@/components/simulation/simulation-runner";
+import { hasSimulationDraft, SimulationRunner } from "@/components/simulation/simulation-runner";
 import { NotFoundState, ForbiddenState } from "@/components/states";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { readPlan, studentInstructions } from "@/lib/learning/plan";
+import { HandedInNotice, type HandIns } from "@/components/student/handed-in-notice";
+import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
 
 interface ScoringCriterion {
   id: string;
@@ -35,6 +37,8 @@ interface TaskInstanceDetail {
   attemptsAllowed: number | null;
   taskSnapshot: unknown;
   contentVersion?: number;
+  /** 只有学生自己打开时才有 */
+  handIns?: HandIns;
   task: {
     id: string;
     taskName: string;
@@ -101,6 +105,15 @@ export default function SimulationPage() {
     fetchTask();
   }, [taskInstanceId, router]);
 
+  // 交过了又从课表、通知进来：先说清楚，不直接开一段空白的新对话。
+  // 本机还有没交的对话时照常打开，由作答页自己核对上一次交卷有没有成功。
+  // 只在加载时判一次：交完以后草稿会清掉，不能这时把「提交成功」换掉。
+  const redo = searchParams.get("redo");
+  const handedIn = useMemo(
+    () => (!isPreview && userId && instance?.handIns && shouldShowHandedIn(instance, redo) && !hasSimulationDraft(userId, instance.id) ? instance.handIns : null),
+    [instance, userId, redo, isPreview],
+  );
+
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center">
@@ -142,6 +155,14 @@ export default function SimulationPage() {
       <div className="flex h-screen items-center justify-center">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
         <span className="ml-2 text-muted-foreground">正在加载用户...</span>
+      </div>
+    );
+  }
+
+  if (handedIn) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-paper p-4">
+        <HandedInNotice instance={instance} taskName={instance.title || instance.task.taskName} taskType="simulation" handIns={handedIn} />
       </div>
     );
   }
