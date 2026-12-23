@@ -7,6 +7,9 @@ outputs:
   shipped:
     description: False only when every changed path stays out of the production image and its runtime config.
     value: ${{ steps.scope.outputs.shipped }}
+  staging:
+    description: False only when nothing in the change ships and nothing in it is part of the staging run itself.
+    value: ${{ steps.scope.outputs.staging }}
 runs:
   using: composite
   steps:
@@ -31,10 +34,15 @@ runs:
       shell: bash
       env:
         DOCS_ONLY: ${{ steps.scope.outputs.docs_only }}
+        SHIPPED: ${{ steps.scope.outputs.shipped }}
+        STAGING: ${{ steps.scope.outputs.staging }}
       run: |
         if [ "$DOCS_ONLY" = "true" ]; then
           echo '### Documentation-only: lightweight checks passed' >> "$GITHUB_STEP_SUMMARY"
           echo 'No application dependencies, app tests, build, staging deployment, or production rebuild are needed.' >> "$GITHUB_STEP_SUMMARY"
+        elif [ "$SHIPPED" = "false" ] && [ "$STAGING" = "false" ]; then
+          echo '### Nothing here reaches a server: full checks, no staging deployment' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Only tests, CI rules or agent tooling changed. Production is not rebuilt for them either.' >> "$GITHUB_STEP_SUMMARY"
         else
           echo '### Full validation required' >> "$GITHUB_STEP_SUMMARY"
           echo 'Code, mixed changes, runtime instructions, configuration, and unknown paths retain the full pipeline.' >> "$GITHUB_STEP_SUMMARY"
