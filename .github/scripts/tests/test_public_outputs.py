@@ -16,7 +16,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = sorted((ROOT / '.github/workflows').glob('*.yml'))
-OPS_SCRIPTS = sorted((ROOT / 'scripts/ops').glob('*.sh'))
+OPS_SCRIPTS = sorted([*(ROOT / 'scripts/ops').glob('*.sh'), *(ROOT / '.github/scripts').glob('*.sh')])
 CERT = ROOT / '.github/certs/ops-evidence.crt'
 
 RISKY = [
@@ -120,7 +120,8 @@ class PublicOutputTests(unittest.TestCase):
             self.assertEqual([n for n, _ in risky_lines(sample)], [5])
 
     def test_production_artifacts_are_ciphertext(self):
-        """Staging's are not: its only data is the demo seed, and it has no server key to reach anything else with."""
+        """Staging's pictures and traces are not: they show the demo seed in a browser, and there is no server key to reach
+        anything else with. Its app log is ciphertext, because the app holds the real AI key."""
         for value in upload_paths((ROOT / '.github/workflows/deploy.yml').read_text()):
             with self.subTest(path=value):
                 self.assertTrue(value.endswith('.cms'), value)
@@ -192,6 +193,22 @@ class EncryptedOutputBehaviourTests(unittest.TestCase):
         self.assertIn('== compose config: valid', output)
         self.assertIn('mentioning error/exception/fatal: 1', output)
         self.assertIn('OPS-EVIDENCE-BEGIN\n-----BEGIN CMS-----', output)
+
+    def test_staging_log_is_ciphertext_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = self.fake_bin(root)
+            (binary / 'docker').write_text(f'#!/bin/bash\necho "{self.CANARY}-app log"\n')
+            (binary / 'sudo').write_text(f'#!/bin/bash\necho "{self.CANARY}-release log"; exit 1\n')
+            (binary / 'sudo').chmod(0o755)
+            env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', GITHUB_ACTIONS='true', TMPDIR=str(root))
+            result = subprocess.run(['bash', '.github/scripts/rehearse-release.sh', 'log'], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('OPS-EVIDENCE-BEGIN\n-----BEGIN CMS-----', result.stdout)
+            self.assertNotIn(self.CANARY, result.stdout + result.stderr)
+            details = next(root.glob('tmp.*')).read_text()
+            self.assertIn(f'{self.CANARY}-app log', details)
+            self.assertIn(f'{self.CANARY}-release log', details)
 
 
 if __name__ == '__main__':

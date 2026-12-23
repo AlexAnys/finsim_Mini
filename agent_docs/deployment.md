@@ -22,7 +22,7 @@
 | `merge-gate.yml` | Codex 摘要更新、repository_dispatch `merge-gate`（PR 变化经 `merge-gate-relay.yml` 转来）、fork PR 的转发器跑完（workflow_run） | 第一档自动合并试行：判定档位和 Codex 是否审到最终内容，写 `merge-gate` 状态，见 AGENTS.md「十二」 |
 | `merge-gate-relay.yml` | PR 推送、改标题、加减标签、转可审、开自动合并 | 本仓库分支的 PR 发 repository_dispatch 请 main 上的 merge-gate 重判；fork 的 PR 什么都不做，由 merge-gate 经 workflow_run 接手；不运行 PR 代码 |
 
-仓库、Actions 日志和 artifact 都是公开的。会打出日志、展开后的配置或查询结果的命令，只能放在 `# >>> encrypted` / `# <<< encrypted` 之间，并紧接着用 `openssl cms -encrypt` 加密。staging 只有演示数据：每个页面的截图、失败时的视频和 trace 直接上传，应用日志直接打出。`.github/scripts/tests/test_public_outputs.py` 检查这些规则。解密私钥不在仓库里。
+仓库、Actions 日志和 artifact 都是公开的。会打出日志、展开后的配置或查询结果的命令，只能放在 `# >>> encrypted` / `# <<< encrypted` 之间，并紧接着用 `openssl cms -encrypt` 加密。staging 只有演示数据：每个页面的截图、失败时的视频和 trace 直接上传；应用日志照样加密后才打出，因为应用用的是真的 AI 钥匙。`.github/scripts/tests/test_public_outputs.py` 检查这些规则。解密私钥不在仓库里。
 
 分类范围与本地命令见 [按变更范围验证](validation-routing.md)。文档失败会明确报告失败，不把整个必需检查留在等待状态。
 

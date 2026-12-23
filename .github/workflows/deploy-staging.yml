@@ -89,8 +89,7 @@ jobs:
           PLAYWRIGHT_EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
         run: npx playwright test
 
-      # Demo data only, and GitHub blanks the AI key in this log.
-      - name: Show the app's last log lines
+      - name: Show the app's last log lines, encrypted
         if: failure() && steps.database.outcome == 'success'
         run: bash .github/scripts/rehearse-release.sh log
 

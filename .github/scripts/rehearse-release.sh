@@ -32,9 +32,15 @@ case "${1:-}" in
     sudo -E bash scripts/ops/deploy-release.sh "$ROOT" staging "$RUNNER_TEMP/release.tar.gz" "$SHA"
     ;;
   log)
-    # The app if it got that far, and what the release script keeps to itself (migrations, a version that never got healthy).
-    docker logs --tail 200 finsim-staging-app || true
-    sudo sh -c "tail -n 200 $ROOT/deployment-history/*/*.log"
+    # The app if it got that far, and what the release script keeps to itself (migrations, a version that never got
+    # healthy). The data is made up but the AI key is real and this log is public: ciphertext only, as in server-diagnose.yml.
+    details="$(mktemp)"
+    # >>> encrypted
+    { docker logs --tail 200 finsim-staging-app || true; sudo sh -c "tail -n 200 $ROOT/deployment-history/*/*.log" || true; } > "$details" 2>&1
+    # <<< encrypted
+    echo 'OPS-EVIDENCE-BEGIN'
+    openssl cms -encrypt -binary -aes256 -in "$details" -outform PEM .github/certs/ops-evidence.crt
+    echo 'OPS-EVIDENCE-END'
     ;;
   *) echo 'usage: rehearse-release.sh database | release | log' >&2; exit 2 ;;
 esac

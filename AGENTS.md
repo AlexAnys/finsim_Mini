@@ -98,7 +98,7 @@ git push --force-with-lease     # 你自己的 feature 分支安全 force-push
 
 ## 七、想亲眼看页面
 
-试用站没有网址，也没有人登录它。每次跑完，各身份看到的每个页面都有截图，在那次运行的 artifact `staging-pages-<PR 号>` 里；失败时还有录屏和操作记录，应用日志在运行日志里，都只有演示数据。有的云端会话下载不了 artifact，那就看运行日志。要自己点，用本地预览槽位（`agent_docs/preview-slots.md`）；本机起不来，就把流程写成浏览器测试让 CI 走。
+试用站没有网址，也没有人登录它。每次跑完，各身份看到的每个页面都有截图，在那次运行的 artifact `staging-pages-<PR 号>` 里；失败时还有录屏和操作记录，都只有演示数据；应用日志加密后打在运行日志里（应用用的是真的 AI 钥匙）。有的云端会话下载不了 artifact，那就看运行日志。要自己点，用本地预览槽位（`agent_docs/preview-slots.md`）；本机起不来，就把流程写成浏览器测试让 CI 走。
 
 ## 八、commit 消息
 
