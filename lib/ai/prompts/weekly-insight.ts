@@ -33,7 +33,7 @@ export interface WeeklyInsightOpts {
   }>;
 }
 
-export const WEEKLY_INSIGHT_PROMPT_VERSION = "v3";
+export const WEEKLY_INSIGHT_PROMPT_VERSION = "v4";
 
 /** Round-robin across course/class groups so a late-grading large class cannot hide earlier classes. */
 export function selectWeeklyInsightSample<T extends { courseId?: string | null; classId?: string | null }>(submissions: T[], limit = 80): T[] {
@@ -58,7 +58,7 @@ export const buildWeeklyInsightPrompt: PromptBuilder<WeeklyInsightOpts> = (opts)
   const systemPrompt = `你是一位资深的金融教育课程顾问。基于教师过去 7 天班级提交数据 + 接下来 7 天课表，请生成结构化"一周洞察"，帮助教师在课前做有针对性的备课。
 
 输出严格 JSON。必须基于提供的数据归纳，不得捏造分数、概念或班级。
-对学生姓名仅引用提供的真实姓名；对概念标签仅在提供的 conceptTags 集合内挑选高频项。
+学生姓名和概念标签只引用提供的。
 若数据不足以归纳某一字段，请返回空数组或简短说明。`;
 
   // 限制 corpus 体积（防 token 爆）
@@ -92,21 +92,6 @@ ${upcomingLines || "（无）"}
 
 请按以下 JSON 格式输出（务必仅输出 JSON，不要 Markdown 代码块、不要其他文字）:
 {
-  "weakConceptsByCourse": [
-    {
-      "courseId": "课程ID",
-      "courseTitle": "课程名",
-      "concepts": [
-        { "tag": "概念标签", "errorRate": 0.6, "exampleStudents": ["学生姓名1"] }
-      ]
-    }
-  ],
-  "classDifferences": [
-    { "classId": "班级ID", "className": "班级名", "avgScore": 78, "summary": "简评 ≤60 字" }
-  ],
-  "studentClusters": [
-    { "label": "聚类标签", "size": 5, "characteristics": "本类学生共性 ≤80 字" }
-  ],
   "upcomingClassRecommendations": [
     { "scheduleSlotId": "课表 slotId", "courseTitle": "课程名", "date": "yyyy-mm-dd", "recommendation": "课前需重点讲解的方向 ≤120 字" }
   ],
@@ -114,7 +99,7 @@ ${upcomingLines || "（无）"}
 }
 
 要求:
-- classDifferences / studentClusters / weakConceptsByCourse 由程序计算，请返回空数组；不要自行推测人数、错误率或均分。
+- 薄弱概念、班级差异、学生分群由程序计算，不用输出；不要自行推测人数、错误率或均分。
 - 全量统计中的相关任务低分比例不等于该概念的答错比例；不能据此认定学生不懂该概念。
 - 反馈样本仅支持样本内的文字归纳；未覆盖的课程或班级不得推测具体弱点。全班数字只能引用程序统计。
 - 所有实体 ID 只使用提供的真实 ID；同名实体不合并。

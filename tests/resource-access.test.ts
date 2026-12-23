@@ -275,7 +275,7 @@ describe("assertTaskReadable", () => {
       id: "task-1",
       creatorId: "t1",
     });
-    mk(prisma.taskInstance.findFirst).mockResolvedValue({ id: "ti-1" });
+    mk(prisma.taskInstance.findMany).mockResolvedValue([{ id: "ti-1" }]);
     await expect(
       assertTaskReadable("task-1", {
         id: "s1",
@@ -290,7 +290,7 @@ describe("assertTaskReadable", () => {
       id: "task-1",
       creatorId: "t1",
     });
-    mk(prisma.taskInstance.findFirst).mockResolvedValue(null);
+    mk(prisma.taskInstance.findMany).mockResolvedValue([]);
     await expect(
       assertTaskReadable("task-1", {
         id: "s1",

@@ -296,7 +296,8 @@ export function InlineSectionRow({
   async function handleDeleteSection() {
     if (
       !window.confirm(
-        `确认删除小节「${section.title}」？下属所有内容块将一并删除（不可恢复）。`,
+        `确认删除小节「${section.title}」？下属所有内容块将一并删除（不可恢复）。\n\n` +
+          "这个小节里的任务和成绩会保留，但不再出现在课程目录里；已发布的，学生仍能在任务列表里看到。",
       )
     ) {
       return;

@@ -59,7 +59,7 @@
 
 **每晚清掉没人用的 Docker 残留（2026-12-21 起）**：编译被打断、引擎崩溃、镜像删了而编译缓存还指着它时，会在镜像库里留下没有任何镜像或容器在用的层；Docker 自己的 image/builder prune 只顺着镜像和缓存记录删，碰不到它们（12-21 累计 400 层 38G，12-19 磁盘满的根源之一）。`scripts/ops/docker-leftovers.sh report` 只列出，`clean` 才删：拿值守、编译、镜像三把锁（有编译、上线或值守在跑就跳过）→ 停引擎（live-restore 下容器不停，12-21 实测 4 秒、10 个容器都没重启）→ 把没人用的层**挪开** → 起引擎 → 核对镜像列表、在跑的容器、每个镜像的目录和正式站都和之前一样 → 才真正删除；任何一项不对就全部挪回。镜像或容器在用的层、容器挂载、编译缓存提到的、2 小时内新建的、正在挂载的一律不动；脚本无论怎么结束都会把引擎重新启动。每晚 4 点的清理（`RESTART_ENGINE_WHEN_BIG=1`）在清完编译缓存后调用它：最近 10 分钟没人用网站、残留超过 `LEFTOVER_MIN_MB`（默认 2048MB）才清，否则只在 `cleanup.log` 记下数量。
 
-**正式站自动值守（先救再报，负责人 2026-12-20 定）**：服务器自己的 cron（`/etc/cron.d/finsim-production`，正式站更新时由 install-schedule.sh 写入）每 5 分钟跑 `scripts/ops/rescue-cron.sh` → `rescue.sh`，做了恢复或需要人处理时记进 `/opt/finsim/rescue-events.log`；`.github/workflows/production-watch.yml` 每 10 分钟（GitHub 定时尽力而为，2026-12-20 新加的定时几小时没触发）经 ssh 也跑一次 `rescue.sh`，并用 `rescue-report.sh` 取回服务器记下的新情况一起上报。两处同时跑时由 `/run/lock/finsim-rescue.lock` 只放一个。正式站不可用、磁盘空余少于 3G 或 Docker 引擎超过 2400MB 时，不等人，只做已验证安全的几步：正式站不可用或磁盘快满时停试用站编译；live-restore 开着时重启臃肿的引擎（容器不停）；空余少于 8G 时清 1 小时前的编译缓存；`--no-recreate` 拉起缺失服务，仍不行再重启 `finsim-app`。正常时还在服务器本机经入口（Caddy+证书，`--resolve` 到 127.0.0.1）打开一次，打不开只报「需要人处理」、不动入口程序（它同时服务 lab）。做了什么、是否恢复，由 `.github/scripts/production_watch_notify.py` 写进带 `prod-rescue` 标签的 issue 并 @负责人；同一「需要人处理」状态一小时最多提醒一次。正式站在更新时不动。停正式站、删数据、改账号、花钱仍先问负责人。
+**正式站自动值守（先救再报，负责人 2026-12-20 定）**：服务器自己的 cron（`/etc/cron.d/finsim-production`，正式站更新时由 install-schedule.sh 写入）每 5 分钟跑 `scripts/ops/rescue-cron.sh` → `rescue.sh`，做了恢复或需要人处理时记进 `/opt/finsim/rescue-events.log`；`.github/workflows/production-watch.yml` 每 10 分钟（GitHub 定时尽力而为，2026-12-20 新加的定时几小时没触发）经 ssh 也跑一次 `rescue.sh`，并用 `rescue-report.sh` 取回服务器记下的新情况一起上报。两处同时跑时由 `/run/lock/finsim-rescue.lock` 只放一个。正式站不可用、磁盘空余少于 3G 或 Docker 引擎超过 2400MB 时，不等人，只做已验证安全的几步：正式站不可用或磁盘快满时停试用站编译；live-restore 开着时重启臃肿的引擎（容器不停）；空余少于 8G 时清 1 小时前的编译缓存；`--no-recreate` 拉起缺失服务，仍不行再重启 `finsim-app`。正常时还在服务器本机经入口（Caddy+证书，`--resolve` 到 127.0.0.1）打开一次，打不开只报「需要人处理」、不动入口程序（它同时服务 lab）。做了什么、是否恢复，由 `.github/scripts/production_watch_notify.py` 写进带 `prod-rescue` 标签的 issue 并 @负责人；同一「需要人处理」状态一小时最多提醒一次。正式站在更新时不动；更新期间网站连续 15 分钟打不开（切换本身只断十来秒）报「需要人处理」，仍不动手。每条 docker、systemctl 命令都有时限（启动、重启 120 秒），卡住就放弃这一步并写明；`rescue-cron.sh` 另给整轮 55 分钟的总时限，超时连同它启动的命令一起停掉、按「需要人处理」记下，锁随之释放。停正式站、删数据、改账号、花钱仍先问负责人。
 
 ## 生产服务器（finsim.anlanai.cn）
 
@@ -119,7 +119,7 @@ rm /tmp/dump.sql
 先分类。纯说明文档只运行轻量检查，并确认新增媒体的实际展示；两个必需检查成功后正常合并，不部署 staging 或生产。只改测试、CI、Agent 工具（`deploy.yml` 除外）的 PR 照常完整验证，合并后不部署生产，见 [按变更范围验证](validation-routing.md)。以下为完整验证路径：
 
 ```
-feat 分支开发 → push → 自动开 PR
+feat 分支开发 → push → 先审先测 → 开 PR
     ↓
 GitHub Actions 并行跑：
   - ci.yml#quality        类型/lint/test
@@ -200,10 +200,10 @@ CI不再同时监听push与pull_request，避免同一候选重复跑完整E2E�
 
 ## DeepSeek文本迁移（用户已授权，已完成）
 
-文字交互与常规任务默认V4 Flash，复杂评价/主观批改/生成/洞察用V4 Pro，单源为lib/ai/text-model-policy.json。本次迁移MiMo/空文本默认，不改语音/OCR端点或媒体密钥，其他明确自定义provider/model保留。DEEPSEEK_MODEL默认留空，避免遮盖feature策略。
+文字交互与常规任务默认 `deepseek-flash`，复杂评价/主观批改/生成/洞察用 `deepseek-v4-pro`，单源为lib/ai/text-model-policy.json。本次迁移MiMo/空文本默认，不改语音/OCR端点或媒体密钥，其他明确自定义provider/model保留。DEEPSEEK_MODEL默认留空，避免遮盖feature策略。
 
 迁移已于 2026-09 完成。2026-12-05 起部署不再真调 DeepSeek 做前置探测，也不再迁移 DB 设置：探测曾因接口抖动挡住部署，而每次重跑迁移会把 AI 设置里手动选的 MiMo 改回 DeepSeek。`scripts/ops/probe-deepseek.py`（对官方 Flash/Pro 各做一次真实 generation）与 `scripts/ops/migrate-text-ai-settings.mjs`（迁移前备份映射、事务内写 receipt）保留，需要时手动运行。
 
-2026-09-12 [官方模型说明](https://api-docs.deepseek.com/quick_start/pricing/)确认旧请求名 `deepseek-v4-flash` 仍接受，实际由 V4.1-Flash 提供并返回 `deepseek-flash`。探测脚本对该请求只接受旧名或这个已公布的新名；Pro只接受 `deepseek-v4-pro`。凭证保留 requestedModel/actualModel，复用时也逐条验证；跨模型、未知后缀仍拒绝。应用配置保留用户原策略，不把请求别名当作底层版本。
+旧请求名 `deepseek-v4-flash` [2026-09-10 起停用](https://api-docs.deepseek.com/updates)，官方暂时把它转到 V4.1 Flash，也就是 `deepseek-flash` 现在用的模型，没说转到哪天。新旧名对照写在 text-model-policy.json 的 `renamedModels`：应用把老师存过的、环境变量里的旧名都按新名请求，部署时 `sync-env.py` 把服务器 `.env` 里的旧名也换掉；只换名字，不会把 Flash 换成 Pro。以后再有模型改名，在 `renamedModels` 加一行，并把策略里的旧名换掉。探测脚本只接受 `deepseek-flash` 和 `deepseek-v4-pro` 各自返回原名，跨模型、未知后缀仍拒绝。
 
 CI使用同DeepSeek调用路径、loopback协议fixture，正式业务的真实模型验证单独记录。协议E2E不能替代官方模型/密钥成功及教学效果评估。

@@ -15,7 +15,7 @@ export interface GradeEvaluation {
     // Unit 9: 评分依据
     evidence?: Array<{ sourceId?: string; role?: string; studentText: string; comment: string; unverified?: boolean }>;
   }>;
-  quizBreakdown?: Array<{ maxScore?: number }>;
+  quizBreakdown?: Array<{ questionId?: string; score?: number; maxScore?: number; correct?: boolean }>;
   // S1 (P1): 迟交扣分明细（grading.service 写入；applied=false / 缺失 → 不展示）
   latePenalty?: LatePenalty;
   confidence?: number;

@@ -147,9 +147,6 @@ export function WizardStepReview(props: ReviewProps) {
       >
         <div className="absolute -right-5 -top-5 size-36 rounded-full bg-white/10" />
         <div className="relative flex items-center gap-2">
-          <span className="rounded bg-white/20 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-widest text-white">
-            {meta.en}
-          </span>
           <span className="rounded bg-white/15 px-2 py-0.5 text-[10.5px] font-semibold text-white">
             {meta.label}
           </span>

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from text_policy import defaults
+from text_policy import defaults, renamed
 
 
 def sync(source, target, root, sha, environment, policy_path=None):
@@ -23,7 +23,8 @@ def sync(source, target, root, sha, environment, policy_path=None):
     for value in updates.values():
         if '\n' in value or '\r' in value: raise ValueError('multiline runtime setting is not supported')
     previous_global=values.get('AI_PROVIDER','').strip().strip("'\"")
-    policy_values=defaults(policy_path or Path(__file__).resolve().parents[2] / 'lib/ai/text-model-policy.json')
+    policy_path=policy_path or Path(__file__).resolve().parents[2] / 'lib/ai/text-model-policy.json'
+    policy_values=defaults(policy_path)
     def current(key):
         return updates.get(key, values.get(key, '')).strip().strip("'\"")
     # The user's text migration supersedes stale MiMo defaults, not media credentials.
@@ -41,6 +42,10 @@ def sync(source, target, root, sha, environment, policy_path=None):
         if provider in ['', 'mimo']:updates[key]=default
         if provider=='mimo' or not model or model.startswith('mimo-') or model in ['deepseek-chat','deepseek-reasoner']:
             updates[model_key]=policy_values[model_key]
+    # A retired request name still means the same model: swap the name only. The policy default could be another model.
+    new_names=renamed(policy_path)
+    for key in set(values)|set(updates):
+        if re.fullmatch(r'AI_[A-Z_]*MODEL',key) and current(key) in new_names:updates[key]=new_names[current(key)]
     updates.update(APP_GIT_SHA=sha, APP_ENV=environment, FINSIM_BUILD_CONTEXT=str(Path(root).resolve() / 'current'))
     if not current('CRON_TOKEN'): raise ValueError('CRON_TOKEN must be configured before deploying scheduled jobs')
     kept = [line for line in lines if line.split('=', 1)[0] not in updates]

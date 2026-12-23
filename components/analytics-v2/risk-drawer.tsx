@@ -176,10 +176,10 @@ function RenderList({ kind, items }: { kind: RiskDrawerKind; items: unknown[] })
           <Row
             key={`${item.submissionId}-${idx}`}
             primary={`${item.studentName} · ${item.className}`}
-            secondary={`${item.taskTitle} · DDL ${formatDate(item.dueAt)} · 状态 ${item.status}`}
+            secondary={`${item.taskTitle} · 截止 ${formatDate(item.dueAt)}`}
             links={[
               insightsLink(item.taskInstanceId),
-              gradeLink(item.taskInstanceId),
+              gradeLink(item.taskInstanceId, "去公布"),
             ]}
           />
         ))}
@@ -300,7 +300,7 @@ function insightsLink(taskInstanceId: string | null) {
   );
 }
 
-function gradeLink(taskInstanceId: string | null) {
+function gradeLink(taskInstanceId: string | null, label = "去批改") {
   if (!taskInstanceId) return null;
   return (
     <Link
@@ -308,7 +308,7 @@ function gradeLink(taskInstanceId: string | null) {
       className="flex items-center gap-1 text-xs text-brand hover:underline"
     >
       <ExternalLink className="size-3" />
-      去批改
+      {label}
     </Link>
   );
 }
@@ -354,8 +354,8 @@ function headerTitle(
 ): string {
   const labels: Record<RiskDrawerKind, [string, string]> = {
     score_bin: ["分数区间学生", "人"],
-    completion_rate: ["未提交学生", "人"],
-    avg_score: ["低分学生", "人"],
+    completion_rate: ["未提交记录", "条"],
+    avg_score: ["低分记录", "条"],
     pending_release: ["待发布作业", "件"],
     risk_chapter: ["风险章节", "个"],
     risk_student: ["风险学生", "名"],
@@ -369,11 +369,11 @@ function headerTitle(
 function headerDescription(kind: RiskDrawerKind): string {
   const map: Record<RiskDrawerKind, string> = {
     score_bin: "与成绩分布图当前所选范围一致",
-    completion_rate: "尚未提交当前范围任务的学生 · 限 50 行",
-    avg_score: "得分率低于 60% 的提交 · 限 50 行",
-    pending_release: "DDL 已到但分数尚未发布给学生 · 限 50 行",
+    completion_rate: "当前范围内还没交的，同一人缺几个任务会有几条 · 限 50 行",
+    avg_score: "最近一次成绩的得分率低于 60%，同一人在几个任务里偏低会有几条 · 限 50 行",
+    pending_release: "已截止、批好了但还没公布的，不含你撤回的，不受时间范围影响 · 限 50 行",
     risk_chapter: "完成率低于 60% 或均分低于 60（百分制）的章节",
-    risk_student: "未提交 / 低掌握 / 退步学生（按学生去重，按 reason 严重度排序）",
+    risk_student: "未提交 / 低掌握 / 退步学生（每人一行，最要紧的排前面）",
   };
   return map[kind];
 }

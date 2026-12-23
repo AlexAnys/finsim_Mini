@@ -54,12 +54,19 @@ describe("student submission list with explicit instance", () => {
 });
 
 describe("student hand-in receipt", () => {
-  it("resending an answer whose grading failed never shows the student the grading error", async () => {
+  it("resending an answer whose grading failed never shows the student how the grading went", async () => {
     vi.mocked(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, taskId: "11111111-1111-4111-8111-111111111111", taskType: "subjective" } as never);
     vi.mocked(createSubmission).mockResolvedValue({ id: "own-submission", gradingJob: { id: "job", status: "failed", error: "STUCK_TIMEOUT_GAVE_UP", result: { score: 1 } } } as never);
     const body = { taskType: "subjective", taskId: "11111111-1111-4111-8111-111111111111", taskInstanceId: "22222222-2222-4222-8222-222222222222", requestId: "33333333-3333-4333-8333-333333333333", textAnswer: "答案" };
     const response = await POST(new NextRequest("http://localhost/api/submissions", { method: "POST", body: JSON.stringify(body) }));
     expect(response.status).toBe(201);
-    expect((await response.json()).data.gradingJob).toEqual({ id: "job", status: "failed", error: null, result: null });
+    const text = await response.text();
+    expect(JSON.parse(text).data.gradingJob).toBeNull();
+    expect(text).not.toMatch(/failed|STUCK_TIMEOUT/);
+  });
+  it("a student cannot find out the grading state by filtering the list on it", async () => {
+    vi.mocked(getSubmissions).mockResolvedValue({ items: [], total: 0 } as never);
+    await GET(new NextRequest("http://localhost/api/submissions?status=failed"));
+    expect(vi.mocked(getSubmissions).mock.calls.at(-1)![0]).toMatchObject({ studentId: "student", status: undefined });
   });
 });

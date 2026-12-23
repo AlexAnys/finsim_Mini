@@ -61,13 +61,13 @@ interface Truth {
   submitted: number;
 }
 
-/** 每个任务的真实数字，直接从数据库算。assignedOnly：只算这个任务布置给的学生（数据洞察的算法） */
+/** 每个任务的真实数字，直接从数据库算。assignedOnly：只算这个任务布置给的学生（数据洞察的算法）；老任务的 groupIds 是 NULL，也是发给全班 */
 async function truthOfTasks(ids: string[], assignedOnly: boolean): Promise<Map<string, Truth>> {
   if (ids.length === 0) return new Map();
   const assigned = assignedOnly
     ? Prisma.sql`JOIN "TaskInstance" t ON t.id = s."taskInstanceId"
         JOIN "User" u ON u.id = s."studentId" AND u.role = 'student' AND u."classId" = t."classId"
-          AND (cardinality(t."groupIds") = 0 OR EXISTS (
+          AND (COALESCE(cardinality(t."groupIds"), 0) = 0 OR EXISTS (
             SELECT 1 FROM "StudentGroupMember" m JOIN "StudentGroup" g ON g.id = m."groupId"
             WHERE m."studentId" = u.id AND g.id = ANY(t."groupIds") AND g."classId" = t."classId"))`
     : Prisma.empty;
