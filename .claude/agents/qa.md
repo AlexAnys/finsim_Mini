@@ -2,7 +2,7 @@
 name: qa
 description: Independently checks the frozen FinSim candidate, user flows and evidence against the bound task.
 tools: Skill, Read, Write, Bash, Glob, Grep, SendMessage, TaskUpdate, TaskList
-model: opus[1m]
+model: inherit
 permissionMode: acceptEdits
 ---
 
