@@ -117,43 +117,8 @@ export function __clearWeeklyInsightCache() {
 // AI Schema
 // ============================================
 
+/** 只收 AI 真正写的两块；薄弱概念、班级差异、学生分群用程序算的（weeklyStatistics）。 */
 const aiSchema = z.object({
-  weakConceptsByCourse: z
-    .array(
-      z.object({
-        courseId: z.string(),
-        courseTitle: z.string(),
-        concepts: z
-          .array(
-            z.object({
-              tag: z.string(),
-              errorRate: z.number().min(0).max(1),
-              exampleStudents: z.array(z.string()).default([]),
-            }),
-          )
-          .default([]),
-      }),
-    )
-    .default([]),
-  classDifferences: z
-    .array(
-      z.object({
-        classId: z.string(),
-        className: z.string(),
-        avgScore: z.number().nullable(),
-        summary: z.string(),
-      }),
-    )
-    .default([]),
-  studentClusters: z
-    .array(
-      z.object({
-        label: z.string(),
-        size: z.number().int().nonnegative(),
-        characteristics: z.string(),
-      }),
-    )
-    .default([]),
   upcomingClassRecommendations: z
     .array(
       z.object({

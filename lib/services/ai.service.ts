@@ -18,6 +18,7 @@ import {
   SIMULATION_CHAT_PROMPT_VERSION,
 } from "@/lib/ai/prompts/simulation-chat";
 import {
+  buildAllocationBlocks,
   buildSimulationEvaluatePrompt,
   buildEvidenceRetryHint,
   SIMULATION_EVALUATE_PROMPT_VERSION,
@@ -89,7 +90,7 @@ export function getProviderConfig(name: string): ProviderConfig | null {
         name: "deepseek",
         apiKey: process.env.DEEPSEEK_API_KEY || "",
         baseURL: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
-        defaultModel: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
+        defaultModel: currentModelName(process.env.DEEPSEEK_MODEL || "deepseek-flash"),
       };
     case "openai":
       return {
@@ -236,10 +237,18 @@ export function getProviderForFeature(
   return { provider, model: resolveFeatureModel(feature, provider, requestedModel) };
 }
 
+/**
+ * 官方停用了的模型名，一律按现在的名字请求（旧名现在转到的就是同一个模型，见 text-model-policy.json 的 renamedModels）。
+ * 老师在「AI 设置」里存过的、服务器环境变量里的旧名都会走到这里，不用改数据库。
+ */
+export function currentModelName(model: string): string {
+  return (textModelPolicy.renamedModels as Partial<Record<string, string>>)[model] ?? model;
+}
+
 export function resolveFeatureModel(feature: AIFeature, provider: ProviderConfig, requestedModel: string): string {
-  if (requestedModel && isModelCompatible(provider, requestedModel)) return requestedModel;
+  if (requestedModel && isModelCompatible(provider, requestedModel)) return currentModelName(requestedModel);
   if (provider.name === "deepseek") {
-    return process.env.DEEPSEEK_MODEL || textModelPolicy.tools[FEATURE_TOOL_KEYS[feature] as keyof typeof textModelPolicy.tools];
+    return currentModelName(process.env.DEEPSEEK_MODEL || "") || textModelPolicy.tools[FEATURE_TOOL_KEYS[feature] as keyof typeof textModelPolicy.tools];
   }
   return provider.defaultModel;
 }
@@ -247,7 +256,7 @@ export function resolveFeatureModel(feature: AIFeature, provider: ProviderConfig
 export function resolveModelForProvider(provider: ProviderConfig, requestedModel: string): string {
   if (!requestedModel) return provider.defaultModel;
   return isModelCompatible(provider, requestedModel)
-    ? requestedModel
+    ? currentModelName(requestedModel)
     : provider.defaultModel;
 }
 
@@ -519,7 +528,7 @@ const COST_PER_1K_TOKENS: Record<string, { input: number; output: number }> = {
   "qwen-max": { input: 0.0028, output: 0.0084 },
   // DeepSeek 官方价目 https://api-docs.deepseek.com/quick_start/pricing（2026-12-15 核对）：
   // 取高峰时段、未命中缓存的价格作为上限；非高峰半价、命中缓存更低，实际账单会更少。
-  // deepseek-v4-flash 已退役但仍被接受，按 deepseek-flash 计价。
+  // deepseek-v4-flash 是 deepseek-flash 的旧名，留着给以前的调用记录算费用。
   "deepseek-flash": { input: 0.0003, output: 0.0012 },
   "deepseek-v4-flash": { input: 0.0003, output: 0.0012 },
   "deepseek-v4-pro": { input: 0.00132, output: 0.00396 },
@@ -933,7 +942,7 @@ async function executeAi<T>(
   // Diagnostics must fail for the exact requested configuration, without fallback or model substitution.
   const primary = getProviderForFeature(feature, setting);
   if (options.runtimeSetting && (
-    primary.provider.name !== setting?.provider || (setting?.model && primary.model !== setting.model)
+    primary.provider.name !== setting?.provider || (setting?.model && primary.model !== currentModelName(setting.model))
   )) throw new Error("AI_PROVIDER_MODEL_MISMATCH");
   const fallback = options.allowFallback === false ? null : requestFallback(feature, primary.provider, primary.model);
   const candidates = fallback ? [primary, fallback] : [primary];
@@ -1724,23 +1733,6 @@ export async function evaluateSimulation(
     .join("\n")
     .slice(0, MAX_GRADED_CHARS);
 
-  const finalAllocations = data.assets
-    ? `最终资产配置方案（提交时刻）:\n${JSON.stringify({ sections: data.assets.sections }, null, 2)}\n\n`
-    : "";
-
-  const snapshots = data.assets?.snapshots || [];
-  const snapshotsBlock =
-    snapshots.length > 0
-      ? `资产配置演变（共 ${snapshots.length} 次"记录当前配比"快照）:\n${snapshots
-          .map(
-            (s) =>
-              `[第 ${s.turn} 轮 · ${s.ts}] ${s.allocations
-                .map((a) => `${a.label}=${a.value}%`)
-                .join(", ")}`
-          )
-          .join("\n")}\n\n请参考资产配置演变：留意学生在对话中根据客户偏好/顾虑的变化是否调整了配置（积极信号），或反复在风险/保守之间摇摆（潜在问题）。把"是否随对话信息更新配置决策"作为"专业度/方案完整性"维度的判分依据之一。\n\n`
-      : "";
-
   const builtEval = buildSimulationEvaluatePrompt({
     taskName: data.taskName,
     requirements: data.requirements,
@@ -1749,8 +1741,7 @@ export async function evaluateSimulation(
     strictnessLevel: data.strictnessLevel,
     rubric: data.rubric,
     transcriptText: conversationText,
-    finalAllocations,
-    snapshotsBlock,
+    ...buildAllocationBlocks(data.assets),
   });
   const systemPrompt = builtEval.systemPrompt;
   const userPrompt = builtEval.userPrompt;
