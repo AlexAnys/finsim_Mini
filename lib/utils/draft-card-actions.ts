@@ -41,3 +41,12 @@ export function getDraftCardActions(status: DraftCardStatus): DraftCardActions {
       return { showPublish: false, showReview: false, reviewLabel: "" };
   }
 }
+
+/**
+ * 生成失败的草稿能不能「重试」。刷新课程页后草稿不带后台任务的状态，只看草稿自己；
+ * 正在跟着进度的（带后台任务）以后台任务为准。没有后台任务编号的没有东西可以重跑。
+ */
+export function canRetryDraft(draft: { status: string; asyncJobId?: string | null; asyncJob?: { status: string } | null }): boolean {
+  if (!draft.asyncJobId) return false;
+  return (draft.asyncJob?.status ?? draft.status) === "failed";
+}
