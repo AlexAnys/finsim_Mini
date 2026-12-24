@@ -103,6 +103,7 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "GET /api/lms/analytics-v2/scope-insights": { refused: [`/api/lms/analytics-v2/scope-insights?courseId=${o.course}`] },
   "POST /api/lms/analytics-v2/scope-insights": { refused: [`/api/lms/analytics-v2/scope-insights?courseId=${o.course}`, {}] },
   "GET /api/lms/announcements": { hidden: [`/api/lms/announcements?courseId=${o.course}`] },
+  "DELETE /api/lms/announcements/[id]": { refused: [`/api/lms/announcements/${o.announcement}`] },
   "POST /api/lms/announcements": { refused: ["/api/lms/announcements", { courseId: o.course, title: "外人", body: "外人", status: "published" }] },
   "POST /api/lms/chapters": { refused: ["/api/lms/chapters", { courseId: o.course, title: "外人", order: 9 }] },
   "PATCH /api/lms/chapters/[id]": { refused: [`/api/lms/chapters/${o.chapter}`, { title: "外人" }] },
