@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Loader2, Pencil, Plus, Search, Trash2, Users } from "lucide-react";
+import { Loader2, Pencil, Plus, Search, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { BulkRosterDialog } from "@/components/teacher-roster/bulk-roster-dialog";
 import { ImportStudentsDialog } from "@/components/teacher-roster/import-students-dialog";
@@ -15,6 +15,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { LoadError } from "@/components/states/load-error";
+import { errorText } from "@/lib/utils/error-text";
 
 interface LmsClass {
   id: string;
@@ -93,7 +95,7 @@ export default function TeacherGroupsPage() {
       const rows = await loadRosterList<ClassMember>(`/api/lms/classes/${classId}/members`);
       if (request === memberRequest.current) setMembers(rows);
     } catch (err) {
-      if (request === memberRequest.current) setMembersError(err instanceof Error ? err.message : "加载班级成员失败");
+      if (request === memberRequest.current) setMembersError(errorText(err, "加载班级成员失败"));
     } finally {
       if (request === memberRequest.current) setMembersLoading(false);
     }
@@ -110,7 +112,7 @@ export default function TeacherGroupsPage() {
       try {
         await Promise.all([fetchClasses(), fetchGroups()]);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "加载失败");
+        setError(errorText(err, "加载失败"));
       } finally {
         setLoading(false);
       }
@@ -327,10 +329,7 @@ export default function TeacherGroupsPage() {
 
   if (error) {
     return (
-      <div className="flex min-h-[360px] flex-col items-center justify-center gap-2 text-danger">
-        <AlertCircle className="size-8" />
-        {error}
-      </div>
+      <LoadError message={error} />
     );
   }
 

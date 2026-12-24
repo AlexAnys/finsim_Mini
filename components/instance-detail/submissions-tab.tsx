@@ -17,7 +17,7 @@ import {
   type SubmissionSortKey,
 } from "./submissions-utils";
 import { ProgressBoard } from "./progress-board";
-import { buildReleasePlan, type ProgressGroupKey, type ReleasePlan } from "./progress-groups";
+import { HELD_BACK_REASON, buildReleasePlan, type ProgressGroupKey, type ReleasePlan } from "./progress-groups";
 import { ReleaseConfirmDialog } from "./release-confirm-dialog";
 
 /** 提交列表的两种看法：按处理进度分组（默认）/ 原来的全部列表 */
@@ -157,6 +157,15 @@ function SubmissionRow({
             data-testid="review-needed-badge"
           >
             需复核
+          </span>
+        )}
+        {row.releaseSuppressed && row.status === "graded" && !row.reviewReason && (
+          <span
+            className="ml-1 inline-block rounded bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn"
+            title={HELD_BACK_REASON}
+            data-testid="held-back-badge"
+          >
+            不会自动公布
           </span>
         )}
       </div>
@@ -370,7 +379,7 @@ export function SubmissionsTab({
     onBulkGrade(bulkGradeIds);
   };
 
-  // 批量公布和「公布本组」同一套规则和确认：只取勾选里现在能公布、没被撤回过的，先确认人数和名单再发
+  // 批量公布和「公布本组」同一套规则和确认：只取勾选里现在能公布、不带「不自动公布」标记的，先确认人数和名单再发
   const selectionPlan = useMemo(
     () => buildReleasePlan(selected.size === 0 ? [] : visibleRows.filter((r) => selected.has(r.id))),
     [selected, visibleRows],

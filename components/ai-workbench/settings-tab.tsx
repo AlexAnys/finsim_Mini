@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { errorText } from "@/lib/utils/error-text";
 
 interface ToolSetting {
   key: string;
@@ -128,7 +129,7 @@ export function SettingsTab() {
       }));
       toast.success(`${tool.label} 连通正常（${latencyMs ?? "?"} ms）`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "测试失败";
+      const msg = errorText(err, "测试失败");
       setTestResult((prev) => ({ ...prev, [tool.key]: { ok: false, message: msg } }));
       toast.error(`${tool.label} 测试失败：${msg}`);
     } finally {
@@ -185,7 +186,7 @@ export function SettingsTab() {
                 <CardContent className="space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label>Provider</Label>
+                      <Label>服务商</Label>
                       <Select value={tool.provider} onValueChange={(value) => updateTool(tool.key, {
                         provider: value,
                         model: models.find((model) => model.provider === value)?.value || "",
@@ -253,7 +254,7 @@ export function SettingsTab() {
                       variant="outline"
                       onClick={() => testConnection(tool)}
                       disabled={testingKey === tool.key}
-                      title="一次性 ping 验证当前 provider/model 真生效"
+                      title="真的调用一次，看这个服务商和模型能不能用"
                     >
                       {testingKey === tool.key ? (
                         <Loader2 className="mr-2 size-4 animate-spin" />

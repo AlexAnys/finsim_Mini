@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
   Loader2,
-  AlertCircle,
   FileText,
   CheckCircle2,
   TrendingUp,
@@ -34,6 +33,7 @@ import {
   getCurrentWeekNumber,
   isSlotActiveForWeek,
 } from "@/lib/utils/schedule-dates";
+import { LoadError } from "@/components/states/load-error";
 import { beijingDate } from "@/lib/utils/beijing-date";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -423,10 +423,7 @@ export default function StudentDashboardPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20">
-        <AlertCircle className="size-8 text-danger" />
-        <p className="text-sm text-danger">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 

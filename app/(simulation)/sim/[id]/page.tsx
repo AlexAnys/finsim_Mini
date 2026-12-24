@@ -11,6 +11,7 @@ import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { readPlan, studentInstructions } from "@/lib/learning/plan";
 import { HandedInNotice, type HandIns } from "@/components/student/handed-in-notice";
 import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
+import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
   id: string;
@@ -135,6 +136,10 @@ export default function SimulationPage() {
           fullPage
         />
       );
+    }
+    // 只有真的找不到才说「不存在」；断网、服务器出错、登录过期都让学生能重试
+    if (error.code !== "NOT_FOUND") {
+      return <LoadError message={error.message} back={{ href: "/dashboard", label: "退出模拟，返回作业列表" }} />;
     }
     return (
       <NotFoundState

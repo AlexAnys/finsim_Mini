@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     if (!provider) {
       return apiError(
         "AI_PROVIDER_NOT_CONFIGURED",
-        `${providerName} provider 不存在`,
+        `没有「${providerName}」这个服务商`,
         400,
       );
     }

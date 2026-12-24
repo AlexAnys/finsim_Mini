@@ -5,7 +5,6 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   Loader2,
-  AlertCircle,
   MessageSquare,
   Reply,
   Send,
@@ -66,6 +65,7 @@ import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { fetchAllSubmissionPages } from "@/lib/utils/my-submissions";
 import { useFeatureOpen } from "@/lib/usage/track-client";
 import type { CatalogKey } from "@/lib/features/catalog";
+import { LoadError } from "@/components/states/load-error";
 
 // 功能目录：总览算「已发布任务详情」（按地址自动记），其余标签各算一个功能
 const TAB_FEATURE: Record<InstanceTabKey, CatalogKey | false> = {
@@ -802,10 +802,7 @@ export default function InstanceDetailPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} back={{ href: "/teacher/tasks?tab=published", label: "回到已发布的任务" }} />
     );
   }
 
@@ -1228,6 +1225,8 @@ export default function InstanceDetailPage() {
         showAiSuggestion={true}
         onSaved={handleDrawerSaved}
         onNext={handleDrawerNext}
+        releaseMode={(instance.releaseMode ?? "manual") as ReleaseMode}
+        autoReleaseAt={instance.autoReleaseAt ?? null}
       />
     </div>
   );
