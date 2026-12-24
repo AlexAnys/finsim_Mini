@@ -225,6 +225,7 @@ export interface MasteryReportPoint {
   ability: number;
   confidence: number;
   questionsAnswered: number;
+  correctAnswered: number;
   classification: "薄弱" | "一般" | "掌握";
 }
 
@@ -238,7 +239,8 @@ export interface MasteryReport {
 
 /**
  * 一个知识点的掌握度 =（答对题数 + 1）÷（答题数 + 2），也就是从「一半」起步、题越多越接近实际答对率。
- * 页面上的百分比、雷达图和「掌握 / 一般 / 薄弱」都用这一个数：不到 40% 薄弱，70% 及以上掌握。
+ * 只用来定「掌握 / 一般 / 薄弱」和排先后：不到 40% 薄弱，70% 及以上掌握。页面上不写这个数，写「答对几题 / 共几题」，
+ * 不然两题全对的学生会看到「掌握度 75%」。
  *  - 只答 1 题：答对 67%，写「一般」，一题说明不了已经掌握；答错 33%，写「薄弱」，提醒去看一眼，多复习没有坏处
  *  - 答 2 题：全对 75% 掌握，一对一错 50% 一般，全错 25% 薄弱
  * 选题用的能力值（ability）每题只动一点点，全对也到不了掌握线，所以报告不用它。
@@ -259,6 +261,7 @@ export function buildMasteryReport(
         ability,
         confidence: Math.round(info.confidence * 100) / 100,
         questionsAnswered: info.questionsAnswered,
+        correctAnswered: info.correctAnswered,
         classification: classifyAbility(ability),
       };
     })

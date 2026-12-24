@@ -14,10 +14,12 @@ import {
 
 export interface MasteryReportPoint {
   tag: string;
-  /** 掌握度 0-1：雷达图、百分比和右边的「掌握 / 一般 / 薄弱」都用这一个数（算法见 quiz-adaptive.service 的 masteryOf） */
+  /** 0-1，只用来定「掌握 / 一般 / 薄弱」（算法见 quiz-adaptive.service 的 masteryOf），页面上不写这个数 */
   ability: number;
   confidence: number;
   questionsAnswered: number;
+  /** 以前存下的报告没有这一项 */
+  correctAnswered?: number;
   classification: "薄弱" | "一般" | "掌握";
 }
 
@@ -39,10 +41,21 @@ const CLASSIFICATION_COLOR: Record<MasteryReportPoint["classification"], string>
   掌握: "bg-success-soft text-success border-success/20",
 };
 
+/** 图和文字都用实际答对的题数；以前存下的报告只有估出来的掌握度，就照旧用它画图、只写答了几题 */
+export function pointResult(kp: MasteryReportPoint): { percent: number; text: string } {
+  if (kp.correctAnswered === undefined || kp.questionsAnswered === 0) {
+    return { percent: Math.round(kp.ability * 100), text: `答 ${kp.questionsAnswered} 题` };
+  }
+  return {
+    percent: Math.round((kp.correctAnswered / kp.questionsAnswered) * 100),
+    text: `答对 ${kp.correctAnswered} / ${kp.questionsAnswered} 题`,
+  };
+}
+
 export function QuizMasteryReport({ report }: Props) {
   const chartData = report.knowledgePoints.map((kp) => ({
     subject: kp.tag,
-    ability: Math.round(kp.ability * 100),
+    percent: pointResult(kp).percent,
     fullMark: 100,
   }));
 
@@ -78,10 +91,10 @@ export function QuizMasteryReport({ report }: Props) {
                 <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11 }} />
                 <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fontSize: 10 }} />
                 <Radar
-                  name="掌握度"
-                  dataKey="ability"
-                  stroke="hsl(var(--brand))"
-                  fill="hsl(var(--brand))"
+                  name="答对的比例"
+                  dataKey="percent"
+                  stroke="var(--color-brand)"
+                  fill="var(--color-brand)"
                   fillOpacity={0.4}
                 />
               </RadarChart>
@@ -93,14 +106,12 @@ export function QuizMasteryReport({ report }: Props) {
               <div key={kp.tag} className="rounded-md border border-line p-2.5">
                 <div className="flex items-center justify-between text-[13px]">
                   <span className="font-medium text-ink-2">{kp.tag}</span>
-                  <span className="font-mono text-ink-3">
-                    {Math.round(kp.ability * 100)}%
-                  </span>
+                  <span className="text-ink-3">{pointResult(kp).text}</span>
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-sm bg-line-2">
                   <div
                     className="h-full rounded-sm bg-brand"
-                    style={{ width: `${Math.round(kp.ability * 100)}%` }}
+                    style={{ width: `${pointResult(kp).percent}%` }}
                   />
                 </div>
               </div>
@@ -123,8 +134,7 @@ export function QuizMasteryReport({ report }: Props) {
                     {kp.tag}
                   </div>
                   <div className="text-[10.5px] text-ink-5">
-                    答 {kp.questionsAnswered} 题 · 掌握度{" "}
-                    {Math.round(kp.ability * 100)}%
+                    {pointResult(kp).text}
                     {kp.questionsAnswered < 3 && " · 题少，仅供参考"}
                   </div>
                 </div>

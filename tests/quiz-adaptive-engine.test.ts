@@ -225,10 +225,10 @@ describe("买力诊断完整路径：3 KP × 8 题（spec 字面要求）", () =
     const report = buildMasteryReport(buildAdaptiveState(history, bank, config), history);
 
     // 最弱的排前面
-    expect(report.knowledgePoints.map((p) => [p.tag, p.ability, p.classification, p.questionsAnswered])).toEqual([
-      ["KP-储蓄", 0.25, "薄弱", 2],
-      ["KP-投资", 0.5, "一般", 2],
-      ["KP-保险", 0.75, "掌握", 2],
+    expect(report.knowledgePoints.map((p) => [p.tag, p.ability, p.classification, p.questionsAnswered, p.correctAnswered])).toEqual([
+      ["KP-储蓄", 0.25, "薄弱", 2, 0],
+      ["KP-投资", 0.5, "一般", 2, 1],
+      ["KP-保险", 0.75, "掌握", 2, 2],
     ]);
     expect(report.weakestTopics).toEqual(["KP-储蓄"]);
     expect(report.recommendation).toContain("KP-储蓄");

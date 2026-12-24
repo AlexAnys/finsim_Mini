@@ -144,6 +144,7 @@ const masteryReportSchema = z
         ability: z.number(),
         confidence: z.number(),
         questionsAnswered: z.number(),
+        correctAnswered: z.number().optional(),
         classification: z.enum(["薄弱", "一般", "掌握"]),
       }),
     ),
