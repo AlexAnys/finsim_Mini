@@ -25,6 +25,7 @@ import { NotFoundState, ForbiddenState } from "@/components/states";
 import { MAX_ATTACHMENTS } from "@/lib/utils/task-attachment-types";
 import { useFeatureOpen } from "@/lib/usage/track-client";
 import { HandedInNotice, type HandIns } from "@/components/student/handed-in-notice";
+import { ClosedTaskQuestions } from "@/components/student/closed-task-questions";
 import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
 import { forgetAcceptedSubmission } from "@/lib/utils/submission-request";
 import { LoadError } from "@/components/states/load-error";
@@ -358,7 +359,10 @@ export default function StudentTaskPage() {
 
   if (handedIn) {
     return (
-      <HandedInNotice instance={instance} taskName={instance.title || instance.task.taskName} taskType={instance.task.taskType} handIns={handedIn} />
+      <div className="space-y-4">
+        <HandedInNotice instance={instance} taskName={instance.title || instance.task.taskName} taskType={instance.task.taskType} handIns={handedIn} />
+        {instance.status === "closed" && <ClosedTaskQuestions task={resolvedTask} />}
+      </div>
     );
   }
 
@@ -375,20 +379,6 @@ export default function StudentTaskPage() {
         <ChevronRight className="size-4" />
         <span className="text-foreground">{instance.title || resolvedTask.taskName}</span>
       </div>
-
-      {/* Unit 3: 已关闭实例 - 只读提示横幅 */}
-      {instance.status === "closed" && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          <div className="font-medium">任务已结束 · 只读模式</div>
-          <div className="mt-1 text-amber-700">
-            这个任务已关闭，不能再提交新的作答。你可以在此回看题目，或前往
-            <Link href="/grades" className="ml-1 font-medium underline hover:text-amber-900">
-              「我的成绩」
-            </Link>
-            查看你之前的提交与评分。
-          </div>
-        </div>
-      )}
 
       {/* Task Header */}
       <Card>
