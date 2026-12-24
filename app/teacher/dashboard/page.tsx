@@ -47,6 +47,7 @@ interface DashboardData {
     gradedCount: number;
     pendingCount: number;
     unreleasedCount?: number;
+    heldUnreleasedCount?: number;
     draftCount: number;
     publishedCount: number;
   };
@@ -113,6 +114,7 @@ export default function TeacherDashboardPage() {
         completionRate: null as number | null,
         pendingCount: 0,
         unreleasedCount: 0,
+        heldUnreleasedCount: 0,
         pendingHint: null as string | null,
         avgScore: null as number | null,
         avgScoreDelta: null as number | null,
@@ -127,6 +129,7 @@ export default function TeacherDashboardPage() {
     return {
       ...summary,
       unreleasedCount: data.stats.unreleasedCount ?? 0,
+      heldUnreleasedCount: data.stats.heldUnreleasedCount ?? 0,
       submittedDelta: null,
       pendingHint:
         summary.pendingCount > 0 ? "前往任务列表批改" : null,

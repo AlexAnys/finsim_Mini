@@ -11,8 +11,10 @@ import { Button } from "@/components/ui/button";
 import { scoreDiff, type NormalizedSubmission } from "./submissions-utils";
 import {
   PROGRESS_GROUPS,
+  HELD_BACK_REASON,
   buildReleasePlan,
   groupSubmissions,
+  heldBackNote,
   isGradableNow,
   type ProgressGroupKey,
   type ReleasePlan,
@@ -167,7 +169,6 @@ export function ProgressBoard({
                         只发给本组：
                         {rosterNames.slice(0, MAX_ROSTER_NAMES).join("、")}
                         {rosterNames.length > MAX_ROSTER_NAMES ? ` 等 ${rosterNames.length} 人` : ""}
-                        {plan.heldBack > 0 ? `（撤回过的 ${plan.heldBack} 份不在其中）` : ""}
                       </p>
                       <Button size="sm" className="w-full" onClick={() => setConfirmPlan(plan)} disabled={bulkReleasing}>
                         {bulkReleasing ? <Loader2 className="size-3 animate-spin" /> : <Send className="size-3" />}
@@ -175,10 +176,14 @@ export function ProgressBoard({
                       </Button>
                     </>
                   ) : (
-                    <p className="text-[11.5px] text-ink-5">
-                      {plan.heldBack > 0 ? `撤回过的 ${plan.heldBack} 份要单独公布` : "没有可以公布的提交"}
-                    </p>
+                    plan.heldBack === 0 && <p className="text-[11.5px] text-ink-5">没有可以公布的提交</p>
                   ))}
+                {g.key === "releasable" && plan.heldBack > 0 && (
+                  <p className="mt-1.5 text-[11.5px] leading-snug text-warn first:mt-0" title={HELD_BACK_REASON} data-testid="held-back-note">
+                    {plan.ids.length > 0 ? "另有 " : ""}
+                    {heldBackNote(plan.heldBack)}
+                  </p>
+                )}
                 {g.key === "released" && <p className="text-[11.5px] text-ink-4">学生已能看到分数与 AI 评语</p>}
               </footer>
             </section>
@@ -229,8 +234,8 @@ function ProgressCard({
             <span className="tabular-nums">{formatTime(row.submittedAt)}</span>
             {group === "review" && row.aiScore != null && <span>· AI 初判 {row.aiScore}</span>}
             {group === "releasable" && row.releaseSuppressed && (
-              <span className="rounded bg-paper-alt px-1.5 py-px font-medium text-ink-4" title="你撤回过公布，不会随本组一起公布">
-                撤回过
+              <span className="rounded bg-warn-soft px-1.5 py-px font-medium text-warn" title={HELD_BACK_REASON} data-testid="held-back-badge">
+                不会自动公布
               </span>
             )}
           </div>
