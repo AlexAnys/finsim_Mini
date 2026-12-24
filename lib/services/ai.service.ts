@@ -1616,6 +1616,7 @@ export async function evaluateSimulation(
     strictnessLevel: data.strictnessLevel,
     rubric: data.rubric,
     transcriptText: conversationText,
+    newCitationLine: (data as { newCitationLine?: boolean }).newCitationLine,
     ...buildAllocationBlocks(data.assets),
   });
   const systemPrompt = builtEval.systemPrompt;

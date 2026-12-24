@@ -9,6 +9,8 @@ export interface SimulationEvaluateOpts {
   rubric: Array<{ id: string; name: string; description?: string; maxPoints: number }>;
   /** transcript 拼成的"理财经理: ... / 客户: ..."字符串（已剥 [MOOD:] 标签 + 30000 字截断） */
   transcriptText: string;
+  /** 只作测量：用新的第 2 条 */
+  newCitationLine?: boolean;
   /** 最终资产配置区块字符串（无配置时传空字符串） */
   finalAllocations: string;
   /** 配置演变快照区块字符串（无快照时传空字符串） */
@@ -34,7 +36,7 @@ ${opts.requirements ? `要求: ${opts.requirements}` : ""}
 
 重要评估原则：
 1. totalScore 必须等于 rubricBreakdown 中所有 score 之和，不得凭空修改。
-2. 评语要具体，引用对话中的原文作为依据。
+2. ${opts.newCitationLine ? "评语要具体，用理财经理（学生）说过的话作为依据。" : "评语要具体，引用对话中的原文作为依据。"}
 3. 每项 rubric 必须返回 evidence 数组（1-3 条），格式 {studentText, comment}：
    - studentText 必须是 transcript 中"理财经理"（即学生）角色的**精确原句**（逐字引用，不得改写、不得跨行拼接、不得加引号/省略号）。
    - comment 解释这句话如何对应该 rubric 评分。
