@@ -11,7 +11,7 @@ import { QuizRunner } from "@/components/quiz/quiz-runner";
 import { quizAnswerRows } from "@/components/instance-detail/quiz-answers";
 import { gradeSubmission } from "@/lib/services/grading.service";
 import { updateSubmissionGrade } from "@/lib/services/submission.service";
-import { answerText, quizOptions, trueFalseDraft, trueFalseLabel, trueFalseOptions } from "@/lib/utils/task-quiz-options";
+import { answerText, quizOptions, draftAnswers, trueFalseLabel, trueFalseOptions } from "@/lib/utils/task-quiz-options";
 
 // 判断题以前在作答页写死成 true / false，题目里存的是 A/B、T/F 或「正确/错误」，选对也判 0 分（2026-12-23 复查发现）。
 const FORMATS = {
@@ -90,8 +90,8 @@ describe("判断题：选对得分，选错不得分", () => {
       { id: "q1", type: "true_false", options: FORMATS["向导和题库：A/B"].options }, { id: "q2", type: "true_false", options: [{ id: "A", text: "甲" }, { id: "B", text: "乙" }, { id: "C", text: "丙" }] },
       { id: "q3", type: "short_answer" }, { id: "q4", type: "true_false", options: null },
     ];
-    expect(trueFalseDraft({ q1: "false", q2: "true", q3: "true", q4: "true" }, questions)).toEqual({ q1: "B", q3: "true", q4: "true" });
-    expect(trueFalseDraft(undefined, questions)).toEqual({});
+    expect(draftAnswers({ q1: "false", q2: "true", q3: "true", q4: "true" }, questions)).toEqual({ q1: "B", q3: "true", q4: "true" });
+    expect(draftAnswers(undefined, questions)).toEqual({});
   });
   it("题目没存选项时仍有两项可选；认不出的选项名原样留着", () => {
     expect(trueFalseOptions(null)).toEqual([{ label: "true", content: "正确" }, { label: "false", content: "错误" }]);

@@ -11,6 +11,7 @@ import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { readPlan, studentInstructions } from "@/lib/learning/plan";
 import { HandedInNotice, type HandIns } from "@/components/student/handed-in-notice";
 import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
+import { changedTaskSwitcher } from "@/lib/utils/changed-task";
 import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
@@ -197,6 +198,7 @@ export default function SimulationPage() {
       taskInstanceId={instance.id}
       taskVersion={instance.contentVersion}
       attemptsAllowed={instance.attemptsAllowed}
+      onTaskChanged={changedTaskSwitcher(instance, setInstance)}
       taskConfig={{
         scenario: simConfig.scenario,
         openingLine: simConfig.openingLine,

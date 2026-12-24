@@ -117,7 +117,7 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   "/api/lms/task-instances/[id]/publish": "publish_task",
   "/api/lms/task-instances/[id]/close": "task_overview",
   "/api/lms/task-instances/[id]/reopen": "task_overview",
-  "/api/lms/task-instances/[id]/snapshot": "task_overview",
+  "/api/lms/task-instances/[id]/snapshot": "task_editor",
   "/api/lms/task-instances/[id]/remind": "remind",
 
   // AI 出题、导入、备课工具
