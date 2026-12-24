@@ -5,7 +5,7 @@ Deployments restore the previous app version on failure, never the database. A m
 tables, nullable columns, columns with defaults or indexes leaves the previous version working; anything
 that removes, renames, retypes or rewrites existing data does not. Such a migration, or any edit to a
 migration already on main, fails this check until its folder name is listed in
-.github/migration-approvals.txt (added only after the product owner agreed). The approval has to be
+.github/migration-approvals.txt (added only after the owner himself agreed, not the product-owner agent). The approval has to be
 merged before the migration: a change that both adds a migration and approves it cannot vouch for itself.
 """
 import argparse
@@ -130,7 +130,7 @@ def main() -> None:
         return
     for name, reasons in pending:
         print(f"::error::数据库改动 {name}：{'、'.join(reasons)}。上线失败时自动退回只恢复代码、不恢复数据库，"
-              f"需要产品负责人同意后把 {name} 写进 {APPROVALS}，并且这份批准要先单独合并，不能和迁移放在同一个 PR。")
+              f"需要负责人本人同意后把 {name} 写进 {APPROVALS}，并且这份批准要先单独合并，不能和迁移放在同一个 PR。")
     sys.exit(1)
 
 
