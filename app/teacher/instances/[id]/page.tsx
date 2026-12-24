@@ -57,6 +57,8 @@ import {
   type NormalizedSubmission,
 } from "@/components/instance-detail/submissions-utils";
 import { ContextSourcesPanel } from "@/components/course/context-sources-panel";
+import { latePenaltyOf } from "@/components/instance-detail/grading-form";
+import { DueDateDialog } from "@/components/instance-detail/due-date-dialog";
 import { StudyBuddyMini } from "@/components/instance-detail/study-buddy-mini";
 import { taskTotalPoints } from "@/lib/utils/task-points";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
@@ -187,6 +189,7 @@ export default function InstanceDetailPage() {
     INSTANCE_TABS.includes(requestedTab as InstanceTabKey) ? (requestedTab as InstanceTabKey) : "overview",
   );
   useFeatureOpen(TAB_FEATURE[tab]);
+  const [dueOpen, setDueOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<
     null | "close" | "delete"
   >(null);
@@ -302,21 +305,20 @@ export default function InstanceDetailPage() {
     [instanceId]
   );
 
-  // Unit A2 · 标题 inline 编辑
-  const handleTitleSave = useCallback(
-    async (nextTitle: string) => {
-      const res = await fetch(`/api/lms/task-instances/${instanceId}`, {
+  // 标题、截止时间：改完页面上跟着变；没存上就提示并抛错，编辑框留着
+  const saveInstance = useCallback(
+    async (patch: { title: string } | { dueAt: string }, done: string) => {
+      const json = await fetch(`/api/lms/task-instances/${instanceId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: nextTitle }),
-      });
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message || "保存失败");
-        throw new Error(json.error?.code || "TITLE_SAVE_FAILED");
+        body: JSON.stringify(patch),
+      }).then((res) => res.json()).catch(() => null);
+      if (!json?.success) {
+        toast.error(json?.error?.message || "没存上，请稍后重试");
+        throw new Error(json?.error?.code || "INSTANCE_SAVE_FAILED");
       }
-      setInstance((prev) => (prev ? { ...prev, title: nextTitle } : prev));
-      toast.success("标题已更新");
+      setInstance((prev) => (prev ? { ...prev, ...patch } : prev));
+      toast.success(done);
     },
     [instanceId]
   );
@@ -821,8 +823,22 @@ export default function InstanceDetailPage() {
         onExport={exportGrades}
         onRemind={handleRemind}
         onStartGrading={handleStartGrading}
-        onTitleSave={handleTitleSave}
+        onTitleSave={(title) => saveInstance({ title }, "标题已更新")}
+        onDueEdit={() => setDueOpen(true)}
       />
+      {dueOpen && (
+        <DueDateDialog
+          dueAt={instance.dueAt}
+          status={instance.status}
+          penalized={submissions && normalizedRows.filter((row) => latePenaltyOf(row.evaluation)).length}
+          autoReleaseAt={instance.releaseMode === "auto" ? instance.autoReleaseAt ?? null : null}
+          onSave={async (dueAt, remind) => {
+            await saveInstance({ dueAt }, "截止时间已更新");
+            if (remind) void handleRemind();
+          }}
+          onClose={() => setDueOpen(false)}
+        />
+      )}
 
       <div className="bg-surface px-6 pt-4 pb-3 md:px-10">
         <ProgressSummaryPanel
