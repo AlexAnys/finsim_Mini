@@ -31,6 +31,7 @@ export async function POST(request: NextRequest) {
     const announcement = await createAnnouncement({
       ...parsed.data,
       createdBy: user.id,
+      role: user.role,
     });
     return created(announcement);
   } catch (err) {
