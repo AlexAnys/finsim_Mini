@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureUsers, mockAuthError, mockAuthResult } from "../_fixtures/users";
 import { buildJsonRequest } from "../_fixtures/requests";
+import { defaultPlan } from "@/lib/learning/plan";
 import { emptySpendingAnswer, type SpendingCardConfig } from "@/lib/student-card/spending";
 
 vi.mock("@/lib/auth/guards", () => ({ requireAuth: vi.fn(), requireRole: vi.fn() }));
@@ -103,12 +104,30 @@ describe("POST /api/ai/chat · card_submission", () => {
     expect(ai.chatReply).not.toHaveBeenCalled();
   });
 
-  it("普通发消息不受影响：不带 cardText，不查停用，不记使用", async () => {
-    const res = await POST(buildJsonRequest("/api/ai/chat", "POST", body({ messageType: undefined, card: undefined })));
+  it("普通发消息：不带 cardText，不记使用；客户知道卡片上写的收支、知道要等学生发卡片", async () => {
+    const marked = [{ role: "ai", text: "你好" }, { role: "ai", text: "卡片可以，谢谢你", handIn: true, end: true }, { role: "student", text: "还有一点" }];
+    vi.mocked(ai.chatReply).mockResolvedValue({ ...reply, end: true } as never);
+    const res = await POST(buildJsonRequest("/api/ai/chat", "POST", body({ messageType: undefined, card: undefined, transcript: marked })));
     expect(res.status).toBe(200);
+    expect((await res.json()).data.end).toBe(true);
     const input = vi.mocked(ai.chatReply).mock.calls[0][1] as unknown as Record<string, unknown>;
     expect(input.cardText).toBeUndefined();
-    expect(flags.isFeaturePaused).not.toHaveBeenCalled();
     expect(usage.recordUsage).not.toHaveBeenCalled();
+    expect(input.transcript).toEqual(marked); // 收没收尾、看没看过方案，要一路带给客户
+    expect(input.brief).toMatchObject({ handIn: "消费优化卡", account: "每月收入 9000 元，支出 7400 元，想做到每月结余 2500 元；其中 服饰鞋包 1100 元。" });
+  });
+
+  it("老师预览遇到的客户和学生一样；新教学模式不取这份考点", async () => {
+    const brief = async () => {
+      await POST(buildJsonRequest("/api/ai/chat", "POST", body({ messageType: undefined, card: undefined })));
+      return (vi.mocked(ai.chatReply).mock.lastCall![1] as { brief?: unknown }).brief;
+    };
+    const forStudent = await brief();
+    expect(forStudent).toMatchObject({ criteria: [{ name: "沟通" }] });
+    vi.mocked(requireAuth).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1) as never);
+    expect(await brief()).toEqual(forStudent);
+    const task = frozen(cardConfig);
+    vi.mocked(version.loadInstanceGradingTask).mockResolvedValue({ taskName: "t", ...task, simulationConfig: { ...task.simulationConfig, teachingPlan: defaultPlan() } } as never);
+    expect(await brief()).toBeUndefined();
   });
 });
