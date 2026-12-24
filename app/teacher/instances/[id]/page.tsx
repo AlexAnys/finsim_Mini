@@ -57,6 +57,7 @@ import {
   type NormalizedSubmission,
 } from "@/components/instance-detail/submissions-utils";
 import { ContextSourcesPanel } from "@/components/course/context-sources-panel";
+import { latePenaltyOf } from "@/components/instance-detail/grading-form";
 import { DueDateDialog } from "@/components/instance-detail/due-date-dialog";
 import { StudyBuddyMini } from "@/components/instance-detail/study-buddy-mini";
 import { taskTotalPoints } from "@/lib/utils/task-points";
@@ -828,7 +829,7 @@ export default function InstanceDetailPage() {
       {dueOpen && (
         <DueDateDialog
           dueAt={instance.dueAt}
-          penalized={submissions && normalizedRows.filter((row) => row.status === "graded" && row.evaluation?.latePenalty?.applied).length}
+          penalized={submissions && normalizedRows.filter((row) => latePenaltyOf(row.evaluation)).length}
           autoReleaseAt={instance.releaseMode === "auto" ? instance.autoReleaseAt ?? null : null}
           onSave={(dueAt) => saveInstance({ dueAt }, "截止时间已更新")}
           onClose={() => setDueOpen(false)}

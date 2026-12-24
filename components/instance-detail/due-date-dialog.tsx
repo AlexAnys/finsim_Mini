@@ -47,7 +47,7 @@ export function DueDateDialog({ dueAt, penalized, autoReleaseAt, onSave, onClose
         </div>
         {penalized !== 0 && (
           <p className="text-sm text-ink-3">
-            {penalized === null ? "已经扣了迟交分的" : `有 ${penalized} 份已经扣了迟交分`}，改时间不会退回来。要退，点「复评」，把分改回原始得分。
+            {penalized === null ? "已经扣了迟交分的" : `有 ${penalized} 份已经扣了迟交分`}，改时间不会退回来。要退，打开那一份，把分改回原始得分。
           </p>
         )}
         {future && autoReleaseAt && new Date(autoReleaseAt) < new Date(value) && (
