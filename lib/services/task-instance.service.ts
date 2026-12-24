@@ -91,7 +91,8 @@ async function isAuthorizedForInstance(
   return course?.createdBy === userId;
 }
 
-/** 操作记录里写这个人在这门课是什么身份（负责人、协作老师、管理员），不是看任务是不是自己发的 */
+/** 操作记录里写这个人在这门课是什么身份（负责人、协作老师、管理员），不是看任务是不是自己发的。
+ * 写库之前就查好：查失败时什么都没做，可以放心重试 */
 async function instanceActorRole(instance: { courseId: string | null }, userId: string, userRole = "teacher") {
   if (instance.courseId) return getCourseActorRole(instance.courseId, userId, userRole);
   return userRole === "admin" ? "admin" : "owner";
@@ -334,6 +335,7 @@ export async function updateTaskInstance(
     assertTaskReadyForPublish(task);
     if (existing.status === "draft") publication = { taskSnapshot: freezeTask(task), publishedAt: new Date() };
   }
+  const actorRole = await instanceActorRole(existing, createdBy, userRole);
   const updated = await prisma.taskInstance.update({
     where: { id: instanceId },
     data: {
@@ -351,7 +353,7 @@ export async function updateTaskInstance(
   // PR-1 D: 教师改 instance（title / dueAt / status 等）需 audit — PR #13 path 之前漏掉
   await logAuditEvent({
     action: "task_instance.update",
-    actorRole: await instanceActorRole(existing, createdBy, userRole),
+    actorRole,
     actorId: createdBy,
     targetId: instanceId,
     targetType: "TaskInstance",
@@ -387,10 +389,11 @@ export async function deleteTaskInstance(
   if (submissionCount > 0) {
     throw new Error("INSTANCE_HAS_SUBMISSIONS");
   }
+  const actorRole = await instanceActorRole(existing, createdBy, userRole);
   const deleted = await prisma.taskInstance.delete({ where: { id: instanceId } });
   await logAuditEvent({
     action: "task_instance.delete",
-    actorRole: await instanceActorRole(existing, createdBy, userRole),
+    actorRole,
     actorId: createdBy,
     targetId: instanceId,
     targetType: "TaskInstance",
@@ -419,13 +422,14 @@ export async function reopenTaskInstance(
     throw new Error("TASK_INSTANCE_NOT_REOPENABLE");
   }
   assertTaskReadyForPublish(await loadInstanceGradingTask(instanceId));
+  const actorRole = await instanceActorRole(existing, actorId, userRole);
   const updated = await prisma.taskInstance.update({
     where: { id: instanceId },
     data: { status: "published" },
   });
   await logAuditEvent({
     action: "task_instance.reopen",
-    actorRole: await instanceActorRole(existing, actorId, userRole),
+    actorRole,
     actorId,
     targetId: instanceId,
     targetType: "TaskInstance",
@@ -453,13 +457,14 @@ export async function closeTaskInstance(
   if (existing.status !== "published") {
     throw new Error("TASK_INSTANCE_NOT_CLOSEABLE");
   }
+  const actorRole = await instanceActorRole(existing, actorId, userRole);
   const updated = await prisma.taskInstance.update({
     where: { id: instanceId },
     data: { status: "closed" },
   });
   await logAuditEvent({
     action: "task_instance.close",
-    actorRole: await instanceActorRole(existing, actorId, userRole),
+    actorRole,
     actorId,
     targetId: instanceId,
     targetType: "TaskInstance",
@@ -557,6 +562,7 @@ export async function updateTaskInstanceSnapshot(
     assertTaskReadyForPublish({ ...mergedSnapshot, taskType: existing.taskType });
   }
 
+  const actorRole = await instanceActorRole(existing, createdBy, userRole);
   const [updated, gradedCount] = await prisma.$transaction([
     prisma.taskInstance.update({
       where: { id: instanceId, status: existing.status },
@@ -574,7 +580,7 @@ export async function updateTaskInstanceSnapshot(
   // 含 gradedCount > 0 时标 force=true（review-pr13 F-7 提到的"我知道，仍然保存"高危场景）
   await logAuditEvent({
     action: "task_instance.snapshot_update",
-    actorRole: await instanceActorRole(existing, createdBy, userRole),
+    actorRole,
     actorId: createdBy,
     targetId: instanceId,
     targetType: "TaskInstance",
