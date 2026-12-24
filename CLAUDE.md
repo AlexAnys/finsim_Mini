@@ -150,7 +150,6 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 ## CI/CD & Deployment
 
 - 仓库：GitHub `AlexAnys/finsim_Mini`（公开）
-- 分支、PR、检查、staging、撞车、谁点头、谁能合并：一律按仓库根目录 `AGENTS.md`，所有 agent（Claude / Codex / 其他）都要遵守。绝不直 push main，不关闭或绕过保护
 - 部署细节：`agent_docs/deployment.md`
 
 ## 内部反馈任务（finsim-feedback → PR）
