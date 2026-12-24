@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, BarChart3, Loader2, MessageSquareText, Trash2 } from "lucide-react";
+import { BarChart3, Loader2, MessageSquareText, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { InsightsViewSwitch } from "@/components/analytics-v2/insights-view-switch";
+import { LoadError } from "@/components/states/load-error";
 
 interface SbPost {
   id: string;
@@ -120,8 +121,9 @@ export function StudentQuestionsPanel() {
         return;
       }
       toast.success("已删除");
-      setPosts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
       setDeleteTarget(null);
+      // 重新取一次：上面的几个数也要跟着少一条
+      await fetchPosts(scope);
     } catch {
       toast.error("网络错误，请稍后重试");
     } finally {
@@ -178,10 +180,7 @@ export function StudentQuestionsPanel() {
           <span className="ml-2 text-sm text-ink-4">加载提问中...</span>
         </div>
       ) : error ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-20">
-          <AlertCircle className="size-8 text-destructive" />
-          <p className="text-destructive">{error}</p>
-        </div>
+        <LoadError message={error} onRetry={() => fetchPosts()} />
       ) : sortedPosts.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-16 text-center text-sm text-ink-4">
@@ -290,6 +289,9 @@ export function StudentQuestionsPanel() {
               </Card>
             );
           })}
+          {stats && sortedPosts.length < (scope === "all" ? stats.total : stats[scope]) && (
+            <p className="py-2 text-center text-xs text-ink-4">只列出最近 {sortedPosts.length} 条，更早的没有显示</p>
+          )}
         </div>
       )}
 
@@ -311,7 +313,7 @@ export function StudentQuestionsPanel() {
             <AlertDialogAction
               onClick={handleDelete}
               disabled={!!deletingId}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {deletingId ? (
                 <>

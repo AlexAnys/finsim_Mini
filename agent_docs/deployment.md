@@ -19,7 +19,7 @@
 | `production-watch.yml` | 每 10 分钟定时（实际常晚数小时）、手动 | 正式站先救再报；核心功能连续失败时开或更新问题单，见 `agent_docs/feature-watch.md` |
 | `server-diagnose.yml` | 手动 | 只读诊断：明文只有状态字段，日志和响应头加密后输出 |
 | `feedback-inbox.yml` | repository_dispatch `feedback-inbox` | 只取获准老师的网页反馈，在服务器上加密后才输出 |
-| `merge-gate.yml` | Codex 摘要更新、repository_dispatch `merge-gate`（PR 变化经 `merge-gate-relay.yml` 转来）、fork PR 的转发器跑完（workflow_run） | 第一档自动合并试行：判定档位和 Codex 是否审到最终内容，写 `merge-gate` 状态，见 AGENTS.md「十二」 |
+| `merge-gate.yml` | Codex 摘要更新、repository_dispatch `merge-gate`（PR 变化经 `merge-gate-relay.yml` 转来）、fork PR 的转发器跑完（workflow_run） | 第一档自动合并试行：判定档位和 Codex 是否审到最终内容，写 `merge-gate` 状态，见 AGENTS.md「十一」 |
 | `merge-gate-relay.yml` | PR 推送、改标题、加减标签、转可审、开自动合并 | 本仓库分支的 PR 发 repository_dispatch 请 main 上的 merge-gate 重判；fork 的 PR 什么都不做，由 merge-gate 经 workflow_run 接手；不运行 PR 代码 |
 
 仓库、Actions 日志和 artifact 都是公开的。会打出日志、展开后的配置或查询结果的命令，只能放在 `# >>> encrypted` / `# <<< encrypted` 之间，并紧接着用 `openssl cms -encrypt` 加密。staging 只有演示数据：每个页面的截图、失败时的视频和 trace 直接上传；应用日志照样加密后才打出，因为应用用的是真的 AI 钥匙。`.github/scripts/tests/test_public_outputs.py` 检查这些规则。解密私钥不在仓库里。
@@ -34,7 +34,7 @@
 
 完整路径由 `scripts/ops/deploy-release.sh` 统一执行：tarball 解到全新的 `releases/<完整SHA>/`，构建 `finsim-app:<SHA>`（staging为 `finsim-staging-app:<SHA>`），等待 PostgreSQL ready → 生产先等一个空闲时刻（最近 10 分钟没有 AI 调用、答题或提交，最多等 90 分钟，查不到就不等；切换会让站点中断约 10 秒并打断进行中的 AI 回复）→ 私有备份 → 把备份还原成临时库 `finsim_rehearsal`，在它上面试跑迁移，过了就删掉、不过就停，正式库不动 → migrate → 新镜像先在旁路端口（生产 3002、staging 3003）启动，`live-check.py candidate` 确认就绪、SHA、`/login` 及其静态资源，不通过就不切换 → 切换 current/根 compose → 启动 → 校验 `/api/health/ready` 中实际 SHA 与必要数据库列/表 → 观察期（生产 5 分钟、staging 1 分钟，每 10 秒一次）连续 3 次失败自动退回上一版本 → 安装定时任务 → 写 last-deployed。同一台机器上同一时间只构建一个镜像（`/run/lock/finsim-build.lock`）；构建最多 40 分钟，超时即取消、本次部署失败，不再长时间占着锁。不会覆盖解包旧源码，不 reseed、不删卷、不自动回滚数据库迁移。
 
-因为退回只恢复代码，迁移必须让上一版仍能运行：只加表、加可空或带默认值的列、加索引。删除/改名/改类型/改必填/批量改写数据的迁移，以及对已上线迁移的任何修改，会被 `.github/scripts/migration_guard.py` 在 quality、staging 和生产的变更分类里拦下，直到产品负责人同意并把迁移目录名写进 `.github/migration-approvals.txt`。
+因为退回只恢复代码，迁移必须让上一版仍能运行：只加表、加可空或带默认值的列、加索引。删除/改名/改类型/改必填/批量改写数据的迁移，以及对已上线迁移的任何修改，会被 `.github/scripts/migration_guard.py` 在 quality、staging 和生产的变更分类里拦下，直到负责人本人同意并把迁移目录名写进 `.github/migration-approvals.txt`。
 
 根 `.env` 保留原位置。Compose 顶层 name 固定；根 compose 指向 current 中同名文件，`.env` 的 FINSIM_BUILD_CONTEXT 指向 current，兼容既有 health-guard 的 `/opt/finsim/docker-compose.yml` 入口。运维命令仍应显式传 `--project-directory /opt/finsim --env-file /opt/finsim/.env -f /opt/finsim/docker-compose.yml -p finsim`，staging替换对应目录/项目名。
 

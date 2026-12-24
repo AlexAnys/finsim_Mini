@@ -170,6 +170,16 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
     if (instance.course?.deletedAt) throw new Error("COURSE_ARCHIVED");
     if (!(input.taskType === "quiz" && input.attemptId) && input.taskVersion !== undefined && input.taskVersion !== instance.contentVersion) throw new Error("TASK_VERSION_CHANGED");
     if (instance.taskId !== input.taskId || instance.taskType !== input.taskType) throw new Error("FORBIDDEN");
+    const attemptId = input.taskType === "quiz" ? input.attemptId : undefined;
+    const attempt = attemptId ? await tx.quizAttempt.findUnique({ where: { id: attemptId }, include: { submission: true } }) : null;
+    if (attemptId && (!attempt || attempt.studentId !== studentId || attempt.taskInstanceId !== instance.id)) throw new Error("FORBIDDEN");
+    // 这次作答已经交过（另一台设备先交了）：取回那份。放在次数限制前面，不然明明交上了却说「已达到最大提交次数」
+    if (attempt?.submission) {
+      // 交过、又被老师删了：不能回「已提交」，让学生重新做一次
+      if (attempt.submission.deletedAt) throw new Error("SUBMISSION_REQUEST_CONFLICT");
+      const gradingJob = await tx.asyncJob.findFirst({ where: { type: "submission_grade", entityId: attempt.submission.id }, orderBy: { createdAt: "desc" } });
+      return { ...attempt.submission, gradingJob };
+    }
     if (instance.attemptsAllowed) {
       const count = await tx.submission.count({ where: { studentId, taskInstanceId: instance.id, deletedAt: null } });
       if (count >= instance.attemptsAllowed) throw new Error("MAX_ATTEMPTS_REACHED");
@@ -183,25 +193,22 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
     let quizAnswers = input.taskType === "quiz" ? input.answers : [];
     let quizAttemptId: string | undefined;
     let masteryReport: Prisma.InputJsonValue | undefined;
-    if (input.taskType === "quiz" && (input.attemptId || task.quizConfig?.mode === "adaptive")) {
-      if (!input.attemptId) throw new Error("QUIZ_ATTEMPT_REQUIRED");
-      const attempt = await tx.quizAttempt.findUnique({ where: { id: input.attemptId }, include: { submission: true } });
-      if (!attempt || attempt.studentId !== studentId || attempt.taskInstanceId !== instance.id) throw new Error("FORBIDDEN");
-      if (attempt.submission) {
-        // 这次作答交过、又被老师删了：不能回「已提交」，让学生重新做一次
-        if (attempt.submission.deletedAt) throw new Error("SUBMISSION_REQUEST_CONFLICT");
-        const gradingJob = await tx.asyncJob.findFirst({ where: { type: "submission_grade", entityId: attempt.submission.id }, orderBy: { createdAt: "desc" } });
-        return { ...attempt.submission, gradingJob };
-      }
+    let durationSeconds = input.taskType === "quiz" ? input.durationSeconds : undefined;
+    if (input.taskType === "quiz" && (attempt || task.quizConfig?.mode === "adaptive")) {
+      if (!attempt) throw new Error("QUIZ_ATTEMPT_REQUIRED");
       if (!attempt.completedAt) throw new Error("QUIZ_ATTEMPT_INCOMPLETE");
       task = resolveGradingTask(attempt.taskSnapshot, task);
-      const checkedHistory = attempt.answers as unknown as Array<{ questionId: string; correct: boolean }>;
+      // 到点时 AI 没判成、先存着的那题还不知道对错，不算进掌握报告
+      const checkedHistory = (attempt.answers as unknown as Array<{ questionId: string; correct: boolean; ungraded?: boolean }>).filter((a) => !a.ungraded);
       const adaptiveConfig = { maxQuestions: task.quizConfig?.maxQuestions ?? 8, startDifficulty: task.quizConfig?.startDifficulty ?? 5, difficultyStep: task.quizConfig?.difficultyStep ?? 1 };
       masteryReport = buildMasteryReport(buildAdaptiveState(checkedHistory, task.quizQuestions, adaptiveConfig), checkedHistory) as unknown as Prisma.InputJsonValue;
       // Only issued, server-recorded answers can contribute to this sitting.
       task = { ...task, quizQuestions: task.quizQuestions.filter(q => attempt.issuedQuestionIds.includes(q.id)) };
       quizAnswers = (attempt.answers as unknown as typeof quizAnswers);
       quizAttemptId = attempt.id;
+      // 限时的按服务器记的起止算用时，最多算到时限；页面报上来的是从打开页面算起，中途离开再打开就不准
+      const limitMinutes = task.quizConfig?.timeLimitMinutes;
+      if (limitMinutes) durationSeconds = Math.min(limitMinutes * 60, Math.round((attempt.completedAt.getTime() - attempt.createdAt.getTime()) / 1000));
     }
     if (input.taskType === "quiz") {
       const ids = new Set(task.quizQuestions.map(q => q.id));
@@ -240,7 +247,7 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
     } else if (input.taskType === "quiz") {
       await tx.quizSubmission.create({ data: { submissionId: submission.id, answers: quizAnswers,
         startedAt: input.startedAt ? new Date(input.startedAt) : undefined,
-        finishedAt: input.finishedAt ? new Date(input.finishedAt) : undefined, durationSeconds: input.durationSeconds, evaluation: masteryReport ? { adaptiveMasteryReport: masteryReport } : undefined } });
+        finishedAt: input.finishedAt ? new Date(input.finishedAt) : undefined, durationSeconds, evaluation: masteryReport ? { adaptiveMasteryReport: masteryReport } : undefined } });
     } else {
       await tx.subjectiveSubmission.create({ data: { submissionId: submission.id, textAnswer: input.textAnswer,
         attachments: { create: uploads.map(u => ({ fileName: u.fileName, filePath: u.filePath, fileSize: u.fileSize, contentType: u.contentType })) } } });
@@ -516,6 +523,8 @@ export async function resetSubmissionForRetry(submissionId: string) {
  * Unit 5b: 撤销批改（graded -> submitted）
  * - 仅 graded submission 可被撤销，否则 SUBMISSION_NOT_GRADED_YET
  * - 清 score / maxScore / gradedAt / releasedAt
+ * - 不动 releaseSuppressedAt：这个标记只表示「老师撤回过公布」。撤销批改不新加（否则重新出分后自动公布、一键公布、
+ *   首页待公布都会跳过它，学生一直等不到成绩），也不清掉已有的（老师撤回过的，重新出分后仍要老师自己点公布）
  * - **保留** evaluation + conceptTags（与 resetSubmissionForRetry 不同 — 老师参考价值）
  * - audit log submission.ungrade
  */
@@ -531,7 +540,7 @@ export async function ungradeSubmission(submissionId: string, actorId: string) {
 
   await prisma.$transaction(async tx => {
     await tx.asyncJob.updateMany({ where: { type: "submission_grade", entityId: submissionId, status: { in: ["queued", "running"] } }, data: { status: "canceled", completedAt: new Date() } });
-    await tx.submission.update({ where: { id: submissionId, status: "graded", deletedAt: null }, data: { status: "submitted", score: null, maxScore: null, gradedAt: null, releasedAt: null, releaseSuppressedAt: new Date() } });
+    await tx.submission.update({ where: { id: submissionId, status: "graded", deletedAt: null }, data: { status: "submitted", score: null, maxScore: null, gradedAt: null, releasedAt: null } });
     await invalidateSubmissionInsights(tx, existing);
   });
 

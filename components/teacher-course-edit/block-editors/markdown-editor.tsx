@@ -56,6 +56,7 @@ export function MarkdownEditor({ block, handlers }: Props) {
           className="mt-1 font-mono text-xs"
           placeholder="# 支持 Markdown"
         />
+        <p className="mt-1 text-[10px] text-ink-5">学生能在课程页看到这里的内容。</p>
       </div>
       <div className="flex items-center gap-2">
         <Button

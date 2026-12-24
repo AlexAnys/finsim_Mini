@@ -138,7 +138,7 @@ export function SnapshotEditSheet({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent className="flex w-full flex-col gap-4 p-0 sm:max-w-[640px]">
+        <SheetContent data-grading-drawer="" className="flex w-full flex-col gap-4 p-0 sm:max-w-[640px]">
           <SheetHeader className="border-b border-line px-6 pb-4">
             <SheetTitle>编辑这次发布的设置</SheetTitle>
             <SheetDescription>

@@ -25,7 +25,9 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { RunnerMetaProgress, RunnerMetaTimer } from "@/components/runner/runner-meta";
+import { SHORT_ANSWER_MAX } from "@/lib/utils/task-answer-limits";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
 
@@ -316,7 +318,7 @@ export function QuizRunner({
 
       toast.success("提交成功，等待成绩公布");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "提交失败，请重试");
+      toast.error(errorText(err, "提交失败，请重试"));
     } finally {
       setIsSubmitting(false);
     }
@@ -628,9 +630,15 @@ export function QuizRunner({
                       }
                       placeholder="请输入你的答案..."
                       rows={5}
+                      maxLength={SHORT_ANSWER_MAX}
                       disabled={isConfirmed}
                       className="resize-none"
                     />
+                  )}
+                  {currentQuestion.type === "short_answer" && (
+                    <p className="text-right text-xs text-ink-5 tabular-nums">
+                      {(currentAnswer as string | undefined)?.length ?? 0}/{SHORT_ANSWER_MAX} 字
+                    </p>
                   )}
 
                   {/* Practice mode: confirm & explanation */}

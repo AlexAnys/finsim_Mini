@@ -1,5 +1,6 @@
 "use client";
 
+import { knowledgeSourceErrorText } from "@/lib/utils/knowledge-source-status";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Loader2, RefreshCw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -49,13 +50,13 @@ function statusLabel(status: KnowledgeSourceItem["status"]) {
     case "ai_summary_failed":
       return "文本可用";
     case "ocr_required":
-      return "需 OCR";
+      return "没读出文字";
     case "failed":
       return "失败";
     case "extracting":
       return "抽取中";
     case "ocr_processing":
-      return "OCR 中";
+      return "识别文字中";
     default:
       return "处理中";
   }
@@ -271,7 +272,7 @@ export function ContextSourcesPanel({
                         <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-ink-3">{source.summary}</p>
                       )}
                       {source.error && (
-                        <p className="mt-2 text-xs leading-relaxed text-warn">{source.error}</p>
+                        <p className="mt-2 text-xs leading-relaxed text-warn">{knowledgeSourceErrorText(source.error)}</p>
                       )}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button
@@ -380,7 +381,7 @@ export function ContextSourcesPanel({
                 }
                 setConfirmOwnerSourceId(null);
               }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               确认删除
             </AlertDialogAction>

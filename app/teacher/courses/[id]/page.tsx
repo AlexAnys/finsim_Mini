@@ -29,7 +29,6 @@ import { useSession } from "next-auth/react";
 import {
   BookOpen,
   Loader2,
-  AlertCircle,
   CalendarDays,
   Pencil,
   Check,
@@ -100,7 +99,9 @@ import {
   knowledgeSourceRetryLabel,
   knowledgeSourceStatusLabel,
   knowledgeSourceProgressPercent,
+  knowledgeSourceErrorText,
 } from "@/lib/utils/knowledge-source-status";
+import { LoadError } from "@/components/states/load-error";
 
 // ---------- API types ----------
 
@@ -301,6 +302,7 @@ export default function TeacherCourseDetailPage() {
   const [teacherEmail, setTeacherEmail] = useState("");
   const [addingTeacher, setAddingTeacher] = useState(false);
   // Unit 13: 移除协作教师二次 confirm
+  const [removeClassTarget, setRemoveClassTarget] = useState<{ classId: string; name: string } | null>(null);
   const [removeTeacherTarget, setRemoveTeacherTarget] = useState<{
     teacherId: string;
     name: string;
@@ -1108,10 +1110,7 @@ export default function TeacherCourseDetailPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} back={{ href: "/teacher/courses", label: "回到课程管理" }} />
     );
   }
 
@@ -1176,7 +1175,9 @@ export default function TeacherCourseDetailPage() {
           setEditSemesterDate(course.semesterStartDate?.slice(0, 10) ?? "");
           setEditingSemesterDate(true);
         }}
-        onRemoveClass={handleRemoveClass}
+        onRemoveClass={(classId) =>
+          setRemoveClassTarget({ classId, name: courseClasses.find((c) => c.classId === classId)?.class.name ?? "这个班" })
+        }
         onRemoveTeacher={(teacherId) => {
           const target = courseTeachers.find((t) => t.teacherId === teacherId);
           setRemoveTeacherTarget({
@@ -1579,6 +1580,30 @@ export default function TeacherCourseDetailPage() {
         </DialogContent>
       </Dialog>
 
+      {/* 移除班级先问一句：点一下就会让整个班看不到这门课 */}
+      <AlertDialog open={removeClassTarget !== null} onOpenChange={(open) => !open && setRemoveClassTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>移除班级</AlertDialogTitle>
+            <AlertDialogDescription>
+              把 <b>{removeClassTarget?.name}</b> 移出后，这个班的学生就看不到这门课和它的公告、课表了。已经发布给他们的任务还在，学生仍能作答；不想让他们再做，请先关闭任务。已交的作业和成绩不受影响。如果这个班不是你建的，之后可能要请管理员帮你加回来。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                if (removeClassTarget) await handleRemoveClass(removeClassTarget.classId);
+                setRemoveClassTarget(null);
+              }}
+              variant="destructive"
+            >
+              确认移除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Unit 13: 移除协作教师二次 confirm */}
       <AlertDialog
         open={removeTeacherTarget !== null}
@@ -1604,7 +1629,7 @@ export default function TeacherCourseDetailPage() {
                 }
                 setRemoveTeacherTarget(null);
               }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               确认移除
             </AlertDialogAction>
@@ -1731,7 +1756,7 @@ export default function TeacherCourseDetailPage() {
                             </p>
                           )}
                           {source.error && isKnowledgeSourceRetryable(source.status) && (
-                            <p className="mt-1 text-[11px] text-warn">{source.error}</p>
+                            <p className="mt-1 text-[11px] text-warn">{knowledgeSourceErrorText(source.error)}</p>
                           )}
                           {outlineObjectiveSummary(source.structuredData) && (
                             <p className="mt-1 text-[11px] leading-relaxed text-ink-4">
@@ -1882,7 +1907,7 @@ export default function TeacherCourseDetailPage() {
               <p className="mt-2 text-xs text-muted-foreground">
                 {outlineDialogSourceType === "question_bank"
                   ? "支持 PDF、DOCX、TXT/MD、XLS/XLSX/CSV、ZIP。"
-                  : "支持 PDF、DOCX、TXT/MD、图片、ZIP、XLS/XLSX/CSV。扫描件会进入 OCR 流程。"}
+                  : "支持 PDF、DOCX、TXT/MD、图片、ZIP、XLS/XLSX/CSV。扫描件和照片会先识别文字，要多等一会儿。"}
               </p>
             </div>
             <div className="space-y-2">
@@ -1956,7 +1981,7 @@ export default function TeacherCourseDetailPage() {
             <AlertDialogAction
               onClick={handleConfirmedDeleteCourse}
               disabled={deletingCourse}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {deletingCourse ? (
                 <>

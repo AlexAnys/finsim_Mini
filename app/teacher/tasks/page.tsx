@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Loader2,
-  AlertCircle,
   Plus,
   Eye,
   Pencil,
@@ -38,6 +37,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { CourseInstancesTab } from "@/components/course/course-instances-tab";
+import { LoadError } from "@/components/states/load-error";
 
 interface Task {
   id: string;
@@ -132,10 +132,7 @@ function MyTasks() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 
@@ -236,7 +233,7 @@ function MyTasks() {
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {deleting ? (
                 <>

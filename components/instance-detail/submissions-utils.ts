@@ -52,7 +52,7 @@ export interface NormalizedSubmission {
   analysisStatus: SubmissionAnalysisStatus;
   /** 对话记录和系统记录对不上：AI 先不给分，老师复核评分后才能公布 */
   reviewReason?: string | null;
-  /** 老师撤回过公布：自动公布和「公布本组」都不再带上它，只能单独公布 */
+  /** 带「不自动公布」标记且还没公布（老师撤回过公布，或以前撤销批改时留下的）：自动公布和批量公布都不带上它，只能单独公布 */
   releaseSuppressed?: boolean;
 }
 

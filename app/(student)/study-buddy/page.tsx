@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -37,6 +37,7 @@ import {
   type StudyBuddyMode,
   type StudyBuddyPostRow,
 } from "@/lib/utils/study-buddy-transforms";
+import { LoadError } from "@/components/states/load-error";
 
 interface DashboardSummary {
   tasks?: Array<{
@@ -350,10 +351,7 @@ export default function StudyBuddyPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20">
-        <AlertCircle className="size-8 text-danger" />
-        <p className="text-sm text-danger">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 
@@ -446,7 +444,7 @@ export default function StudyBuddyPage() {
             <AlertDialogAction
               onClick={handleConfirmedDeletePost}
               disabled={!!deletingPostId}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {deletingPostId ? (
                 <>

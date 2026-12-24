@@ -43,6 +43,33 @@ describe("pilot submission transaction boundaries", () => {
     expect((await handIn(null)).id).toBe("old"); // 没删的照旧取回原来那份
     expect(prisma.submission.create).not.toHaveBeenCalled();
   });
+  it("another device handing in the same attempt gets the sheet that is already in, even at the attempt limit", async () => {
+    fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, taskType: "quiz", task: { ...instance.task, taskType: "quiz", quizConfig: { mode: "adaptive" } } });
+    fn(prisma.submission.count).mockResolvedValue(1);
+    const handIn = (over: object) => {
+      fn(prisma.quizAttempt.findUnique).mockResolvedValue({ id: "attempt", studentId: "student", taskInstanceId: "instance", completedAt: new Date(), submission: { id: "old", deletedAt: null }, ...over });
+      return createSubmission("student", { requestId: "device-b", taskId: "task", taskInstanceId: "instance", taskType: "quiz", answers: [], attemptId: "attempt" });
+    };
+    expect((await handIn({})).id).toBe("old");
+    await expect(handIn({ studentId: "other" })).rejects.toThrow("FORBIDDEN");
+    await expect(handIn({ submission: null })).rejects.toThrow("MAX_ATTEMPTS_REACHED");
+    fn(prisma.user.findUnique).mockResolvedValue({ role: "student", classId: "another-class" });
+    await expect(handIn({})).rejects.toThrow("FORBIDDEN");
+    expect(prisma.submission.create).not.toHaveBeenCalled();
+  });
+  it("a timed adaptive quiz records the time used from the server's clock, never more than the limit", async () => {
+    const used = async (timeLimitMinutes: number | null, finishedAfterSeconds: number) => {
+      const task = { ...instance.task, taskType: "quiz", quizConfig: { mode: "adaptive", timeLimitMinutes } };
+      fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, taskType: "quiz", task });
+      const createdAt = new Date("2026-12-23T08:00:00Z");
+      fn(prisma.quizAttempt.findUnique).mockResolvedValue({ id: "attempt", studentId: "student", taskInstanceId: "instance", taskSnapshot: task, issuedQuestionIds: [], answers: [], submission: null, createdAt, completedAt: new Date(createdAt.getTime() + finishedAfterSeconds * 1000) });
+      await createSubmission("student", { requestId: "r", taskId: "task", taskInstanceId: "instance", taskType: "quiz", answers: [], attemptId: "attempt", durationSeconds: 7 });
+      return fn(prisma.quizSubmission.create).mock.lastCall?.[0].data.durationSeconds;
+    };
+    expect(await used(10, 240)).toBe(240);
+    expect(await used(10, 3600)).toBe(600); // left, came back an hour later
+    expect(await used(null, 240)).toBe(7); // untimed: what the page reports, as before
+  });
   it("a stale runner version is rejected instead of receiving a score for another version", async () => {
     await expect(createSubmission("student", { ...input, taskVersion: 2 })).rejects.toThrow("TASK_VERSION_CHANGED");
     expect(prisma.submission.create).not.toHaveBeenCalled();

@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/prisma", () => ({
-  prisma: { taskInstance: { findUnique: vi.fn(), update: vi.fn() }, submission: { count: vi.fn() }, courseTeacher: { findUnique: vi.fn() }, $transaction: vi.fn() },
+  prisma: { taskInstance: { findUnique: vi.fn(), update: vi.fn() }, submission: { count: vi.fn() }, course: { findUnique: vi.fn(async () => ({ createdBy: "teacher" })) }, courseTeacher: { findUnique: vi.fn() }, $transaction: vi.fn() },
 }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn(async () => {}) }));
 

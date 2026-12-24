@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { FeatureOpen } from "@/lib/usage/track-client";
+import { errorText } from "@/lib/utils/error-text";
 
 interface UnreleasedGroup {
   instanceId: string | null;
@@ -32,6 +33,8 @@ interface UnreleasedData {
   total: number;
   listed: number;
   groups: UnreleasedGroup[];
+  /** 已出分但不会自动公布、也不在一键公布里的：只给份数和去任务里逐份公布的入口 */
+  held?: { total: number; tasks: Array<{ instanceId: string | null; title: string; className: string | null; count: number }> };
 }
 
 /**
@@ -93,7 +96,7 @@ export function UnreleasedGradesSheet({
       setReloadKey((k) => k + 1);
       onReleased();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "公布失败");
+      toast.error(errorText(err, "公布失败"));
     } finally {
       setReleasing(false);
     }
@@ -101,6 +104,31 @@ export function UnreleasedGradesSheet({
 
   const allIds = data?.groups.flatMap((g) => releasableIds(g.submissions)) ?? [];
   const heldCount = data?.groups.reduce((n, g) => n + g.submissions.filter((s) => s.reviewReason).length, 0) ?? 0;
+
+  const held = data?.held;
+  const heldNote =
+    held && held.total > 0 ? (
+      <section className="rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-[13px] text-ink-2" data-testid="held-unreleased-note">
+        <p>
+          另有 {held.total} 份已出分但不会自动公布，学生现在看不到（撤回过公布，或以前撤销批改后重新出分的）。下面的公布按钮不带它们，要到任务里「可公布」一栏逐份点「公布」。
+        </p>
+        <ul className="mt-1.5 space-y-1">
+          {held.tasks.map((t) => (
+            <li key={t.instanceId ?? t.title} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 truncate">
+                {t.title}
+                {t.className ? ` · ${t.className}` : ""} · {t.count} 份
+              </span>
+              {t.instanceId && (
+                <Link href={`/teacher/instances/${t.instanceId}?tab=submissions`} className="shrink-0 font-medium text-brand hover:underline">
+                  去逐份公布
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
 
   return (
     <>
@@ -122,9 +150,15 @@ export function UnreleasedGradesSheet({
                 加载中...
               </div>
             ) : data.total === 0 ? (
-              <p className="py-12 text-center text-sm text-muted-foreground">没有待公布的成绩</p>
+              <>
+                <p className={heldNote ? "py-4 text-center text-sm text-muted-foreground" : "py-12 text-center text-sm text-muted-foreground"}>
+                  {heldNote ? "没有可以一键公布的成绩" : "没有待公布的成绩"}
+                </p>
+                {heldNote}
+              </>
             ) : (
               <>
+                {heldNote}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-paper-alt px-3 py-2">
                   <span className="text-[13px] text-ink-3">
                     共 {data.total} 份{data.listed < data.total ? `，下面先列最近 ${data.listed} 份` : ""}
