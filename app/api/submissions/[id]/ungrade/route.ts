@@ -6,7 +6,7 @@ import { success, handleServiceError } from "@/lib/api-utils";
 
 /**
  * Unit 5b: 撤销批改 — graded -> submitted（保留 evaluation 数据供二次批改参考）
- * 权限：assertSubmissionReadable 兜底（teacher creator / collab via course / admin）
+ * 权限：assertSubmissionReadable 兜底（管这个班或这门课的老师 / admin）
  */
 export async function POST(
   _request: NextRequest,

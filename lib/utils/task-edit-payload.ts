@@ -1,4 +1,4 @@
-/** 任务编辑页保存、复制时用的小工具 */
+/** 任务编辑页保存时用的小工具 */
 
 const SECTION_TITLES = ["核心人设", "对话风格", "禁止行为"] as const;
 
@@ -17,22 +17,26 @@ export function parsePromptSections(systemPrompt: string | null | undefined): Pr
 }
 
 /**
- * 三个框都空时要不要清掉原来的提示：
- * 原来的提示里有这三段，说明是老师自己清空的，返回 null 清掉；
- * 原来的提示不是这个格式，框里本来就显示不出来，返回 undefined 保持原样。
+ * 保存时要发的整段提示。三个框都没动过返回 undefined，原来那段一个字不碰
+ * （老提示不是这个格式，框里显示不出来，也不能因此丢了）；老师都清空了返回 null，清掉。
  */
-export function clearedSystemPrompt(previous: string | null | undefined): null | undefined {
-  return Object.values(parsePromptSections(previous)).some(Boolean) ? null : undefined;
+export function editedSystemPrompt(previous: string | null | undefined, sections: PromptSections): string | null | undefined {
+  const before = parsePromptSections(previous);
+  const texts = [sections.persona, sections.dialogueStyle, sections.constraints].map((text) => text.trim());
+  if (texts.join("\0") === Object.values(before).join("\0")) return undefined;
+  const parts = SECTION_TITLES.flatMap((title, i) => (texts[i] ? [`【${title}】\n${texts[i]}`] : []));
+  return parts.length > 0
+    ? `你是一个金融理财场景中的模拟客户。请按照以下角色设定进行对话：\n\n{scenario}\n\n${parts.join("\n\n")}`
+    : null;
 }
 
-/** 复制成新任务：以原设置为底，盖上编辑页里的改动；null 是清空，undefined 是没改。创建接口不收 null，一律去掉 */
-export function mergeForCopy(
-  original: object | null | undefined,
-  edited: object | null | undefined,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...(original ?? {}) };
-  for (const [key, value] of Object.entries(edited ?? {})) {
-    if (value !== undefined) merged[key] = value;
-  }
-  return Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== null && value !== undefined));
+/**
+ * 任务页显示、修改的是哪个班：地址里指定的那个；没指定、或不是自己管得到的，用最近发布、还开着的。
+ * 从没发布过的任务改的是任务本身，不默认选班级。
+ */
+export function classToEdit<T extends { id: string; status: string }>(classes: T[], wanted: string | null, published: boolean): T | undefined {
+  const asked = classes.find((row) => row.id === wanted);
+  if (asked || !published) return asked;
+  const out = classes.filter((row) => row.status !== "draft");
+  return out.find((row) => row.status === "published") ?? out[0];
 }

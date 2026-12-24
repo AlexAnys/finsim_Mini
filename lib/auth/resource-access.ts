@@ -241,7 +241,8 @@ export async function assertClassAccessForTeacher(
 
 /**
  * Assert readability of a submission. Student: only own submissions. Teacher:
- * via the task's creator OR the instance's course access. Admin: bypass.
+ * whoever published it to the class or teaches the course; the task's creator
+ * only when it belongs to no class. Admin: bypass.
  */
 export async function assertSubmissionReadable(
   submissionId: string,
@@ -266,14 +267,14 @@ export async function assertSubmissionReadable(
     return;
   }
 
-  // teacher path
-  const task = await prisma.task.findUnique({
-    where: { id: sub.taskId },
-    select: { creatorId: true },
-  });
-  if (task?.creatorId === user.id) return;
-
-  if (sub.taskInstanceId) {
+  // 老师：发到班里的，看管不管这个班，不看任务是谁建的（别人可以把你建的任务发到他自己的课）；没有班级的才看任务是谁建的
+  if (!sub.taskInstanceId) {
+    const task = await prisma.task.findUnique({
+      where: { id: sub.taskId },
+      select: { creatorId: true },
+    });
+    if (task?.creatorId === user.id) return;
+  } else {
     const inst = await prisma.taskInstance.findUnique({
       where: { id: sub.taskInstanceId },
       select: { courseId: true, createdBy: true },
