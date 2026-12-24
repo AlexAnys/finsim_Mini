@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Upload,
   Trash2,
+  Send,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +57,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { PublishToClassDialog } from "@/components/task-edit/publish-to-class-dialog";
 import { ImportProgressDialog } from "@/components/task-edit/import-progress-dialog";
 import {
   editedQuestions,
@@ -224,6 +226,8 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
   const [importJobId, setImportJobId] = useState<string | null>(null);
   const [importFileName, setImportFileName] = useState<string | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+
+  const [sendOpen, setSendOpen] = useState(false);
 
   // Edit form state
   const [editName, setEditName] = useState("");
@@ -628,6 +632,12 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
                 <Button variant="outline" onClick={() => setEditing(true)}>
                   <Pencil className="size-4 mr-1" />
                   编辑
+                </Button>
+              )}
+              {classCopy && published && (
+                <Button variant="outline" onClick={() => setSendOpen(true)}>
+                  <Send className="size-4 mr-1" />
+                  再发给一个班
                 </Button>
               )}
               {task.taskInstances.length === 0 && !published ? (
@@ -1519,6 +1529,17 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
           )}
         </CardContent>
       </Card>
+
+      {sendOpen && classCopy && (
+        <PublishToClassDialog
+          taskId={taskId}
+          taskType={task.taskType}
+          from={{ id: classCopy.id, label: classLabel(classCopy) }}
+          sentTo={task.taskInstances.map((ti) => ti.class.id)}
+          onClose={() => setSendOpen(false)}
+          onSent={(id) => router.push(`/teacher/tasks/${taskId}?instance=${id}`)}
+        />
+      )}
 
       {/* PDF 导入进度对话框 */}
       <ImportProgressDialog

@@ -125,8 +125,18 @@ function mergeRows(before: unknown, rows: SnapshotRow[]): SnapshotRow[] {
   });
 }
 
+/** 那个班正在用的一份，给新班抄：以前用过的开场白只对那个班正在对话的学生有用，不带过去 */
+async function copyFromClass(fromInstanceId: string, taskId: string) {
+  const from = await prisma.taskInstance.findUnique({ where: { id: fromInstanceId }, include: { task: { include: taskSnapshotInclude } } });
+  if (!from || from.taskId !== taskId) throw new Error("INSTANCE_NOT_FOUND");
+  const copy = freezeTask(resolveGradingTask(from.taskSnapshot, from.task)) as { simulationConfig?: { previousOpeningLines?: string[] } | null };
+  delete copy.simulationConfig?.previousOpeningLines;
+  return copy;
+}
+
 export async function createTaskInstance(createdBy: string, input: CreateTaskInstanceInput) {
   await assertGroupsInClass(input.groupIds, input.classId);
+  const taskSnapshot = input.fromInstanceId ? await copyFromClass(input.fromInstanceId, input.taskId) : undefined;
   return prisma.taskInstance.create({
     data: {
       title: input.title,
@@ -142,6 +152,7 @@ export async function createTaskInstance(createdBy: string, input: CreateTaskIns
       dueAt: new Date(input.dueAt),
       publishAt: input.publishAt ? new Date(input.publishAt) : undefined,
       attemptsAllowed: input.attemptsAllowed,
+      taskSnapshot,
       createdBy,
     },
   });
