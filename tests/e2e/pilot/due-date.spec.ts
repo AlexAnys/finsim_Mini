@@ -21,7 +21,7 @@ test("the teacher moves the deadline on the class page: later work is not penali
   await expect(dialog.getByText("截止时间要晚于现在")).toBeVisible();
   await expect(save).toBeDisabled();
   await time.fill(await teacher.evaluate(() => { const d = new Date(Date.now() + 2 * 86400_000); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); }));
-  await expect(dialog.getByText("有 1 份已经扣了迟交分，改时间不会退回来。要退，撤销批改再重批一次。")).toBeVisible();
+  await expect(dialog.getByText("有 1 份已经扣了迟交分，改时间不会退回来。要退，点「复评」，把分改回原始得分。")).toBeVisible();
   await expect(dialog.getByText(/自动公布，早于新的截止时间，要改请到公布设置/)).toBeVisible();
   await save.click();
   await expect(dialog).toHaveCount(0);
