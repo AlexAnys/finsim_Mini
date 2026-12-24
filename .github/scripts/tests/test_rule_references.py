@@ -4,7 +4,6 @@ Agents follow AGENTS.md, CLAUDE.md, .claude/agents and agent_docs literally, so 
 command that no longer exists sends them down a dead end, and a rule that drifts from the code
 (required check names, core-change paths) says something the machine does not do.
 """
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -71,10 +70,10 @@ class RuleReferenceTests(unittest.TestCase):
                 self.assertIsNone(re.search(r'git (nb|nw|syncmain)\b', path.read_text()))
 
     def test_required_check_names_agree(self):
-        spec = importlib.util.spec_from_file_location('gate', ROOT / '.github/scripts/staging_gate.py')
-        gate = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(gate)
-        self.assertEqual(gate.REQUIRED, 'staging-deploy')
+        # A job reports under its key; a name of its own would leave the required check waiting forever.
+        staging = (ROOT / '.github/workflows/deploy-staging.yml').read_text()
+        self.assertRegex(staging, r'(?m)^  staging-deploy:$')
+        self.assertNotRegex(staging, r'(?m)^    name:')
         # The production reuse check names them inline in deploy.yml or in release_gate.py.
         deploy = ''.join(path.read_text() for path in [ROOT / '.github/workflows/deploy.yml', ROOT / '.github/scripts/release_gate.py'] if path.exists())
         agents = (ROOT / 'AGENTS.md').read_text()

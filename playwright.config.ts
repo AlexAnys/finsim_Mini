@@ -7,7 +7,7 @@ import { defineConfig, devices } from "@playwright/test";
  *   本地 (假设 dev server 已在 3000):
  *     npx playwright test
  *   CI (staging):
- *     PLAYWRIGHT_BASE_URL=https://staging.finsim.anlanai.cn npx playwright test
+ *     PLAYWRIGHT_BASE_URL=http://127.0.0.1:3001 npx playwright test
  *
  * 其它浏览器验收只保留隔离 pilot（playwright.pilot.config.ts）；一次性调查脚本不入库。
  */
@@ -19,7 +19,7 @@ export default defineConfig({
   testDir: "./tests/e2e/smoke",
   timeout: 5 * 60 * 1000, // 5 min/test (AI 真调外部 provider 慢)
   fullyParallel: false,
-  workers: 1, // staging 共享栈, 严格串行
+  workers: 1, // 用例共用同一套演示数据，严格串行
   retries: 0, // 首次失败必须调查，不能靠重试变绿。
   reporter: process.env.CI
     ? [["github"], ["list"], ["html", { outputFolder: "playwright-report", open: "never" }]]
