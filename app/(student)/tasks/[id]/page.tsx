@@ -400,7 +400,7 @@ export default function StudentTaskPage() {
                   截止: {new Date(instance.dueAt).toLocaleString("zh-CN")}
                 </span>
                 {isOverdue && (
-                  <Badge variant="destructive">已过期</Badge>
+                  <Badge variant="destructive">{instance.status === "closed" ? "已过期" : "已过期 · 迟交扣 20%"}</Badge>
                 )}
                 {instance.attemptsAllowed && (
                   <span className="text-sm text-muted-foreground">
