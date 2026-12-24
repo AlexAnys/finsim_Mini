@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Loader2, AlertCircle } from "lucide-react";
+import { BookOpen, Loader2 } from "lucide-react";
 import {
   CourseCard,
   type CourseCardData,
@@ -12,6 +12,7 @@ import {
 } from "@/components/dashboard/course-summary-strip";
 import { studentProgress } from "@/lib/utils/student-task-action";
 import { deriveNextLesson, type NextLessonSlot } from "@/lib/utils/next-lesson";
+import { LoadError } from "@/components/states/load-error";
 import { buildClassNames } from "@/lib/utils/teacher-courses-transforms";
 
 interface CourseClassItem {
@@ -206,10 +207,7 @@ export default function StudentCoursesPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20">
-        <AlertCircle className="size-8 text-danger" />
-        <p className="text-sm text-danger">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, ListChecks, Loader2 } from "lucide-react";
+import { ListChecks, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -12,6 +12,7 @@ import {
   type TabKey,
   type TaskItem,
 } from "@/components/student/task-row";
+import { LoadError } from "@/components/states/load-error";
 
 interface DashboardSummary {
   tasks?: TaskItem[];
@@ -99,10 +100,7 @@ export default function StudentTasksListPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 
