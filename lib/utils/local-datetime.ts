@@ -9,3 +9,6 @@ export function isoToLocalInput(iso: string | null | undefined): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+/** 时间框里填的是不是以后；空的、填错的都不算 */
+export const isFutureInput = (value: string) => new Date(value).getTime() > Date.now();

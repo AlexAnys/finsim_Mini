@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { isoToLocalInput } from "@/lib/utils/local-datetime";
+import { isFutureInput, isoToLocalInput } from "@/lib/utils/local-datetime";
 
 type Course = { id: string; courseTitle: string; classes: Array<{ class: { id: string; name: string } }> };
 type Chapter = { id: string; title: string; sections: Array<{ id: string; title: string }> };
@@ -24,7 +24,6 @@ async function call(url: string, body?: Record<string, unknown>) {
   if (!json?.success) throw new Error(json?.error?.message || "操作失败，请稍后重试");
   return json.data;
 }
-const isFuture = (time: string) => new Date(time).getTime() > Date.now();
 const reason = (err: unknown) => (err instanceof TypeError ? "网络错误，请稍后重试" : (err as Error).message);
 
 /** 把正在看的这个班用的那一份，再发给另一个班。新班有自己的一份，之后各改各的 */
@@ -78,7 +77,7 @@ export function PublishToClassDialog({ taskId, taskType, from, fromLabel, sentTo
 
   const chapter = chapters.find((row) => row.sections.some((section) => section.id === sectionId));
   // 章节还没读出来时不能发，免得不声不响地没放进章节
-  const ready = !!classId && isFuture(dueAt) && (sectionId === NO_SECTION || !!chapter);
+  const ready = !!classId && isFutureInput(dueAt) && (sectionId === NO_SECTION || !!chapter);
 
   async function send() {
     setSending(true);
@@ -112,7 +111,7 @@ export function PublishToClassDialog({ taskId, taskType, from, fromLabel, sentTo
         <DialogHeader>
           <DialogTitle>再发给一个班</DialogTitle>
           <DialogDescription>
-            发过去的是「{fromLabel}」正在用的内容。新的班有自己的一份，之后各改各的，互不影响。
+            发过去的是「{fromLabel}」正在用的内容。新的班有自己的一份，之后各改各的，互不影响。成绩由你手动公布。
           </DialogDescription>
         </DialogHeader>
         <div className="min-w-0 space-y-4">
@@ -151,7 +150,7 @@ export function PublishToClassDialog({ taskId, taskType, from, fromLabel, sentTo
           <div className="space-y-1.5">
             <Label htmlFor="to-due">截止时间</Label>
             <Input id="to-due" type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} disabled={sending} />
-            {!isFuture(dueAt) && <p className="text-xs text-destructive">截止时间要晚于现在</p>}
+            {!isFutureInput(dueAt) && <p className="text-xs text-destructive">截止时间要晚于现在</p>}
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
