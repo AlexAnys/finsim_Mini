@@ -54,6 +54,12 @@ test("the teacher moves the deadline on the class page: later work is not penali
   expect(told.map((row) => row.userId)).not.toContain(pilot.studentId);
   expect(told.map((row) => row.body)).toEqual(Array(3).fill(`截止 ${moved.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}`));
 
+  // 10 分钟内：时间没变的不重复催，又往前改了的再催一次
+  const remind = () => api(teacher.request, "post", `/api/lms/task-instances/${instance.id}/remind`);
+  expect((await remind()).reminded).toBe(0);
+  await api(teacher.request, "patch", `/api/lms/task-instances/${instance.id}`, { dueAt: new Date(moved.getTime() - 3_600_000).toISOString() });
+  expect((await remind()).reminded).toBe(3);
+
   const denied = await stranger.request.patch(`/api/lms/task-instances/${instance.id}`, { data: { dueAt: new Date(Date.now() + 9 * 86400_000).toISOString() } });
   expect(denied.status()).toBe(403);
 });
