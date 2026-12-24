@@ -18,6 +18,7 @@ import {
   SIMULATION_CHAT_PROMPT_VERSION,
 } from "@/lib/ai/prompts/simulation-chat";
 import {
+  buildAllocationBlocks,
   buildSimulationEvaluatePrompt,
   buildEvidenceRetryHint,
   SIMULATION_EVALUATE_PROMPT_VERSION,
@@ -59,6 +60,8 @@ export interface AiCallOptions {
   /** One-off diagnostic settings; never persisted. */
   runtimeSetting?: AiRuntimeSetting;
   allowFallback?: boolean;
+  /** 同一次操作里换备用模型：主模型那次已经算过次数，不再占用户的额度 */
+  alreadyCounted?: boolean;
   /** 本次调用的默认温度；老师在工作台设了温度时仍以设置为准。 */
   temperature?: number;
   onResolved?: (value: { provider: string; model: string; runId: string | null }) => void;
@@ -86,7 +89,7 @@ export function getProviderConfig(name: string): ProviderConfig | null {
         name: "deepseek",
         apiKey: process.env.DEEPSEEK_API_KEY || "",
         baseURL: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
-        defaultModel: process.env.DEEPSEEK_MODEL || "deepseek-v4-flash",
+        defaultModel: currentModelName(process.env.DEEPSEEK_MODEL || "deepseek-flash"),
       };
     case "openai":
       return {
@@ -139,6 +142,11 @@ const FEATURE_TEMPERATURES: Record<AIFeature, number> = {
   questionAnalysis: 0.25,
   examCheck: 0.2,
 };
+
+/** 没有老师设置时各用途的默认温度（使用汇总要写明批改用的是多少） */
+export function defaultTemperatureFor(feature: AIFeature): number {
+  return FEATURE_TEMPERATURES[feature];
+}
 
 // Feature -> 环境变量前缀
 export const FEATURE_ENV_MAP: Record<AIFeature, string> = {
@@ -228,10 +236,18 @@ export function getProviderForFeature(
   return { provider, model: resolveFeatureModel(feature, provider, requestedModel) };
 }
 
+/**
+ * 官方停用了的模型名，一律按现在的名字请求（旧名现在转到的就是同一个模型，见 text-model-policy.json 的 renamedModels）。
+ * 老师在「AI 设置」里存过的、服务器环境变量里的旧名都会走到这里，不用改数据库。
+ */
+export function currentModelName(model: string): string {
+  return (textModelPolicy.renamedModels as Partial<Record<string, string>>)[model] ?? model;
+}
+
 export function resolveFeatureModel(feature: AIFeature, provider: ProviderConfig, requestedModel: string): string {
-  if (requestedModel && isModelCompatible(provider, requestedModel)) return requestedModel;
+  if (requestedModel && isModelCompatible(provider, requestedModel)) return currentModelName(requestedModel);
   if (provider.name === "deepseek") {
-    return process.env.DEEPSEEK_MODEL || textModelPolicy.tools[FEATURE_TOOL_KEYS[feature] as keyof typeof textModelPolicy.tools];
+    return currentModelName(process.env.DEEPSEEK_MODEL || "") || textModelPolicy.tools[FEATURE_TOOL_KEYS[feature] as keyof typeof textModelPolicy.tools];
   }
   return provider.defaultModel;
 }
@@ -239,7 +255,7 @@ export function resolveFeatureModel(feature: AIFeature, provider: ProviderConfig
 export function resolveModelForProvider(provider: ProviderConfig, requestedModel: string): string {
   if (!requestedModel) return provider.defaultModel;
   return isModelCompatible(provider, requestedModel)
-    ? requestedModel
+    ? currentModelName(requestedModel)
     : provider.defaultModel;
 }
 
@@ -511,7 +527,7 @@ const COST_PER_1K_TOKENS: Record<string, { input: number; output: number }> = {
   "qwen-max": { input: 0.0028, output: 0.0084 },
   // DeepSeek 官方价目 https://api-docs.deepseek.com/quick_start/pricing（2026-12-15 核对）：
   // 取高峰时段、未命中缓存的价格作为上限；非高峰半价、命中缓存更低，实际账单会更少。
-  // deepseek-v4-flash 已退役但仍被接受，按 deepseek-flash 计价。
+  // deepseek-v4-flash 是 deepseek-flash 的旧名，留着给以前的调用记录算费用。
   "deepseek-flash": { input: 0.0003, output: 0.0012 },
   "deepseek-v4-flash": { input: 0.0003, output: 0.0012 },
   "deepseek-v4-pro": { input: 0.00132, output: 0.00396 },
@@ -866,7 +882,10 @@ export function tryRepairTruncatedJSON(raw: string): string | null {
 }
 
 function errorMessage(err: unknown) {
-  return err instanceof Error ? err.message : String(err);
+  const message = err instanceof Error ? err.message : String(err);
+  // 上游常常只回一句「Server Overloaded」，带上状态码才分得清是限流、欠费还是对方故障
+  const status = (err as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === "number" && !message.includes(String(status)) ? `${message} (HTTP ${status})` : message;
 }
 
 // ============================================
@@ -885,8 +904,10 @@ function requestFallback(feature: AIFeature, primary: ProviderConfig, primaryMod
   if (!provider?.apiKey) return null;
   const requestedModel = process.env[`${prefix}_FALLBACK_MODEL`] || process.env.AI_FALLBACK_MODEL || (provider.name === "deepseek" ? textModelPolicy.fallbackModel : "");
   const model = resolveModelForProvider(provider, requestedModel);
-  if (provider.name === primary.name && model === primaryModel) return null;
-  return { provider, model };
+  if (provider.name !== primary.name || model !== primaryModel) return { provider, model };
+  // 主用和备用配成了同一个模型，等于没有备用。策略里另给了模型的功能（目前只有模拟对话）就换那个。
+  const other = (textModelPolicy.fallbackWhenSameModel as Partial<Record<string, string>>)[FEATURE_TOOL_KEYS[feature]];
+  return other && other !== primaryModel && isModelCompatible(provider, other) ? { provider, model: other } : null;
 }
 
 /** A timer bounds even a misbehaving adapter; abort also stops the HTTP request. */
@@ -913,14 +934,14 @@ async function executeAi<T>(
   feature: AIFeature, userId: string, systemPrompt: string, userPrompt: string,
   parse: (text: string) => T, maxRetries: number, options: AiCallOptions,
 ): Promise<T> {
-  if (!checkRateLimit(userId, feature)) throw new Error("RATE_LIMIT_EXCEEDED");
+  if (!options.alreadyCounted && !checkRateLimit(userId, feature)) throw new Error("RATE_LIMIT_EXCEEDED");
   const deadlineAt = aiActionDeadline(feature, options);
   const settingsUserId = options.settingsUserId || userId;
   const setting = options.runtimeSetting ?? await getRuntimeSetting(settingsUserId, feature);
   // Diagnostics must fail for the exact requested configuration, without fallback or model substitution.
   const primary = getProviderForFeature(feature, setting);
   if (options.runtimeSetting && (
-    primary.provider.name !== setting?.provider || (setting?.model && primary.model !== setting.model)
+    primary.provider.name !== setting?.provider || (setting?.model && primary.model !== currentModelName(setting.model))
   )) throw new Error("AI_PROVIDER_MODEL_MISMATCH");
   const fallback = options.allowFallback === false ? null : requestFallback(feature, primary.provider, primary.model);
   const candidates = fallback ? [primary, fallback] : [primary];
@@ -1281,7 +1302,8 @@ export const CHAT_STREAM_TIMEOUT_MS = 30_000;
 
 /** Fix 3 · 流式 chat 返回值。
  *  - `replyStream`: 逐 chunk 解出来的 reply 文本流（剥离 JSON 包装），前端 SSE 边收边渲染。
- *  - `meta()`: 等 stream 跑完后返回 mood / hint / studentPerf。失败回退 NEUTRAL/0.5/degraded=true。
+ *  - `meta()`: 等 stream 跑完后返回 mood / hint / studentPerf。有客户的话、只是 JSON 不合格时回退 NEUTRAL/0.5/degraded=true。
+ *  - AI 服务报错、超时、什么都没返回，而且备用模型也没答上：两者都抛错，调用方提示重试，不编客户的话。
  */
 export interface ChatReplyStreamResult {
   replyStream: AsyncIterable<string>;
@@ -1302,7 +1324,8 @@ export interface ChatReplyStreamResult {
  * 流式版 chatReply。
  * - 用 `streamText` 拉 raw text 流，本质是模型输出的 JSON。
  * - 边读边用 `parsePartialJson` 取 reply 增量，吐给调用方做 SSE 渲染。
- * - 流结束后用 chatReplySchema 严格校验，校验失败 / 超时 → 走 chatReply 同款 NEUTRAL 兜底。
+ * - 流结束后用 chatReplySchema 严格校验，校验失败 → 走 chatReply 同款 NEUTRAL 兜底。
+ * - 上游报错 / 超时 / 空内容：客户还没开口就换备用模型，换不了就抛错让学生重试。
  *
  * 不破坏 chatReply 任何契约：调用方（chat route）若 stream 渠道不可用可继续走 chatReply。
  */
@@ -1340,11 +1363,23 @@ export async function chatReplyStream(
   // Fix 3 · 30s AbortController 上限。模型卡死时主动断流，前端走中文超时分支。
   const abortController = new AbortController();
   const streamFallback = options.allowFallback === false ? null : requestFallback("simulation", provider, model);
-  const timeoutHandle = setTimeout(() => abortController.abort(), Math.max(1, (options.deadlineAt! - Date.now()) * (streamFallback ? 0.65 : 1)));
+  const remainingMs = Math.max(1, options.deadlineAt! - Date.now());
+  const timeoutHandle = setTimeout(() => abortController.abort(), remainingMs);
+  // 有备用模型时，主模型过了 65% 的时间还没让客户开口就断开，把剩下的时间留给备用；已经开口就让它说完。
+  const handoverHandle = streamFallback
+    ? setTimeout(() => { if (!lastReplyEmitted) abortController.abort(); }, Math.max(1, remainingMs * 0.65)) : undefined;
+  const clearTimers = () => { clearTimeout(timeoutHandle); clearTimeout(handoverHandle); };
 
+  // 流式调用时上游报错不会从 textStream 抛出来，只会让内容提前结束；要从 onError 留住它，
+  // 否则既不会换备用模型，AiRun 里记的也是「JSON 读不出来」，看不出是限流还是欠费。
+  let upstreamError: unknown = null;
   let result: ReturnType<typeof streamText>;
   try {
     result = streamText({
+      onError: ({ error }) => {
+        upstreamError = error;
+        console.error(error);
+      },
       model: openai.chat(model),
       system: mergedSystemPrompt,
       prompt: userPrompt,
@@ -1355,7 +1390,7 @@ export async function chatReplyStream(
       maxRetries: 0,
     });
   } catch (err) {
-    clearTimeout(timeoutHandle);
+    clearTimers();
     await finishAiRun(aiRun?.id, { status: "failed", startedAt, error: err, model });
     throw err;
   }
@@ -1371,13 +1406,26 @@ export async function chatReplyStream(
   let lastReplyEmitted = "";
   let streamError: unknown = null;
   let recoveredReply: ChatReplyResult | null = null;
-  let streamFinished = false;
+  let streamStarted = false;
   let resolveStreamDone: () => void = () => {};
   const streamDone: Promise<void> = new Promise((resolve) => {
     resolveStreamDone = resolve;
   });
 
+  /**
+   * 内容结束了，但其实没有得到客户的话：上游报错、我们自己到点断流、话说到一半就收尾、什么都没说。
+   * 这些 SDK 都不会抛出来。JSON 里客户的话是完整的就不算失败，后面的心情分由 meta() 兜底。
+   */
+  async function silentFailure(): Promise<unknown> {
+    if (await wholeReply(rawAccum)) return null;
+    if (abortController.signal.aborted) return new Error("AI_TIMEOUT");
+    if (upstreamError) return upstreamError;
+    if (/^\s*(?:```(?:json)?\s*)?\{|"reply"\s*:/.test(rawAccum)) return new Error(lastReplyEmitted ? "AI_INCOMPLETE_RESPONSE" : "AI_EMPTY_RESPONSE");
+    return stripMoodTagFromText(rawAccum) ? null : new Error("AI_EMPTY_RESPONSE");
+  }
+
   async function* replyChunks(): AsyncGenerator<string> {
+    streamStarted = true;
     try {
       for await (const chunk of result.textStream) {
         rawAccum += chunk;
@@ -1391,8 +1439,12 @@ export async function chatReplyStream(
           if (delta) yield delta;
         }
       }
-      streamFinished = true;
+      const failure = await silentFailure();
+      if (failure) throw failure;
     } catch (err) {
+      upstreamError ??= err;
+      // 客户的话已经说完，只差后面的心情分：这句话照样算数，交给 meta() 收尾
+      if (await wholeReply(rawAccum)) return;
       streamError = err;
       await finishAiRun(aiRun?.id, { status: "failed", startedAt, error: err, model });
       // A fallback is safe only before any customer reply has been shown.
@@ -1401,58 +1453,36 @@ export async function chatReplyStream(
           ...options,
           runtimeSetting: { ...setting, provider: streamFallback.provider.name, model: streamFallback.model },
           allowFallback: false,
+          alreadyCounted: true,
           metadata: { ...options.metadata, fallback: true, streamingFallback: true },
         });
-        streamFinished = true;
         yield recoveredReply.reply;
         return;
       }
-      streamFinished = true;
       throw err;
     } finally {
-      clearTimeout(timeoutHandle);
+      clearTimers();
       resolveStreamDone();
     }
   }
 
+  const replyStream = replyChunks();
+
   async function meta() {
-    if (recoveredReply) return { ...recoveredReply, degraded: false };
-    if (!streamFinished) {
-      // generator 没被消费完 → 主动拉一遍剩余 textStream（极端 case：caller 直接调 meta 没拿 replyChunks）
-      try {
-        for await (const chunk of result.textStream) rawAccum += chunk;
-        streamFinished = true;
-      } catch (err) {
-        streamError = err;
-      } finally {
-        clearTimeout(timeoutHandle);
-        resolveStreamDone();
-      }
-    }
-    // 等 generator 真正跑完（finally 里 resolveStreamDone() 已触发；为了"先调 meta"
-    // 的极端用法 await 一下保证 rawAccum 不被并发竞争）
+    // 调用方没读回复流就直接要结果：自己读完，走同一套失败处理；有人在读就等它读完
+    if (!streamStarted) for await (const chunk of replyStream) void chunk;
     await streamDone;
+    if (recoveredReply) return { ...recoveredReply, degraded: false };
+    if (streamError) throw streamError;
 
     // Stream 已结束：从 result.totalUsage 拉 token usage（Vercel AI SDK 在 onFinish 后 resolve）。
+    // 中途断掉的流不会给用量，等它会一直挂着。
     let streamUsage: { inputTokens?: number; outputTokens?: number } | undefined;
     try {
-      const u = await result.totalUsage;
-      streamUsage = { inputTokens: u.inputTokens, outputTokens: u.outputTokens };
+      const u = upstreamError ? null : await result.totalUsage;
+      if (u) streamUsage = { inputTokens: u.inputTokens, outputTokens: u.outputTokens };
     } catch {
       // usage 拉不到不阻塞主流程（AiRun 留 null tokens）。
-    }
-
-    if (streamError) {
-      await finishAiRun(aiRun?.id, {
-        status: "failed",
-        startedAt,
-        error: streamError,
-        usage: streamUsage,
-        model,
-      });
-      // 新教学模式和 chatReply 一样宁可让学生重发：兜底文字没经过角色分工和「只答所问」的处理
-      if (data.teaching) throw streamError;
-      return degradedFallback(rawAccum);
     }
 
     // 严格 parse → 失败兜底
@@ -1473,38 +1503,33 @@ export async function chatReplyStream(
       await finishAiRun(aiRun?.id, {
         status: "failed",
         startedAt,
-        error: err,
+        error: upstreamError ?? err,
         usage: streamUsage,
         model,
       });
+      // 新教学模式和 chatReply 一样宁可让学生重发：兜底文字没经过角色分工和「只答所问」的处理
       if (data.teaching) throw err;
-      return degradedFallback(rawAccum);
+      // 存下来的就是学生看到的那句；AI 没按 JSON 回时整段都是客户的话
+      return degradedFallback(stripMoodTagFromText((await wholeReply(rawAccum)) ?? rawAccum));
     }
   }
 
-  return { replyStream: replyChunks(), meta };
+  return { replyStream, meta };
 }
 
-/** Fix 3 · 严格 JSON 解析失败时的兜底。
- *  与 chatReply 失败兜底语义一致：reply=尽量从 raw 拼出来 / stripMoodTag，mood=犹豫 NEUTRAL，studentPerf=0.5。
- */
-function degradedFallback(rawAccum: string) {
-  // 尝试从 raw 抽 reply；抽不到就把整个 raw 当 reply（剥掉 JSON 大括号 / [MOOD:] tag）。
-  let bestReply = "";
-  try {
-    const jsonStr = extractJSON(rawAccum);
-    const obj = JSON.parse(jsonStr);
-    if (obj && typeof obj.reply === "string") bestReply = obj.reply;
-  } catch {
-    // 直接清洗 raw
-    bestReply = stripMoodTagFromText(
-      rawAccum.replace(/^\s*\{[^\}]*"reply"\s*:\s*"/i, "").replace(/"\s*,[\s\S]*$/, "").trim(),
-    );
-  }
-  if (!bestReply) bestReply = stripMoodTagFromText(rawAccum);
+/** 「reply」这一栏已经收到结尾引号、里面确实有话：返回客户说的完整一句；否则返回 null */
+async function wholeReply(raw: string): Promise<string | null> {
+  if (!/"reply"\s*:\s*"(?:[^"\\]|\\[\s\S])+"/.test(raw)) return null;
+  const reply = await tryExtractReplyFromPartial(raw);
+  return reply && stripMoodTagFromText(reply) ? reply : null;
+}
 
+/** Fix 3 · 有客户的话、但 JSON 不合格时的兜底。
+ *  与 chatReply 失败兜底语义一致：mood=犹豫 NEUTRAL，studentPerf=0.5。
+ */
+function degradedFallback(reply: string) {
   return {
-    reply: bestReply || "客户暂时没有回应，请稍后再试。",
+    reply,
     mood: { score: 0.3, key: "NEUTRAL", label: "犹豫" },
     hint: undefined as string | undefined,
     studentPerf: 0.5,
@@ -1523,8 +1548,10 @@ async function tryExtractReplyFromPartial(raw: string): Promise<string | null> {
   // 简单 substring 匹配 `"reply": "...` 取已经收到的 reply 字符。
   const fastIdx = raw.indexOf('"reply"');
   if (fastIdx < 0) return null;
-  // 找到 reply 字段之后的第一个 `"`（值开头）
-  const valueOpen = raw.indexOf('"', raw.indexOf(':', fastIdx) + 1);
+  // 找到 reply 字段之后的第一个 `"`（值开头）；冒号还没到就再等，不然会把字段名当成客户说的话
+  const colon = raw.indexOf(':', fastIdx);
+  if (colon < 0) return null;
+  const valueOpen = raw.indexOf('"', colon + 1);
   if (valueOpen < 0) return null;
   // 沿值字符串前进，遇到未转义的 `"` 即终止；否则到 raw 末尾（部分输出）。
   let i = valueOpen + 1;
@@ -1604,7 +1631,62 @@ async function generateSocraticHint(
 // ============================================
 
 /**
- * Unit 9 · 计算 rubric 评估输出中"找不到对应原句"的 evidence 条数。
+ * 核对 AI 引用的学生原话时，只忽略空格、标点、全角半角和情绪标记的差别：
+ * AI 摘原话时常把逗号写成句号、漏掉空格，这不算编造（负责人 2026-12-18 在卡片上定的规则）。
+ * 字词、数字有任何不同仍算对不上；会改变数字的标点保留：百分号、两个数字之间的（1.5、1/3、3:1）、
+ * 数字前的负号（-5%）。
+ */
+export function normalizeEvidenceText(text: string): string {
+  const chars = [...text.normalize("NFKC").replace(/\[MOOD:.*?\]/g, "")];
+  const isDigit = (c: string | undefined) => !!c && /\p{Nd}/u.test(c);
+  return chars
+    .filter((c, i) => {
+      if (/\s/u.test(c)) return false;
+      if (!/\p{P}/u.test(c) || c === "%") return true;
+      if (isDigit(chars[i - 1]) && isDigit(chars[i + 1])) return true;
+      return c === "-" && isDigit(chars[i + 1]);
+    })
+    .join("");
+}
+
+type EvidenceMatch = "exact" | "loose" | "client" | "joined" | "missing";
+export type EvidenceCounts = { checked: number } & Record<EvidenceMatch, number>;
+
+/** exact/loose 算对上；client=其实是客户的话，joined=把几句学生发言拼成一句，missing=都找不到。 */
+function matchEvidence(quote: string, studentTexts: string[], otherTexts: string[]): EvidenceMatch {
+  if (studentTexts.some((text) => text.includes(quote))) return "exact";
+  const q = normalizeEvidenceText(quote);
+  if (!q) return "missing";
+  const students = studentTexts.map(normalizeEvidenceText);
+  if (students.some((text) => text.includes(q))) return "loose";
+  if (otherTexts.some((text) => normalizeEvidenceText(text).includes(q))) return "client";
+  if (students.join("").includes(q)) return "joined";
+  return "missing";
+}
+
+const isVerified = (kind: EvidenceMatch) => kind === "exact" || kind === "loose";
+
+/** 按类别数一遍 AI 引用的学生原话；studentText 为空是 AI 声明无可引用，不参与核对。 */
+export function classifyEvidence(
+  rubricBreakdown: Array<{ evidence?: Array<{ studentText: string }> }>,
+  studentTexts: string[],
+  otherTexts: string[] = [],
+): EvidenceCounts {
+  const counts: EvidenceCounts = { checked: 0, exact: 0, loose: 0, client: 0, joined: 0, missing: 0 };
+  for (const r of rubricBreakdown) {
+    for (const ev of r.evidence ?? []) {
+      if (!ev.studentText) continue;
+      counts.checked++;
+      counts[matchEvidence(ev.studentText, studentTexts, otherTexts)]++;
+    }
+  }
+  return counts;
+}
+
+const mismatchedOf = (c: EvidenceCounts) => c.client + c.joined + c.missing;
+
+/**
+ * Unit 9 · 计算 rubric 评估输出中"找不到对应原句"的 evidence 条数（只差标点空格的算找到）。
  *
  * studentText 为空字符串视为"AI 主动声明无可引用"，不算 mismatch。
  */
@@ -1612,15 +1694,7 @@ export function countMismatchedEvidence(
   rubricBreakdown: Array<{ evidence?: Array<{ studentText: string }> }>,
   transcriptText: string | string[],
 ): number {
-  let n = 0;
-  for (const r of rubricBreakdown) {
-    for (const ev of r.evidence ?? []) {
-      if (ev.studentText && !(Array.isArray(transcriptText) ? transcriptText : [transcriptText]).some((text) => text.includes(ev.studentText))) {
-        n++;
-      }
-    }
-  }
-  return n;
+  return mismatchedOf(classifyEvidence(rubricBreakdown, Array.isArray(transcriptText) ? transcriptText : [transcriptText]));
 }
 
 export async function evaluateSimulation(
@@ -1655,23 +1729,6 @@ export async function evaluateSimulation(
     .join("\n")
     .slice(0, 30000);
 
-  const finalAllocations = data.assets
-    ? `最终资产配置方案（提交时刻）:\n${JSON.stringify({ sections: data.assets.sections }, null, 2)}\n\n`
-    : "";
-
-  const snapshots = data.assets?.snapshots || [];
-  const snapshotsBlock =
-    snapshots.length > 0
-      ? `资产配置演变（共 ${snapshots.length} 次"记录当前配比"快照）:\n${snapshots
-          .map(
-            (s) =>
-              `[第 ${s.turn} 轮 · ${s.ts}] ${s.allocations
-                .map((a) => `${a.label}=${a.value}%`)
-                .join(", ")}`
-          )
-          .join("\n")}\n\n请参考资产配置演变：留意学生在对话中根据客户偏好/顾虑的变化是否调整了配置（积极信号），或反复在风险/保守之间摇摆（潜在问题）。把"是否随对话信息更新配置决策"作为"专业度/方案完整性"维度的判分依据之一。\n\n`
-      : "";
-
   const builtEval = buildSimulationEvaluatePrompt({
     taskName: data.taskName,
     requirements: data.requirements,
@@ -1680,17 +1737,18 @@ export async function evaluateSimulation(
     strictnessLevel: data.strictnessLevel,
     rubric: data.rubric,
     transcriptText: conversationText,
-    finalAllocations,
-    snapshotsBlock,
+    ...buildAllocationBlocks(data.assets),
   });
   const systemPrompt = builtEval.systemPrompt;
   const userPrompt = builtEval.userPrompt;
 
-  // Unit 9: 学生原句池（用于 evidence 引用校验）
+  // Unit 9: 学生原句池（用于 evidence 引用校验）；客户的话只用来记下「引成了客户的话」
   const studentTextPool = data.transcript
     .filter((m) => m.role === "student")
     .map((m) => m.text.replace(/\[MOOD:.*?\]/g, "").trim());
-  const joinedStudentText = studentTextPool.join("\n");
+  const otherTextPool = data.transcript
+    .filter((m) => m.role !== "student")
+    .map((m) => m.text.replace(/\[MOOD:.*?\]/g, "").trim());
 
   const evalCallOptions: AiCallOptions = {
     ...options,
@@ -1709,28 +1767,35 @@ export async function evaluateSimulation(
     evalCallOptions,
   );
 
-  // Unit 9: 校验每条 evidence.studentText 是否能在原对话中找到。
-  // 找不到则重试一次；仍无对应原话时拒绝评分。
-  let mismatchedCount = countMismatchedEvidence(result.rubricBreakdown, studentTextPool);
-  if (mismatchedCount > 0) {
-    const retryHint = buildEvidenceRetryHint(mismatchedCount);
-    result = await aiGenerateJSON(
-      "evaluation",
-      userId,
-      systemPrompt,
-      userPrompt + retryHint,
-      evaluationSchema,
-      1,
-      {
-        ...evalCallOptions,
-        metadata: { ...(options.metadata ?? {}), evidenceRetry: true },
-      },
-    );
-    mismatchedCount = countMismatchedEvidence(result.rubricBreakdown, studentTextPool);
-    if (mismatchedCount > 0) {
-      throw new Error("AI_EVIDENCE_INVALID: 评分引用无法在学生作答中找到，请重试批改");
+  // Unit 9: 校验每条 evidence.studentText 是否能在学生发言中找到（只差标点空格的算找到）。
+  // 找不到则重问一次；仍对不上（或重问本身失败）时照样给分，但交老师复核、不自动公布
+  // （负责人 2026-12-18 卡片「自动重批并放宽核对」；此前 09-09 起是整份作废）。
+  const firstPass = classifyEvidence(result.rubricBreakdown, studentTextPool, otherTextPool);
+  let finalCheck = firstPass;
+  let retryFailed = false;
+  if (mismatchedOf(firstPass) > 0) {
+    const retryHint = buildEvidenceRetryHint(mismatchedOf(firstPass));
+    try {
+      result = await aiGenerateJSON(
+        "evaluation",
+        userId,
+        systemPrompt,
+        userPrompt + retryHint,
+        evaluationSchema,
+        1,
+        {
+          ...evalCallOptions,
+          metadata: { ...(options.metadata ?? {}), evidenceRetry: true },
+        },
+      );
+      finalCheck = classifyEvidence(result.rubricBreakdown, studentTextPool, otherTextPool);
+    } catch {
+      // 重问超时或出错：保留第一次的评分，按对不上处理
+      retryFailed = true;
     }
   }
+  const stillMismatched = mismatchedOf(finalCheck);
+  const reviewReasons = stillMismatched > 0 ? [`有 ${stillMismatched} 条引用的学生原话在对话里找不到`] : [];
 
   // Schema has validated every ID and bound. Preserve the task order.
   const maxScore = data.rubric.reduce((sum, r) => sum + r.maxPoints, 0);
@@ -1741,7 +1806,7 @@ export async function evaluateSimulation(
     const evidence = evidenceRaw.slice(0, 3).map((ev) => ({
       studentText: ev.studentText,
       comment: ev.comment,
-      unverified: ev.studentText !== "" && !joinedStudentText.includes(ev.studentText),
+      unverified: ev.studentText !== "" && !isVerified(matchEvidence(ev.studentText, studentTextPool, otherTextPool)),
     }));
     return {
       criterionId: r.id,
@@ -1758,8 +1823,10 @@ export async function evaluateSimulation(
     maxScore,
     feedback: result.feedback,
     rubricBreakdown: breakdown,
-    /** 有内容时成绩先不出、交老师复核；原评分从不填 */
-    reviewReasons: [] as string[],
+    /** 有内容时成绩先不出、交老师复核 */
+    reviewReasons,
+    /** 引用原话核对的分类计数：只给老师和汇总看，查「对不上」是哪一类 */
+    evidenceCheck: { firstPass, retried: mismatchedOf(firstPass) > 0, retryFailed, final: finalCheck },
     conceptTags: Array.isArray(result.conceptTags) ? result.conceptTags.slice(0, 5) : [],
   };
 }

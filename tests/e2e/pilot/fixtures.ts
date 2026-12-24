@@ -10,7 +10,8 @@ export async function mockControl(data: Record<string, unknown>) {
   expect(response.ok).toBeTruthy();
 }
 export async function api(request: APIRequestContext, method: "get" | "post" | "patch" | "delete", path: string, data?: unknown) {
-  const response = await request[method](path, data === undefined ? undefined : { data });
+  // The app closes idle connections after 5 s, sometimes just as Playwright reuses one (ECONNRESET); a read is safe to repeat.
+  const response = await request[method](path, { ...(data === undefined ? {} : { data }), maxRetries: method === "get" ? 2 : 0 });
   const body = await response.json();
   expect(response.ok(), `${method} ${path}: ${JSON.stringify(body)}`).toBeTruthy();
   expect(body.success).toBe(true); return body.data;
@@ -86,5 +87,18 @@ export async function createPublished(pilot: Pilot, task: Record<string, unknown
 export async function gradeRow(pilot: Pilot, instanceId: string, expectedStatus = "graded") {
   await expect.poll(async () => (await pilot.db.submission.findFirst({ where: { taskInstanceId: instanceId, studentId: pilot.studentId }, orderBy: { submittedAt: "desc" } }))?.status, { timeout: 45_000 }).toBe(expectedStatus);
   return (await pilot.db.submission.findFirstOrThrow({ where: { taskInstanceId: instanceId, studentId: pilot.studentId }, orderBy: { submittedAt: "desc" } }));
+}
+/**
+ * 模拟对话交卷（SIM-C）：点「交卷」先进交卷预览页，这一步不提交、不计次；再点「确认交卷」才正式提交一次。
+ * 预览页出现后核对这份作业的提交份数没有变，确认后的落库、评分断言由调用方照旧检查。
+ */
+export async function submitSimulation(page: Page, db: PrismaClient, taskInstanceId: string) {
+  const where = { taskInstanceId, deletedAt: null };
+  const before = await db.submission.count({ where });
+  await page.getByRole("button", { name: "交卷", exact: true }).click();
+  const confirm = page.getByRole("button", { name: "确认交卷", exact: true });
+  await expect(confirm).toBeEnabled();
+  expect(await db.submission.count({ where })).toBe(before);
+  await confirm.click();
 }
 export const objectiveQuestion = (prompt: string, order = 0) => ({ type: "single_choice", prompt, options: [{ id: "A", text: "分散风险" }, { id: "B", text: "保证盈利" }], correctOptionIds: ["A"], points: 2, difficulty: 1, explanation: "不得提前泄露的解析", order });

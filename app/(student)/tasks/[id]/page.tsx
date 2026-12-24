@@ -1,5 +1,6 @@
 "use client";
 
+import { quizOptions } from "@/lib/utils/task-quiz-options";
 import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -22,6 +23,9 @@ import { QuizAdaptiveRunner } from "@/components/quiz/quiz-adaptive-runner";
 import { SubjectiveRunner } from "@/components/subjective/subjective-runner";
 import { NotFoundState, ForbiddenState } from "@/components/states";
 import { useFeatureOpen } from "@/lib/usage/track-client";
+import { HandedInNotice, type HandIns } from "@/components/student/handed-in-notice";
+import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
+import { forgetAcceptedSubmission } from "@/lib/utils/submission-request";
 
 interface ScoringCriterion {
   id: string;
@@ -58,6 +62,8 @@ interface TaskInstanceDetail {
   attemptsAllowed: number | null;
   taskSnapshot: unknown;
   contentVersion?: number;
+  /** 只有学生自己打开时才有 */
+  handIns?: HandIns;
   task: {
     id: string;
     taskName: string;
@@ -167,20 +173,7 @@ function renderRunner(
               id: q.id,
               type: q.type as "single_choice" | "multiple_choice" | "true_false" | "short_answer",
               stem: q.prompt,
-              options: Array.isArray(q.options)
-                ? q.options.map(
-                    (
-                      o: { id?: string; text?: string; label?: string; content?: string },
-                      idx: number,
-                    ) => ({
-                      // 兼容两种 DB shape：runner 内部用 {label, content}；Wizard 写入有时是 {id, text}
-                      // 历史数据两种都存在，且 id/label 偶尔为空，统一用 A/B/C/D 兜底
-                      label:
-                        (o.label ?? o.id ?? "").trim() || String.fromCharCode(65 + idx),
-                      content: (o.content ?? o.text ?? "").toString(),
-                    }),
-                  )
-                : null,
+              options: Array.isArray(q.options) ? quizOptions(q.options) : null,
               points: q.points,
               explanation: q.explanation,
             })),
@@ -228,7 +221,7 @@ function renderRunner(
         <div className="space-y-2">
           <p className="text-base font-semibold text-foreground">任务暂不可用</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            {getUnavailableReason(task)}请联系任课教师确认后再试。
+            {getUnavailableReason(task)}教师准备好后就能打开，请稍后再来看。
           </p>
         </div>
         <Link
@@ -246,19 +239,23 @@ export default function StudentTaskPage() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
   const taskInstanceId = params.id as string;
   const isPreview = searchParams.get("preview") === "true";
+  const redo = searchParams.get("redo");
   const userId = session?.user?.id;
+  const sessionReady = sessionStatus !== "loading";
 
   const [instance, setInstance] = useState<TaskInstanceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ code: string | null; message: string } | null>(null);
   // 功能目录：测验、主观题在这个页面作答，加载出题目后各记一次「打开」（预览不记学生功能）
   const taskType = instance?.task.taskType;
-  useFeatureOpen(taskType === "quiz" ? "quiz" : taskType === "subjective" ? "subjective" : false);
+  const handedIn = !isPreview && instance?.handIns && shouldShowHandedIn(instance, redo) ? instance.handIns : null;
+  useFeatureOpen(handedIn ? false : taskType === "quiz" ? "quiz" : taskType === "subjective" ? "subjective" : false);
 
   useEffect(() => {
+    if (!sessionReady) return;
     async function fetchTask() {
       try {
         const res = await fetch(`/api/lms/task-instances/${taskInstanceId}`);
@@ -275,10 +272,12 @@ export default function StudentTaskPage() {
 
         // Redirect simulation tasks to full-page experience
         if (data.task.taskType === "simulation") {
-          router.replace(`/sim/${data.id}${isPreview ? "?preview=true" : ""}`);
+          router.replace(`/sim/${data.id}${isPreview ? "?preview=true" : redo ? `?redo=${encodeURIComponent(redo)}` : ""}`);
           return;
         }
 
+        // 要赶在作答页读草稿之前
+        if (userId && !isPreview) forgetAcceptedSubmission(userId, data.id, data.handIns?.latestRequestId);
         setInstance(data);
       } catch {
         setError({ code: "NETWORK_ERROR", message: "网络错误，请稍后重试" });
@@ -287,7 +286,7 @@ export default function StudentTaskPage() {
       }
     }
     fetchTask();
-  }, [taskInstanceId, router, isPreview]);
+  }, [taskInstanceId, router, isPreview, redo, sessionReady, userId]);
 
   if (loading) {
     return (
@@ -325,8 +324,8 @@ export default function StudentTaskPage() {
     if (error.code === "FORBIDDEN") {
       return (
         <ForbiddenState
-          title="你不在该任务班级"
-          description="这个任务不属于你所在的班级。如有疑问，请联系任课教师。"
+          title="这个任务没有对你开放"
+          description="你可以返回作业列表，查看发给你的任务。"
           primaryAction={{ label: "返回作业列表", href: "/tasks" }}
           secondaryAction={{ label: "查看课程", href: "/courses" }}
           fullPage={false}
@@ -350,6 +349,12 @@ export default function StudentTaskPage() {
   // 教师改 task 模板后，已发布的 instance 不应让学生看到新题。
   const { task: resolvedTask, fromSnapshot } = resolveTaskForRunner(instance);
   void fromSnapshot; // reserved for Phase 4+ UI hint "本任务版本：发布时锁定"
+
+  if (handedIn) {
+    return (
+      <HandedInNotice instance={instance} taskName={instance.title || instance.task.taskName} taskType={instance.task.taskType} handIns={handedIn} />
+    );
+  }
 
   const Icon = taskTypeIcons[resolvedTask.taskType] || FileText;
   const isOverdue = new Date() > new Date(instance.dueAt);

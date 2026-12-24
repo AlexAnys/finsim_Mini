@@ -12,6 +12,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { isHandedIn, studentTaskAction } from "@/lib/utils/student-task-action";
+import { RedoTaskButton } from "@/components/student/redo-task-button";
 
 export type TaskRowStatus = "todo" | "submitted" | "grading" | "graded" | "failed" | "overdue";
 export type TaskRowType = "simulation" | "quiz" | "subjective";
@@ -48,21 +50,25 @@ export interface SectionTaskRowData {
   dueLabel?: string | null;
   scoreLabel?: string | null;
   canSubmit: boolean;
+  latestSubmissionId?: string | null;
+  dueAt?: string | null;
 }
 
 interface SectionTaskRowProps {
   task: SectionTaskRowData;
 }
 
-function taskHref(task: SectionTaskRowData): string {
-  return task.type === "simulation"
-    ? `/sim/${task.id}`
-    : `/tasks/${task.id}`;
-}
-
 export function SectionTaskRow({ task }: SectionTaskRowProps) {
   const meta = TYPE_META[task.type];
   const Icon = meta.icon;
+  const action = studentTaskAction({
+    id: task.id,
+    taskType: task.type,
+    instanceStatus: "published",
+    studentStatus: task.status,
+    latestSubmissionId: task.latestSubmissionId,
+    canSubmit: task.canSubmit,
+  });
 
   return (
     <div className="flex items-center gap-2.5 rounded-md border border-line-2 bg-surface px-3 py-2">
@@ -90,51 +96,34 @@ export function SectionTaskRow({ task }: SectionTaskRowProps) {
           {task.dueLabel}
         </Badge>
       )}
-      {task.status === "submitted" && (
+      {(task.status === "submitted" || task.status === "grading" || task.status === "failed") && (
         <Badge
           variant="secondary"
           className="bg-paper-alt text-ink-3"
         >
-          待评估
-        </Badge>
-      )}
-      {task.status === "grading" && (
-        <Badge
-          variant="secondary"
-          className="bg-brand-soft text-brand"
-        >
-          批改中
-        </Badge>
-      )}
-      {task.status === "failed" && (
-        <Badge
-          variant="secondary"
-          className="bg-danger-soft text-danger"
-        >
-          批改失败
+          已提交
         </Badge>
       )}
       {task.status === "overdue" && (
         <Badge variant="secondary" className="bg-danger-soft text-danger">
-          已过期
+          {task.canSubmit ? "已过期 · 迟交扣 20%" : "已过期"}
         </Badge>
       )}
 
-      {task.status === "todo" && task.canSubmit ? (
+      {isHandedIn(task.status) ? (
+        <div className="flex shrink-0 items-center gap-1">
+          {action.redoHref && <RedoTaskButton href={action.redoHref} taskName={task.title} taskType={task.type} dueAt={task.dueAt} />}
+          <Button size="xs" variant="ghost" asChild>
+            <Link href={action.href}>{action.label}</Link>
+          </Button>
+        </div>
+      ) : task.canSubmit ? (
         <Button size="xs" asChild>
-          <Link href={taskHref(task)}>开始</Link>
+          <Link href={action.href}>{action.label}</Link>
         </Button>
-      ) : task.status === "graded" ? (
-        <Button size="xs" variant="ghost" asChild>
-          <Link href={taskHref(task)}>回顾</Link>
-        </Button>
-      ) : task.status === "submitted" || task.status === "grading" || task.status === "failed" ? (
-        <Button size="xs" variant="ghost" asChild>
-          <Link href={taskHref(task)}>查看</Link>
-        </Button>
-      ) : task.status === "overdue" ? null : (
+      ) : (
         <Button size="xs" disabled>
-          开始
+          {action.label}
         </Button>
       )}
     </div>

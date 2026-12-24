@@ -1,7 +1,7 @@
 "use client";
 import { DeletedSubmissions } from "@/components/instance-detail/deleted-submissions";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   Loader2,
@@ -36,7 +36,16 @@ import {
   type InstanceTabKey,
 } from "@/components/instance-detail/tabs-nav";
 import { OverviewTab } from "@/components/instance-detail/overview-tab";
-import { SubmissionsTab } from "@/components/instance-detail/submissions-tab";
+import { overviewStats, type OverviewStats } from "@/components/instance-detail/overview-utils";
+import { gradesCsv } from "@/components/instance-detail/grades-csv";
+import { SubmissionsTab, type SubmissionsView } from "@/components/instance-detail/submissions-tab";
+import { ProgressSummaryPanel } from "@/components/instance-detail/progress-summary";
+import {
+  RELEASE_BATCH_LIMIT,
+  groupSubmissions,
+  summarizeProgress,
+  type ProgressGroupKey,
+} from "@/components/instance-detail/progress-groups";
 import { GradingDrawer } from "@/components/instance-detail/grading-drawer";
 import { InsightsTab } from "@/components/instance-detail/insights-tab";
 import { AnalyticsTab } from "@/components/instance-detail/analytics-tab";
@@ -82,6 +91,8 @@ interface InstanceDetail {
   // PR-SIM-1b · D1 公布模式（top-level scalar，schema 已就位）
   releaseMode?: ReleaseMode | null;
   autoReleaseAt?: string | null;
+  /** 按分组布置时非空 */
+  groupIds?: string[];
   task: {
     id: string;
     taskName: string;
@@ -126,14 +137,8 @@ interface DiscussionPost {
 
 interface ClassMember {
   id: string;
+  name: string;
 }
-
-const subStatusLabels: Record<string, string> = {
-  submitted: "待批改",
-  grading: "批改中",
-  graded: "已批改",
-  failed: "批改失败",
-};
 
 const roleLabels: Record<string, string> = {
   teacher: "教师",
@@ -172,6 +177,8 @@ export default function InstanceDetailPage() {
 
   const [instance, setInstance] = useState<InstanceDetail | null>(null);
   const [submissions, setSubmissions] = useState<SubmissionsResponse | null>(null);
+  // 提交列表没加载出来：不显示份数、不推算谁没交，给重试
+  const [submissionsError, setSubmissionsError] = useState(false);
   const [classMembers, setClassMembers] = useState<ClassMember[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -191,6 +198,9 @@ export default function InstanceDetailPage() {
   const [releasingSubmissionId, setReleasingSubmissionId] = useState<string | null>(null);
   const [retryingSubmissionId, setRetryingSubmissionId] = useState<string | null>(null);
   const [bulkReleasing, setBulkReleasing] = useState(false);
+  // TEACH-B 提交列表默认按处理进度分组；窄屏当前看哪一组
+  const [submissionsView, setSubmissionsView] = useState<SubmissionsView>("groups");
+  const [boardGroup, setBoardGroup] = useState<ProgressGroupKey | null>(null);
 
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -224,6 +234,9 @@ export default function InstanceDetailPage() {
 
       if (subData) {
         setSubmissions(subData);
+        setSubmissionsError(false);
+      } else {
+        setSubmissionsError(true);
       }
 
       const classId = instJson.data?.class?.id;
@@ -242,11 +255,18 @@ export default function InstanceDetailPage() {
     }
   }, [instanceId]);
 
-  const refreshSubmissions = useCallback(async () => {
+  const hasSubmissionsRef = useRef(false);
+  useEffect(() => {
+    hasSubmissionsRef.current = submissions !== null;
+  }, [submissions]);
+  const refreshSubmissions = useCallback(async (opts?: { quiet?: boolean }) => {
     try {
       setSubmissions(await loadAllSubmissions(instanceId));
+      setSubmissionsError(false);
     } catch {
-      // silent
+      // 还没有数据：按加载失败显示、给重试；已有数据时保留原数据，手动操作后的刷新失败才提示（后台轮询不打扰）
+      if (!hasSubmissionsRef.current) setSubmissionsError(true);
+      else if (!opts?.quiet) toast.error("提交列表刷新失败，显示的可能不是最新状态");
     }
   }, [instanceId]);
 
@@ -348,35 +368,50 @@ export default function InstanceDetailPage() {
     async (submissionIds: string[]) => {
       if (submissionIds.length === 0) return;
       setBulkReleasing(true);
+      const releasedIds: string[] = [];
       try {
-        const res = await fetch("/api/submissions/batch-release", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ submissionIds, released: true }),
-        });
-        const json = await res.json();
-        if (!json.success) {
-          toast.error(json.error?.message || "批量公布失败");
-          return;
+        // 接口一次最多 500 份，超过就分批发；服务端写库时再核对资格，份数和名单按实际公布的算
+        for (let i = 0; i < submissionIds.length; i += RELEASE_BATCH_LIMIT) {
+          const res = await fetch("/api/submissions/batch-release", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ submissionIds: submissionIds.slice(i, i + RELEASE_BATCH_LIMIT), released: true }),
+          });
+          const json = await res.json();
+          if (!json.success) {
+            toast.error(json.error?.message || "批量公布失败", {
+              description: releasedIds.length > 0 ? `前面已公布 ${releasedIds.length} 份，其余没有公布。` : undefined,
+            });
+            return;
+          }
+          const ids: unknown = json.data?.releasedIds;
+          if (Array.isArray(ids)) releasedIds.push(...ids.filter((id): id is string => typeof id === "string"));
         }
-        const releasedCount = json.data?.released ?? 0;
-        const skippedCount = json.data?.skipped ?? 0;
-        if (skippedCount > 0) {
-          toast.success(
-            `已公布 ${releasedCount} 份 / 跳过 ${skippedCount} 份`,
-            { description: "跳过的提交未达「已分析」状态" }
-          );
-        } else {
-          toast.success(`已公布 ${releasedCount} 份`);
+        // 人数按实际公布的答卷对应的学生账号去重（同名的不同学生分开算，同一学生多份算一人）
+        const studentOf = new Map((submissions?.items ?? []).map((it) => [it.id, { id: it.student?.id ?? it.studentId, name: it.student?.name ?? "学生" }]));
+        const students = new Map<string, string>();
+        for (const id of releasedIds) {
+          const s = studentOf.get(id);
+          students.set(s?.id ?? `submission:${id}`, s?.name ?? "学生");
         }
-        await refreshSubmissions();
+        const names = Array.from(students.values());
+        const notReleased = submissionIds.length - releasedIds.length;
+        const description = [
+          names.length > 0 ? `公布给 ${names.length} 名学生：${names.slice(0, 8).join("、")}${names.length > 8 ? " 等" : ""}` : "",
+          notReleased > 0 ? `${notReleased} 份在你确认前状态变了（被撤回、已公布、重新进入批改或转为需复核），没有公布` : "",
+        ].filter(Boolean).join("；");
+        if (releasedIds.length === 0) toast.warning("没有公布任何一份", { description });
+        else toast.success(`已公布 ${releasedIds.length} 份`, description ? { description } : undefined);
       } catch {
-        toast.error("网络错误，请稍后重试");
+        toast.error("网络错误，请稍后重试", {
+          description: releasedIds.length > 0 ? `前面已公布 ${releasedIds.length} 份。` : undefined,
+        });
       } finally {
         setBulkReleasing(false);
+        await refreshSubmissions();
       }
     },
-    [refreshSubmissions]
+    [refreshSubmissions, submissions]
   );
 
   const fetchPosts = useCallback(async () => {
@@ -408,7 +443,7 @@ export default function InstanceDetailPage() {
     );
     if (!hasInProgress) return;
     const timer = window.setInterval(() => {
-      void refreshSubmissions();
+      void refreshSubmissions({ quiet: true });
     }, 2500);
     return () => window.clearInterval(timer);
   }, [submissions?.items, refreshSubmissions]);
@@ -507,33 +542,27 @@ export default function InstanceDetailPage() {
     return submissions.items.map(normalizeSubmission);
   }, [submissions]);
 
+  // 按分组布置时本页拿不到准确名单，不列未交的人
+  const groupAssigned = (instance?.groupIds?.length ?? 0) > 0;
+  const progressMembers = groupAssigned ? null : classMembers;
+
   const exportGrades = useCallback(() => {
     if (!submissions || submissions.items.length === 0) {
       toast.error("暂无成绩可导出");
       return;
     }
 
-    const headers = ["学生姓名", "状态", "分数", "满分", "提交时间", "批改时间"];
-    const rows = submissions.items.map((sub) => [
-      sub.student.name,
-      subStatusLabels[sub.status] || sub.status,
-      sub.score !== null && sub.score !== undefined ? String(sub.score) : "-",
-      sub.maxScore !== null && sub.maxScore !== undefined ? String(sub.maxScore) : "-",
-      new Date(sub.submittedAt).toLocaleString("zh-CN"),
-      sub.gradedAt ? new Date(sub.gradedAt).toLocaleString("zh-CN") : "-",
-    ]);
-
-    const csv = [headers, ...rows].map((row) => row.join(",")).join("\n");
-    const BOM = "﻿";
-    const blob = new Blob([BOM + csv], { type: "text/csv;charset=utf-8;" });
+    const blob = new Blob([gradesCsv(submissions.items, progressMembers)], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = `成绩导出_${instance?.title || instanceId}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("导出成功");
-  }, [submissions, instance?.title, instanceId]);
+    // 名单没加载出来，或任务是按分组布置的：表里没有「未提交」的人，要说一声，别当成全班都交了
+    if (progressMembers) toast.success("导出成功");
+    else toast.success("导出成功", { description: "这份表只有交过的学生，没交的没列出来。" });
+  }, [submissions, progressMembers, instance?.title, instanceId]);
 
   // 催交：给还没交的学生发站内通知（铃铛里能看到），10 分钟内不重复提醒同一个人（体检 1-2）
   const handleRemind = useCallback(async () => {
@@ -620,9 +649,11 @@ export default function InstanceDetailPage() {
     (currentId: string) => {
       // PR-FIX-3 UX2: 优先按 bulkQueue 走（教师选定的 selected ids 队列）；
       // 队列耗尽（或非批量场景）才回退到全列表的 next ungraded。
+      // AI 正在后台批改的跳过去，不进入在途的那份（抽屉保存前还会再核对一次）
+      const inFlight = new Set(normalizedRows.filter((r) => r.status === "grading").map((r) => r.id));
       if (bulkQueue.length > 0) {
         const idx = bulkQueue.indexOf(currentId);
-        const nextId = idx >= 0 ? bulkQueue[idx + 1] : bulkQueue[0];
+        const nextId = bulkQueue.slice(idx >= 0 ? idx + 1 : 0).find((id) => !inFlight.has(id));
         if (nextId) {
           setActiveSubmissionId(nextId);
           return;
@@ -637,7 +668,7 @@ export default function InstanceDetailPage() {
       const idx = normalizedRows.findIndex((r) => r.id === currentId);
       const nextRow = normalizedRows
         .slice(idx + 1)
-        .find((r) => r.status !== "graded");
+        .find((r) => r.status !== "graded" && !inFlight.has(r.id));
       if (nextRow) {
         setActiveSubmissionId(nextRow.id);
       } else {
@@ -649,8 +680,14 @@ export default function InstanceDetailPage() {
   );
 
   const handleBulkGrade = useCallback(
-    (ids: string[]) => {
-      if (ids.length === 0) return;
+    (picked: string[]) => {
+      // AI 正在批改的不排进队列（不重复处理在途的那份）
+      const inFlight = new Set(normalizedRows.filter((r) => r.status === "grading").map((r) => r.id));
+      const ids = picked.filter((id) => !inFlight.has(id));
+      if (ids.length === 0) {
+        if (picked.length > 0) toast.message("选中的都在 AI 批改中，批完会自动出分");
+        return;
+      }
       // PR-FIX-3 UX2: 用教师选定的 ids 顺序作为 queue（保留点选顺序）
       setBulkQueue(ids);
       const first = ids[0];
@@ -659,7 +696,7 @@ export default function InstanceDetailPage() {
         description: "保存后会跳到队列中的下一份",
       });
     },
-    [handleOpenGrading]
+    [handleOpenGrading, normalizedRows]
   );
 
   async function handleCreatePost() {
@@ -718,20 +755,35 @@ export default function InstanceDetailPage() {
     }
   }
 
-  const stats = useMemo(() => {
-    const total = normalizedRows.length;
-    const graded = normalizedRows.filter((s) => s.status === "graded").length;
-    const grading = normalizedRows.filter(
-      (s) => s.status === "grading" || s.status === "submitted"
-    ).length;
-    const assigned = classMembers?.length ?? Math.max(total, 0);
-    return {
-      assigned,
-      submitted: total,
-      grading,
-      graded,
-    };
-  }, [normalizedRows, classMembers]);
+  const stats = useMemo<OverviewStats>(() => {
+    // 指派人数：按分组布置时本页拿不到，名单没取全也不知道；不拿全班人数或提交份数顶替
+    if (submissionsError) return { assigned: progressMembers?.length ?? null, submitted: null, grading: null, graded: null };
+    return overviewStats(normalizedRows, progressMembers);
+  }, [normalizedRows, progressMembers, submissionsError]);
+
+  // TEACH-B 顶部处理进度
+  const progressSummary = useMemo(
+    () => summarizeProgress(normalizedRows, progressMembers),
+    [normalizedRows, progressMembers],
+  );
+
+  const handleViewGroup = useCallback((key: ProgressGroupKey) => {
+    setTab("submissions");
+    setSubmissionsView("groups");
+    setBoardGroup(key);
+    if (typeof window !== "undefined") {
+      requestAnimationFrame(() => {
+        // 滚到列表顶部（搜索栏和分组都在眼前），窄屏由分段切换显示这一组
+        document.getElementById("tabpanel-submissions")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  }, []);
+
+  const handleReviewAll = useCallback(() => {
+    handleViewGroup("review");
+    const ids = groupSubmissions(normalizedRows).review.map((r) => r.id);
+    handleBulkGrade(ids);
+  }, [handleViewGroup, handleBulkGrade, normalizedRows]);
 
   // 发布时冻结的题目和评分标准优先，与批改用的满分一致
   const totalPoints = useMemo(
@@ -791,13 +843,28 @@ export default function InstanceDetailPage() {
         onTitleSave={handleTitleSave}
       />
 
-      <div className="bg-surface px-6 pt-4 pb-2 md:px-10">
-        <ReleaseConfigCard
+      <div className="bg-surface px-6 pt-4 pb-3 md:px-10">
+        <ProgressSummaryPanel
+          summary={progressSummary}
+          loadError={submissionsError}
+          onRetryLoad={() => void refreshSubmissions()}
+          dueAt={instance.dueAt}
+          groupAssigned={groupAssigned}
+          canRemind={instance.status === "published"}
           releaseMode={(instance.releaseMode ?? "manual") as ReleaseMode}
           autoReleaseAt={instance.autoReleaseAt ?? null}
-          defaultAutoReleaseAt={instance.dueAt}
-          saving={releaseConfigSaving}
-          onSave={handleSaveReleaseConfig}
+          onViewGroup={handleViewGroup}
+          onReview={handleReviewAll}
+          onRemind={handleRemind}
+          releaseSettings={
+            <ReleaseConfigCard
+              releaseMode={(instance.releaseMode ?? "manual") as ReleaseMode}
+              autoReleaseAt={instance.autoReleaseAt ?? null}
+              defaultAutoReleaseAt={instance.dueAt}
+              saving={releaseConfigSaving}
+              onSave={handleSaveReleaseConfig}
+            />
+          }
         />
       </div>
 
@@ -805,7 +872,7 @@ export default function InstanceDetailPage() {
         <InstanceTabsNav
           value={tab}
           onChange={setTab}
-          submittedCount={stats.submitted}
+          submittedCount={submissionsError ? null : normalizedRows.length}
         />
       </div>
 
@@ -830,6 +897,9 @@ export default function InstanceDetailPage() {
                 createdAt: instance.createdAt,
               }}
               stats={stats}
+              missingCount={submissionsError ? null : (progressSummary.missing?.length ?? null)}
+              loadError={submissionsError}
+              onRetryLoad={() => void refreshSubmissions()}
               onRemind={handleRemind}
               onStartGrading={handleStartGrading}
               onPreviewStudent={handlePreviewStudent}
@@ -859,6 +929,12 @@ export default function InstanceDetailPage() {
               releasingId={releasingSubmissionId}
               retryingId={retryingSubmissionId}
               bulkReleasing={bulkReleasing}
+              view={submissionsView}
+              onViewChange={setSubmissionsView}
+              activeGroup={boardGroup}
+              onActiveGroupChange={setBoardGroup}
+              loadError={submissionsError}
+              onRetryLoad={() => void refreshSubmissions()}
             />
 
             <DeletedSubmissions instanceId={instanceId} onRestore={() => void fetchData()} />
@@ -1058,11 +1134,6 @@ export default function InstanceDetailPage() {
         {tab === "insights" && (
           <InsightsTab
             instanceId={instance.id}
-            onExplainConcept={(tag) => {
-              toast.message(`待办：生成 "${tag}" 讲解卡片`, {
-                description: "Phase 6 学习伙伴会接上",
-              });
-            }}
           />
         )}
 
@@ -1144,7 +1215,7 @@ export default function InstanceDetailPage() {
             | "subjective") ?? "simulation"
         }
         snapshot={instance.taskSnapshot ?? null}
-        gradedCount={stats.graded}
+        gradedCount={normalizedRows.filter((row) => row.status === "graded").length}
         onSaved={() => {
           void handleSnapshotSaved();
         }}

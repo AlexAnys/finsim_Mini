@@ -226,8 +226,58 @@ describe("Fix 6 · grading.service writes user-visible failure feedback", () => 
   });
 });
 
-describe("Fix 6 · stripSubmissionForStudent preserves feedback when status='failed'", () => {
-  it("simulation: status=failed → evaluation 保留 feedback 字段，其它剥离", () => {
+describe("automatic re-grading: only the last attempt marks a submission failed (owner decision 12-18)", () => {
+  const row = {
+    id: "sub-sim-9", studentId: "stu-1", taskType: "simulation", taskId: "task-1", taskInstanceId: "ti-1",
+    submittedAt: new Date("2026-04-01T10:00:00Z"),
+    simulationSubmission: { transcript: [{ role: "student", text: "hi" }], assets: null },
+    task: { taskName: "测试模拟", requirements: "", simulationConfig: { scenario: "投资顾问", evaluatorPersona: "", strictnessLevel: "MODERATE" },
+      scoringCriteria: [{ id: "c1", name: "维度1", maxPoints: 10, description: "" }] },
+    taskInstance: { id: "ti-1", releaseMode: "manual", autoReleaseAt: null, dueAt: null, createdBy: "tea-1" },
+  };
+  beforeEach(async () => {
+    // 上面 quiz 用例改过 updateSubmissionGrade 的实现，这里换回只记录
+    const mod = await import("@/lib/services/submission.service");
+    (mod.updateSubmissionGrade as ReturnType<typeof vi.fn>).mockImplementation(async (id: string, data: Record<string, unknown>) => {
+      updateSubmissionGradeCalls.push({ submissionId: id, data });
+      return { id };
+    });
+    (prisma.submission.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(row);
+    (aiService.evaluateSimulation as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("AI_TIMEOUT"));
+  });
+
+  it("an attempt that will be retried keeps the submission in grading and records willRetry", async () => {
+    await expect(gradeSubmission("sub-sim-9", { finalAttempt: false })).rejects.toThrow("AI_TIMEOUT");
+    expect(updateSubmissionGradeCalls.some((c) => (c.data as { status?: string }).status === "failed")).toBe(false);
+    expect(updateSubmissionGradeCalls.map((c) => (c.data as { status?: string }).status)).toEqual(["grading"]);
+    const audit = logAuditCalls.find((l) => l.action === "ai_grading.failed");
+    expect(audit?.metadata).toMatchObject({ willRetry: true, error: "AI_TIMEOUT" });
+  });
+
+  it("quotes that still don't match: graded but held for the teacher, not released; the check is kept for the summary", async () => {
+    const evidenceCheck = { firstPass: { checked: 2, exact: 1, loose: 0, client: 0, joined: 0, missing: 1 }, retried: true, retryFailed: false,
+      final: { checked: 2, exact: 1, loose: 0, client: 0, joined: 0, missing: 1 } };
+    (prisma.submission.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ ...row, taskInstance: { ...row.taskInstance, releaseMode: "auto" } });
+    (aiService.evaluateSimulation as ReturnType<typeof vi.fn>).mockResolvedValue({
+      totalScore: 7, maxScore: 10, feedback: "好", conceptTags: [], reviewReasons: ["有 1 条引用的学生原话在对话里找不到"], evidenceCheck,
+      rubricBreakdown: [{ criterionId: "c1", score: 7, maxScore: 10, comment: "好", evidence: [] }],
+    });
+    await gradeSubmission("sub-sim-9", { finalAttempt: false });
+    const graded = updateSubmissionGradeCalls.find((c) => (c.data as { status?: string }).status === "graded")!.data;
+    expect(graded).toMatchObject({ score: null, releasedAt: null, reviewReason: "AI 评分需老师复核：有 1 条引用的学生原话在对话里找不到" });
+    expect((graded.evaluation as { totalScore: number }).totalScore).toBe(7);
+    expect(logAuditCalls.find((l) => l.action === "ai_grading.complete")?.metadata).toMatchObject({ evidenceCheck, heldForReview: true });
+  });
+
+  it("the last attempt marks it failed for the teacher, as before", async () => {
+    await expect(gradeSubmission("sub-sim-9", { finalAttempt: true })).rejects.toThrow("AI_TIMEOUT");
+    expect(updateSubmissionGradeCalls.some((c) => (c.data as { status?: string }).status === "failed")).toBe(true);
+    expect(logAuditCalls.find((l) => l.action === "ai_grading.failed")?.metadata).toMatchObject({ willRetry: false });
+  });
+});
+
+describe("stripSubmissionForStudent: a failed grading looks the same as 'submitted' to students (owner decision 12-18)", () => {
+  it("simulation: status=failed → 学生看到「已提交」，不带失败提示、分数和评分结构", () => {
     const sub = {
       id: "sub-1",
       status: "failed",
@@ -248,18 +298,18 @@ describe("Fix 6 · stripSubmissionForStudent preserves feedback when status='fai
       },
     };
     const out = stripSubmissionForStudent(sub as unknown as Record<string, unknown>);
+    expect(out.status).toBe("submitted");
     expect(out.score).toBeNull();
     expect(out.maxScore).toBeNull();
     expect(out.analysisStatus).toBe("pending");
     const ss = out.simulationSubmission as Record<string, unknown>;
-    expect(ss.evaluation).toEqual({
-      feedback: "AI 批改暂未完成，请联系老师手动批改。",
-    });
+    expect(ss.evaluation).toBeNull();
+    expect(JSON.stringify(out)).not.toContain("联系老师");
     expect(ss.conceptTags).toEqual([]);
     expect(ss.transcript).toEqual([{ role: "student", text: "hi" }]);
   });
 
-  it("subjective: status=failed + 无 feedback → evaluation 为 null（兜底前端 hard-coded 文案）", () => {
+  it("subjective: status=failed + 无 feedback → evaluation 为 null、状态是已提交", () => {
     const sub = {
       id: "sub-2",
       status: "failed",
@@ -274,6 +324,7 @@ describe("Fix 6 · stripSubmissionForStudent preserves feedback when status='fai
     const out = stripSubmissionForStudent(sub as unknown as Record<string, unknown>);
     const ss = out.subjectiveSubmission as Record<string, unknown>;
     expect(ss.evaluation).toBeNull();
+    expect(out.status).toBe("submitted");
   });
 
   it("status=graded 时不受 Fix 6 改动影响（仍剥离 evaluation 为 null）", () => {
@@ -291,7 +342,7 @@ describe("Fix 6 · stripSubmissionForStudent preserves feedback when status='fai
     const out = stripSubmissionForStudent(sub as unknown as Record<string, unknown>);
     const ss = out.simulationSubmission as Record<string, unknown>;
     expect(ss.evaluation).toBeNull();
-    expect(out.analysisStatus).toBe("analyzed_unreleased");
+    expect(out.analysisStatus).toBe("pending");
   });
 
   it("status=submitted 时不受 Fix 6 改动影响", () => {
@@ -308,6 +359,46 @@ describe("Fix 6 · stripSubmissionForStudent preserves feedback when status='fai
     const ss = out.simulationSubmission as Record<string, unknown>;
     expect(ss.evaluation).toBeNull();
     expect(out.analysisStatus).toBe("pending");
+  });
+});
+
+describe("公布前学生看到的都一样（负责人 2026-12-18）", () => {
+  it("排队、批改中、失败、已批改、需复核：除了作答，发给学生的一模一样", () => {
+    const base = { id: "s", submittedAt: "2026-12-18T01:00:00Z", createdAt: "2026-12-18T01:00:00Z", updatedAt: "2026-12-18T01:00:00Z", releasedAt: null, releaseSuppressedAt: null,
+      status: "submitted", score: null, maxScore: null, gradedAt: null, reviewReason: null,
+      simulationSubmission: { transcript: [{ role: "student", text: "hi" }], evaluation: null, conceptTags: [], updatedAt: "2026-12-18T01:00:00Z" } };
+    const seen = [
+      { ...base, status: "submitted", score: null, gradedAt: null },
+      { ...base, status: "grading", score: null, gradedAt: null },
+      { ...base, status: "failed", score: 0, maxScore: 100, gradedAt: null, simulationSubmission: { ...base.simulationSubmission, evaluation: { feedback: "AI 批改暂未完成", failureReason: "x" } } },
+      { ...base, status: "graded", score: 85, maxScore: 100, gradedAt: "2026-12-18T01:05:00Z", updatedAt: "2026-12-18T01:05:00Z", releaseSuppressedAt: "2026-12-18T01:06:00Z",
+        simulationSubmission: { ...base.simulationSubmission, evaluation: { totalScore: 85 }, conceptTags: ["CAPM"], updatedAt: "2026-12-18T01:05:00Z" } },
+      { ...base, status: "graded", score: null, gradedAt: "2026-12-18T01:05:00Z", reviewReason: "引用对不上" },
+    ].map((sub) => stripSubmissionForStudent(sub as unknown as Record<string, unknown>));
+    for (const view of seen) expect(JSON.stringify(view)).toBe(JSON.stringify(seen[0])); // 发出去的一字不差
+    expect(seen[0]).toMatchObject({ status: "submitted", analysisStatus: "pending", score: null, gradedAt: null });
+  });
+
+  it("带附件的主观题：后台有没有读出附件里的文字，学生看不出来", () => {
+    const base = { id: "s", status: "submitted", releasedAt: null, subjectiveSubmission: { textAnswer: "见附件", extractedText: null, evaluation: null, conceptTags: [], attachments: [{ id: "a1", fileName: "ans.docx" }] } };
+    const read = { ...base, status: "graded", subjectiveSubmission: { ...base.subjectiveSubmission, extractedText: "附件：ans.docx\n客户30岁" } };
+    const seen = [base, read].map((sub) => stripSubmissionForStudent(sub as unknown as Record<string, unknown>));
+    expect(JSON.stringify(seen[1])).toBe(JSON.stringify(seen[0]));
+    expect(seen[1].subjectiveSubmission).toMatchObject({ extractedText: null, attachments: [{ fileName: "ans.docx" }] });
+    expect(read.subjectiveSubmission.extractedText).toContain("客户30岁"); // 不动原对象，老师照常看得到
+  });
+
+  it("自适应测验里简答题的得分和 AI 评语，公布前不跟着作答一起给学生", () => {
+    const answers = [
+      { questionId: "q1", textAnswer: "我的作答", correct: false, grade: { score: 2, comment: "漏了风险" } },
+      { questionId: "q2", selectedOptionIds: ["A"], correct: true },
+    ];
+    const view = stripSubmissionForStudent({ id: "s", status: "graded", releasedAt: null, quizSubmission: { answers, evaluation: {}, conceptTags: [] } } as unknown as Record<string, unknown>);
+    expect((view.quizSubmission as { answers: unknown }).answers).toEqual([
+      { questionId: "q1", textAnswer: "我的作答", correct: false },
+      { questionId: "q2", selectedOptionIds: ["A"], correct: true },
+    ]);
+    expect(answers[0].grade).toBeDefined(); // 不动原对象
   });
 });
 

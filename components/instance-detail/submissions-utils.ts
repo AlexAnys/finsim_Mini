@@ -29,6 +29,8 @@ export interface SubmissionEvaluation {
   feedback?: string;
   rubricBreakdown?: RubricBreakdownEntry[];
   confidence?: number;
+  /** 分数是老师改过的：里面的总分不再是 AI 的 */
+  gradedByTeacher?: boolean;
 }
 
 export interface NormalizedSubmission {
@@ -50,9 +52,11 @@ export interface NormalizedSubmission {
   analysisStatus: SubmissionAnalysisStatus;
   /** 对话记录和系统记录对不上：AI 先不给分，老师复核评分后才能公布 */
   reviewReason?: string | null;
+  /** 老师撤回过公布：自动公布和「公布本组」都不再带上它，只能单独公布 */
+  releaseSuppressed?: boolean;
 }
 
-interface RawSubmission {
+export interface RawSubmission {
   id: string;
   studentId?: string;
   status: string;
@@ -72,6 +76,7 @@ interface RawSubmission {
   releasedAt?: string | null;
   analysisStatus?: SubmissionAnalysisStatus;
   reviewReason?: string | null;
+  releaseSuppressedAt?: string | null;
 }
 
 /**
@@ -107,7 +112,7 @@ export function normalizeSubmission(s: RawSubmission): NormalizedSubmission {
     status: s.status as SubmissionStatus,
     score: s.score !== null && s.score !== undefined ? Number(s.score) : null,
     maxScore: s.maxScore !== null && s.maxScore !== undefined ? Number(s.maxScore) : null,
-    aiScore: typeof evaluation?.totalScore === "number" ? evaluation.totalScore : null,
+    aiScore: typeof evaluation?.totalScore === "number" && !evaluation.gradedByTeacher ? evaluation.totalScore : null,
     submittedAt: s.submittedAt,
     gradedAt: s.gradedAt,
     durationSeconds: s.quizSubmission?.durationSeconds ?? null,
@@ -117,6 +122,7 @@ export function normalizeSubmission(s: RawSubmission): NormalizedSubmission {
     releasedAt,
     analysisStatus,
     reviewReason: s.reviewReason ?? null,
+    releaseSuppressed: !!s.releaseSuppressedAt && !releasedAt,
   };
 }
 

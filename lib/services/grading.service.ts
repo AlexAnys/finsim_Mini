@@ -1,5 +1,6 @@
 import { withAiDeadline } from "./ai-deadline-context";
 import { captureAiRuns, summarizeAiRuns } from "./ai-run-context";
+import { answerLabels, answerText } from "@/lib/utils/task-quiz-options";
 import { resolveGradingTask } from "./task-version";
 import { createRubricEvaluationSchema } from "./ai-grade-validation";
 import { readStoredFile } from "./storage.service";
@@ -8,6 +9,7 @@ import { prisma } from "@/lib/db/prisma";
 import { z } from "zod";
 import * as aiService from "./ai.service";
 import { updateSubmissionGrade } from "./submission.service";
+import { computeReleasedAtForGrading } from "./release-timing";
 import { isFeaturePaused } from "./feature-flag.service";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { logAuditEvent } from "./audit.service";
@@ -27,6 +29,8 @@ import {
 // ============================================
 // 统一批改入口
 // ============================================
+
+export { computeReleasedAtForGrading };
 
 export const LATE_SUBMISSION_PENALTY_RATE = 0.2;
 
@@ -105,15 +109,11 @@ function appendLatePenaltyFeedback(
   return `${prefix}已应用迟交扣分 20%，原始得分 ${penalty.originalScore}，扣除 ${penalty.penaltyAmount} 分，最终得分 ${penalty.score}。`;
 }
 
-// Fix 6: 批改失败时给学生的中文兜底文案（写进 evaluation.feedback）。
-//
-// 三类任务的失败都进入可恢复状态，不发布错误零分。
-// 失败模式分两类：
-//   - JSON parse / schema 失败 → "AI 模型输出格式异常"（提示老师）
-//   - 其它（网络 / 超时 / provider 报错）→ "AI 批改服务暂未完成"（提示重试 / 联系老师）
-// 评估对象保留 totalScore=0 + 空 rubric，避免前端 evaluation 渲染异常。
-const FAILED_FEEDBACK_MESSAGE = "AI 批改暂未完成，请联系老师手动批改。";
-const FAILED_FEEDBACK_JSON = "AI 批改暂未完成（模型输出格式异常），请联系老师手动批改。";
+// Fix 6: 批改失败时写进 evaluation.feedback 的说明。只有老师看得到：学生看到的仍是「已提交」，
+// 老师手动评分后 mergeManualEvaluation 会把它清掉（负责人 2026-12-18）。三类任务的失败都进入可恢复状态，
+// 不发布错误零分；评估对象保留 totalScore=0 + 空 rubric，避免前端 evaluation 渲染异常。
+const FAILED_FEEDBACK_MESSAGE = "AI 批改暂未完成，请重新批改或手动评分。";
+const FAILED_FEEDBACK_JSON = "AI 批改暂未完成（模型输出格式异常），请重新批改或手动评分。";
 
 function isJsonShapeFailure(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
@@ -121,6 +121,11 @@ function isJsonShapeFailure(err: unknown): boolean {
   if (err.name === "ZodError") return true;
   const msg = err.message.toLowerCase();
   return /unexpected (?:end|token)|json|zod|ai_generate_failed/.test(msg);
+}
+
+function adaptiveReportOf(submission: SubmissionFull): { adaptiveMasteryReport?: unknown } {
+  const report = (submission.quizSubmission?.evaluation as { adaptiveMasteryReport?: unknown } | null | undefined)?.adaptiveMasteryReport;
+  return report ? { adaptiveMasteryReport: report } : {};
 }
 
 async function writeGradingFailureFeedback(
@@ -157,6 +162,8 @@ async function writeGradingFailureFeedback(
         feedback,
         rubricBreakdown: rubric,
         failureReason: err instanceof Error ? err.message : String(err),
+        // 自适应测验的掌握度报告是交卷时算好的，重新批改还要用，不能被失败记录冲掉
+        ...adaptiveReportOf(submission),
       },
     });
   } catch (writeErr) {
@@ -165,31 +172,15 @@ async function writeGradingFailureFeedback(
 }
 
 /**
- * PR-SIM-1a D1: AI 批改完成时计算 releasedAt
- *
- * 行为：
- * - releaseMode === "auto" + autoReleaseAt 已到期（<= NOW）→ releasedAt = NOW（立即公布）
- * - releaseMode === "auto" + autoReleaseAt 未到 → releasedAt = null（等 cron 自动公布）
- * - releaseMode === "auto" + autoReleaseAt 为 null → releasedAt = NOW（auto 但教师没设时点 = 立即公布）
- * - releaseMode === "manual" → releasedAt = null（教师手动公布）
- * - 没有 taskInstance（独立任务）→ releasedAt = null（manual 默认行为）
+ * finalAttempt=false：后台还会自动重批（async-job 最多 3 次），这次出错不把提交标成失败、
+ * 保持「批改中」；只有最后一次仍失败才标失败交给老师（负责人 2026-12-18 卡片「自动重批并放宽核对」）。
  */
-export function computeReleasedAtForGrading(args: {
-  releaseMode: "auto" | "manual" | null | undefined;
-  autoReleaseAt: Date | null | undefined;
-  now?: Date;
-}): Date | null {
-  const now = args.now ?? new Date();
-  if (args.releaseMode !== "auto") return null;
-  if (!args.autoReleaseAt) return now;
-  return args.autoReleaseAt.getTime() <= now.getTime() ? now : null;
+export function gradeSubmission(submissionId: string, options: { finalAttempt?: boolean } = {}) {
+  const finalAttempt = options.finalAttempt ?? true;
+  return withAiDeadline(90_000, () => performGrading(submissionId, finalAttempt));
 }
 
-export function gradeSubmission(submissionId: string) {
-  return withAiDeadline(90_000, () => performGrading(submissionId));
-}
-
-async function performGrading(submissionId: string) {
+async function performGrading(submissionId: string, finalAttempt: boolean) {
   const submission = await prisma.submission.findUnique({
     where: { id: submissionId },
     include: {
@@ -233,10 +224,11 @@ async function performGrading(submissionId: string) {
   };
 
   try {
+    let gradingDetail: Record<string, unknown> | undefined;
     const captured = await captureAiRuns({ submissionId }, async () => {
       switch (submission.taskType) {
         case "simulation":
-          await gradeSimulation(submission, releasedAt);
+          gradingDetail = await gradeSimulation(submission, releasedAt);
           break;
         case "quiz":
           await gradeQuiz(submission, releasedAt);
@@ -260,6 +252,7 @@ async function performGrading(submissionId: string) {
         status: "graded",
         feature: aiFeatureForTaskType[submission.taskType],
         durationMs: Date.now() - gradingStartedAt.getTime(),
+        ...gradingDetail,
         ...(aiMeta && {
           model: aiMeta.model,
           provider: aiMeta.provider,
@@ -271,10 +264,9 @@ async function performGrading(submissionId: string) {
       },
     });
   } catch (error) {
-    console.error("批改失败:", error);
-    // Fix 6: 写入学生可见的中文失败反馈（sim/subjective）。
-    // 必须在 status="failed" 之前写 evaluation — 否则 updateSubmissionGrade 顺序会覆盖。
-    await writeGradingFailureFeedback(submission, error);
+    console.error(finalAttempt ? "批改失败:" : "批改失败，稍后自动重批:", error);
+    // Fix 6: 最后一次失败才写失败状态和给老师看的失败原因；还会自动重批时保持「批改中」。
+    if (finalAttempt) await writeGradingFailureFeedback(submission, error);
 
     await logAuditEvent({
       action: "ai_grading.failed",
@@ -286,6 +278,7 @@ async function performGrading(submissionId: string) {
         taskType: submission.taskType,
         durationMs: Date.now() - gradingStartedAt.getTime(),
         error: error instanceof Error ? error.message : "unknown",
+        willRetry: !finalAttempt,
       },
     });
     throw error;
@@ -363,6 +356,11 @@ async function gradeSimulation(submission: SubmissionFull, releasedAt: Date | nu
     conceptTags: evaluation.conceptTags ?? [],
     releasedAt: held ? null : releasedAt,
   });
+  // 写进 ai_grading.complete 留痕，供使用汇总统计「引用对不上」是哪一类、几份交了老师复核
+  return {
+    heldForReview: held,
+    ...("evidenceCheck" in evaluation && evaluation.evidenceCheck ? { evidenceCheck: evaluation.evidenceCheck } : {}),
+  };
 }
 
 // ============================================
@@ -410,8 +408,8 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
 
     // 选择题和判断题：精确匹配
     if (question.type === "single_choice" || question.type === "multiple_choice" || question.type === "true_false") {
-      const selected = (answer.selectedOptionIds || []).sort();
-      const correct = (question.correctOptionIds || []).sort();
+      const selected = answerLabels(question.type, answer.selectedOptionIds, question.options).sort();
+      const correct = answerLabels(question.type, question.correctOptionIds, question.options).sort();
       const isCorrect = JSON.stringify(selected) === JSON.stringify(correct);
 
       const score = isCorrect ? question.points : 0;
@@ -422,7 +420,7 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
         score,
         maxScore: question.points,
         correct: isCorrect,
-        comment: isCorrect ? "回答正确" : `正确答案: ${correct.join(", ")}`,
+        comment: isCorrect ? "回答正确" : `正确答案: ${answerText(question.type, correct, question.options)}`,
       });
     }
     // 简答题：AI 批改
@@ -453,12 +451,6 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
     dueAt: submission.taskInstance?.dueAt,
     submittedAt: submission.submittedAt,
   });
-  // Unit 8: 把 submission 创建时携带的 adaptive masteryReport merge 进 evaluation Json
-  const existingEvaluation = submission.quizSubmission?.evaluation as
-    | { adaptiveMasteryReport?: unknown }
-    | null;
-  const adaptiveMasteryReport = existingEvaluation?.adaptiveMasteryReport ?? null;
-
   const evaluation = {
     totalScore: penalty.score,
     maxScore,
@@ -468,9 +460,8 @@ async function gradeQuiz(submission: SubmissionFull, releasedAt: Date | null) {
     ),
     quizBreakdown: breakdown,
     latePenalty: latePenaltyMetadata(penalty),
-    ...(adaptiveMasteryReport
-      ? { adaptiveMasteryReport }
-      : {}),
+    // Unit 8: 把 submission 创建时携带的 adaptive masteryReport merge 进 evaluation Json
+    ...adaptiveReportOf(submission),
   };
 
   // PR-FIX-3 C4: quiz 也写 conceptTags（best-effort AI 提取，让 insights aggregate 能聚合 quiz 类）

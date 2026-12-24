@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatRelativeDue } from "@/lib/utils/dashboard-formatters";
+import { studentTaskAction } from "@/lib/utils/student-task-action";
+import { RedoTaskButton } from "@/components/student/redo-task-button";
 
 export interface PriorityTask {
   id: string;
@@ -29,9 +31,9 @@ export interface PriorityTask {
   studentStatus: "todo" | "submitted" | "grading" | "graded" | "failed" | "overdue";
   attemptsUsed?: number | null;
   questionCount?: number | null;
-  /** Unit 3: 关联 instance.status，graded + closed 时 [结果] 按钮跳 grades?focus= */
+  /** 任务本身的状态；关闭了就不能再做一次 */
   instanceStatus?: "published" | "closed" | "draft" | "archived" | null;
-  /** Unit 3: 最近一次提交 ID，graded + closed 状态下用作 grades 页 focus 参数 */
+  /** 最近一次提交，「结果 / 查看」打开「我的成绩」里的这一份 */
   latestSubmissionId?: string | null;
 }
 
@@ -73,9 +75,9 @@ const STATUS_LABELS: Record<PriorityTask["studentStatus"], string> = {
   todo: "待办",
   overdue: "已过期",
   submitted: "已提交",
-  grading: "批改中",
+  grading: "已提交",
   graded: "已批改",
-  failed: "批改失败",
+  failed: "已提交",
 };
 
 const FILTERS = [
@@ -87,20 +89,6 @@ const FILTERS = [
 ] as const;
 
 type TaskFilter = (typeof FILTERS)[number]["key"];
-
-function taskHref(task: PriorityTask): string {
-  // Unit 3: closed 实例 + 已批改 → 进 /grades 直接 focus 到这条提交
-  if (
-    task.instanceStatus === "closed" &&
-    task.studentStatus === "graded" &&
-    task.latestSubmissionId
-  ) {
-    return `/grades?focus=${task.latestSubmissionId}`;
-  }
-  return task.taskType === "simulation"
-    ? `/sim/${task.id}`
-    : `/tasks/${task.id}`;
-}
 
 export function PriorityTasks({ tasks }: PriorityTasksProps) {
   const [filter, setFilter] = useState<TaskFilter>("all");
@@ -187,14 +175,7 @@ function TaskRow({ task }: { task: PriorityTask }) {
     task.slot ? SLOT_LABELS[task.slot] : null,
   ].filter(Boolean);
 
-  const actionText =
-    task.studentStatus === "graded"
-      ? "结果"
-      : task.studentStatus === "submitted" || task.studentStatus === "grading"
-        ? "查看"
-        : task.studentStatus === "failed"
-          ? "查看"
-        : "开始";
+  const action = studentTaskAction(task);
   const canNavigate =
     task.canSubmit ||
     isLate ||
@@ -234,7 +215,7 @@ function TaskRow({ task }: { task: PriorityTask }) {
                 variant="secondary"
                 className="bg-warn-soft px-1.5 py-0 text-[10.5px] text-warn"
               >
-                扣 20%
+                迟交扣 20%
               </Badge>
             )}
             {dueInfo && (
@@ -270,37 +251,38 @@ function TaskRow({ task }: { task: PriorityTask }) {
             )}
           </div>
         </div>
-        <Button
-          size="sm"
-          variant={task.studentStatus === "todo" ? "default" : "secondary"}
-          className={cn(
-            "h-8 min-w-[64px] shrink-0 gap-1 rounded-lg px-3 text-[12px] font-semibold",
-            isLate &&
-              "border border-warn-soft bg-warn-soft text-warn hover:bg-warn-soft/80",
-            task.studentStatus === "submitted" &&
-              "bg-paper-alt text-ink-3 hover:bg-surface-tint",
-            task.studentStatus === "grading" &&
-              "bg-brand-soft text-brand hover:bg-brand-soft/80",
-            task.studentStatus === "failed" &&
-              "border border-danger-soft bg-danger-soft text-danger hover:bg-danger-soft/80",
-            task.studentStatus === "graded" &&
-              "bg-success-soft text-success hover:bg-success-soft/80",
-          )}
-          disabled={!canNavigate}
-          asChild={canNavigate}
-        >
-          {canNavigate ? (
-            <Link href={taskHref(task)}>
-              <Play className="size-[11px]" />
-              {actionText}
-            </Link>
-          ) : (
-            <span>
-              <Play className="size-[11px]" />
-              {actionText}
-            </span>
-          )}
-        </Button>
+        <div className="flex shrink-0 flex-col items-end gap-0.5">
+          <Button
+            size="sm"
+            variant={task.studentStatus === "todo" ? "default" : "secondary"}
+            className={cn(
+              "h-8 min-w-[64px] shrink-0 gap-1 rounded-lg px-3 text-[12px] font-semibold",
+              isLate &&
+                "border border-warn-soft bg-warn-soft text-warn hover:bg-warn-soft/80",
+              (task.studentStatus === "submitted" || task.studentStatus === "failed") &&
+                "bg-paper-alt text-ink-3 hover:bg-surface-tint",
+              task.studentStatus === "grading" &&
+                "bg-brand-soft text-brand hover:bg-brand-soft/80",
+              task.studentStatus === "graded" &&
+                "bg-success-soft text-success hover:bg-success-soft/80",
+            )}
+            disabled={!canNavigate}
+            asChild={canNavigate}
+          >
+            {canNavigate ? (
+              <Link href={action.href}>
+                <Play className="size-[11px]" />
+                {action.label}
+              </Link>
+            ) : (
+              <span>
+                <Play className="size-[11px]" />
+                {action.label}
+              </span>
+            )}
+          </Button>
+          {action.redoHref && <RedoTaskButton href={action.redoHref} taskName={task.taskName} taskType={task.taskType} dueAt={task.dueAt} />}
+        </div>
       </div>
     </div>
   );

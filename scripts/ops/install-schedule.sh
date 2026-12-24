@@ -16,8 +16,11 @@ EOF
 # Weekly AI generation is production-only; staging runs only explicit operator tests.
 if [[ "$ENVIRONMENT" == production ]]; then
   printf '30 3 * * 1 root python3 %s/current/scripts/ops/cron.py %s production weekly >> %s/cron.log 2>&1\n' "$ROOT" "$ROOT" "$ROOT" >> "$TEMP"
-  # One host-wide nightly trim of old images and build cache, watched so it cannot balloon the engine.
-  printf '0 4 * * * root bash %s/current/scripts/ops/docker-cleanup.sh finsim-app finsim-staging-app >> %s/cleanup.log 2>&1\n' "$ROOT" "$ROOT" >> "$TEMP"
+  # One host-wide nightly trim of old images and build cache, watched so it cannot balloon the engine;
+  # only this run may restart an engine that builds left too big (see docker-cleanup.sh).
+  printf '0 4 * * * root RESTART_ENGINE_WHEN_BIG=1 bash %s/current/scripts/ops/docker-cleanup.sh finsim-app finsim-staging-app >> %s/cleanup.log 2>&1\n' "$ROOT" "$ROOT" >> "$TEMP"
+  # 先救再报: check production every 5 minutes from the server itself; GitHub only reports (production-watch.yml).
+  printf '*/5 * * * * root bash %s/current/scripts/ops/rescue-cron.sh %s\n' "$ROOT" "$ROOT" >> "$TEMP"
 fi
 install -m 0644 "$TEMP" "/etc/cron.d/$TASK"
 touch "$ROOT/cron.log" "$ROOT/backup.log" "$ROOT/cleanup.log"

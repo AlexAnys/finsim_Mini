@@ -10,7 +10,9 @@ import {
   CourseSummaryStrip,
   type SummaryStripItem,
 } from "@/components/dashboard/course-summary-strip";
+import { studentProgress } from "@/lib/utils/student-task-action";
 import { deriveNextLesson, type NextLessonSlot } from "@/lib/utils/next-lesson";
+import { buildClassNames } from "@/lib/utils/teacher-courses-transforms";
 
 interface CourseClassItem {
   id: string;
@@ -99,31 +101,13 @@ export default function StudentCoursesPage() {
       const courseTasks = tasks.filter(
         (t) => (t.course?.id ?? t.courseId) === c.id,
       );
-      const totalTasks = courseTasks.length;
-      const submittedCount = courseTasks.filter(
-        (t) =>
-          t.studentStatus === "submitted" ||
-          t.studentStatus === "grading" ||
-          t.studentStatus === "failed" ||
-          t.studentStatus === "graded",
-      ).length;
-      const progress =
-        totalTasks > 0
-          ? Math.round((submittedCount / totalTasks) * 100)
-          : 0;
+      const { total: totalTasks, done: submittedCount, percent: progress } = studentProgress(courseTasks);
 
       const courseStat = dashboard?.gradeStats?.byCourse?.[c.id];
       const avgScore =
         courseStat && courseStat.releasedCount > 0 ? courseStat.avgPercent : null;
 
-      const classNames: string[] = [];
-      if (c.classes && c.classes.length > 0) {
-        for (const cc of c.classes) {
-          if (cc.class?.name) classNames.push(cc.class.name);
-        }
-      } else if (c.class?.name) {
-        classNames.push(c.class.name);
-      }
+      const classNames = buildClassNames(c);
 
       const nextLesson = deriveNextLesson(c.id, scheduleSlots);
 

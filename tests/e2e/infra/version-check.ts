@@ -1,6 +1,6 @@
 import type { FullConfig } from "@playwright/test";
 
-// Runs before AND after the suite, while CI still holds the shared staging lock.
+// Runs before AND after the suite, so every test ran against the expected commit.
 export default async function verifyCandidate(config: FullConfig) {
   const expectedSha = process.env.PLAYWRIGHT_EXPECTED_SHA;
   if (!expectedSha) {

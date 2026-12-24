@@ -44,6 +44,26 @@ describe("pilot score and evidence contract", () => {
     expect(records().some(r => r.status === "graded")).toBe(false);
     expect(records().find(r => r.status === "failed")).toBeDefined();
   });
+  it("a failed adaptive quiz keeps the mastery report that a later regrade needs", async () => {
+    const report = { weakestTopics: ["久期"] };
+    const row = submission(["q1"]); row.task.quizQuestions[0].type = "short_answer";
+    vi.mocked(prisma.submission.findUnique).mockResolvedValue({ ...row, quizSubmission: { ...row.quizSubmission, evaluation: { adaptiveMasteryReport: report } } } as never);
+    vi.mocked(aiGenerateJSON).mockRejectedValue(new Error("AI_TIMEOUT"));
+    await expect(gradeSubmission("sub")).rejects.toThrow("QUIZ_GRADING_INCOMPLETE");
+    expect(records().find(r => r.status === "failed")?.evaluation).toMatchObject({ adaptiveMasteryReport: report });
+  });
+  it("测验批完带上 AI 从题目里提的概念标签（最多 5 个）；AI 提不出来不影响成绩", async () => {
+    vi.mocked(prisma.submission.findUnique).mockResolvedValue(submission(["q1"]) as never);
+    vi.mocked(aiGenerateJSON).mockResolvedValue({ conceptTags: ["复利", "久期", "通胀", "风险", "流动性", "多出来的"] } as never);
+    await gradeSubmission("sub");
+    expect(vi.mocked(aiGenerateJSON).mock.calls[0][3]).toContain("1. q1");
+    expect(records().find(r => r.status === "graded")).toMatchObject({ score: 1, conceptTags: ["复利", "久期", "通胀", "风险", "流动性"] });
+
+    vi.clearAllMocks();
+    vi.mocked(aiGenerateJSON).mockRejectedValue(new Error("AI_TIMEOUT"));
+    await gradeSubmission("sub");
+    expect(records().find(r => r.status === "graded")).toMatchObject({ score: 1, conceptTags: [] });
+  });
   it("missing, duplicate, wrong-max, or negative rubric items are rejected", () => {
     const schema = createRubricEvaluationSchema([{ id: "r1", maxPoints: 10 }, { id: "r2", maxPoints: 10 }]);
     const item = { criterionId: "r1", score: 5, maxScore: 10, comment: "证据" };

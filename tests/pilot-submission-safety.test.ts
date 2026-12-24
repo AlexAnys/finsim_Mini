@@ -33,6 +33,16 @@ describe("pilot submission transaction boundaries", () => {
     expect((await createSubmission("student", input)).id).toBe("old");
     expect(prisma.submission.create).not.toHaveBeenCalled(); expect(prisma.asyncJob.create).not.toHaveBeenCalled();
   });
+  it("a quiz attempt whose submission the teacher deleted is refused, so the page starts a new one", async () => {
+    fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, taskType: "quiz", task: { ...instance.task, taskType: "quiz", quizConfig: { mode: "adaptive" } } });
+    const handIn = (deletedAt: Date | null) => {
+      fn(prisma.quizAttempt.findUnique).mockResolvedValue({ id: "attempt", studentId: "student", taskInstanceId: "instance", submission: { id: "old", deletedAt } });
+      return createSubmission("student", { requestId: "new-request", taskId: "task", taskInstanceId: "instance", taskType: "quiz", answers: [], attemptId: "attempt" });
+    };
+    await expect(handIn(new Date())).rejects.toThrow("SUBMISSION_REQUEST_CONFLICT");
+    expect((await handIn(null)).id).toBe("old"); // 没删的照旧取回原来那份
+    expect(prisma.submission.create).not.toHaveBeenCalled();
+  });
   it("a stale runner version is rejected instead of receiving a score for another version", async () => {
     await expect(createSubmission("student", { ...input, taskVersion: 2 })).rejects.toThrow("TASK_VERSION_CHANGED");
     expect(prisma.submission.create).not.toHaveBeenCalled();
@@ -47,6 +57,17 @@ describe("pilot submission transaction boundaries", () => {
     await expect(createSubmission("student", { ...input, attachments: [{ uploadId: "upload", fileName: "answer.pdf", filePath: "known.pdf", fileSize: 4, contentType: "application/pdf" }] })).rejects.toThrow("ATTACHMENT_FORBIDDEN");
     expect(prisma.submission.create).not.toHaveBeenCalled();
   });
+  for (const [allowed, fileName, ok] of [
+    [["image"], "手机照片.png", true], [["jpg"], "IMG_01.JPEG", true], [["pdf"], "手机照片.png", false], [["pdf"], "报告.pdf", true],
+  ] as const) {
+    it(`老师允许 ${allowed.join("、")} 时交 ${fileName}：${ok ? "收下" : "拒绝"}`, async () => {
+      fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, task: { ...instance.task, subjectiveConfig: { allowedAttachmentTypes: [...allowed] } } });
+      fn(prisma.fileUpload.findUnique).mockResolvedValue({ id: "upload", ownerId: "student", fileName, filePath: "own", fileSize: 4, contentType: "x" });
+      const handIn = createSubmission("student", { ...input, attachments: [{ uploadId: "upload", fileName, filePath: "own", fileSize: 4, contentType: "x" }] });
+      if (ok) expect((await handIn).id).toBe("sub");
+      else await expect(handIn).rejects.toThrow("ATTACHMENT_TYPE_NOT_ALLOWED");
+    });
+  }
   it("submission and queued grading job are created by the same transaction", async () => {
     await createSubmission("student", input);
     expect(prisma.submission.create).toHaveBeenCalledWith({ data: expect.objectContaining({ requestId: "request", taskSnapshot: expect.objectContaining({ taskName: "报告" }) }) });

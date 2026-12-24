@@ -133,6 +133,23 @@ describe("course「数据分析」tab", () => {
     expect(data.distribution.map((b: { range: string }) => b.range)).toEqual(metrics.SCORE_BANDS.map((b) => b.label));
     expect(data.distribution.reduce((n: number, b: { count: number }) => n + b.count, 0)).toBe(truth.gradedStudents);
   });
+
+  it("发布后才加的维度还没有人批过：是没有数据，不是 0 分，也不排进薄弱维度", async () => {
+    mk(requireRole).mockResolvedValue(mockAuthResult(fixtureUsers.teacher1));
+    const scoringCriteria = [{ id: "c1", name: "沟通", maxPoints: 10 }, { id: "c2", name: "新加的", maxPoints: 10 }];
+    mk(prisma.taskInstance.findUnique).mockResolvedValue({
+      id: "ti", title: "t", taskType: "subjective", status: "published", taskSnapshot: null,
+      task: { taskType: "subjective", scoringCriteria, quizQuestions: [] }, class: { id: "c", name: "A 班" },
+    });
+    mk(prisma.submission.findMany).mockResolvedValue([{
+      ...SUBMISSIONS[2], student: { id: "B", name: "乙", email: "x" }, gradedAt: null, taskSnapshot: null, simulationSubmission: null, quizSubmission: null,
+      subjectiveSubmission: { evaluation: { rubricBreakdown: [{ criterionId: "c1", score: 7, maxScore: 10 }] } },
+    }]);
+    const res = await insightsGET(new Request("http://x") as never, { params: Promise.resolve({ id: "ti" }) });
+    const { data } = await res.json();
+    expect(data.criteriaStats.map((c: { avgScore: number | null }) => c.avgScore)).toEqual([7, null]);
+    expect(data.weaknessByDimension.map((c: { criterionId: string }) => c.criterionId)).toEqual(["c1"]);
+  });
 });
 
 describe("数据洞察 (analytics-v2)", () => {
@@ -168,5 +185,21 @@ describe("feature review usage report (task outcomes)", () => {
     expect(row.avgPercent).toBeCloseTo(truth.avgPercent!, 6);
     expect(row.lowScoreStudents).toBe(truth.lowScoreStudents);
     expect(row.students).toBe(4);
+  });
+
+  it("failed grading never counts as a score; only students left without one are counted", () => {
+    const withFailures = [
+      ...SUBMISSIONS,
+      { id: "a3", studentId: "A", name: "甲", status: "failed", score: 0, maxScore: 100, submittedAt: at(7) },
+      { id: "e1", studentId: "E", name: "戊", status: "failed", score: 0, maxScore: 100, submittedAt: at(8) },
+    ];
+    const [row] = summarizeTaskOutcomes(
+      withFailures.map((s) => ({ ...s, taskType: "quiz", taskId: "t", taskInstanceId: "ti", releasedAt: null, reviewReason: null })),
+    );
+    expect(row.gradedStudents).toBe(truth.gradedStudents);
+    expect(row.avgPercent).toBeCloseTo(truth.avgPercent!, 6);
+    expect(row.lowScoreStudents).toBe(truth.lowScoreStudents);
+    expect(row.failed).toBe(2);
+    expect(row.failedWithoutScore).toBe(1);
   });
 });

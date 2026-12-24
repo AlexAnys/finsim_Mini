@@ -101,6 +101,8 @@ describe("AI work assistant · tool-specific output schema", () => {
       "examCheck",
     ]);
     expect(new Set(mk(aiGenerateJSON).mock.calls.map((call) => call[2])).size).toBe(4);
+    // 「连续失败」检查靠这个标记认出是备课工具（feature-health.service 的 functionOfRun）
+    expect(mk(aiGenerateJSON).mock.calls.every((call) => call[7]?.metadata?.tool === "workAssistant" || call[6]?.metadata?.tool === "workAssistant")).toBe(true);
   });
 
   it("解析 route 透传的专属字段，并只注入当前工具白名单", async () => {

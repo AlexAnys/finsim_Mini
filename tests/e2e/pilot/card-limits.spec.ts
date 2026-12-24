@@ -1,4 +1,4 @@
-import { test, expect, api, gradeRow, createPublished, login } from "./fixtures";
+import { test, expect, api, gradeRow, createPublished, login, submitSimulation } from "./fixtures";
 import { parseStoredSpendingCard } from "../../../lib/student-card/spending";
 
 // 消费优化卡项数上下限与原话证据规则（取自 T3 02 的修正版，按主线拆小）。
@@ -96,7 +96,7 @@ test("a minimum-item card can be sent and handed in only with enough real change
     expect(body.studentCard.sends.length).toBe(1);
     await route.continue({ postData: JSON.stringify({ ...body, studentCard: { ...body.studentCard, sends: [] } }) });
   });
-  await student.getByRole("button", { name: "结束对话", exact: true }).click();
+  await submitSimulation(student, db, instance.id);
   const row = await gradeRow(pilot, instance.id);
   expect(row.reviewReason).toBeNull();
   const stored = await db.simulationSubmission.findUniqueOrThrow({ where: { submissionId: row.id } });
@@ -124,7 +124,7 @@ test("pausing the card does not block handing in the dialogue on a minimum-item 
     await student.getByPlaceholder(/^继续对话/).fill("哪些消费想先保留？");
     await student.getByRole("button", { name: /^发送/ }).click();
     await expect(student.getByText(/我希望先保留应急资金/).first()).toBeVisible();
-    await student.getByRole("button", { name: "结束对话", exact: true }).click();
+    await submitSimulation(student, db, instance.id);
     const row = await gradeRow(pilot, instance.id);
     const saved = await db.simulationSubmission.findUniqueOrThrow({ where: { submissionId: row.id } });
     expect(parseStoredSpendingCard(saved.studentCard)?.answer.items[0].category).toBe("服饰");

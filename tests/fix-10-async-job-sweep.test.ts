@@ -3,7 +3,7 @@ import type { AsyncJob } from "@prisma/client";
 
 vi.mock("@/lib/db/prisma", () => ({ prisma: {
   asyncJob: { findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
-  submission: { findUnique: vi.fn() },
+  submission: { findUnique: vi.fn(), findMany: vi.fn() },
 } }));
 vi.mock("@/lib/services/grading.service", () => ({ gradeSubmission: vi.fn() }));
 import { prisma } from "@/lib/db/prisma";
@@ -31,6 +31,7 @@ beforeEach(() => {
     }
     return { count: 1 };
   });
+  vi.mocked(prisma.submission.findMany).mockResolvedValue([]);
   vi.mocked(prisma.submission.findUnique).mockResolvedValue({ id: "sub", status: "graded", score: null, maxScore: null } as never);
   vi.mocked(gradeSubmission).mockResolvedValue(undefined);
 });
@@ -42,11 +43,38 @@ describe("async recovery leases", () => {
     expect(job.attempts).toBe(1);
     expect(result).toMatchObject({ triggered: 1, succeeded: 1, failed: 0 });
   });
-  it("counts a handled failure as failed, not a fulfilled-promise success", async () => {
+  it("counts a handled failure on the last attempt as failed, not a fulfilled-promise success", async () => {
+    job.attempts = 2;
     vi.mocked(gradeSubmission).mockRejectedValue(new Error("upstream failed"));
     const result = await sweepStuckJobs({ now });
     expect(job.status).toBe("failed");
+    expect(job.attempts).toBe(3);
+    expect(vi.mocked(gradeSubmission).mock.calls[0][1]).toEqual({ finalAttempt: true });
     expect(result).toMatchObject({ succeeded: 0, failed: 1 });
+  });
+  it("puts a failed grading back in the queue until the third attempt (owner decision 12-18)", async () => {
+    vi.mocked(gradeSubmission).mockRejectedValue(new Error("AI_TIMEOUT"));
+    const first = await sweepStuckJobs({ now });
+    expect(vi.mocked(gradeSubmission).mock.calls[0][1]).toEqual({ finalAttempt: false });
+    expect(job).toMatchObject({ status: "queued", attempts: 1, startedAt: null, completedAt: null, error: "AI_TIMEOUT" });
+    expect(first).toMatchObject({ succeeded: 0, failed: 0 });
+    await sweepStuckJobs({ now });
+    expect(job).toMatchObject({ status: "queued", attempts: 2 });
+    await sweepStuckJobs({ now });
+    expect(vi.mocked(gradeSubmission).mock.calls[2][1]).toEqual({ finalAttempt: true });
+    expect(job).toMatchObject({ status: "failed", attempts: 3, error: "AI_TIMEOUT" });
+  });
+  it("succeeds on a later attempt after an earlier one failed", async () => {
+    vi.mocked(gradeSubmission).mockRejectedValueOnce(new Error("AI_TIMEOUT")).mockResolvedValueOnce(undefined);
+    await sweepStuckJobs({ now });
+    const second = await sweepStuckJobs({ now });
+    expect(job).toMatchObject({ status: "succeeded", attempts: 2 });
+    expect(second).toMatchObject({ succeeded: 1, failed: 0 });
+  });
+  it("does not requeue other job types", async () => {
+    job.type = "task_draft_generate"; // its handler always throws, with no other dependencies
+    await sweepStuckJobs({ now });
+    expect(job).toMatchObject({ status: "failed", attempts: 1, error: "ASYNC_JOB_HANDLER_NOT_IMPLEMENTED" });
   });
   it("requeues a stuck running attempt and passes the incremented lease to grading", async () => {
     job.status = "running"; job.attempts = 1; job.startedAt = job.createdAt;

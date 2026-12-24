@@ -5,15 +5,22 @@ FROM base AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm config set registry https://registry.npmmirror.com
+# Prisma's postinstall fetches its engines (~16MB) from binaries.prisma.sh, outside China. From the server in
+# daytime that download is slow and sometimes reset (2026-12-20: ECONNRESET, staging failed), and it happens
+# whenever this layer is rebuilt (lockfile change, new base image, cleared cache). The same files from
+# npmmirror took 0.4s instead of 15s; the CLI still checks their sha256.
+ENV PRISMA_ENGINES_MIRROR=https://registry.npmmirror.com/-/binary/prisma
 RUN npm ci
 
 # === builder stage: build the Next.js app ===
 FROM base AS builder
 WORKDIR /app
 # No commit SHA in the image: compose injects APP_GIT_SHA at runtime, so an identical
-# tree reuses the staging-built layers instead of rebuilding for production.
+# tree reuses the layers already built.
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# prisma generate fetches engines too; ENV does not carry over from deps (2026-12-22: ECONNRESET, twice).
+ENV PRISMA_ENGINES_MIRROR=https://registry.npmmirror.com/-/binary/prisma
 RUN npx prisma generate
 RUN npm run build
 

@@ -3,14 +3,12 @@
 // PR-STU-1 · 学生 /grades 提交记录列表项
 // - 单行：左 type chip + 课程 tag + 实例标题 + 提交时间；中 分数；右 trend chip + chevron
 // - 选中态：bg-paper-alt + 左 3px 深靛条 + 减少 paddingLeft 视觉对齐
-// - D1 防作弊三态：
-//     pending          → "等待 AI 分析"
-//     analyzed_unreleased → "已分析 · 等待教师公布"
-//     released         → 显示真实分数 + trend
+// - D1 防作弊：公布前一律「已提交 · 等待公布」，不说后台批到哪一步；公布后显示真实分数 + trend
 // - 课程 tag 色：courseId 不存在则用 taskInstanceId hash（保持可视稳定）
 
 import { ChevronRight, Clock3, FileText, HelpCircle, MessageSquare } from "lucide-react";
 import type { GradeRow, GradesTaskType } from "@/lib/utils/grades-transforms";
+import type { GradeCheckState } from "@/lib/utils/grade-feedback";
 import { computePercent, scoreTone } from "@/lib/utils/grades-transforms";
 import { courseColorForId } from "@/lib/design/tokens";
 
@@ -19,6 +17,8 @@ interface SubmissionRowProps {
   selected: boolean;
   onSelect: (rowId: string) => void;
   trendDelta: number | null;
+  /** 打开后正在核对或没核对成：不显示分数和趋势，只标「待核实」 */
+  check?: GradeCheckState | null;
 }
 
 const TYPE_TONE: Record<
@@ -69,7 +69,7 @@ function formatSubmittedAt(iso: string): string {
   return `${d.getFullYear()}-${m}-${day} ${hh}:${mm}`;
 }
 
-export function SubmissionRow({ row, selected, onSelect, trendDelta }: SubmissionRowProps) {
+export function SubmissionRow({ row, selected, onSelect, trendDelta, check = null }: SubmissionRowProps) {
   const taskType = (row.taskType as GradesTaskType) in TYPE_TONE
     ? (row.taskType as GradesTaskType)
     : "simulation";
@@ -81,7 +81,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
   const courseTagKey = courseColorForId(courseSeed);
   const tagClass = TAG_CLASS_MAP[courseTagKey] ?? TAG_CLASS_MAP.tagA;
 
-  const isReleased = row.analysisStatus === "released" && row.score !== null;
+  const isReleased = check === null && row.analysisStatus === "released" && row.score !== null;
   const percent = computePercent(row.score, row.maxScore);
   const toneKey = scoreTone(percent);
   const scoreColor = SCORE_TONE_CLASS[toneKey];
@@ -98,6 +98,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
       type="button"
       onClick={() => onSelect(row.id)}
       aria-pressed={selected}
+      data-grade-row={row.id}
       className={`grid w-full grid-cols-[1fr_60px_36px] items-center gap-2 border-b border-line-2 py-3.5 text-left transition-colors hover:bg-paper-alt/60 sm:grid-cols-[1fr_70px_90px] sm:gap-3 ${
         selected
           ? "border-l-[3px] border-l-brand bg-paper-alt pl-[9px] pr-3 sm:pl-[15px] sm:pr-[18px]"
@@ -132,7 +133,14 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
 
       {/* 中：分数 / 状态 chip */}
       <div className="text-right">
-        {isReleased ? (
+        {check ? (
+          <span
+            className="inline-block rounded-md border border-line bg-surface px-2 py-0.5 text-[10.5px] font-medium text-ink-3"
+            data-testid="grade-row-unchecked"
+          >
+            待核实
+          </span>
+        ) : isReleased ? (
           <>
             <div
               className={`font-mono text-xl font-bold leading-none tracking-tight ${scoreColor}`}
@@ -143,21 +151,9 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
               / {row.maxScore}
             </div>
           </>
-        ) : row.status === "failed" ? (
-          <span className="inline-block rounded-md border border-danger/20 bg-danger-soft px-2 py-0.5 text-[10.5px] font-medium text-danger">
-            批改失败 · 等待教师处理
-          </span>
-        ) : row.analysisStatus === "analyzed_unreleased" ? (
-          <span className="inline-block rounded-md border border-ochre/20 bg-ochre/10 px-2 py-0.5 text-[10.5px] font-medium text-ochre">
-            已分析 · 等待教师公布
-          </span>
-        ) : row.status === "grading" ? (
-          <span className="inline-block rounded-md border border-brand/20 bg-brand-soft px-2 py-0.5 text-[10.5px] font-medium text-brand">
-            批改中
-          </span>
         ) : (
-          <span className="inline-block rounded-md border border-line bg-paper-alt px-2 py-0.5 text-[10.5px] font-medium text-ink-4">
-            等待 AI 分析
+          <span className="inline-block rounded-md border border-ochre/20 bg-ochre/10 px-2 py-0.5 text-[10.5px] font-medium text-ochre">
+            已提交 · 等待公布
           </span>
         )}
       </div>
@@ -167,6 +163,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta }: Submissio
         {showTrend && trendLabel && (
           <span
             className={`font-mono text-[11.5px] font-semibold ${trendUp ? "text-success" : "text-danger"}`}
+            data-testid="grade-row-trend"
           >
             {trendLabel}
           </span>

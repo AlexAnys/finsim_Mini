@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
+import { isBadRequestBody, recordBlocked, recordServerFailure, type FailureContext } from "@/lib/services/server-failure-log";
 
 export function success<T>(data: T, status = 200) {
   return NextResponse.json({ success: true, data }, { status });
@@ -41,7 +42,17 @@ export function serverError(message = "服务器内部错误") {
   return error("INTERNAL_ERROR", message, 500);
 }
 
-export function handleServiceError(err: unknown) {
+/** by：是谁遇到的、哪个功能；学生和老师共用的接口要传，出错时才说得对是哪个功能坏了 */
+export function handleServiceError(err: unknown, by?: FailureContext) {
+  const response = toErrorResponse(err, by);
+  // 被预期内的提示挡住（4xx）：不算坏了，记下来给功能评审看哪个提示反复挡人
+  if (err instanceof Error && response.status >= 400 && response.status < 500) recordBlocked(err.message, by);
+  return response;
+}
+
+function toErrorResponse(err: unknown, by?: FailureContext) {
+  if (isBadRequestBody(err)) return validationError("请求内容格式不对，请刷新页面后重试");
+
   // Prisma 外键约束失败（P2003）：此前落到 default → 裸 500。映射为带 code 的中文兜底，
   // 便于前端按 code 分支提示。课程归档方案下含内容章节走 Cascade 已不再触发，但其余写路径
   // 仍可能命中（兜底防御）。
@@ -56,9 +67,23 @@ export function handleServiceError(err: unknown) {
     );
   }
 
+  // 唯一约束（P2002）：两个人同时加、或重复提交，同一个位置已经有了。
+  // 照旧记进故障记录：每次都撞上，就是程序给错了序号，得有人去修
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    recordServerFailure(err, by);
+    return error("ALREADY_EXISTS", "这一项已经添加过了，请刷新页面看看", 409);
+  }
+
   if (err instanceof Error) {
     if (err.message.startsWith("AI_PROVIDER_NOT_CONFIGURED")) {
+      recordServerFailure(err, by);
       return error("AI_NOT_CONFIGURED", "AI 服务未配置", 500);
+    }
+
+    // 题目快照里少了一道题：是我们的错，照样记下来去修，只是话要说清楚
+    if (err.message === "QUESTION_NOT_FOUND") {
+      recordServerFailure(err, by);
+      return error("QUESTION_NOT_FOUND", "找不到这道题，请刷新页面后继续作答", 500);
     }
 
     const aiProviderError = getAIProviderError(err);
@@ -72,6 +97,7 @@ export function handleServiceError(err: unknown) {
     }
 
     if (err.message === "AI_TIMEOUT") return error("AI_TIMEOUT", "AI 处理超时，请稍后重试", 504);
+    if (err.message === "AI_EMPTY_RESPONSE" || err.message === "AI_GENERATE_FAILED") return error(err.message, "AI 这次没有给出内容，请再试一次", 502);
     const rosterErrors: Record<string, [string, number]> = {
       ROSTER_STUDENT_MISMATCH: ["所选学生的班级已变化，请刷新名单后重新选择", 409],
       ROSTER_PREVIEW_STALE: ["名单、分组或学习情况已变化，请重新预览", 409],
@@ -94,7 +120,7 @@ export function handleServiceError(err: unknown) {
     if (err.message === "AI_PROVIDER_MODEL_MISMATCH") return error("AI_PROVIDER_MODEL_MISMATCH", "所选模型与服务商不匹配", 400);
     const inputErrors: Record<string, string> = {
       TASK_VERSION_CHANGED: "题目已更新，请刷新任务后重新作答；原草稿仍保留",
-      SUBMISSION_REQUEST_CONFLICT: "本次提交已使用，请刷新后重试",
+      SUBMISSION_REQUEST_CONFLICT: "上次交的那份已被老师删除，请刷新页面后重新提交",
       QUIZ_ATTEMPT_REQUIRED: "请从任务页面开始本次测验",
       QUIZ_ATTEMPT_NOT_FOUND: "本次测验不存在，请重新开始",
       QUIZ_ATTEMPT_INCOMPLETE: "请先完成本次测验再提交",
@@ -189,16 +215,20 @@ export function handleServiceError(err: unknown) {
         return error("GROUP_MEMBER_CLASS_MISMATCH", "分组成员必须是本班学生", 400);
       case "SUBMISSION_NOT_GRADED":
         return error("SUBMISSION_NOT_GRADED", "提交尚未完成评估，无法公布", 400);
+      case "SUBMISSION_GRADING_IN_PROGRESS":
+        return error("SUBMISSION_GRADING_IN_PROGRESS", "AI 正在批改这份提交，等批改完成后再评分", 409);
+      case "SUBMISSION_STATUS_CHANGED":
+        return error("SUBMISSION_STATUS_CHANGED", "这份提交的处理状态刚变了，请重新载入核对后再保存", 409);
       case "SUBMISSION_NEEDS_REVIEW":
         return error("SUBMISSION_NEEDS_REVIEW", "这份作答的对话记录需要老师先复核评分，复核后才能公布", 400);
       case "SUBMISSION_RETRY_NOT_ALLOWED":
         return error("SUBMISSION_RETRY_NOT_ALLOWED", "只有未出分或批改失败的提交可以重新批改", 400);
       case "MISSING_SIMULATION_DATA":
-        return error("MISSING_SIMULATION_DATA", "无法批改：缺少模拟对话数据，请联系老师", 400);
+        return error("MISSING_SIMULATION_DATA", "无法批改：缺少模拟对话数据", 400);
       case "MISSING_QUIZ_DATA":
-        return error("MISSING_QUIZ_DATA", "无法批改：缺少测验作答数据，请联系老师", 400);
+        return error("MISSING_QUIZ_DATA", "无法批改：缺少测验作答数据", 400);
       case "MISSING_SUBJECTIVE_DATA":
-        return error("MISSING_SUBJECTIVE_DATA", "无法批改：缺少主观题作答数据，请联系老师", 400);
+        return error("MISSING_SUBJECTIVE_DATA", "无法批改：缺少主观题作答数据", 400);
       case "JOB_NOT_FOUND":
         return notFound("导入任务不存在");
       case "ASYNC_JOB_NOT_FOUND":
@@ -264,7 +294,7 @@ export function handleServiceError(err: unknown) {
       case "SUBMISSION_NOT_GRADED_YET":
         return error("SUBMISSION_NOT_GRADED_YET", "该提交尚未批改，无法撤销", 400);
       case "STUDY_BUDDY_POST_NOT_FOUND":
-        return notFound("Study Buddy 帖子不存在");
+        return notFound("这条提问不存在");
       case "KNOWLEDGE_SOURCE_OWNER_REQUIRES_CONFIRM":
         return error(
           "KNOWLEDGE_SOURCE_OWNER_REQUIRES_CONFIRM",
@@ -331,10 +361,12 @@ export function handleServiceError(err: unknown) {
         return error("INPUT_TOO_LARGE", "输入内容超出长度限制", 400);
       default:
         console.error("Service error:", err);
+        recordServerFailure(err, by);
         return serverError();
     }
   }
   console.error("Unknown error:", err);
+  recordServerFailure(err, by);
   return serverError();
 }
 

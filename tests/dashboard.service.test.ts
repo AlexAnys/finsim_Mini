@@ -107,6 +107,44 @@ describe("getStudentDashboard · grades the student can see (audit 4-7, 4-9)", (
     expect(result.tasks.find((t) => t.id === "ti-open")!.studentStatus).toBe("graded");
   });
 
+  it("a failed grading reads as submitted to the student, in the task list and in recent submissions (owner decision 12-18)", async () => {
+    const past = new Date(Date.now() - day);
+    (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "ti-failed", classId: "class-A", status: "published", dueAt: future, attemptsAllowed: null, task: {}, course: { id: "c1" } },
+    ]);
+    (prisma.submission.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "s1", taskInstanceId: "ti-failed", status: "failed", score: 0, maxScore: 50, submittedAt: past, releasedAt: null, taskInstance: { courseId: "c1", course: { deletedAt: null } } },
+    ]);
+
+    const result = await getStudentDashboard("student-1", "class-A");
+    expect(result.tasks.find((t) => t.id === "ti-failed")!.studentStatus).toBe("submitted");
+    expect(result.recentSubmissions[0]).toMatchObject({ id: "s1", status: "submitted", score: null, maxScore: null });
+  });
+
+  it("最近成绩不列已归档课程的：成绩页里没有这一份，点过去会落到别的", async () => {
+    const past = new Date(Date.now() - day);
+    const sub = (id: string, deletedAt: Date | null) => ({ id, taskInstanceId: id, status: "graded", score: 8, maxScore: 10, submittedAt: past, releasedAt: past, taskInstance: { courseId: id, course: { deletedAt } } });
+    (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (prisma.submission.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([sub("archived", past), sub("current", null)]);
+    expect((await getStudentDashboard("student-1", "class-A")).recentSubmissions.map((s) => s.id)).toEqual(["current"]);
+  });
+
+  it("before release every state behind a submission reads the same: waiting, grading, failed, graded and held for review (owner decision 12-18)", async () => {
+    const past = new Date(Date.now() - day);
+    const states = [{ status: "submitted" }, { status: "grading" }, { status: "failed", score: 0 }, { status: "graded", score: 40, gradedAt: past }, { status: "graded", score: null, gradedAt: past, reviewReason: "x" }];
+    (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue(
+      states.map((_, i) => ({ id: `ti-${i}`, classId: "class-A", status: "published", dueAt: future, attemptsAllowed: null, task: {}, course: { id: "c1" } })),
+    );
+    (prisma.submission.findMany as ReturnType<typeof vi.fn>).mockResolvedValue(
+      states.map((state, i) => ({ id: "s", taskInstanceId: `ti-${i}`, score: null, maxScore: 50, gradedAt: null, submittedAt: past, releasedAt: null, taskInstance: { courseId: "c1", course: { deletedAt: null } }, ...state })),
+    );
+
+    const result = await getStudentDashboard("student-1", "class-A");
+    expect(result.tasks.map((t) => t.studentStatus)).toEqual(states.map(() => "submitted"));
+    const seen = result.recentSubmissions.map(({ status, score, maxScore, gradedAt }) => JSON.stringify({ status, score, maxScore, gradedAt }));
+    expect(new Set(seen)).toEqual(new Set([JSON.stringify({ status: "submitted", score: null, maxScore: null, gradedAt: null })]));
+  });
+
   it("averages every released submission, not only the latest 10, per course and overall", async () => {
     const past = new Date(Date.now() - 30 * day);
     (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);

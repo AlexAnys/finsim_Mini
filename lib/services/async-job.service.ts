@@ -52,6 +52,8 @@ export async function getAsyncJob(jobId: string, user: { id: string; role: strin
 
 export async function retryAsyncJob(jobId: string, user: { id: string; role: string }) {
   const job = await getAsyncJob(jobId, user);
+  // 批改要看提交现在的状态（撤销过批改、删掉的不能再批），只走 retrySubmissionGrading
+  if (job.type === "submission_grade") throw new Error("FORBIDDEN");
   if (job.status === "running" || job.status === "queued") throw new Error("ASYNC_JOB_IN_PROGRESS");
   if (job.attempts >= job.maxAttempts) throw new Error("ASYNC_JOB_MAX_ATTEMPTS");
 
@@ -84,6 +86,8 @@ export interface SweepStuckJobsResult {
   runningStuck: number;
   requeuedRunning: number;
   markedFailed: number;
+  /** 批改早已没人在做、却还停在「批改中」的提交，这次标成了失败 */
+  abandoned: number;
   triggered: number;
   succeeded: number;
   failed: number;
@@ -93,7 +97,8 @@ export interface SweepStuckJobsResult {
  * Fix 10 · cron sweeper 主入口（被 /api/cron/sweep-stuck-jobs 调用）。
  *
  * 行为：
- * 1) 找 status=queued 且 createdAt < now - 60s 的 job，直接调 runAsyncJob 触发。
+ * 1) 找 status=queued 且 createdAt < now - 60s 的 job，直接调 runAsyncJob 触发
+ *    （批改失败后放回队列的 job 也由这里再批）。
  *    runAsyncJob 用 `updateMany where:{id, status:"queued"}` 原子认领，
  *    多个 cron 实例并发不会重复执行（claim count=0 即放弃）。
  * 2) 找 status=running 且 startedAt < now - 10min 的 job：
@@ -101,6 +106,7 @@ export interface SweepStuckJobsResult {
  *      （avoid race：worker 正好写完 succeeded/failed 时，此处 count=0 跳过），
  *      然后调 runAsyncJob 重跑。
  *    - 已达 maxAttempts → 标 failed + error="STUCK_TIMEOUT_GAVE_UP"。
+ * 3) 停在「批改中」超过 10min 又没有批改任务在跑的提交 → 标失败，老师页才有「重新批改」。
  *
  * 同一 cron 调用内 await Promise.allSettled，便于返回准确统计。
  * 单次最多扫 50 条 queued + 50 条 running，避免单次扫描爆库。
@@ -119,7 +125,7 @@ export async function sweepStuckJobs(opts?: { now?: Date }): Promise<SweepStuckJ
     }),
     prisma.asyncJob.findMany({
       where: { status: "running", startedAt: { lt: runningCutoff } },
-      select: { id: true, attempts: true, maxAttempts: true },
+      select: { id: true, type: true, entityId: true, attempts: true, maxAttempts: true },
       take: SWEEP_BATCH_LIMIT,
       orderBy: { startedAt: "asc" },
     }),
@@ -154,9 +160,14 @@ export async function sweepStuckJobs(opts?: { now?: Date }): Promise<SweepStuckJ
           completedAt: now,
         },
       });
-      if (upd.count > 0) markedFailed++;
+      if (upd.count > 0) {
+        markedFailed++;
+        await endGradingOf(job);
+      }
     }
   }
+
+  const abandoned = await failAbandonedSubmissions(runningCutoff);
 
   // 触发执行 — runAsyncJob 内部的 updateMany 是原子 claim，多 cron 实例并发安全。
   // 并行 + allSettled，避免单 job 卡死阻塞整批。
@@ -174,10 +185,36 @@ export async function sweepStuckJobs(opts?: { now?: Date }): Promise<SweepStuckJ
     runningStuck: stuckRunning.length,
     requeuedRunning,
     markedFailed,
+    abandoned,
     triggered: toTrigger.length,
     succeeded,
     failed,
   };
+}
+
+/** 没人在批了：还没出分的提交标成失败，别停在「批改中」。写不进去只记日志，不耽误别的提交，下次清扫再试。 */
+async function markAbandoned(submissionId: string): Promise<boolean> {
+  const { failAbandonedGrading } = await import("@/lib/services/submission.service");
+  return failAbandonedGrading(submissionId).catch((err) => {
+    console.error("[async-job] 标记批改失败没写进去：", err);
+    return false;
+  });
+}
+
+async function endGradingOf(job: Pick<AsyncJob, "type" | "entityId">) {
+  if (job.type === "submission_grade" && job.entityId) await markAbandoned(job.entityId);
+}
+
+async function failAbandonedSubmissions(cutoff: Date): Promise<number> {
+  const stuck = await prisma.submission.findMany({
+    where: { status: "grading", deletedAt: null, updatedAt: { lt: cutoff } },
+    select: { id: true },
+    take: SWEEP_BATCH_LIMIT,
+    orderBy: { updatedAt: "asc" },
+  });
+  let count = 0;
+  for (const { id } of stuck) if (await markAbandoned(id)) count++;
+  return count;
 }
 
 export async function runAsyncJob(jobId: string) {
@@ -213,14 +250,17 @@ export async function runAsyncJob(jobId: string) {
     return prisma.asyncJob.findUnique({ where: { id: jobId } });
   } catch (err) {
     const message = errorMessage(err);
-    await prisma.asyncJob.updateMany({
+    // 批改是后台的事：没到次数上限就放回队列，由每 2 分钟一次的 sweepStuckJobs 再批
+    // （负责人 2026-12-18 卡片「自动重批并放宽核对」）；其他任务失败即止，照旧。
+    const retry = job.type === "submission_grade" && job.attempts < job.maxAttempts;
+    const ended = await prisma.asyncJob.updateMany({
       where: { id: jobId, status: "running", attempts: job.attempts },
-      data: {
-        status: "failed",
-        error: message,
-        completedAt: new Date(),
-      },
+      data: retry
+        ? { status: "queued", progress: 0, startedAt: null, completedAt: null, error: message }
+        : { status: "failed", error: message, completedAt: new Date() },
     });
+    // 批改里写失败状态那一步自己也可能出错，这里再确认一次；任务已被取消（老师在这期间评过分）就不动
+    if (!retry && ended.count > 0) await endGradingOf(job);
     return prisma.asyncJob.findUnique({ where: { id: jobId } });
   }
 }
@@ -252,7 +292,7 @@ async function performAsyncJob(job: AsyncJob): Promise<JsonInput | undefined> {
       if (!submissionId) throw new Error("SUBMISSION_NOT_FOUND");
       await updateAsyncJobProgress(job.id, 20);
       const { gradeSubmission } = await import("@/lib/services/grading.service");
-      await gradeSubmission(submissionId);
+      await gradeSubmission(submissionId, { finalAttempt: job.attempts >= job.maxAttempts });
       const submission = await prisma.submission.findUnique({
         where: { id: submissionId },
         select: { id: true, status: true, score: true, maxScore: true },
@@ -290,7 +330,7 @@ async function performAsyncJob(job: AsyncJob): Promise<JsonInput | undefined> {
       const courseId = readInputString(job, "courseId") || job.entityId;
       if (!courseId) throw new Error("COURSE_NOT_FOUND");
       await updateAsyncJobProgress(job.id, 20);
-      const { getAnalyticsV2Diagnosis } = await import("@/lib/services/analytics-v2.service");
+      const { diagnosisForPage, getAnalyticsV2Diagnosis } = await import("@/lib/services/analytics-v2.service");
       const classIdsArray = readInputStringArray(job, "classIds");
       const legacyClassId = readInputString(job, "classId");
       const classIds =
@@ -310,7 +350,7 @@ async function performAsyncJob(job: AsyncJob): Promise<JsonInput | undefined> {
         range: (readInputString(job, "range") as never) ?? undefined,
       });
       await updateAsyncJobProgress(job.id, 90);
-      return diagnosis as unknown as JsonInput;
+      return diagnosisForPage(diagnosis) as unknown as JsonInput;
     }
     case "ai_work_assistant": {
       await updateAsyncJobProgress(job.id, 10);

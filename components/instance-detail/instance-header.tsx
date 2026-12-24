@@ -23,6 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { isSendKey } from "@/lib/utils/send-key";
 
 export interface InstanceHeaderData {
   id: string;
@@ -30,7 +31,8 @@ export interface InstanceHeaderData {
   taskType: "simulation" | "quiz" | "subjective" | string;
   status: string;
   dueAt: string;
-  assigned: number;
+  /** 不知道时为 null（按分组布置、名单没取全），不拿全班人数或提交份数顶替 */
+  assigned: number | null;
   totalPoints: number | null;
   course?: { id: string; title: string } | null;
   chapter?: { title: string } | null;
@@ -95,7 +97,6 @@ function EditableTitle({
   const [draft, setDraft] = useState(value);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const composingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -169,14 +170,8 @@ function EditableTitle({
           ref={inputRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !composingRef.current) {
+            if (isSendKey(e)) {
               e.preventDefault();
               void commit();
             } else if (e.key === "Escape") {
@@ -312,7 +307,7 @@ export function InstanceHeader({
             </span>
             <span className="inline-flex items-center gap-1">
               <Users className="size-3" />
-              指派 {instance.assigned} 人
+              {instance.assigned === null ? "指派人数未知" : `指派 ${instance.assigned} 人`}
             </span>
             {instance.totalPoints != null && (
               <span className="inline-flex items-center gap-1">

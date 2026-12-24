@@ -29,6 +29,8 @@ export interface RunnerTopbarProps {
   metaSlots?: React.ReactNode;
   /** Right-side action buttons (rendered in order). */
   actions?: RunnerTopbarAction[];
+  /** Rendered before the action buttons, e.g. a "more" menu holding rarely used actions. */
+  menu?: React.ReactNode;
   /** Phone-only meta (metaSlots are hidden there), e.g. the quiz countdown. */
   mobileMeta?: React.ReactNode;
   /**
@@ -36,6 +38,8 @@ export interface RunnerTopbarProps {
    * For runners that live inside the normal page (quiz, subjective); the fullscreen simulation does not need it.
    */
   sticky?: boolean;
+  /** 返回按钮暂时不能点（例如交卷请求还在路上） */
+  backDisabled?: boolean;
 }
 
 function ActionButton({ action }: { action: RunnerTopbarAction }) {
@@ -73,6 +77,8 @@ export function RunnerTopbar({
   actions,
   mobileMeta,
   sticky = false,
+  menu,
+  backDisabled = false,
 }: RunnerTopbarProps) {
   return (
     <div
@@ -83,7 +89,8 @@ export function RunnerTopbar({
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-medium transition hover:opacity-90 md:px-2.5"
+        disabled={backDisabled}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-medium transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 md:px-2.5"
         style={{ background: "rgba(255,255,255,0.08)", color: "#fff" }}
       >
         <ArrowLeft size={12} />
@@ -109,9 +116,10 @@ export function RunnerTopbar({
         <div className="ml-auto flex shrink-0 items-center gap-1.5 md:hidden">{mobileMeta}</div>
       )}
 
-      {actions && actions.length > 0 && (
+      {((actions && actions.length > 0) || menu) && (
         <div className="ml-auto flex flex-shrink-0 items-center gap-1.5 md:ml-0">
-          {actions.map((a, i) => (
+          {menu}
+          {actions?.map((a, i) => (
             <ActionButton key={`${a.label}-${i}`} action={a} />
           ))}
         </div>

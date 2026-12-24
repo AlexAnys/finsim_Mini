@@ -159,7 +159,7 @@ export async function runAiWorkAssistantJob(
       builtPrompt.userPrompt,
       resultSchema,
       1,
-      { promptVersion: WORK_ASSISTANT_PROMPT_VERSION },
+      { metadata: { tool: "workAssistant" }, promptVersion: WORK_ASSISTANT_PROMPT_VERSION },
     );
     await onProgress?.(94);
     return {

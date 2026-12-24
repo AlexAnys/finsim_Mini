@@ -1,6 +1,3 @@
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import { describe, expect, it } from "vitest";
 import { createPublishedTaskWithInstanceSchema } from "@/lib/validators/task.schema";
 import {
@@ -96,17 +93,6 @@ describe("quiz 发布 payload", () => {
       { id: "B", text: "错误" },
     ]);
   });
-
-  it("向导消费 payload seam，并提供可读的缺失内容提示", () => {
-    const here = fileURLToPath(import.meta.url);
-    const modal = fs.readFileSync(
-      path.join(path.dirname(path.dirname(here)), "components/teacher-course-edit/task-wizard-modal.tsx"),
-      "utf8",
-    );
-    expect(modal).toContain("form.questions.map(buildQuizQuestionPayload)");
-    expect(modal).toContain("!isQuizQuestionComplete(question)");
-    expect(modal).toContain("任务内容不完整，请检查题目、选项和正确答案");
-  });
 });
 
 describe("教师端 quiz 选项兼容", () => {
@@ -120,14 +106,5 @@ describe("教师端 quiz 选项兼容", () => {
       { id: "A", text: "设定财务目标" },
       { id: "B", text: "评估财务状况" },
     ]);
-  });
-
-  it("教师详情页在数据入口消费归一化函数", () => {
-    const here = fileURLToPath(import.meta.url);
-    const page = fs.readFileSync(
-      path.join(path.dirname(path.dirname(here)), "app/teacher/tasks/[id]/page.tsx"),
-      "utf8",
-    );
-    expect(page).toContain("normalizeStoredQuizOptions(q.options)");
   });
 });

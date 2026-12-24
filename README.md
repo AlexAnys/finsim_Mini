@@ -16,8 +16,6 @@
   <p>
     <a href="https://finsim.anlanai.cn">生产</a>
     ·
-    <a href="https://staging.finsim.anlanai.cn">Staging</a>
-    ·
     <a href="agent_docs/deployment.md">部署架构</a>
     ·
     <a href="AGENTS.md">协作流程</a>
@@ -46,14 +44,14 @@ https://github.com/user-attachments/assets/67cf52a8-12c3-4c69-932c-709694137f0a
 - **学生**：在「模拟对话」里扮演理财顾问与 AI 客户多轮对话；在测验里作答；在主观题里写报告
 - **AI**：扮演真实客户、批改答卷、聚合班级数据、给老师生成下周教学建议
 
-技术形态：单体 Next.js 14 应用 + Postgres，所有 AI 经统一 provider 抽象层调用，部署在阿里云单台 ECS（Caddy 反代 + Docker Compose）。约 8 万行 TypeScript / 37 个 Prisma 模型 / 34 个 Service / 105 个 vitest 文件 1110 个测试 + 5 条 Playwright 主线 smoke 进 CI。
+技术形态：单体 Next.js 16 应用 + Postgres，所有 AI 经统一 provider 抽象层调用，部署在阿里云单台 ECS（Caddy 反代 + Docker Compose）。单元测试、隔离数据库上的浏览器测试和试用站主线测试都进 CI，最新数量以 Actions 的运行结果为准。
 
 ## 快速开始
 
 ```bash
 git clone https://github.com/AlexAnys/finsim_Mini.git
 cd finsim_Mini
-cp .env.example .env       # 至少填 DATABASE_URL / NEXTAUTH_SECRET / MIMO_API_KEY
+cp .env.example .env       # 至少填 DATABASE_URL / NEXTAUTH_SECRET / DEEPSEEK_API_KEY
 docker compose up postgres -d
 npm ci
 npx prisma migrate dev
@@ -94,8 +92,8 @@ Route Handler **不允许**含业务逻辑；Service **不允许**直接返回 N
 
 所有 AI 调用走 `lib/services/ai.service.ts`：
 
-- 默认 provider = MiMo（小米 OpenAI 兼容）；fallback = MiMo；OCR 路径独立可选 qwen-vl-ocr / mimo-v2-omni
-- **Prompt registry**：`lib/ai/prompts/` 集中 23 个 feature builder 文件（simulation-chat / evaluate / quiz-grade / study-buddy / weekly-insight 等），每个 export `{ buildSystemPrompt, buildUserPrompt, version }`。教师 UI `/teacher/ai-settings` preview 从 builder **派生单源**，避免文案与运行时漂移
+- 文本默认走 DeepSeek，各功能用哪个模型集中在 `lib/ai/text-model-policy.json`；语音识别和 OCR 走独立配置（MiMo / Qwen-VL）
+- **Prompt registry**：`lib/ai/prompts/` 集中各功能的 builder 文件（simulation-chat / evaluate / quiz-grade / study-buddy / weekly-insight 等），每个 export `{ buildSystemPrompt, buildUserPrompt, version }`。教师 UI `/teacher/ai-settings` preview 从 builder **派生单源**，避免文案与运行时漂移
 - `aiGenerateJSON` 的 retry loop：第二轮失败时自动追加「请只输出严格 JSON」提示；JSON-required feature 强制关闭 reasoning mode
 - `extractJSON` 用平衡括号扫描，避开 thinking 模型 reasoning 文本污染
 - 所有调用记 `AiRun` 表（feature / provider / model / promptVersion / 输入输出 / tokens / 耗时 / 状态），便于追溯准确度
@@ -133,33 +131,34 @@ components/
   task-wizard/         教师建任务 4 步向导
   teacher-course-edit/ 课程编辑器（章节小节 / 题库 / 大纲）
 lib/
-  ai/prompts/          23 个 prompt builder 文件（feature 级单源，AiRun.promptVersion 写真版本）
-  services/            34 个 Service：所有业务逻辑
+  ai/prompts/          各功能的 prompt builder（feature 级单源，AiRun.promptVersion 写真版本）
+  services/            所有业务逻辑
   auth/                requireAuth / requireRole / course-access / actor-role
   db/                  Prisma client + 共享 includes
   validators/          Zod schema
 prisma/
-  schema.prisma        37 个 model
-  migrations/          24 个线性增量迁移
+  schema.prisma        数据模型
+  migrations/          线性增量迁移
 tests/
-  *.test.ts            105 vitest 文件 / 1110 测试
+  *.test.ts            vitest 单元 / 组件测试
   _fixtures/           共享 mock helper (prisma / users / requests)
-  api/                 30 个 mutation route × 200/401/403 三角测试
+  api/                 写操作接口的 200/401/403 三角测试
   ai-prompts/          每 prompt builder 的 snapshot test
-  e2e/smoke/           5 条核心主线（teacher publish / student submit / AI grade / SB / 一周洞察）进 CI
+  e2e/pilot/           隔离数据库 + 模拟 AI 的浏览器测试（交卷、批改、公布、权限），进 CI
+  e2e/smoke/           试用站上的核心主线（教师发布 / 学生提交 / AI 批改 / 学习伙伴 / 一周洞察 / 全页面巡检），进 CI
 agent_docs/            部署、运维、专题文档
-.github/workflows/     CI / Deploy / Deploy-staging / Cleanup-staging
+.github/workflows/     CI、试用站和正式站部署、合并门禁、值守等，完整表见 agent_docs/deployment.md
 ```
 
 ## 技术栈
 
-- **框架**：Next.js 14 (App Router) + React 19 + TypeScript
+- **框架**：Next.js 16 (App Router) + React 19 + TypeScript
 - **样式**：Tailwind CSS v4 + shadcn/ui (Radix primitives)
 - **数据**：PostgreSQL 16 + Prisma 6 ORM
 - **认证**：next-auth (Auth.js) v5，邮箱密码 + 角色 (admin / teacher / student)
-- **AI**：Vercel AI SDK + OpenAI 兼容 provider（主：MiMo / 备：Qwen / OCR：Qwen-VL）
+- **AI**：Vercel AI SDK + OpenAI 兼容 provider（文本：DeepSeek / 语音：MiMo / OCR：Qwen-VL 或 MiMo）
 - **图表**：Recharts（班级成绩分布 / 趋势 / KPI sparkline）
-- **测试**：vitest（105 文件 / 1110 测试）+ Playwright 真浏览器 e2e（5 主线 smoke 进 CI fail-on-error）
+- **测试**：vitest + Playwright 真浏览器测试，都进 CI，失败即拦下
 - **部署**：Docker Compose + Caddy + 阿里云 ECS（cn-shanghai）
 
 ## 开发与发布工作流
@@ -169,20 +168,16 @@ agent_docs/            部署、运维、专题文档
 > 详见 [`AGENTS.md`](AGENTS.md)（多 agent 协作约定）和 [`agent_docs/deployment.md`](agent_docs/deployment.md)（部署细节）。
 
 ```
-feat 分支 → push → 开 PR
+feat 分支 → push → 先审先测 → 开 PR
   ↓
 GitHub Actions 并行：
   · ci.yml#quality           typecheck / lint / vitest
   · ci.yml#core-change-label 触摸 auth/grading/schema/deploy 时打红色 label
-  · deploy-staging.yml       部到 https://staging.finsim.anlanai.cn + 5 主线 Playwright smoke
+  · deploy-staging.yml       在 GitHub 的一台临时机器上按上线步骤装一遍 + 核心主线 Playwright smoke
   ↓
-PR 评论自动出现 staging URL
+按 AGENTS.md 第十节判断是否先问负责人 → Squash and merge
   ↓
-staging 实测 → 按 AGENTS.md 第十节判断是否先问负责人 → Squash and merge
-  ↓
-deploy.yml 触发 → 生产构建、等空闲、备份、体检、切换、观察（通常 6–12 分钟）
-  ↓
-cleanup-staging.yml 关 staging（仅当当前 staging 是这个 PR 时）
+deploy.yml 触发 → 生产构建、等空闲、备份、在备份副本上试跑迁移、体检、切换、观察
 ```
 
 `main` 受 GitHub branch protection 保护：必须 PR + `quality` + `staging-deploy` 双绿才能 merge（目前只约束非管理员）。强制 squash merge + 自动删 feature 分支。
@@ -194,8 +189,8 @@ cleanup-staging.yml 关 staging（仅当当前 staging 是这个 PR 时）
 npm run dev                  # localhost:3000
 npx tsc --noEmit             # 类型检查
 npm run lint                 # ESLint
-npx vitest run               # 全套测试 (105 文件 / 1110)
-BASE_URL=http://localhost:3000 npx playwright test tests/e2e/smoke/   # 本地真浏览器 5 主线
+npx vitest run               # 全套单元测试
+PLAYWRIGHT_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/smoke/   # 本地真浏览器主线
 
 # 数据库
 npx prisma migrate dev       # 新 migration（开发）
@@ -219,30 +214,14 @@ gh pr checks                 # 看 CI 状态
 | AI 批改与一周洞察 | ✅ 上线 |
 | 题库 PDF 导入 | ✅ Regex 主路径覆盖 80% 中文格式 + AI fallback |
 | 手机端适配 | ✅ runner + grades + dashboard 全 md 断点适配 |
-| Staging 兜底环境 | ✅ 每个 PR 自动起 + 5 主线 Playwright smoke 自跑 |
-| 测试自动护栏 | ✅ CI 跑 vitest + 5 主线 smoke fail-on-error；30 mutation route 三角测试 |
+| Staging 兜底环境 | ✅ 应用类 PR 每次推送都按上线步骤装一遍 + 主线 Playwright smoke 自跑 |
+| 测试自动护栏 | ✅ CI 跑 vitest、隔离环境浏览器测试和试用站主线 smoke，失败即拦下 |
 | 审计完整性 | ✅ default-on + actorRole 字段；ai_grading.complete/failed 留痕 |
-| AI prompt 治理 | ✅ 23 文件 registry；basePromptPreview 派生单源；AiRun.promptVersion |
+| AI prompt 治理 | ✅ 统一 registry；basePromptPreview 派生单源；AiRun.promptVersion |
 | Schema 减负 | ✅ TaskInstanceAnalytics 死表 + Visibility 死 enum + Task 冗余字段已清；Course.classId 标 deprecated 留迁移期 |
 | 多 agent 并发开发 | ✅ feature 分支 + PR 流程隔离 |
 
-### 近期重大更新（2026-05）
-
-- **PR #14**（代码质量整治）：7 路并行 review → 4 candidates 落地 — 测试基础设施进 CI / 审计 default-on / AI prompt registry / schema 死字段清理。净 +6767/-4472。
-- **PR #15**（6 UX bug 修复）：用户 staging 反馈的老师草稿状态机 + Study Buddy 卡片网格 + 任务详情 SB mini + 学生评分 P0（维度 CUID → 真实中文名 + transcript 时间轴 + 移动端响应式）+ dashboard 滚动。
-- **PR #13**（任务实例编辑）：A2 inline 标题编辑 + C1-B AI 助手 localStorage 持久化 + A1 instance snapshot 编辑（Zod discriminated union）。
-- **PR #12**（演示视频全模块兑现）：12 unit + molly 真实演示数据建设（chapter slot / structuredData / IRT adaptive quiz / SB excerpt / TaskBuildDraft approved 状态机 / AiRun 留痕 / hiddenAt 删除盘点）。
-
-### 现存工程债（公开记录）
-
-- **PR-2 已规划 4 候选**（来自 PR #14 review 综合）：
-  - **B JSON 边界**：6 个 Json 字段加 zod schema + read 处 parse + versioned snapshot
-  - **F AI 安全**：prompt injection boundary + rate-limit 改用 AiRun 表数据源 + 6 处 catch 统一 classifier
-  - **G 权限合并**：`assertTaskInstanceWritable` 合 `isAuthorizedForInstance` + `assertScopeHierarchy` 抽象 + JWT 改密码不轮转修复
-  - **H PR #13 followup**：双 endpoint 合并（`PATCH /[id]` + `/[id]/snapshot`）+ 4 个 `*-result.tsx` 收 config 表 + 清空字段语义
-- **长期 backlog 候选 C（route 业务下沉 service）**：26 个 route 仍直接 `await prisma`，拆 5-10 个小 PR 分月推进（每 ≤200 行）
-- **Study Buddy 数据**：需更多真实使用样本才能聚合
-- **服务器内存** 3.5G，build 高峰需依赖 swap，未来可能升配
+更新记录见 [Pull requests](https://github.com/AlexAnys/finsim_Mini/pulls?q=is%3Apr+is%3Amerged)。
 
 ## 文档导航
 
@@ -252,8 +231,7 @@ gh pr checks                 # 看 CI 状态
 | [`AGENTS.md`](AGENTS.md) | 你是 agent / 多人协作开发 / 想 push 代码 |
 | [`agent_docs/deployment.md`](agent_docs/deployment.md) | 服务器、Docker、Caddy、CI/CD 细节 |
 | [`CLAUDE.md`](CLAUDE.md) | Claude Code 在本仓库的工作守则（架构 + Prisma 规则 + 反退化条款） |
-| `agent_docs/*.md` | 历史专题文档（一周洞察 / 部署历程 / 学校反馈） |
-| `.harness/spec-codereview-archive.md` | 7 路 codebase review 综合 + 10 numbered candidates（PR #14 起点） |
+| `agent_docs/*.md` | 专题文档：功能目录、功能开关、指标口径、本地预览槽位、申报材料 |
 
 ## 贡献
 

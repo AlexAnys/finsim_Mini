@@ -64,10 +64,16 @@ export async function releaseSubmission(
   // 对话记录对不上系统记录的作答：老师复核评分前不公布
   if (sub.reviewReason) throw new Error("SUBMISSION_NEEDS_REVIEW");
 
-  const updated = await prisma.submission.update({
-    where: { id: submissionId },
-    data: { releasedAt: new Date(), releaseSuppressedAt: null },
-  });
+  // 写的时候按同样条件再核对一次：读完到写入之间，另一位老师可能撤销了批改或删了这份
+  const updated = await prisma.submission
+    .update({
+      where: { id: submissionId, status: "graded", reviewReason: null, deletedAt: null },
+      data: { releasedAt: new Date(), releaseSuppressedAt: null },
+    })
+    .catch((err: unknown) => {
+      if (err && typeof err === "object" && "code" in err && err.code === "P2025") throw new Error("SUBMISSION_STATUS_CHANGED");
+      throw err;
+    });
 
   await logAuditEvent({
     action: "submission_released",
@@ -146,8 +152,8 @@ export async function batchReleaseSubmissions(
   submissionIds: string[],
   user: UserLike,
   released: boolean,
-): Promise<{ released: number; skipped: number }> {
-  if (submissionIds.length === 0) return { released: 0, skipped: 0 };
+): Promise<{ released: number; skipped: number; releasedIds: string[] }> {
+  if (submissionIds.length === 0) return { released: 0, skipped: 0, releasedIds: [] };
 
   // 拉所有 + 各自的 instanceId
   const subs = await prisma.submission.findMany({
@@ -156,6 +162,7 @@ export async function batchReleaseSubmissions(
       id: true,
       status: true,
       releasedAt: true,
+      releaseSuppressedAt: true,
       taskInstanceId: true,
       reviewReason: true,
     },
@@ -175,19 +182,39 @@ export async function batchReleaseSubmissions(
     await assertSubmissionReadable(s.id, user);
   }
 
-  // 公布时仅 graded 且不待复核才生效；撤回时所有都允许
+  // 批量公布只发「已出分、不待复核、还没公布、老师没撤回过」的：老师撤回过的要单独点公布（releaseSubmission），
+  // 已公布的不重发；名单是老师打开确认框时的旧数据也不会误发。撤回时所有都允许。
   const eligible = released
-    ? subs.filter((s) => s.status === "graded" && !s.reviewReason)
+    ? subs.filter((s) => s.status === "graded" && !s.reviewReason && !s.releasedAt && !s.releaseSuppressedAt)
     : subs;
   const eligibleIds = eligible.map((s) => s.id);
-  const skipped = subs.length - eligible.length;
 
+  // 写库时按同样条件再核对一次（和读之间可能有人撤回、公布或重新批改），人数和通知按实际写进去的算
+  let affectedIds: string[] = [];
   if (eligibleIds.length > 0) {
-    await prisma.submission.updateMany({
-      where: { id: { in: eligibleIds }, deletedAt: null, ...(released && { status: "graded" as const, reviewReason: null }) },
-      data: { releasedAt: released ? new Date() : null, releaseSuppressedAt: released ? null : new Date() },
-    });
+    if (released) {
+      const rows = await prisma.submission.updateManyAndReturn({
+        where: {
+          id: { in: eligibleIds },
+          deletedAt: null,
+          status: "graded",
+          reviewReason: null,
+          releasedAt: null,
+          releaseSuppressedAt: null,
+        },
+        data: { releasedAt: new Date() },
+        select: { id: true },
+      });
+      affectedIds = rows.map((r) => r.id);
+    } else {
+      await prisma.submission.updateMany({
+        where: { id: { in: eligibleIds }, deletedAt: null },
+        data: { releasedAt: null, releaseSuppressedAt: new Date() },
+      });
+      affectedIds = eligibleIds;
+    }
   }
+  const skipped = subs.length - affectedIds.length;
 
   await logAuditEvent({
     action: released ? "submission_released_batch" : "submission_unreleased_batch",
@@ -196,16 +223,16 @@ export async function batchReleaseSubmissions(
     targetType: "submission",
     metadata: {
       requestedCount: submissionIds.length,
-      affectedCount: eligibleIds.length,
+      affectedCount: affectedIds.length,
       skippedCount: skipped,
-      ids: eligibleIds.slice(0, 100), // 防 metadata 爆
+      ids: affectedIds.slice(0, 100), // 防 metadata 爆
     },
   });
-  if (released) {
-    await notifyGradesReleased(eligible.filter((s) => !s.releasedAt).map((s) => s.id));
+  if (released && affectedIds.length > 0) {
+    await notifyGradesReleased(affectedIds);
   }
 
-  return { released: eligibleIds.length, skipped };
+  return { released: affectedIds.length, skipped, releasedIds: released ? affectedIds : [] };
 }
 
 /**

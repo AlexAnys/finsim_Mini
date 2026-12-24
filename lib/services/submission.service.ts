@@ -1,11 +1,14 @@
 import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { checkTranscript } from "@/lib/simulation/transcript-receipt";
 import { invalidateSubmissionInsights } from "./insight-invalidation";
+import { mergeManualEvaluation, studentEvaluation } from "./manual-grade";
 import { buildAdaptiveState, buildMasteryReport } from "./quiz-adaptive.service";
 import { gradingTaskInclude, resolveGradingTask, freezeTask } from "./task-version";
 import { scheduleAsyncJob } from "./async-job.service";
 import { getCurrentJobLease } from "./async-job-context";
+import { computeReleasedAtForGrading } from "./release-timing";
 import { studentTaskView } from "@/lib/utils/student-task-view";
+import { studentSafeQuizComment } from "@/lib/utils/quiz-grade-comment";
 import { prisma } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
 import type { CreateSubmissionInput } from "@/lib/validators/submission.schema";
@@ -16,6 +19,7 @@ import { checkSpendingCard, parseSpendingCardConfig, spendingRangeIssue } from "
 import { isFeaturePaused } from "./feature-flag.service";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { recordUsage } from "@/lib/services/usage.service";
+import { attachmentExtensions } from "@/lib/utils/task-attachment-types";
 import { notifyGradesReleased } from "@/lib/services/notification.service";
 
 type UserLike = { id: string; role: string; classId?: string | null };
@@ -51,8 +55,9 @@ export function deriveAnalysisStatus(args: {
  * - 不动 transcript / answers / textAnswer / attachments（学生自己提交的内容仍可见）
  * - 总是附 analysisStatus 字段
  *
- * Fix 6 例外：当 status="failed" 时保留 evaluation.feedback 字段（仅 feedback 一个字段），
- * 让学生在 grades 页看到「AI 批改暂未完成…」的中文提示。其余敏感字段照常剥离。
+ * 公布前不分在排队、批改中、批改失败、已批改还是需复核，对学生一律是 status="submitted"、
+ * analysisStatus="pending"，也不带批改时间（负责人 2026-12-18：无论批改失不失败，他们看到的都一样，
+ * 都是提交完了，等待成绩公布）。
  *
  * 注：当 releasedAt 非 null 时，此函数仍返回原始数据（仅加 analysisStatus="released"），不剥离。
  */
@@ -66,53 +71,76 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
 
   if (analysisStatus === "released") {
     const view = studentTaskView(submission);
-    type QuizSettings = { quizConfig?: { showCorrectAnswer?: boolean } };
-    type QuizView = { evaluation?: { quizBreakdown?: Array<{ comment?: string }> } & Record<string, unknown> } & Record<string, unknown>;
+    // 批改程序写给老师的话（没批成的说明、待核对的提醒）和没批成的 0 分维度，不给学生看
+    for (const sub of ["simulationSubmission", "quizSubmission", "subjectiveSubmission"] as const) {
+      const detail = view[sub] as { evaluation?: Record<string, unknown> | null } | null | undefined;
+      if (detail?.evaluation) {
+        (view as Record<string, unknown>)[sub] = { ...detail, evaluation: studentEvaluation(detail.evaluation, { score: Number(submission.score), maxScore: Number(submission.maxScore) }) };
+      }
+    }
+    type QuizSettings = { quizConfig?: { showCorrectAnswer?: boolean }; quizQuestions?: Array<{ id?: string; prompt?: string; correctAnswer?: string | null } | null> };
+    type QuizComment = { comment?: string; score?: number; maxScore?: number };
+    type QuizAnswer = { questionId?: string; textAnswer?: string; grade?: QuizComment } & Record<string, unknown>;
+    type QuizView = { answers?: unknown; evaluation?: ({ quizBreakdown?: Array<QuizComment & { questionId?: string }> } & Record<string, unknown>) | null } & Record<string, unknown>;
     const task = (submission.taskSnapshot ?? submission.task) as QuizSettings | undefined;
-    const quiz = view.quizSubmission as QuizView | undefined;
-    // 老师没开「显示正确答案」：公布后也不把答案给学生（复制后再改，不动原对象）
-    if (!task?.quizConfig?.showCorrectAnswer && quiz?.evaluation && Array.isArray(quiz.evaluation.quizBreakdown)) {
-      const quizBreakdown = quiz.evaluation.quizBreakdown.map((item) =>
-        typeof item?.comment === "string" && /^正确答案[:：]/.test(item.comment) ? { ...item, comment: "回答有误" } : item,
-      );
-      const quizSubmission = { ...quiz, evaluation: { ...quiz.evaluation, quizBreakdown } };
+    const quiz = view.quizSubmission as QuizView | null | undefined;
+    // 老师没开「显示正确答案」：公布后也不把答案给学生，评语里带出的也不给（复制后再改，不动原对象）
+    if (!task?.quizConfig?.showCorrectAnswer && quiz) {
+      const answers: QuizAnswer[] | null = Array.isArray(quiz.answers) ? quiz.answers : null;
+      // 参考答案和学生作答从提交自带的快照里取（view 里的答案已被去掉）；旧数据没有快照时只按关键字判断
+      const questions = Array.isArray(task?.quizQuestions) ? task.quizQuestions : [];
+      const safe = <I extends QuizComment>(item: I, questionId?: string): I => {
+        if (typeof item?.comment !== "string") return item;
+        const question = questions.find((q) => q?.id === questionId);
+        return { ...item, comment: studentSafeQuizComment({
+          comment: item.comment, score: item.score, maxScore: item.maxScore,
+          referenceAnswer: question?.correctAnswer, prompt: question?.prompt,
+          studentAnswer: answers?.find((a) => a?.questionId === questionId)?.textAnswer,
+        }) };
+      };
+      const quizBreakdown = quiz.evaluation?.quizBreakdown;
+      const quizSubmission = {
+        ...quiz,
+        // 自适应测验逐题批改时存下的评语和上面是同一句
+        ...(answers && { answers: answers.map((a) => (a?.grade ? { ...a, grade: safe(a.grade, a.questionId) } : a)) }),
+        ...(quiz.evaluation && Array.isArray(quizBreakdown) && { evaluation: { ...quiz.evaluation, quizBreakdown: quizBreakdown.map((item) => safe(item, item?.questionId)) } }),
+      };
       return { ...view, quizSubmission, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
     }
     return { ...view, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
   }
 
-  // pending / analyzed_unreleased: 剥离敏感字段
+  // 公布前：剥离敏感字段，也不透露后台批到哪一步
   const stripped: Record<string, unknown> = { ...studentTaskView(submission) };
   stripped.score = null;
   stripped.maxScore = null;
-
-  // Fix 6: status="failed" 时保留 evaluation.feedback（学生需要看到中文失败提示），
-  // 但仍剥离 score 与 rubricBreakdown / conceptTags（避免泄露评分结构）。
-  const isFailed = status === "failed";
+  stripped.status = "submitted";
+  // 这几个时间也会说出后台动过没有、老师撤回过没有
+  for (const key of ["gradedAt", "releaseSuppressedAt"]) if (key in stripped) stripped[key] = null;
+  delete stripped.updatedAt;
 
   for (const sub of ["simulationSubmission", "quizSubmission", "subjectiveSubmission"] as const) {
     const detail = stripped[sub] as Record<string, unknown> | null | undefined;
     if (detail && typeof detail === "object") {
-      let preservedEvaluation: Record<string, unknown> | null = null;
-      if (isFailed) {
-        const ev = detail.evaluation as Record<string, unknown> | null | undefined;
-        const feedback = ev && typeof ev === "object" ? ev.feedback : undefined;
-        if (typeof feedback === "string" && feedback.length > 0) {
-          preservedEvaluation = { feedback };
-        }
-      }
       const card = detail.studentCard as Record<string, unknown> | null | undefined;
       stripped[sub] = {
         ...detail,
-        evaluation: preservedEvaluation,
+        updatedAt: undefined,
+        evaluation: null,
         conceptTags: [],
+        // 附件里的文字是批改时才读出来的，有没有它也会说出后台批到了哪
+        ...("extractedText" in detail ? { extractedText: null } : {}),
+        // 自适应测验边做边批，简答题的得分和 AI 评语记在作答里，公布前一样不给
+        ...(Array.isArray(detail.answers)
+          ? { answers: (detail.answers as Array<Record<string, unknown>>).map((answer) => (answer?.grade === undefined ? answer : { ...answer, grade: undefined })) }
+          : {}),
         // 作答卡的计算 / 原话核对结果和分数一样，公布前不给学生看
         ...(card && typeof card === "object" ? { studentCard: { ...card, check: null } } : {}),
       };
     }
   }
 
-  return { ...stripped, analysisStatus } as T & { analysisStatus: SubmissionAnalysisStatus };
+  return { ...stripped, analysisStatus: "pending" } as T & { analysisStatus: SubmissionAnalysisStatus };
 }
 
 export async function createSubmission(studentId: string, input: CreateSubmissionInput) {
@@ -160,6 +188,8 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
       const attempt = await tx.quizAttempt.findUnique({ where: { id: input.attemptId }, include: { submission: true } });
       if (!attempt || attempt.studentId !== studentId || attempt.taskInstanceId !== instance.id) throw new Error("FORBIDDEN");
       if (attempt.submission) {
+        // 这次作答交过、又被老师删了：不能回「已提交」，让学生重新做一次
+        if (attempt.submission.deletedAt) throw new Error("SUBMISSION_REQUEST_CONFLICT");
         const gradingJob = await tx.asyncJob.findFirst({ where: { type: "submission_grade", entityId: attempt.submission.id }, orderBy: { createdAt: "desc" } });
         return { ...attempt.submission, gradingJob };
       }
@@ -184,9 +214,9 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
           ? await tx.fileUpload.findUnique({ where: { id: attachment.uploadId } })
           : await tx.fileUpload.findUnique({ where: { filePath: attachment.filePath } });
         if (!upload || upload.ownerId !== studentId) throw new Error("ATTACHMENT_FORBIDDEN");
-        const allowed = task.subjectiveConfig?.allowedAttachmentTypes ?? [];
+        const allowed = attachmentExtensions(task.subjectiveConfig?.allowedAttachmentTypes);
         const ext = upload.fileName.split(".").pop()?.toLowerCase();
-        if (!ext || !allowed.map(t => t.replace(/^\./, "").toLowerCase()).includes(ext)) throw new Error("ATTACHMENT_TYPE_NOT_ALLOWED");
+        if (!ext || !allowed.includes(ext)) throw new Error("ATTACHMENT_TYPE_NOT_ALLOWED");
         uploads.push(upload);
       }
       if (!input.textAnswer?.trim() && uploads.length === 0) throw new Error("SUBMISSION_CONTENT_REQUIRED");
@@ -336,6 +366,8 @@ export async function getSubmissionById(submissionId: string) {
           simulationConfig: true,
           quizConfig: true,
           subjectiveConfig: true,
+          // 老师批改时要看到题目；学生那边答案和解析由 studentTaskView 去掉
+          quizQuestions: { orderBy: { order: "asc" } },
         },
       },
       simulationSubmission: true,
@@ -356,7 +388,7 @@ export async function updateSubmissionGrade(
     conceptTags?: string[];
     /**
      * PR-SIM-1a D1: 由调用方（grading.service / 教师手动批改）显式传入。
-     * - 显式 Date：写入对应时刻（auto 模式 immediate release / 教师手工公布）
+     * - 显式 Date：批改开始时算出来该当场公布；批改要一两分钟，老师可能已改成手动或推迟，写分前按现在的设置再核对一次
      * - null：显式撤回（unrelease）
      * - undefined：保持现有 releasedAt 值不变（grading 中间态、grading.service 当前默认）
      */
@@ -365,6 +397,11 @@ export async function updateSubmissionGrade(
     clearReview?: boolean;
     /** AI 评分自己拿不准：标「需复核」、成绩先不出；null 清掉上次 AI 评分留下的标记；不传就不动 */
     reviewReason?: string | null;
+    /**
+     * 老师在批改界面看到的处理状态（界面保存时带上）：锁行后核对，AI 正在批改就拒绝，状态变了也不写，
+     * 不拿旧表单覆盖在途或刚批完的结果。不传就照原来的规则直接写（老师的分数为准，晚到的 AI 结果作废）。
+     */
+    expectedStatus?: "submitted" | "grading" | "graded" | "failed";
   }
 ) {
   let newlyReleased = false;
@@ -378,6 +415,15 @@ export async function updateSubmissionGrade(
     const current = await tx.submission.findUnique({ where: { id: submissionId } });
     if (!current || current.deletedAt) throw new Error("SUBMISSION_NOT_FOUND");
     if (lease && current.status === "graded") throw new Error("ASYNC_JOB_LEASE_LOST");
+    if (data.expectedStatus !== undefined) {
+      if (current.status === "grading") throw new Error("SUBMISSION_GRADING_IN_PROGRESS");
+      if (current.status !== data.expectedStatus) throw new Error("SUBMISSION_STATUS_CHANGED");
+    }
+    let releasedAt = data.releasedAt;
+    if (releasedAt && current.taskInstanceId) {
+      const instance = await tx.taskInstance.findUnique({ where: { id: current.taskInstanceId }, select: { releaseMode: true, autoReleaseAt: true } });
+      releasedAt = computeReleasedAtForGrading({ releaseMode: instance?.releaseMode, autoReleaseAt: instance?.autoReleaseAt });
+    }
     const submission = await tx.submission.update({
       where: { id: submissionId },
       data: {
@@ -385,7 +431,7 @@ export async function updateSubmissionGrade(
         score: data.score,
         maxScore: data.maxScore,
         gradedAt: data.status === "graded" ? new Date() : undefined,
-        ...(data.releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : data.releasedAt }),
+        ...(releasedAt !== undefined && { releasedAt: current.releaseSuppressedAt ? null : releasedAt }),
         ...(data.clearReview && { reviewReason: null }),
         ...(data.reviewReason !== undefined && !data.clearReview && { reviewReason: data.reviewReason?.slice(0, 1000) ?? null }),
       },
@@ -526,8 +572,11 @@ export async function batchDeleteSubmissions(ids: string[], user: UserLike | str
 export async function restoreSubmission(submissionId: string, user: UserLike) {
   await assertSubmissionReadable(submissionId, user);
   return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Submission" WHERE id = ${submissionId} FOR UPDATE`;
     const existing = await tx.submission.findUnique({ where: { id: submissionId } });
     if (!existing) throw new Error("SUBMISSION_NOT_FOUND");
+    // 没被删（比如点了两次恢复）：原样返回，不然会把正在批改的标成失败
+    if (!existing.deletedAt) return existing;
     const restored = await tx.submission.update({ where: { id: submissionId }, data: { deletedAt: null, deletedBy: null, ...(existing.status === "grading" || existing.status === "submitted" ? { status: "failed" } : {}) } });
     await tx.auditLog.create({ data: { action: "submission.restore", actorId: user.id, targetType: "Submission", targetId: submissionId, metadata: { actorRole: user.role } } });
     await invalidateSubmissionInsights(tx, restored);
@@ -535,6 +584,23 @@ export async function restoreSubmission(submissionId: string, user: UserLike) {
   });
 }
 
+
+/**
+ * 批改已经没人在做了（次数用完时进程断掉，或失败状态没写进去），提交却还停在「已提交 / 批改中」：
+ * 标成失败，老师页才会出现「重新批改」和「手动批改」。老师已经重新批改、评过分或删掉的不动。返回有没有改。
+ */
+export async function failAbandonedGrading(submissionId: string): Promise<boolean> {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Submission" WHERE id = ${submissionId} FOR UPDATE`;
+    const submission = await tx.submission.findUnique({ where: { id: submissionId } });
+    if (!submission || submission.deletedAt || (submission.status !== "submitted" && submission.status !== "grading")) return false;
+    const active = await tx.asyncJob.findFirst({ where: { type: "submission_grade", entityId: submissionId, status: { in: ["queued", "running"] } }, select: { id: true } });
+    if (active) return false;
+    await tx.submission.update({ where: { id: submissionId }, data: { status: "failed" } });
+    await invalidateSubmissionInsights(tx, submission);
+    return true;
+  });
+}
 
 export async function retrySubmissionGrading(submissionId: string, user: UserLike) {
   await assertSubmissionReadable(submissionId, user);

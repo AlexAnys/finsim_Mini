@@ -1,4 +1,4 @@
-import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
+import { assertTaskReadableByStudent, isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { prisma } from "@/lib/db/prisma";
 import { assertCourseAccess } from "@/lib/auth/course-access";
 import type { Prisma } from "@prisma/client";
@@ -135,7 +135,8 @@ export async function assertTaskInstanceWritable(
 /**
  * Assert readability of a Task template. Teacher: creator or any course with
  * an instance of this task where the teacher has course access. Student: must
- * have an assigned (published) TaskInstance where instance.classId matches.
+ * have an assigned (published) TaskInstance where instance.classId matches and
+ * that the student may read (no group limit, in one of its groups, or handed in).
  */
 export async function assertTaskReadable(
   taskId: string,
@@ -149,17 +150,8 @@ export async function assertTaskReadable(
   if (!task) throw new Error("TASK_NOT_FOUND");
 
   if (user.role === "student") {
-    if (!user.classId) throw new Error("FORBIDDEN");
-    const hit = await prisma.taskInstance.findFirst({
-      where: {
-        taskId,
-        classId: user.classId,
-        status: "published",
-        OR: [{ courseId: null }, { course: { deletedAt: null } }],
-      },
-      select: { id: true },
-    });
-    if (!hit) throw new Error("FORBIDDEN");
+    // 只发给部分小组的任务：不在组里、也没交过的学生，按模板编号同样看不到
+    await assertTaskReadableByStudent(taskId, user);
     return;
   }
 
@@ -180,6 +172,26 @@ export async function assertTaskReadable(
     }
   }
   throw new Error("FORBIDDEN");
+}
+
+/**
+ * Assert the user may add questions to a quiz Task (题库文件导入).
+ * Teachers follow the same rule as updateTask / deleteTask: only the creator.
+ * Unlike those two, admin may import for a teacher, as admin already could before this check.
+ * Collaborators can read a task (assertTaskReadable) but not change its questions.
+ */
+export async function assertTaskQuestionsWritable(
+  taskId: string,
+  user: UserLike,
+): Promise<void> {
+  if (user.role === "student") throw new Error("FORBIDDEN");
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    select: { id: true, creatorId: true, taskType: true },
+  });
+  if (!task) throw new Error("TASK_NOT_FOUND");
+  if (user.role !== "admin" && task.creatorId !== user.id) throw new Error("FORBIDDEN");
+  if (task.taskType !== "quiz") throw new Error("TASK_TYPE_MISMATCH");
 }
 
 // ============================================

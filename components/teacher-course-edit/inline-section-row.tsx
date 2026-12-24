@@ -52,6 +52,7 @@ import {
 import { getDraftCardActions } from "@/lib/utils/draft-card-actions";
 import { BlockEditorDispatch } from "./block-editors";
 import type { BlockEditorBlock } from "./block-editors/types";
+import { isSendKey } from "@/lib/utils/send-key";
 
 const SLOT_LABEL: Record<SlotType, string> = {
   pre: "课前",
@@ -296,7 +297,8 @@ export function InlineSectionRow({
   async function handleDeleteSection() {
     if (
       !window.confirm(
-        `确认删除小节「${section.title}」？下属所有内容块将一并删除（不可恢复）。`,
+        `确认删除小节「${section.title}」？下属所有内容块将一并删除（不可恢复）。\n\n` +
+          "这个小节里的任务和成绩会保留，但不再出现在课程目录里；已发布的，学生仍能在任务列表里看到。",
       )
     ) {
       return;
@@ -337,7 +339,7 @@ export function InlineSectionRow({
               className="h-8 max-w-md text-[13px]"
               autoFocus
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (isSendKey(e)) {
                   e.preventDefault();
                   handleSaveTitle();
                 } else if (e.key === "Escape") {

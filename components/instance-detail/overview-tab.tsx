@@ -22,6 +22,11 @@ export interface OverviewTabProps {
     createdAt: string;
   };
   stats: OverviewStats;
+  /** 还没交的学生数；名单或提交列表不全时为 null（不从全班人数或提交份数推算） */
+  missingCount: number | null;
+  /** 提交列表没加载出来 */
+  loadError?: boolean;
+  onRetryLoad?: () => void;
   onRemind: () => void;
   onStartGrading: () => void;
   onPreviewStudent: () => void;
@@ -31,6 +36,9 @@ export interface OverviewTabProps {
 export function OverviewTab({
   instance,
   stats,
+  missingCount,
+  loadError = false,
+  onRetryLoad,
   onRemind,
   onStartGrading,
   onPreviewStudent,
@@ -39,8 +47,10 @@ export function OverviewTab({
   const funnel = useMemo(() => buildFunnel(stats), [stats]);
 
   const countdown = formatCountdown(instance.dueAt);
-  const unsubmitted = Math.max(stats.assigned - stats.submitted, 0);
-  const awaitingGrading = stats.grading;
+  const unsubmitted = missingCount ?? 0;
+  const { failed, review, running } = stats.work ?? { failed: 0, review: 0, running: 0 };
+  const toHandle = failed + review;
+  const graded = stats.graded ?? 0;
 
   const publishedLabel = instance.publishedAt
     ? new Date(instance.publishedAt).toLocaleString("zh-CN", {
@@ -79,10 +89,12 @@ export function OverviewTab({
                     {f.label}
                   </div>
                   <div className="mt-1 text-[26px] font-bold tabular-nums tracking-[-0.02em] text-ink md:text-[28px]">
-                    {f.value}
-                    <span className="ml-1 text-sm font-medium text-ink-5">
-                      /{stats.assigned || 0}
-                    </span>
+                    {f.value ?? "—"}
+                    {stats.assigned !== null && (
+                      <span className="ml-1 text-sm font-medium text-ink-5">
+                        /{stats.assigned}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-paper-alt">
                     <div
@@ -139,7 +151,16 @@ export function OverviewTab({
             打开页面先看这里
           </p>
 
-          {unsubmitted === 0 && awaitingGrading === 0 ? (
+          {loadError ? (
+            <div role="alert" className="flex items-center justify-between gap-2 py-2.5 text-xs text-danger">
+              <span>提交列表没加载出来，暂时算不出谁没交、哪些待批改。</span>
+              {onRetryLoad && (
+                <Button variant="outline" size="xs" onClick={onRetryLoad}>
+                  重试
+                </Button>
+              )}
+            </div>
+          ) : unsubmitted === 0 && toHandle === 0 && running === 0 ? (
             <div className="py-4 text-center text-xs text-ink-5">
               暂无需要处理的事项
             </div>
@@ -163,17 +184,17 @@ export function OverviewTab({
                   </Button>
                 </li>
               )}
-              {awaitingGrading > 0 && (
+              {toHandle > 0 && (
                 <li className="flex items-center gap-2.5 py-2.5">
                   <span className="grid size-7 shrink-0 place-items-center rounded-md bg-warn-soft text-warn">
                     <CheckCircle2 className="size-[13px]" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-ink-2">
-                      {awaitingGrading} 份等待你批改
+                      {toHandle} 份等你批改
                     </div>
                     <div className="mt-0.5 text-[11px] text-ink-5">
-                      AI 初判已完成
+                      {[failed > 0 && `AI 没批成 ${failed} 份`, review > 0 && `需复核 ${review} 份`].filter(Boolean).join("，")}
                     </div>
                   </div>
                   <Button variant="outline" size="xs" onClick={onStartGrading}>
@@ -181,7 +202,22 @@ export function OverviewTab({
                   </Button>
                 </li>
               )}
-              {stats.graded > 0 && (
+              {running > 0 && (
+                <li className="flex items-center gap-2.5 py-2.5">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-paper-alt text-ink-4">
+                    <Clock className="size-[13px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-ink-2">
+                      {running} 份 AI 还在批改
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-ink-5">
+                      不用你动手，批完会自动出分
+                    </div>
+                  </div>
+                </li>
+              )}
+              {graded > 0 && (
                 <li className="flex items-center gap-2.5 py-2.5">
                   <span className="grid size-7 shrink-0 place-items-center rounded-md bg-sim-soft text-sim">
                     <Sparkles className="size-[13px]" />
@@ -191,7 +227,7 @@ export function OverviewTab({
                       AI 洞察已就绪
                     </div>
                     <div className="mt-0.5 text-[11px] text-ink-5">
-                      共 {stats.graded} 份已出分
+                      共 {graded} 名学生已出分
                     </div>
                   </div>
                 </li>
