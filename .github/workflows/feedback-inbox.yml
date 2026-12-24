@@ -1,7 +1,7 @@
 name: Feedback Inbox (encrypted)
 run-name: feedback-inbox ${{ github.event.client_payload.request_id || inputs.request_id || 'manual' }}
 
-# 获准老师在网页「反馈」里提交的内容，供 Claude 每天检查（新反馈自动分诊、实施、测试；上线和对外沟通先问产品负责人）。
+# 获准老师在网页「反馈」里提交的内容，供 Claude 每天检查（新反馈自动分诊、实施、测试；上线和对外沟通见 AGENTS.md「十」）。
 # 只取 INBOX_TEACHERS 里列出的老师（登录邮箱去空格、小写后的 sha256），不出老师名单和姓名邮箱；按（时间, id）分页，
 # 每页 50 条，调用方带上一页的游标继续取，不会因为条数多而漏单。默认不带截图，只有请求点名某一条时才单独返回那张。
 # 在服务器上以只读事务查询，并在服务器上用下面的公开证书加密后才输出：仓库和 Actions 日志是公开的，日志里只有密文，
@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # 获准自动跟进的老师：站内登录账号（去空格、小写）的 sha256，逗号分隔。增删须产品负责人同意。
+  # 获准自动跟进的老师：站内登录账号（去空格、小写）的 sha256，逗号分隔。增删须负责人本人同意。
   # 顺序即 teacher_no（从 1 开始）；谁是谁只记在项目私有记录里，不写在这里。
   INBOX_TEACHERS: '7fef0bb79ef0ca2e72d932a0c7141d2bfcc5f35d6008c686eab80e0f91e80e86'
 
