@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Loader2, Inbox, AlertCircle, Bug, Lightbulb, ExternalLink } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -103,7 +104,11 @@ export default function AdminFeedbackPage() {
       const json = await res.json();
       if (json.success) {
         setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, status: next } : r)));
+      } else {
+        toast.error(json.error?.message || "没改成，请重试");
       }
+    } catch {
+      toast.error("网络错误，请稍后重试");
     } finally {
       setUpdatingId(null);
     }
