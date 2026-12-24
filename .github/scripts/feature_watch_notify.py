@@ -30,7 +30,7 @@ DESIGN_WINDOW = dt.timedelta(days=14)
 MARKER = re.compile(r'<!-- feature-watch (\{.*\}) -->')
 
 REASON = {
-    'quota': 'AI 服务账号的余额或额度用完了',
+    'quota': 'AI 服务账号的余额或额度不够了',
     'auth': 'AI 服务不认我们的钥匙',
     'not_configured': '网站上没有配置好 AI 服务',
     'rate_limit': 'AI 服务限流，短时间内请求太多',
@@ -113,6 +113,11 @@ def wrong_numbers(functions):
     return all(f['kind'] == 'check' and top_reason(f) == 'stats_wrong' for f in functions)
 
 
+def low_balance(functions):
+    """Nothing fails yet, but the AI account is running out (balanceCheck in feature-health.service.ts)."""
+    return all(f['key'] == 'balance' for f in functions)
+
+
 def reason_text(row):
     detail = STATS.get(row['signature'], row['signature'])
     return REASON.get(row['reason'], REASON['other']) + (f'（{detail}）' if detail else '')
@@ -130,7 +135,9 @@ def function_lines(function):
     i = function['incident']
     first, last = beijing(when(i['startedAt'])), beijing(when(i['lastFailureAt']))
     period = first if first == last else f'{first} 到 {last}'
-    if function['key'] == 'grading':   # a grading job only counts as failed after its automatic retries
+    if function['key'] == 'balance':
+        what = '剩下的不够用两周了'
+    elif function['key'] == 'grading':   # a grading job only counts as failed after its automatic retries
         what = f"{i['affected'] or i['failures']} 份作业自动重批 3 次都没成功"
     elif function['kind'] == 'check':
         what = f"自动对账 {i['failures']} 次{'对不上' if top_reason(function) == 'stats_wrong' else '算不出来'}"
@@ -211,6 +218,8 @@ def body(functions, tracked, health, deployed_at, run_url, now, nature='broken',
     if models:
         clues.append('- 出错时用的模型：' + '、'.join(f'`{m}`' for m in models))
     for f in functions:
+        if f['key'] == 'balance':   # nothing in the code to look at
+            continue
         clues.append(f"- {f['name']}的代码：{code_of(f)}")
         if f['incident'].get('places'):
             clues.append(f"- {f['name']}出错的位置（这一版构建产物里的文件和行列，对回源码的办法见 `.github/feature-fix.md`）："
@@ -218,10 +227,11 @@ def body(functions, tracked, health, deployed_at, run_url, now, nature='broken',
     clues.append('- 报错原文不公开：在服务器的 AiRun、AsyncJob 表和网站日志里；网站日志可以用 Server Diagnose 工作流取加密的一份')
     head = f'@{OWNER} ' if any(unfinished(f) for f in functions) else ''
     checks = wrong_numbers(functions)
-    state = (('还没好' if checks else '还在失败') if any(broken(f) for f in functions)
+    low = low_balance(functions)
+    state = (('还没充值' if low else '还没好' if checks else '还在失败') if any(broken(f) for f in functions)
              else '已经恢复，但还有作业没有成绩' if head else '检查时已经恢复')
     return (
-        f'{head}{"统计数字对不上" if checks else "功能连续失败"}，{state}（北京时间 {beijing(now)} 检查）。\n\n'
+        f'{head}{"AI 账号余额不够了" if low else "统计数字对不上" if checks else "功能连续失败"}，{state}（北京时间 {beijing(now)} 检查）。\n\n'
         + '\n'.join(function_lines(f) for f in functions)
         + f'\n\n**下一步**：{verdict(functions, deployed_at, nature, times)}\n\n'
         + '<details><summary>给修复的线索</summary>\n\n' + '\n'.join(clues) + '\n</details>\n\n'
@@ -234,6 +244,8 @@ def body(functions, tracked, health, deployed_at, run_url, now, nature='broken',
 def title(functions):
     names = '、'.join(f['name'] for f in functions[:3]) + ('等' if len(functions) > 3 else '')
     start = min(when(f['incident']['startedAt']) for f in functions)
+    if low_balance(functions):
+        return f'AI 账号余额不够了（{beijing(start)} 起）'
     if wrong_numbers(functions):
         return f'统计数字对不上（{beijing(start)} 起）'
     return f"{names}连续失败：{REASON.get(top_reason(functions[0]), REASON['other'])}（{beijing(start)} 起）"
@@ -257,7 +269,7 @@ def recovered_text(tracked, functions):
         if i and i['recoveredAt']:
             lines.append(function_lines(f))
         elif f and f['lastSuccessAt']:
-            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(last_seen(seen))}，" + ('之后自动对账已经对上了。' if key == 'feature:stats' else '之后已经有成功的记录。')
+            lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(last_seen(seen))}，" + ('之后自动对账已经对上了。' if key == 'feature:stats' else '现在够用了。' if key == 'balance' else '之后已经有成功的记录。')
                          + ('那次没批成的作业，以老师端的提交列表为准。' if key == 'grading' else ''))
         else:
             lines.append(f"- **{seen['name']}**：最近一次失败是北京时间 {beijing(last_seen(seen))}，之后 24 小时没有再连续失败。")
@@ -305,7 +317,9 @@ def plan(health, issues, now, deployed_at='', run_url=''):
         if not f['incident']:
             continue
         home = next((m['key'] for _, m in open_issues if m['functions'].get(f['key'], {'over': 'before'}).get('over') != 'before'), None)
-        groups.setdefault(home or SHARED.get(top_reason(f), f['key']), []).append(f)
+        # A low balance has its own issue: next to a broken feature it would turn that repair into "wait for the owner".
+        cause = f['key'] if f['key'] == 'balance' else SHARED.get(top_reason(f), f['key'])
+        groups.setdefault(home or cause, []).append(f)
 
     def judged(shown, tracked):
         markers = [m for _, m in known] + [tracked]

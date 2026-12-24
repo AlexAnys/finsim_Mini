@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { ownerName } from "@/lib/features/api-owners";
 import { scorePercent } from "@/lib/metrics/scores";
 import type { AIFeature } from "@/lib/types";
+import { getProviderConfig } from "@/lib/services/ai.service";
 import { deploymentIdentity } from "@/lib/services/health.service";
 import { currentBuild, FAILED_ACTION, listUnsavedFailures } from "@/lib/services/server-failure-log";
 import { hourlyStatsCheck, type StatsCheckResult } from "@/lib/services/stats-check.service";
@@ -163,7 +164,8 @@ export function classifyFailure(error: string): FailureReason {
   // 后台任务只存了 Prisma 的报错原文：开头是换行，写的是代码里的叫法（prisma、tx…）
   if (/^P\d{4}$|^\s*Invalid `[^`\n]+` invocation|^\s*Transaction API error|^PrismaClient/.test(error)) return "database";
   if (CODE_ERRORS.has(error) || /^Cannot (read|destructure|access)|is not (a function|defined|iterable)/.test(error)) return "code";
-  if (/insufficient.{0,20}balance|quota|\b402\b/i.test(error)) return "quota";
+  // 余额低时 DeepSeek 先压低同时处理的数量，回的是 429「Too many requests … based on your remaining balance」：等不好，要充值
+  if (/insufficient.{0,20}balance|remaining balance|quota|\b402\b/i.test(error)) return "quota";
   if (/api.?key|authenticat|unauthorized|\b40[13]\b/i.test(error)) return "auth";
   if (/rate.?limit|too many requests|\b429\b/i.test(error)) return "rate_limit";
   if (/content exists risk|content.?(filter|policy|moderation)/i.test(error)) return "content_blocked";
@@ -285,7 +287,7 @@ export function detectIncidents(
 export interface FunctionHealth {
   key: string;
   name: string;
-  /** page：接口报错或页面崩掉，没有成功记录可比，24 小时没再出现才算过去；check：自己对账发现的 */
+  /** page：接口报错或页面崩掉，没有成功记录可比，24 小时没再出现才算过去；check：自己查出来的（统计对账、AI 账号余额） */
   kind: "ai" | "job" | "page" | "check";
   lastSuccessAt: string | null;
   /** 最近一次失败，没到开单的次数也算 */
@@ -504,7 +506,7 @@ export function ownerRule(feature: string): { openAfter?: number; withinMs?: num
 export async function getFeatureHealth(options: { now?: Date } = {}): Promise<FeatureHealthReport> {
   const now = options.now ?? new Date();
   const statsCheck = await statsCheckResult(now);
-  const { byFunction, byJob, byOwner } = await loadOutcomes(new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE));
+  const [{ byFunction, byJob, byOwner }, balance] = await Promise.all([loadOutcomes(new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE)), balanceCheck(now)]);
 
   const functions: FunctionHealth[] = [];
   for (const watched of WATCHED_FUNCTIONS) {
@@ -552,12 +554,38 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     });
   }
 
+  if (balance) functions.push(balance);
   return { generatedAt: now.toISOString(), windowHours: WINDOW_HOURS, gitSha: deploymentIdentity().gitSha, functions };
 }
 
 /** 只有一个学生的浏览器报错：可能是那台设备的问题，不开单，管理员页里看得到。老师本来就没几个人，一个人遇到也算（10 分钟内只算一次，见 BROWSER_SAME_PERSON_MS） */
 function onlyOneStudentBrowser({ failures }: Incident): boolean {
   return failures.every((f) => f.studentBrowser) && new Set(failures.map((f) => f.who)).size < 2;
+}
+
+/** 低于这个数就提醒充值：大约是两周的用量（正式站加试用站、都用 Flash，2026-12 估的）。DeepSeek 用哪种货币记账就看哪个 */
+const LOW_BALANCE: Record<string, number> = { CNY: 50, USD: 7 };
+
+/** AI 账号还剩的钱够不够，等到批改失败才知道就晚了。只说够不够，不带数目；问不到就跳过，不算出事。 */
+async function balanceCheck(now: Date): Promise<FunctionHealth | null> {
+  const { apiKey, baseURL } = getProviderConfig("deepseek")!;
+  if (!apiKey) return null;
+  try {
+    const response = await fetch(new URL("/user/balance", baseURL), { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) });
+    const { is_available, balance_infos } = await response.json() as { is_available: boolean; balance_infos: Array<{ currency: string; total_balance: string }> };
+    if (!response.ok || typeof is_available !== "boolean" || !balance_infos.length) return null;
+    const low = !is_available || balance_infos.every((b) => Number(b.total_balance) < (LOW_BALANCE[b.currency] ?? 0));
+    const at = now.toISOString();
+    return {
+      key: "balance", name: "AI 账号余额", kind: "check", lastSuccessAt: low ? null : at, lastFailureAt: low ? at : null,
+      incident: low ? {
+        startedAt: at, lastFailureAt: at, recoveredAt: null, failures: 1, affected: null, unit: "次", withoutScore: null,
+        reasons: [{ reason: "quota", signature: "", count: 1 }], models: [], routes: [], places: [],
+      } : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** 对账自己出问题时不能连累其他功能的检查 */
