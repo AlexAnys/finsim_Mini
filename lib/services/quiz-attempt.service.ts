@@ -3,7 +3,7 @@ import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma, QuizAttempt } from "@prisma/client";
 import { gradingTaskInclude, resolveGradingTask, freezeTask, type GradingTask } from "./task-version";
-import { buildAdaptiveState, buildMasteryReport, selectNextQuestion, shouldStop } from "./quiz-adaptive.service";
+import { buildAdaptiveState, buildMasteryReport, selectNextQuestion, shouldStop, withCurrentTags } from "./quiz-adaptive.service";
 
 /**
  * ungraded：限时测验的简答题，一交上来就先存着，AI 判完再补上分；到点还没判成的留给交卷批改时判，不算进掌握报告。
@@ -37,7 +37,8 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     let role: string | null | undefined;
     const isStudent = async () => (role ??= (await tx.user.findUnique({ where: { id: userId }, select: { role: true } }))?.role ?? null) === "student";
     if (instance.groupIds?.length && await isStudent() && !await isStudentInInstanceGroups(instance.groupIds, userId, tx)) throw new Error("FORBIDDEN");
-    const task = resolveGradingTask(instance.taskSnapshot, instance.task);
+    // 新开一次作答时冻结的卷子用这一份：内容是发布时那一版，只把后来才打好的知识点标签补上（已经开始的作答不动）
+    const task = withCurrentTags(resolveGradingTask(instance.taskSnapshot, instance.task), instance.task.quizQuestions);
     if (task.quizConfig?.mode !== "adaptive") throw new Error("MODE_NOT_ADAPTIVE");
     const saved = attemptId ? await tx.quizAttempt.findUnique({ where: { id: attemptId }, include: { submission: { select: { deletedAt: true } } } }) : null;
     if (attemptId && !saved) throw new Error("QUIZ_ATTEMPT_NOT_FOUND");

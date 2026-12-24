@@ -37,6 +37,15 @@ export function isResendOf(original: string, text: string): boolean {
   return now.includes(old) || old.includes(now) || sharedLength(old, now) / Math.max(old.length, 1) >= 0.7;
 }
 
+/**
+ * 发这句话之前，对话里该留哪些：重发没得到回复的那句时，把原来那句换下来，对话里不会出现两遍；另写的一句就接在后面。
+ * 算「聊到上限没有」也按这个算，不然快满时重发会把同一句算两遍，明明发得出去却说到上限了。
+ */
+export function historyBeforeSending<T extends DraftMessage>(messages: T[], unansweredId: string | null, text: string): T[] {
+  const waiting = messages.at(-1);
+  return waiting && waiting.id === unansweredId && isResendOf(waiting.text, text) ? messages.slice(0, -1) : messages;
+}
+
 /** 两句话按顺序对得上的字数（最长公共子序列）。只看开头几个字的话，「我建议您可以…」开头的两句会被当成同一句 */
 function sharedLength(a: string, b: string): number {
   let row = new Array<number>(b.length + 1).fill(0);
