@@ -87,18 +87,28 @@ export function quizOptionText(option: QuizOptionView): string {
   return option.content && option.content !== option.label ? `${option.label}. ${option.content}` : option.label;
 }
 
-/** 以前存下的草稿里，判断题答案是 true / false：换成题目的选项名，学生不用重选；对不上任何一项的当没答，免得看着没选却算答过 */
-export function trueFalseDraft(
+/**
+ * 把写过的答案对到现在这版题上（打开草稿时、老师中途改了题时）。以前判断题存的 true / false 换成题目的选项名，学生不用重选；
+ * 题删掉了、选的那项没有了、换了题型对不上的当没答，免得看着没选却算答过。
+ * before 是改之前的题：选择题改成简答题时，不把选过的「A」当成写的答案。
+ */
+export function draftAnswers(
   saved: Record<string, string | string[]> | undefined,
   questions: Array<{ id: string; type: string; options?: unknown }>,
+  before = questions,
 ): Record<string, string | string[]> {
-  const answers = { ...saved };
+  const answers: Record<string, string | string[]> = {};
   for (const q of questions) {
-    const answer = answers[q.id];
-    if (q.type !== "true_false" || typeof answer !== "string") continue;
-    const label = trueFalseLabel(answer, q.options);
-    if (trueFalseOptions(q.options).some((o) => o.label === label)) answers[q.id] = label;
-    else delete answers[q.id];
+    const answer = saved?.[q.id];
+    if (!answer) continue;
+    if (q.type === "short_answer") {
+      if (typeof answer === "string" && before.find((b) => b.id === q.id)?.type === "short_answer") answers[q.id] = answer;
+      continue;
+    }
+    const labels = (q.type === "true_false" ? trueFalseOptions(q.options) : quizOptions(q.options)).map((o) => o.label);
+    const picked = answerLabels(q.type, [answer].flat(), q.options).filter((label) => labels.includes(label));
+    if (q.type === "multiple_choice") answers[q.id] = picked;
+    else if (picked.length === 1) answers[q.id] = picked[0];
   }
   return answers;
 }

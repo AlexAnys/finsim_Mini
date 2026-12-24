@@ -12,6 +12,7 @@ vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn(async () =
 import { prisma } from "@/lib/db/prisma";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { updateTaskInstanceSnapshot } from "@/lib/services/task-instance.service";
+import { updateTaskInstanceSnapshotSchema } from "@/lib/validators/task.schema";
 
 type Patch = Parameters<typeof updateTaskInstanceSnapshot>[2];
 const saved = () => vi.mocked(prisma.taskInstance.update).mock.calls[0][0].data.taskSnapshot as unknown as Record<string, Record<string, unknown>[] & Record<string, unknown>>;
@@ -35,6 +36,22 @@ describe("改班级正在用的那一份", () => {
       simulationConfig: { scenario: "新场景", openingLine: "你好" },
       scoringCriteria: [{ id: "r1", name: "沟通", maxPoints: 10 }],
     });
+  });
+
+  it("模拟：改过的开场白都记着（正在对话的学生交卷时要认）；没改就不记，老师也不能自己填", async () => {
+    const history = async (config: Record<string, unknown>, patch: Record<string, unknown>) => {
+      vi.mocked(prisma.taskInstance.update).mockClear();
+      publish("simulation", { simulationConfig: { scenario: "s", ...config } });
+      await save({ taskType: "simulation", simulationConfig: patch });
+      return saved().simulationConfig;
+    };
+    expect(await history({ openingLine: "一" }, { openingLine: "二" })).toEqual({ scenario: "s", openingLine: "二", previousOpeningLines: ["一"] });
+    expect(await history({ openingLine: "二", previousOpeningLines: ["一"] }, { openingLine: "三" })).toMatchObject({ openingLine: "三", previousOpeningLines: ["一", "二"] });
+    expect(await history({ openingLine: "二", previousOpeningLines: ["一"] }, { openingLine: "一" })).toMatchObject({ previousOpeningLines: ["一", "二"] });
+    expect(await history({ openingLine: "二", previousOpeningLines: ["一"] }, { openingLine: "二", scenario: "t" })).toMatchObject({ openingLine: "二", previousOpeningLines: ["一"] });
+    expect(await history({ openingLine: "一" }, { scenario: "t" })).toEqual({ scenario: "t", openingLine: "一" });
+    const sent = updateTaskInstanceSnapshotSchema.parse({ taskType: "simulation", simulationConfig: { previousOpeningLines: ["编的"] } });
+    expect(sent).toEqual({ taskType: "simulation", simulationConfig: {} });
   });
 
   it("模拟：评分标准原来的行保留编号，新行补一个编号；资产分组发布以后不改", async () => {

@@ -536,6 +536,10 @@ export async function updateTaskInstanceSnapshot(
       const currentSim = (currentSnapshot.simulationConfig ?? {}) as Record<string, unknown>;
       const nextSim: Record<string, unknown> = { ...currentSim, ...patch.simulationConfig };
       applyClearSemantics(nextSim, patch.simulationConfig as Record<string, unknown>);
+      // 正在对话的学生，第一句还是改之前的开场白：旧的留着，交卷核对时照样认
+      if (currentSim.openingLine && nextSim.openingLine !== currentSim.openingLine) {
+        nextSim.previousOpeningLines = [...new Set([...((currentSim.previousOpeningLines as string[] | undefined) ?? []), currentSim.openingLine])];
+      }
       mergedSnapshot.simulationConfig = nextSim;
     }
     if (patch.scoringCriteria !== undefined) {
