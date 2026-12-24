@@ -413,13 +413,11 @@ def apply(github, actions):
 
 
 def grading_line(functions):
-    """For the run's log, also when nothing failed: the weekly check reads it to see that real work is being graded.
+    """For the run's log, also when nothing failed: silence alone does not show that real work is being graded.
     The log is public and how much the site is used is not, so no counts or times."""
-    grading = next((f for f in functions if f['key'] == 'grading'), None)
-    if not grading:
-        return '作业批改，最近 24 小时：没有记录'
+    grading = next((f for f in functions if f['key'] == 'grading'), {})
     ok, failed = ('有' if grading.get(key) else '没有' for key in ('lastSuccessAt', 'lastFailureAt'))
-    return f"作业批改，最近 24 小时：{ok}批成的，{failed}失败的，最后一次成功记的模型是 {grading.get('model') or '（没有记录）'}"
+    return f'作业批改，最近 24 小时：{ok}批成的，{failed}失败的'
 
 
 def tracked_issues(github):

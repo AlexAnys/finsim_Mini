@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/prisma", () => ({ prisma: {
-  aiRun: { findMany: vi.fn(), findFirst: vi.fn() },
+  aiRun: { findMany: vi.fn() },
   asyncJob: { findMany: vi.fn() },
   submission: { findMany: vi.fn() },
   usageEvent: { findMany: vi.fn(), create: vi.fn() },
@@ -548,15 +548,6 @@ it("批改任务里看不出原因的上游报错，用 AI 调用记录里带状
   jobs = [job(10, { error: "Server Overloaded" })];
   gradingRuns = [{ model: "deepseek-v4-pro", error: "Server Overloaded (HTTP 503)", metadata: { submissionId: "sub-10" } }];
   expect((await find("grading"))?.incident).toMatchObject({ reasons: [{ reason: "provider", signature: "HTTP 503" }] });
-});
-
-it("批改没出事也说清最后一次成功记的是哪个模型，不像模型名的不写；没人交就没有这一项", async () => {
-  expect(await find("grading")).toBeUndefined();
-  jobs = [job(30, { status: "succeeded", error: null })];
-  fn(prisma.aiRun.findFirst).mockResolvedValueOnce({ model: "deepseek-flash" }).mockResolvedValueOnce({ model: "老师 乱填的" });
-  expect(await find("grading")).toMatchObject({ lastSuccessAt: ago(30).toISOString(), lastFailureAt: null, model: "deepseek-flash", incident: null });
-  expect(fn(prisma.aiRun.findFirst).mock.calls[0][0]).toMatchObject({ where: { status: "succeeded", createdAt: { gte: ago(24 * 60) } }, orderBy: { createdAt: "desc" } });
-  expect(await find("grading")).toMatchObject({ model: null });
 });
 
 it("只查最近 24 小时，只取需要的字段，不取作答摘要", async () => {
