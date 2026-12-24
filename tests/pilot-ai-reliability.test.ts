@@ -14,7 +14,6 @@ const original = { ...process.env };
 beforeEach(() => {
   vi.resetAllMocks();
   for (const key of Object.keys(process.env)) if (/^(AI_|MIMO_|QWEN_|DEEPSEEK_|GEMINI_|OPENAI_)/.test(key)) delete process.env[key];
-  process.env.MIMO_API_KEY = "mock";
   process.env.DEEPSEEK_API_KEY = "mock";
   vi.mocked(prisma.aiToolSetting.findUnique).mockResolvedValue(null);
   vi.mocked(prisma.aiRun.create).mockResolvedValue({ id: "run" } as never);
@@ -29,26 +28,12 @@ describe("pilot AI contracts", () => {
     await expect(aiGenerateText("studyBuddyReply", "u", "s", "p", { timeoutMs: 15 })).rejects.toThrow("AI_TIMEOUT");
     expect(vi.mocked(generateText).mock.calls[0][0]).toMatchObject({ maxRetries: 0, timeout: expect.any(Number), abortSignal: expect.any(AbortSignal) });
   });
-  it("uses the configured fallback on actual upstream failure, recording both providers", async () => {
-    process.env.AI_PROVIDER = "deepseek"; process.env.DEEPSEEK_API_KEY = "mock"; process.env.AI_FALLBACK_PROVIDER = "mimo";
+  it("tries the same model once more on an upstream failure, recording both tries", async () => {
     vi.mocked(generateText).mockRejectedValueOnce(new Error("HTTP 503")).mockResolvedValueOnce({ text: "recovered", usage: {} } as never);
-    let actual;
-    expect(await aiGenerateText("studyBuddyReply", "u", "s", "p", { onResolved: (r) => { actual = r; } })).toBe("recovered");
-    expect(actual).toMatchObject({ provider: "mimo" });
-    expect(vi.mocked(prisma.aiRun.create).mock.calls.map(([args]) => args.data.provider)).toEqual(["deepseek", "mimo"]);
+    expect(await aiGenerateText("studyBuddyReply", "u", "s", "p")).toBe("recovered");
+    expect(vi.mocked(prisma.aiRun.create).mock.calls.map(([{ data }]) => [data.model, (data.metadata as { fallback: boolean }).fallback])).toEqual([["deepseek-flash", false], ["deepseek-flash", true]]);
   });
-  it("diagnostics use exactly the unsaved override and never fall back", async () => {
-    process.env.DEEPSEEK_API_KEY = "mock";
-    vi.mocked(prisma.aiToolSetting.findUnique).mockResolvedValue({ provider: "mimo", model: "mimo-v2.5" } as never);
-    let actual;
-    await aiGenerateText("simulation", "u", "s", "p", { runtimeSetting: { provider: "deepseek", model: "deepseek-v4-pro" }, allowFallback: false, onResolved: (r) => { actual = r; } });
-    expect(actual).toMatchObject({ provider: "deepseek", model: "deepseek-v4-pro" });
-    expect(prisma.aiToolSetting.findUnique).not.toHaveBeenCalled();
-    vi.mocked(generateText).mockRejectedValue(new Error("401"));
-    await expect(aiGenerateText("simulation", "u", "s", "p", { runtimeSetting: { provider: "deepseek", model: "deepseek-v4-pro" }, allowFallback: false })).rejects.toThrow("401");
-  });
-  it("falls back from a failed stream before showing any text", async () => {
-    process.env.AI_PROVIDER = "deepseek"; process.env.DEEPSEEK_API_KEY = "mock"; process.env.AI_FALLBACK_PROVIDER = "mimo";
+  it("recovers from a failed stream before showing any text", async () => {
     vi.mocked(streamText).mockReturnValue({ textStream: (async function* () { throw new Error("503"); yield ""; })(), totalUsage: Promise.resolve({}) } as never);
     vi.mocked(generateText).mockResolvedValue({ text: JSON.stringify({ reply: "恢复后的客户回复", mood_score: 0.3, mood_label: "犹豫", student_perf: 0.8, deviated_dimensions: [] }), usage: {} } as never);
     const stream = await chatReplyStream("u", { scenario: "咨询", transcript: [{ role: "student", text: "您好" }] });
@@ -77,16 +62,10 @@ describe("pilot AI contracts", () => {
   it("sends DeepSeek thinking as a real HTTP body field", async () => {
     process.env.DEEPSEEK_API_KEY = "mock";
     const fetch = vi.fn().mockResolvedValue(new Response("{}")); vi.stubGlobal("fetch", fetch);
-    await aiGenerateText("simulation", "u", "s", "p", { runtimeSetting: { provider: "deepseek", model: "deepseek-flash" } });
+    await aiGenerateText("simulation", "u", "s", "p");
     const config = vi.mocked(createOpenAI).mock.calls[0][0]!;
     await config.fetch!("https://example.invalid/chat/completions", { body: JSON.stringify({ model: "deepseek-flash", reasoning_effort: "low" }) });
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ thinking: { type: "disabled" } });
-  });
-  it("老师存的是停用的旧模型名时，「测试连接」照样能用", async () => {
-    process.env.DEEPSEEK_API_KEY = "mock";
-    vi.mocked(generateText).mockResolvedValueOnce({ text: "123", usage: {} } as never);
-    await expect(aiGenerateText("simulation", "u", "s", "p", { runtimeSetting: { provider: "deepseek", model: "deepseek-v4-flash" }, allowFallback: false })).resolves.toBe("123");
-    expect(prisma.aiRun.create).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ model: "deepseek-flash" }) }));
   });
   it("rejects incomplete rubric rather than filling an omitted criterion with zero", async () => {
     const partial = { totalScore: 20, feedback: "ok", rubricBreakdown: [{ criterionId: "r1", score: 20, maxScore: 50, comment: "ok", evidence: [{ studentText: "原句", comment: "依据" }] }] };

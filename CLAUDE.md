@@ -75,11 +75,7 @@ const { user } = result.session;
 
 ### AI Provider System
 
-Configured via env vars. Default provider + per-feature overrides:
-- `AI_PROVIDER` / `AI_FALLBACK_PROVIDER` — default providers
-- `AI_SIMULATION_PROVIDER`, `AI_EVALUATION_PROVIDER`, etc. — feature-specific overrides
-- Providers: `deepseek` (default), `mimo`, `qwen`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK); per-feature models live in `lib/ai/text-model-policy.json`
-- See `.env.example` for full list
+All text AI uses DeepSeek with one model, set only in `lib/ai/text-model.ts` (no env vars, no teacher setting). `.env` holds keys and URLs only; speech and OCR have their own settings (MiMo / Qwen). See `.env.example`.
 
 ### Feature Catalog
 
