@@ -51,6 +51,7 @@ import { WizardStepper } from "@/components/task-wizard/wizard-stepper";
 import { WizardStepType } from "@/components/task-wizard/wizard-step-type";
 import { WizardStepBasic } from "@/components/task-wizard/wizard-step-basic";
 import { WizardStepSim } from "@/components/task-wizard/wizard-step-sim";
+import { isOldDefault } from "@/lib/simulation/client-persona";
 import {
   StudentCardWizardSection,
   emptyStudentCardForm,
@@ -228,20 +229,6 @@ interface InitialTaskBuildDraft {
   draftPayload?: unknown;
 }
 
-const DEFAULT_SIM_PERSONA = `你是一个普通人，对理财知识了解不多，但愿意学习和听取专业建议。
-你有自己的顾虑和偏好，但你不是一个"油盐不进"的人。当理财经理给出合理解释时，你会逐渐理解和接受。
-你会主动提出与对话目标相关的问题，推动对话朝有意义的方向发展。`;
-
-const DEFAULT_SIM_DIALOGUE_STYLE = `用中文回复，语气自然，像真实客户聊天一样。不要使用 Markdown 符号或列表格式。
-每条回复 2-4 句话。可以分享自己的想法、提出疑问、或回应理财经理的建议。
-当理财经理解释得好时，表示认可并追问更深入的问题。
-当理财经理说得不清楚时，礼貌地请求进一步解释，而不是直接拒绝。
-不要一味表达不信任或完全拒绝风险。你是来寻求帮助的，不是来刁难人的。`;
-
-const DEFAULT_SIM_CONSTRAINTS = `不要暴露你是 AI 或模拟角色。
-不要重复理财经理刚说过的话。
-不要无端制造对抗或拒绝所有建议。`;
-
 function makeInitialForm(): FormData {
   return {
     teachingPlan: null,
@@ -254,9 +241,10 @@ function makeInitialForm(): FormData {
     requirements: [""],
     scoringCriteria: [{ name: "", maxPoints: 10, description: "" }],
     allocationSections: [{ label: "", items: [{ label: "", defaultValue: 0 }] }],
-    simPersona: DEFAULT_SIM_PERSONA,
-    simDialogueStyle: DEFAULT_SIM_DIALOGUE_STYLE,
-    simConstraints: DEFAULT_SIM_CONSTRAINTS,
+    // 老师不写就不存，客户用系统当前的默认（lib/simulation/client-persona.ts）
+    simPersona: "",
+    simDialogueStyle: "",
+    simConstraints: "",
     timeLimitMinutes: "",
     quizMode: "fixed",
     showResult: false,
@@ -1543,6 +1531,15 @@ export function TaskWizardModal({
   );
 }
 
+/** 以前存的草稿里带着向导预填的默认人设，不是老师写的，恢复时留空 */
+function withoutOldPersona(form: Partial<FormData>): Partial<FormData> {
+  const next = { ...form };
+  for (const key of ["simPersona", "simDialogueStyle", "simConstraints"] as const) {
+    if (typeof next[key] === "string" && isOldDefault(next[key])) next[key] = "";
+  }
+  return next;
+}
+
 function normalizeInitialDraftPayload(payload: unknown): {
   form?: Partial<FormData>;
   teacherBrief?: string;
@@ -1566,7 +1563,7 @@ function normalizeInitialDraftPayload(payload: unknown): {
   return {
     form:
       data.form && typeof data.form === "object" && !Array.isArray(data.form)
-        ? (data.form as Partial<FormData>)
+        ? withoutOldPersona(data.form as Partial<FormData>)
         : undefined,
     teacherBrief: typeof data.teacherBrief === "string" ? data.teacherBrief : undefined,
     studentCard: data.studentCard,

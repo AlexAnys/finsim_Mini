@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { test, expect, createPublished, gradeRow } from "./fixtures";
+import { test, expect, createPublished, gradeRow, mockControl } from "./fixtures";
 
 // SIM-C 交卷预览：点「交卷」先到预览页（不提交、不计次），返回修改不丢内容；
 // 只有「确认交卷」发起一次正式提交，连点也只算一次；提交失败留在预览页、草稿不丢。重来收进「更多」并单独确认。
@@ -1004,4 +1004,39 @@ test("on a 390×844 phone a 4-turn, 9-message dialogue shows the last question, 
   }).toBe(true);
   await student.getByRole("button", { name: "调整配置" }).click();
   await expect(student).not.toHaveURL(/step=review/);
+});
+
+test("客户没同意方案、学生只是口头说改好了：页面提醒先改方案；真的改好再发、客户同意了才说可以交卷", async ({ pilot }) => {
+  const { student } = pilot;
+  const instance = await createPublished(pilot, {
+    ...simulation,
+    allocationSections: [{ label: "资产配置", order: 0, items: [{ label: "定期存款", order: 0 }, { label: "股票基金", order: 1 }] }],
+  });
+  const fill = async (deposit: string, stock: string) => {
+    await student.getByLabel("定期存款 配比").fill(deposit);
+    await student.getByLabel("股票基金 配比").fill(stock);
+  };
+  const client = (reply: string, extra: object) => ({ reply, mood_score: 0.3, mood_label: "犹豫", student_perf: 0.8, deviated_dimensions: [], ...extra });
+  const sent = "理财经理刚把一版资产配置发给你看";
+  const agreed = client("这版我放心，就按这个来，谢谢你。", { card_verdict: "confirmed", end: true });
+  const canHandIn = student.getByText("客户没有别的问题了，没有要补充的就可以交卷");
+  const fixFirst = student.getByText("客户没有别的问题了。说好要改的，先在方案里改好再交卷");
+  await student.goto(`/sim/${instance.id}`);
+
+  await fill("40", "60");
+  await mockControl({ fixtures: [
+    { contains: sent, response: client("股票基金占了六成，我睡不着。", { card_verdict: "objection", end: false }) },
+    { contains: "发错了，我重发", response: client("那就按说好的来，谢谢你。", { end: true }) },
+  ] });
+  await student.getByRole("button", { name: /^提交给客户/ }).click();
+  await expect(student.getByText("股票基金占了六成，我睡不着。").first()).toBeVisible();
+  await say(student, "发错了，我重发");
+  await expect(fixFirst).toBeVisible();
+  await expect(canHandIn).toHaveCount(0);
+
+  await fill("90", "10");
+  await mockControl({ fixtures: [{ contains: sent, response: agreed }] });
+  await student.getByRole("button", { name: /^提交给客户/ }).click();
+  await expect(canHandIn).toBeVisible();
+  await expect(fixFirst).toHaveCount(0);
 });

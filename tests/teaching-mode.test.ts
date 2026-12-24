@@ -42,7 +42,8 @@ describe("新教学模式的设置", () => {
   });
 
   it("学生拿到的任务里看不到角色掌握的事实和最低预算", () => {
-    const view = studentTaskView({ simulationConfig: { teachingPlan: plan() } });
+    const view = studentTaskView({ simulationConfig: { teachingPlan: plan(), dialogueRequirements: "问清预算" } });
+    expect(view.simulationConfig.dialogueRequirements).toBe("问清预算"); // 新教学模式把它当题目要求显示给学生
     expect(JSON.stringify(view)).not.toContain("重复订阅");
     expect(JSON.stringify(view)).not.toContain("minimum");
     expect(readPlan(view.simulationConfig.teachingPlan)?.ledger[0]).toEqual({ category: "奶茶", original: 600 });
@@ -83,11 +84,11 @@ describe("对话服务：只有打开的任务走新教学模式", () => {
   const base = { scenario: "咨询", objectives: ["需求分析"], transcript: [{ role: "ai", text: "你好" }, { role: "student", text: "请问你每月奶茶花多少？" }] };
   const teaching = (mode: "practice" | "assessment" = "practice") => teachingContextFor({ taskName: "访谈", scoringCriteria: [] }, {}, plan({ mode }));
 
-  it("没打开：提示词、温度和原来一样", async () => {
+  it("没打开：用默认的客户，不受新教学模式影响", async () => {
     vi.mocked(generateText).mockResolvedValue({ text: reply("我每月奶茶大概600元。那你自己每月花多少？"), usage: {} } as never);
     const out = await chatReply("u", base);
     const call = vi.mocked(generateText).mock.calls[0][0] as { system: string; temperature: number };
-    expect(call.temperature).toBe(0.9);
+    expect(call.temperature).toBe(0.5);
     expect(call.system).not.toContain("核定事实");
     expect(out.reply).toBe("我每月奶茶大概600元。那你自己每月花多少？");
     expect(out.deviatedDimensions).toEqual(["乱写的维度", "需求分析"]);

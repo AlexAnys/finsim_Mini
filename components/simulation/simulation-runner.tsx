@@ -58,6 +58,7 @@ import {
 } from "@/lib/simulation/submit-review";
 import { currentTabId, holdTabPresence, openTabIds, withHandInLock } from "@/lib/simulation/tab-presence";
 import { draftableMessages, historyBeforeSending, restoredMessages, unansweredMessage } from "@/lib/simulation/draft-messages";
+import { closingNote } from "@/lib/simulation/client-questions";
 import { MAX_MESSAGE_CHARS, transcriptFull } from "@/lib/simulation/limits";
 import { isSendKey } from "@/lib/utils/send-key";
 import {
@@ -135,6 +136,11 @@ const REVIEW_PARAM = "step";
 const REVIEW_VALUE = "review";
 /** 浏览器历史里的标记：这一条预览是从对话页压进去的（刷新后还在），离开预览就退回那条对话页，不在历史里越堆越多 */
 const REVIEW_STATE_KEY = "finsimSimReview";
+
+/** 发给客户的一条：文字，加上客户自己收没收尾、是不是看了方案说的 */
+function chatTurn({ role, text, end, handIn }: TranscriptMessage) {
+  return { role, text, end, handIn };
+}
 
 function historyFlag(key: string): boolean {
   if (typeof window === "undefined") return false;
@@ -574,7 +580,7 @@ export function SimulationRunner({
       body: {
         taskId,
         taskInstanceId,
-        transcript: updatedMessages.map((m) => ({ role: m.role, text: m.text })),
+        transcript: updatedMessages.map(chatTurn),
         scenario,
         openingLine,
         systemPrompt,
@@ -614,6 +620,8 @@ export function SimulationRunner({
       text: "",
       timestamp: new Date().toISOString(),
       mood: "NEUTRAL",
+      // 发文字的请求不带 messageType；带的就是在交配置或卡片
+      handIn: body.messageType !== undefined || undefined,
     };
     streamingIdRef.current = aiMsgId;
     setMessages((prev) => [...prev, placeholder]);
@@ -697,6 +705,8 @@ export function SimulationRunner({
                       moodScore: newMoodScore,
                       hint: aiHint,
                       receipt,
+                      end: evt.data?.end === true || undefined,
+                      objected: evt.data?.cardVerdict === "objection" || undefined,
                     }
                   : m,
               ),
@@ -787,7 +797,7 @@ export function SimulationRunner({
       body: {
         taskId,
         taskInstanceId,
-        transcript: messages.map((m) => ({ role: m.role, text: m.text })),
+        transcript: messages.map(chatTurn),
         scenario,
         openingLine,
         systemPrompt,
@@ -870,7 +880,7 @@ export function SimulationRunner({
       body: {
         taskId,
         taskInstanceId,
-        transcript: messages.map((m) => ({ role: m.role, text: m.text, ...(m.hint ? { hint: m.hint } : {}) })),
+        transcript: messages.map((m) => ({ ...chatTurn(m), hint: m.hint })),
         scenario,
         openingLine,
         systemPrompt,
@@ -1547,7 +1557,11 @@ export function SimulationRunner({
           quoteExclude={cardReplyIds}
           onQuote={showCard ? handleQuote : undefined}
           composerRef={composerRef}
-          note={restoredNote ? "上一句还没得到客户的回复，已放回下面，点发送就是重发。" : undefined}
+          note={
+            restoredNote
+              ? "上一句还没得到客户的回复，已放回下面，点发送就是重发。"
+              : closingNote(messages)
+          }
         />
 
         {/* Right · alloc · md+ 320px；手机端非 alloc tab 时隐藏。任务配了作答卡时换成卡片 */}
