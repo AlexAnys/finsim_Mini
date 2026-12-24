@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { spendingCardAnswerSchema } from "@/lib/student-card/spending";
+import { MAX_TRANSCRIPT_MESSAGES } from "@/lib/simulation/limits";
 
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
 
@@ -126,7 +127,7 @@ export const createSimulationSubmissionSchema = z.object({
   taskInstanceId: z.string().uuid().optional(),
   requestId: z.string().uuid().optional(),
   taskVersion: z.number().int().min(1).optional(),
-  transcript: z.array(transcriptMessageSchema).max(120),
+  transcript: z.array(transcriptMessageSchema).max(MAX_TRANSCRIPT_MESSAGES),
   assets: assetAllocationSchema.optional(),
   /** 学生作答卡填写内容；任务没启用卡片时服务端忽略 */
   studentCard: spendingCardAnswerSchema.optional(),
