@@ -107,11 +107,11 @@ export default function SimulationPage() {
   }, [taskInstanceId, router]);
 
   // 交过了又从课表、通知进来：先说清楚，不直接开一段空白的新对话。
-  // 本机还有没交的对话时照常打开，由作答页自己核对上一次交卷有没有成功。
+  // 本机还有没交的对话时照常打开，由作答页自己核对上一次交卷有没有成功；任务关闭以后那段也交不上去了，不再打开。
   // 只在加载时判一次：交完以后草稿会清掉，不能这时把「提交成功」换掉。
   const redo = searchParams.get("redo");
   const handedIn = useMemo(
-    () => (!isPreview && userId && instance?.handIns && shouldShowHandedIn(instance, redo) && !hasSimulationDraft(userId, instance.id) ? instance.handIns : null),
+    () => (!isPreview && userId && instance?.handIns && shouldShowHandedIn(instance, redo) && (instance.status === "closed" || !hasSimulationDraft(userId, instance.id)) ? instance.handIns : null),
     [instance, userId, redo, isPreview],
   );
 
@@ -173,19 +173,6 @@ export default function SimulationPage() {
       <div className="flex min-h-screen items-center justify-center bg-paper p-4">
         <HandedInNotice instance={instance} taskName={instance.title || instance.task.taskName} taskType="simulation" handIns={handedIn} />
       </div>
-    );
-  }
-
-  // 交过、老师又关闭了的：以前打开是一段能聊、却交不上去的新对话
-  if (!isPreview && instance.status === "closed" && instance.handIns?.latestSubmissionId) {
-    return (
-      <ForbiddenState
-        title="这个模拟已经结束了"
-        description="老师已经关闭了这个任务，不能再作答。你交过的那份还在。"
-        primaryAction={{ label: "看我交的那份", href: `/grades?focus=${instance.handIns.latestSubmissionId}` }}
-        secondaryAction={{ label: "退出模拟，返回作业列表", href: "/dashboard" }}
-        fullPage
-      />
     );
   }
 

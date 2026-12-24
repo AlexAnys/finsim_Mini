@@ -18,14 +18,20 @@ for (const [kind, { path, title, task }] of Object.entries(KINDS)) {
   });
 }
 
-test("a closed simulation the student already handed in points to that hand-in instead of a new conversation", async ({ pilot }) => {
-  const { db, teacher, student, studentId } = pilot;
-  const instance = await createPublished(pilot, KINDS.simulation.task);
-  const mine = await db.submission.create({ data: { studentId, taskId: instance.taskId, taskInstanceId: instance.id, taskType: "simulation", status: "graded", score: 80, maxScore: 100, gradedAt: new Date() } });
-  await api(teacher.request, "post", `/api/lms/task-instances/${instance.id}/close`);
+// 限时测验以前会在关闭后接着倒数，把「剩 0 秒」记进草稿；重新开放后再做一次，一打开就自动交白卷
+for (const [kind, { path, task }] of Object.entries(KINDS)) {
+  test(`a closed ${kind} the student already handed in points to that hand-in instead of a blank one`, async ({ pilot }) => {
+    const { db, teacher, student, studentId } = pilot;
+    const instance = await createPublished(pilot, task);
+    const mine = await db.submission.create({ data: { studentId, taskId: instance.taskId, taskInstanceId: instance.id, taskType: task.taskType, status: "graded", score: 80, maxScore: 100, gradedAt: new Date() } });
+    await api(teacher.request, "post", `/api/lms/task-instances/${instance.id}/close`);
 
-  await student.goto(`/sim/${instance.id}`);
-  await expect(student.getByText(KINDS.simulation.title)).toBeVisible();
-  await expect(student.getByRole("link", { name: "看我交的那份" })).toHaveAttribute("href", `/grades?focus=${mine.id}`);
-  await expect(student.getByRole("textbox")).toHaveCount(0);
-});
+    for (const redo of ["", `?redo=${mine.id}`]) {
+      await student.goto(`${path}/${instance.id}${redo}`);
+      await expect(student.getByText("这个任务已经结束了，不能再作答。")).toBeVisible();
+      await expect(student.getByRole("link", { name: "看我交的那份" })).toHaveAttribute("href", `/grades?focus=${mine.id}`);
+      await expect(student.getByRole("button", { name: "再做一次" })).toHaveCount(0);
+      await expect(student.getByRole("textbox").or(student.getByRole("radio"))).toHaveCount(0);
+    }
+  });
+}
