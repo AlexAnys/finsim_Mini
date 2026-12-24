@@ -74,7 +74,6 @@ const GRADING_FEATURES: AIFeature[] = ["evaluation", "quizGrade", "subjectiveGra
  */
 export function functionOfRun(run: { feature: string; metadata: unknown }): string | null {
   const meta = metaOf(run.metadata);
-  if (meta.probe) return null; // 老师在设置里点「测试连接」，填错了失败很正常
   switch (run.feature) {
     case "simulation":
       return "chat";

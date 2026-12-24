@@ -12,8 +12,7 @@ RETIRED = re.compile(r'AI_([A-Z]+_)*(PROVIDER|MODEL)|(DEEPSEEK|MIMO|QWEN|OPENAI|
 def sync(source, target, root, sha, environment):
     lines = Path(source).read_text().splitlines()
     existing = dict(line.split('=', 1) for line in lines if '=' in line)
-    updates = {key: os.environ[key] for key in ['CRON_TOKEN', 'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL', 'OPENAI_API_KEY',
-               'OPENAI_BASE_URL', 'GEMINI_API_KEY', 'GEMINI_BASE_URL'] if os.environ.get(key)}
+    updates = {key: os.environ[key] for key in ['CRON_TOKEN', 'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL'] if os.environ.get(key)}
     for value in updates.values():
         if '\n' in value or '\r' in value: raise ValueError('multiline runtime setting is not supported')
     updates.update(APP_GIT_SHA=sha, APP_ENV=environment, FINSIM_BUILD_CONTEXT=str(Path(root).resolve() / 'current'))

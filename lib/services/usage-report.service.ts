@@ -10,7 +10,7 @@ import {
 import type { AIFeature } from "@/lib/types";
 import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
 import { TEXT_MODEL } from "@/lib/ai/text-model";
-import { defaultTemperatureFor, textProvider, type EvidenceCounts } from "@/lib/services/ai.service";
+import { defaultTemperatureFor, TEXT_PROVIDER, textClient, type EvidenceCounts } from "@/lib/services/ai.service";
 import { NOT_USAGE_ACTIONS } from "@/lib/services/server-failure-log";
 import { beijingDate } from "@/lib/utils/beijing-date";
 
@@ -237,9 +237,9 @@ export function summarizeGradingSettings(
 ): GradingSettingsSummary {
   let defaults: GradingSettingsSummary["defaults"] = null;
   try {
-    const provider = textProvider();
+    textClient(); // 没配钥匙会报错
     // 批改默认不开深度思考（getProviderOptions：没有老师设置时为 disabled），一份批改最多 90 秒（grading.service）
-    defaults = { provider: provider.name, model: TEXT_MODEL, temperature: defaultTemperatureFor("evaluation"), thinking: "disabled", timeoutSeconds: 90 };
+    defaults = { provider: TEXT_PROVIDER, model: TEXT_MODEL, temperature: defaultTemperatureFor("evaluation"), thinking: "disabled", timeoutSeconds: 90 };
   } catch {
     defaults = null;
   }
@@ -411,7 +411,7 @@ export async function getUsageReport(options: { days?: number; now?: Date } = {}
     }),
     prisma.aiToolSetting.findMany({
       where: { toolKey: "simulationGrading" },
-      select: { provider: true, model: true, thinking: true, temperature: true, systemPromptSuffix: true },
+      select: { thinking: true, temperature: true, systemPromptSuffix: true },
     }),
   ]);
 
