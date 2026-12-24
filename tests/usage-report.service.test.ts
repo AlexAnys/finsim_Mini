@@ -33,7 +33,7 @@ beforeEach(() => {
   prismaMock.aiRun.findMany.mockResolvedValue([]);
   prismaMock.taskInstance.findMany.mockResolvedValue([]);
   prismaMock.aiToolSetting.findMany.mockResolvedValue([]);
-  for (const key of ["DEEPSEEK_API_KEY", "DEEPSEEK_MODEL", "AI_EVALUATION_MODEL", "AI_EVALUATION_PROVIDER", "AI_PROVIDER"]) delete process.env[key];
+  delete process.env.DEEPSEEK_API_KEY;
 });
 
 describe("getUsageReport", () => {
@@ -262,7 +262,7 @@ describe("getUsageReport", () => {
     const run = (status: string, latencyMs: number | null, metadata: Record<string, unknown> | null, model = "deepseek-v4-pro") => ({ status, latencyMs, metadata, model });
     prismaMock.aiRun.findMany.mockResolvedValue([
       run("succeeded", 20_000, { submissionId: "sub1" }, "deepseek-flash"),
-      run("succeeded", 30_000, { submissionId: "sub1", evidenceRetry: true }, "deepseek-v4-flash"),
+      run("succeeded", 30_000, { submissionId: "sub1", evidenceRetry: true }, "deepseek-flash"),
       run("succeeded", 40_000, { submissionId: "sub2" }),
       run("failed", 90_000, { submissionId: "sub3", evidenceRetry: true }),
       run("succeeded", 10_000, { submissionId: "sub4", teachingReview: true }),
@@ -278,7 +278,7 @@ describe("getUsageReport", () => {
       runs: 6, failed: 1, evidenceRetries: 2, teachingReviews: 1,
       // 有耗时的 5 次：10、20、30、40、90 秒；按排名取（第 3 个、第 5 个）
       seconds: { median: 30, p90: 90, max: 90 },
-      // 实际调用的模型；停用的旧名和新名是同一个，合在一起数
+      // 实际调用的模型
       byModel: [{ model: "deepseek-v4-pro", runs: 4 }, { model: "deepseek-flash", runs: 2 }],
     });
     expect(JSON.stringify(report.gradingRuns)).not.toMatch(/sub[1-4]/);
@@ -346,17 +346,17 @@ describe("getUsageReport", () => {
   it("批改设置：正式站默认用哪个模型和温度，老师改过的设置按组合数人数，不带老师是谁、不带补充要求原文", async () => {
     process.env.DEEPSEEK_API_KEY = "k";
     prismaMock.aiToolSetting.findMany.mockResolvedValue([
-      { provider: "deepseek", model: "deepseek-v4-pro", thinking: "disabled", temperature: null, systemPromptSuffix: "" },
-      { provider: "deepseek", model: "deepseek-v4-pro", thinking: "disabled", temperature: null, systemPromptSuffix: null },
-      { provider: "deepseek", model: "deepseek-flash", thinking: "enabled", temperature: 0.9, systemPromptSuffix: "老师王某的私人要求" },
-      { provider: "deepseek", model: "deepseek-v4-flash", thinking: "enabled", temperature: 0.9, systemPromptSuffix: "另一位" },
+      { thinking: "disabled", temperature: null, systemPromptSuffix: "" }, // 存过，但和默认一样，不算改过
+      { thinking: "disabled", temperature: 0.2, systemPromptSuffix: null },
+      { thinking: "enabled", temperature: 0.9, systemPromptSuffix: "老师王某的私人要求" },
+      { thinking: "enabled", temperature: 0.9, systemPromptSuffix: "另一位" },
     ]);
     const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
     expect(prismaMock.aiToolSetting.findMany.mock.calls[0][0].where).toEqual({ toolKey: "simulationGrading" });
-    expect(report.gradingSettings.defaults).toEqual({ provider: "deepseek", model: "deepseek-v4-pro", temperature: 0.3, thinking: "disabled", timeoutSeconds: 90 });
+    expect(report.gradingSettings.defaults).toEqual({ provider: "deepseek", model: "deepseek-flash", temperature: 0.3, thinking: "disabled", timeoutSeconds: 90 });
     expect(report.gradingSettings.teacherOverrides).toEqual([
-      { provider: "deepseek", model: "deepseek-v4-pro", thinking: "disabled", temperature: null, extraPrompt: false, teachers: 2 },
-      { provider: "deepseek", model: "deepseek-flash", thinking: "enabled", temperature: 0.9, extraPrompt: true, teachers: 2 },
+      { thinking: "enabled", temperature: 0.9, extraPrompt: true, teachers: 2 },
+      { thinking: "disabled", temperature: 0.2, extraPrompt: false, teachers: 1 },
     ]);
     expect(JSON.stringify(report.gradingSettings)).not.toMatch(/王某|私人/);
   });

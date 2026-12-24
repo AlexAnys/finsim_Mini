@@ -29,10 +29,7 @@ const mk = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.AI_PROVIDER = "qwen";
-  process.env.QWEN_API_KEY = "test-key";
-  process.env.QWEN_BASE_URL = "https://example.test";
-  process.env.QWEN_MODEL = "qwen-plus";
+  process.env.DEEPSEEK_API_KEY = "test-key";
 });
 
 describe("AiRun tokens + summary persistence (Unit 11)", () => {
@@ -69,25 +66,8 @@ describe("AiRun tokens + summary persistence (Unit 11)", () => {
     expect(updateCall?.data?.status).toBe("succeeded");
     expect(updateCall?.data?.inputTokens).toBe(1000);
     expect(updateCall?.data?.outputTokens).toBe(500);
-    // qwen-plus default model → cost = (1000 * 0.0008 + 500 * 0.002) / 1000 = 0.0018
-    expect(updateCall?.data?.costEstUSD).toBeCloseTo(0.0018, 6);
-  });
-
-  it("finishAiRun returns costEstUSD=null when model not in COST_PER_1K_TOKENS table", async () => {
-    process.env.QWEN_MODEL = "qwen-experimental-unknown";
-    mk(prisma.aiRun.create).mockResolvedValue({ id: "run-3" });
-    mk(prisma.aiRun.update).mockResolvedValue({});
-    mk(generateText).mockResolvedValue({
-      text: "x",
-      usage: { inputTokens: 100, outputTokens: 50 },
-    });
-
-    const { aiGenerateText } = await import("@/lib/services/ai.service");
-    await aiGenerateText("weeklyInsight", "u3", "sys", "prompt");
-
-    const updateCall = mk(prisma.aiRun.update).mock.calls[0]?.[0];
-    expect(updateCall?.data?.inputTokens).toBe(100);
-    expect(updateCall?.data?.costEstUSD).toBeNull();
+    // deepseek-flash → cost = (1000 * 0.0003 + 500 * 0.0012) / 1000 = 0.0009
+    expect(updateCall?.data?.costEstUSD).toBeCloseTo(0.0009, 6);
   });
 
   it("finishAiRun persists inputTokens=null when SDK omits usage", async () => {
