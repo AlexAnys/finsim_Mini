@@ -119,6 +119,8 @@ export function QuizMasteryReport({ report }: Props) {
           </div>
         )}
 
+        {useRadar && <p className="text-center text-[11px] text-ink-5">图上是每个知识点答对的比例</p>}
+
         <div>
           <div className="mb-2 text-[12px] font-semibold uppercase tracking-wider text-ink-5">
             各知识点详情

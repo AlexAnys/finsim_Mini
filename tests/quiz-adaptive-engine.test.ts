@@ -211,7 +211,7 @@ describe("买力诊断完整路径：3 KP × 8 题（spec 字面要求）", () =
     expect(state.answeredIds.size).toBeLessThanOrEqual(8);
   });
 
-  it("掌握报告：只看每个知识点答了几题、对了几题，百分比和结论用同一个数", () => {
+  it("掌握报告：只看每个知识点答了几题、对了几题", () => {
     const bank = [
       q("A1", "single_choice", 5, ["KP-储蓄"]), q("A2", "true_false", 1, ["KP-储蓄"]),
       q("B1", "single_choice", 5, ["KP-投资"]), q("B2", "short_answer", 5, ["KP-投资"]),

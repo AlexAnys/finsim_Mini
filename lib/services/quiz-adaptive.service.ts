@@ -295,7 +295,7 @@ function buildRecommendation(
 ): string {
   if (points.length === 0) return "本次测验覆盖的知识点较少，建议继续答题以获得诊断。";
   if (weakest.length > 0) {
-    return `建议优先复习：${weakest.join("、")}。这些知识点的当前掌握度偏低，可以结合课程素材针对性学习。`;
+    return `建议优先复习：${weakest.join("、")}。这些知识点答对得少，可以结合课程素材针对性学习。`;
   }
   const notMastered = points.filter((p) => p.classification !== "掌握");
   if (notMastered.length === 0) return "整体掌握情况良好，可挑战更高难度的题目以巩固。";
