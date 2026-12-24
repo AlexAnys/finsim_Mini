@@ -84,7 +84,10 @@ async function isAuthorizedForInstance(
   const collab = await prisma.courseTeacher.findUnique({
     where: { courseId_teacherId: { courseId: instance.courseId, teacherId: userId } },
   });
-  return !!collab;
+  if (collab) return true;
+  // 课程负责人也能管协作老师在这门课里发布的任务（和 assertCourseAccess 一致）
+  const course = await prisma.course.findUnique({ where: { id: instance.courseId }, select: { createdBy: true } });
+  return course?.createdBy === userId;
 }
 
 // Slice 1 (B1): patch 中某 key=null 表示"清空"，service 显式删除该 key。
