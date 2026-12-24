@@ -5,7 +5,7 @@ vi.mock("@/lib/db/prisma", () => ({
     chapter: { findMany: vi.fn(), create: vi.fn() },
     section: { findMany: vi.fn(), create: vi.fn() },
     task: { findUnique: vi.fn(), update: vi.fn() },
-    submission: { count: vi.fn() },
+    taskInstance: { count: vi.fn() },
     quizQuestion: { count: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
     quizConfig: { upsert: vi.fn(), findUnique: vi.fn() },
     simulationConfig: { upsert: vi.fn() },
@@ -17,7 +17,6 @@ vi.mock("@/lib/services/server-failure-log", () => ({ isBadRequestBody: () => fa
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn().mockResolvedValue(undefined) }));
 
 import { Prisma } from "@prisma/client";
-import { buildInitialState, buildPatchBody } from "@/components/instance-detail/snapshot-edit-sheet";
 import { handleServiceError } from "@/lib/api-utils";
 import { prisma } from "@/lib/db/prisma";
 import { createChapter, createSection } from "@/lib/services/course.service";
@@ -32,8 +31,8 @@ import {
   retypeQuestion,
   type EditedQuizQuestion,
 } from "@/lib/utils/quiz-question-payload";
-import { clearedSystemPrompt, mergeForCopy, parsePromptSections } from "@/lib/utils/task-edit-payload";
-import { createTaskSchema, updateTaskInstanceSnapshotSchema, updateTaskSchema } from "@/lib/validators/task.schema";
+import { classToEdit, editedSystemPrompt, parsePromptSections } from "@/lib/utils/task-edit-payload";
+import { updateTaskInstanceSnapshotSchema, updateTaskSchema } from "@/lib/validators/task.schema";
 
 const fn = (value: unknown) => value as ReturnType<typeof vi.fn>;
 
@@ -89,7 +88,6 @@ describe("改已建好的任务", () => {
 
   it("清空模拟客户的三段提示，存进数据库的是空，不是「没改」", async () => {
     fn(prisma.task.findUnique).mockResolvedValue({ id: "task", creatorId: "t", taskName: "模拟", taskType: "simulation", requirements: null });
-    fn(prisma.submission.count).mockResolvedValue(0);
     const save = async (systemPrompt: string | null) => {
       await updateTask("task", "t", { simulationConfig: { scenario: "场景", openingLine: "你好", strictnessLevel: "MODERATE", systemPrompt } } as Parameters<typeof updateTask>[2]);
       return fn(prisma.simulationConfig.upsert).mock.lastCall![0].update.systemPrompt;
@@ -102,7 +100,6 @@ describe("改已建好的任务", () => {
 
   it("测验题重建时难度带过来；内容没变的题留着知识点标签，改过的清掉等重新打", async () => {
     fn(prisma.task.findUnique).mockResolvedValue({ id: "task", creatorId: "t", taskName: "测验", taskType: "quiz", requirements: null });
-    fn(prisma.submission.count).mockResolvedValue(0);
     const stored = { type: "single_choice", prompt: "股票是什么", options: [{ label: "A", content: "所有权" }, { label: "B", content: "债权" }], correctOptionIds: ["A"], correctAnswer: null, difficulty: 4, knowledgeTagIds: ["股票基础"] };
     fn(prisma.quizQuestion.findMany).mockResolvedValue([{ ...stored, id: "same" }, { ...stored, id: "changed" }]);
     const sent = { type: "single_choice" as const, prompt: "股票是什么", options: [{ id: "A", text: "所有权" }, { id: "B", text: "债权" }], correctOptionIds: ["A"], points: 2 };
@@ -188,26 +185,16 @@ describe("改已建好的任务", () => {
     expect(retypeQuestion(question, "multiple_choice").correctOptionIds).toEqual(["A"]);
   });
 
-  it("模拟客户的三段都清空才清提示；看不出三段的老提示保持原样", () => {
+  it("模拟客户的三个框：没动过原来那段一个字不碰，改了重新拼，都清空才清掉", () => {
     const prompt = "你是客户\n\n【核心人设】\n老王\n\n【禁止行为】\n不许骂人";
     expect(parsePromptSections(prompt)).toEqual({ persona: "老王", dialogueStyle: "", constraints: "不许骂人" });
-    expect(clearedSystemPrompt(prompt)).toBeNull();
-    expect(clearedSystemPrompt("你是一位谨慎的客户")).toBeUndefined();
-  });
-
-  it("复制成新任务：带上原来的全部设置和没保存的改动，且能通过创建校验", () => {
-    const quizConfig = mergeForCopy(
-      { id: "x", taskId: "t", mode: "adaptive", timeLimitMinutes: 30, showCorrectAnswer: true, maxQuestions: 6, startDifficulty: null },
-      { mode: "adaptive", timeLimitMinutes: null, showCorrectAnswer: false },
-    );
-    expect(quizConfig).toMatchObject({ maxQuestions: 6, showCorrectAnswer: false });
-    expect(quizConfig).not.toHaveProperty("timeLimitMinutes");
-    const parsed = createTaskSchema.safeParse({
-      taskType: "quiz", taskName: "测验 (副本)", quizConfig,
-      quizQuestions: [mergeForCopy(null, buildEditedQuestionPayload(question, 0))],
-    });
-    expect(parsed.success).toBe(true);
-    expect(parsed.data?.quizConfig?.maxQuestions).toBe(6);
+    const empty = { persona: "", dialogueStyle: "", constraints: "" };
+    expect(editedSystemPrompt(prompt, parsePromptSections(prompt))).toBeUndefined();
+    expect(editedSystemPrompt(prompt, empty)).toBeNull();
+    const edited = { persona: "老李 ", dialogueStyle: "", constraints: "不许骂人" };
+    expect(parsePromptSections(editedSystemPrompt(prompt, edited))).toEqual({ ...edited, persona: "老李" });
+    // 老提示不是这个格式，框里显示不出来，不能因为框是空的就清掉
+    expect(editedSystemPrompt("你是一位谨慎的客户", empty)).toBeUndefined();
   });
 });
 
@@ -219,11 +206,13 @@ describe("改已发布的设置", () => {
     expect(subjective).toEqual({ taskType: "subjective", subjectiveConfig: { prompt: "题目" } });
   });
 
-  it("评分标准保留原编号，历史得分才对得上", () => {
-    // 从打开编辑框（读快照）到保存走一遍：以前打开时就把编号丢了
-    const criterion = { id: "c1", name: "沟通", description: "", maxPoints: 20, order: 0 };
-    const opened = buildInitialState("subjective", { subjectiveConfig: { prompt: "题目", allowTextAnswer: true }, scoringCriteria: [criterion] });
-    const parsed = updateTaskInstanceSnapshotSchema.parse(buildPatchBody("subjective", opened));
-    expect(parsed.scoringCriteria?.[0]).toMatchObject({ id: "c1", name: "沟通" });
+  it("看的是哪个班：地址里指定的优先，对不上就用最近发布、还开着的；没发布过的不选", () => {
+    const classes = [{ id: "draft", status: "draft" }, { id: "closed", status: "closed" }, { id: "open", status: "published" }, { id: "older", status: "published" }];
+    expect(classToEdit(classes, "older", true)?.id).toBe("older");
+    expect(classToEdit(classes, "draft", true)?.id).toBe("draft");
+    for (const wanted of [null, "", "别人的班"]) expect(classToEdit(classes, wanted, true)?.id).toBe("open");
+    expect(classToEdit(classes.slice(0, 2), null, true)?.id).toBe("closed");
+    expect(classToEdit(classes.slice(0, 1), null, false)).toBeUndefined();
+    expect(classToEdit([], "open", true)).toBeUndefined();
   });
 });

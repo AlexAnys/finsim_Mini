@@ -44,14 +44,20 @@ function sameReceipt(expected: string, actual: string) {
   return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
 }
 
+/** 这个班用过的开场白：现在这句，加上老师改掉的那几句（改的时候记在班级那一份里） */
+export function usedOpeningLines(config: { openingLine: string } | null | undefined): string[] {
+  if (!config) return [];
+  return [config.openingLine, ...((config as { previousOpeningLines?: string[] }).previousOpeningLines ?? [])];
+}
+
 /**
- * 核对交上来的整段对话。开场白（第一条、与任务设置一致）不需要凭证。
+ * 核对交上来的整段对话。开场白（第一条、与这个班用过的某一句一致）不需要凭证。
  * 没有密钥（本地开发未配置）时不核对。
  */
 export function checkTranscript(
   binding: ReceiptBinding,
   transcript: ReceiptTurn[],
-  openingLine: string | null | undefined,
+  openingLines: readonly string[],
   secret = resolveAuthSecret(),
 ): TranscriptCheck {
   if (!secret) return { ok: true, cardReplies: [] };
@@ -60,7 +66,7 @@ export function checkTranscript(
   const cardReplies: number[] = [];
   transcript.forEach((turn, index) => {
     if (turn.role !== "ai") return;
-    if (index === 0 && !turn.receipt && openingLine && turn.text === openingLine) return;
+    if (index === 0 && !turn.receipt && openingLines.includes(turn.text)) return;
     if (!turn.receipt) {
       missing++;
       return;

@@ -77,6 +77,23 @@ beforeEach(() => {
   fn(prisma.asyncJob.create).mockResolvedValue({ id: "job", status: "queued" });
 });
 
+describe("老师中途改了开场白", () => {
+  it("改之前就开始的对话照常交上，不转老师复核；没用过的开场白仍转", async () => {
+    vi.stubEnv("AUTH_SECRET", "test-secret-for-opening-line-0123456789");
+    const instance = instanceWith(null);
+    Object.assign(instance.task.simulationConfig, { openingLine: "新开场白", previousOpeningLines: ["旧开场白"] });
+    fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, taskSnapshot: instance.task });
+    const handIn = async (opening: string) => {
+      const said = [{ id: "m0", role: "ai" as const, text: opening, timestamp: "t" }, { id: "m1", role: "student" as const, text: "您好", timestamp: "t" }];
+      await createSubmission("student", { ...input(), transcript: said } as Parameters<typeof createSubmission>[1]);
+      return fn(prisma.submission.create).mock.lastCall?.[0].data.reviewReason;
+    };
+    expect([await handIn("旧开场白"), await handIn("新开场白")]).toEqual([null, null]);
+    expect(await handIn("从没用过的话")).toContain("没有系统记录");
+    vi.unstubAllEnvs();
+  });
+});
+
 describe("交作业时的作答卡", () => {
   it("卡片暂停使用时，设了最少项数也能交对话，并保存未写完的卡片", async () => {
     const limits = { ...cardConfig, minItems: 2 };
