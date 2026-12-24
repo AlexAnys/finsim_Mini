@@ -36,8 +36,8 @@ export async function getTeacherDashboard(teacherId: string) {
         section: { select: { id: true, title: true } },
         _count: { select: { submissions: { where: { deletedAt: null } } } },
       },
+      // 不设上限：首页和课程卡的任务数、完成率、均分都拿这份列表来算，截掉旧的就会算少
       orderBy: { createdAt: "desc" },
-      take: 50,
     }),
     // 最近提交
     prisma.submission.findMany({
@@ -59,7 +59,7 @@ export async function getTeacherDashboard(teacherId: string) {
     }),
     // 最近公告
     prisma.announcement.findMany({
-      where: { course: teacherCourseFilter(teacherId) },
+      where: { course: teacherCourseFilter(teacherId), status: { not: "archived" } },
       include: { course: { select: { courseTitle: true } } },
       orderBy: { createdAt: "desc" },
       take: 20,
@@ -84,7 +84,7 @@ export async function getTeacherDashboard(teacherId: string) {
 
   // 聚合统计（并行执行）
   const submissionFilter = teacherSubmissionScope(teacherId);
-  const [submittedCount, gradedCount, pendingCount, unreleasedCount] = await Promise.all([
+  const [submittedCount, gradedCount, pendingCount, unreleasedCount, heldUnreleasedCount] = await Promise.all([
     prisma.submission.count({
       where: { deletedAt: null, ...submissionFilter, status: "submitted" },
     }),
@@ -95,8 +95,10 @@ export async function getTeacherDashboard(teacherId: string) {
     prisma.submission.count({
       where: { deletedAt: null, ...submissionFilter, status: { in: ["submitted", "grading", "failed"] } },
     }),
-    // 体检 D7：已批改、还没公布给学生的（老师主动撤回过的不算，那是有意不公布）
+    // 体检 D7：已批改、还没公布给学生的（带「不自动公布」标记的另算，见下一项）
     prisma.submission.count({ where: { ...unreleasedWhere(teacherId) } }),
+    // 已出分、不会自动公布、也不在一键公布里的：单独数出来，老师在首页就知道还有几份没发给学生
+    prisma.submission.count({ where: { ...unreleasedWhere(teacherId, true) } }),
   ]);
 
   // 统计过期未提交
@@ -129,6 +131,7 @@ export async function getTeacherDashboard(teacherId: string) {
       gradedCount,
       pendingCount,
       unreleasedCount,
+      heldUnreleasedCount,
       draftCount,
       publishedCount,
     },
@@ -137,12 +140,15 @@ export async function getTeacherDashboard(teacherId: string) {
 
 // 范围与「能公布」的权限一致（assertTaskInstanceWritable：自己发布的任务或任教课程里的任务；
 // 没有任务实例的看模板创建者），列出来的都能一键公布；已归档课程的不列。
-function unreleasedWhere(teacherId: string): Prisma.SubmissionWhereInput {
+//
+// held=true：已出分、不待复核、还没公布，但带「不自动公布」标记的（老师撤回过公布；这次修复前撤销批改也会留下同样的标记，
+// 分不出来）。自动公布和一键公布都不带它们，只能到任务里逐份公布；范围相同。
+function unreleasedWhere(teacherId: string, held = false): Prisma.SubmissionWhereInput {
   return {
     deletedAt: null,
     status: "graded",
     releasedAt: null,
-    releaseSuppressedAt: null,
+    ...(held ? { releaseSuppressedAt: { not: null }, reviewReason: null } : { releaseSuppressedAt: null }),
     OR: [
       { taskInstanceId: null, task: { creatorId: teacherId } },
       { taskInstance: { createdBy: teacherId, OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
@@ -151,10 +157,14 @@ function unreleasedWhere(teacherId: string): Prisma.SubmissionWhereInput {
   };
 }
 
-/** 体检 D7：已批改未公布的成绩，按任务分组给仪表盘「需审核」里一键公布（最多 500 份，与批量公布上限一致） */
+/**
+ * 体检 D7：已批改未公布的成绩，按任务分组给仪表盘「需审核」里一键公布（最多 500 份，与批量公布上限一致）。
+ * held：不会自动公布、也不在一键公布里的，按任务数出份数，给老师一个去任务里逐份公布的入口。
+ */
 export async function getUnreleasedGrades(teacherId: string) {
-  const [total, rows] = await Promise.all([
+  const [total, heldTotal, rows, heldRows] = await Promise.all([
     prisma.submission.count({ where: unreleasedWhere(teacherId) }),
+    prisma.submission.count({ where: unreleasedWhere(teacherId, true) }),
     prisma.submission.findMany({
       where: unreleasedWhere(teacherId),
       orderBy: { gradedAt: "desc" },
@@ -170,7 +180,29 @@ export async function getUnreleasedGrades(teacherId: string) {
         taskInstance: { select: { id: true, title: true, class: { select: { name: true } } } },
       },
     }),
+    prisma.submission.findMany({
+      where: unreleasedWhere(teacherId, true),
+      orderBy: { gradedAt: "desc" },
+      take: 500,
+      select: {
+        id: true,
+        task: { select: { taskName: true } },
+        taskInstance: { select: { id: true, title: true, class: { select: { name: true } } } },
+      },
+    }),
   ]);
+  const heldTasks = new Map<string, { instanceId: string | null; title: string; className: string | null; count: number }>();
+  for (const r of heldRows) {
+    const key = r.taskInstance?.id ?? `task:${r.task?.taskName ?? ""}`;
+    const entry = heldTasks.get(key) ?? {
+      instanceId: r.taskInstance?.id ?? null,
+      title: r.taskInstance?.title ?? r.task?.taskName ?? "任务",
+      className: r.taskInstance?.class?.name ?? null,
+      count: 0,
+    };
+    entry.count++;
+    heldTasks.set(key, entry);
+  }
   const groups = new Map<string, {
     instanceId: string | null;
     title: string;
@@ -195,7 +227,7 @@ export async function getUnreleasedGrades(teacherId: string) {
     });
     groups.set(key, group);
   }
-  return { total, listed: rows.length, groups: Array.from(groups.values()) };
+  return { total, listed: rows.length, groups: Array.from(groups.values()), held: { total: heldTotal, tasks: Array.from(heldTasks.values()) } };
 }
 
 // 老师能看到的提交：本人任务的（排除已归档课程里的实例），或本人任教课程里的。

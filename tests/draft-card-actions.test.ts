@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getDraftCardActions } from "@/lib/utils/draft-card-actions";
+import { canRetryDraft, getDraftCardActions } from "@/lib/utils/draft-card-actions";
 
 /**
  * publish-flow · B1 seam — 草稿卡片按状态显示哪些动作（纯策略，无渲染）。
@@ -52,5 +52,21 @@ describe("getDraftCardActions", () => {
     const actions = getDraftCardActions("something-unexpected");
     expect(actions.showPublish).toBe(false);
     expect(actions.showReview).toBe(false);
+  });
+});
+
+describe("canRetryDraft：失败的草稿要能重试", () => {
+  it("刷新课程页后草稿不带后台任务，自己是 failed 就给「重试」", () => {
+    expect(canRetryDraft({ status: "failed", asyncJobId: "job-1" })).toBe(true);
+  });
+
+  it("带着后台任务时以后台任务为准：重跑中不给，失败了给", () => {
+    expect(canRetryDraft({ status: "failed", asyncJobId: "job-1", asyncJob: { status: "running" } })).toBe(false);
+    expect(canRetryDraft({ status: "processing", asyncJobId: "job-1", asyncJob: { status: "failed" } })).toBe(true);
+  });
+
+  it("没失败、或没有后台任务可以重跑的，不给", () => {
+    expect(canRetryDraft({ status: "ready", asyncJobId: "job-1" })).toBe(false);
+    expect(canRetryDraft({ status: "failed", asyncJobId: null })).toBe(false);
   });
 });

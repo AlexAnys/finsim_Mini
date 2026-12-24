@@ -146,6 +146,8 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
         return error("CLASS_NAME_EXISTS", "班级名称已存在", 409);
       case "USER_NOT_FOUND":
         return notFound("用户不存在");
+      case "ANNOUNCEMENT_NOT_FOUND":
+        return notFound("公告不存在，可能已经删掉了");
       case "CHAPTER_NOT_FOUND":
         return notFound("章节不存在");
       case "SECTION_NOT_FOUND":
@@ -334,7 +336,7 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
       case "DOCUMENT_OCR_REQUIRED":
         return error(
           "DOCUMENT_OCR_REQUIRED",
-          "该文件需要 OCR 才能识别。当前已保留文件，请配置 OCR provider，或上传可复制文字的 PDF/DOCX/TXT。",
+          "文件里的字读不出来（多半是扫描件或照片）。文件已保留，请换成文字能复制的 PDF、Word 或 TXT 再传。",
           400,
         );
       case "NO_GRADED_SUBMISSIONS":

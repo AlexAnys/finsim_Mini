@@ -160,4 +160,10 @@ describe("批改抽屉：老师给的分以合计为准", () => {
     const after = essay({ score: 85, evaluation: mergeManualEvaluation(before.subjectiveSubmission.evaluation as never, payload) as GradeEvaluation });
     expect(gradingForm(after)).toMatchObject({ scores: { logic: 50, style: 35 }, feedback: "很好", saved: { score: 85 }, evaluation: { gradedByTeacher: true } });
   });
+
+  it("附件读不出字的，告诉老师打开附件手动评分，不再叫他重试", () => {
+    const failed = (failureReason: string) => gradingForm(essay({ status: "failed", score: null, evaluation: { totalScore: 0, maxScore: 100, feedback: "", failureReason } as never })).failedHint;
+    expect(failed("ATTACHMENT_EXTRACTION_INCOMPLETE")).toMatch(/附件里的字读不全.*打开附件看过后手动评分/);
+    expect(failed("AI_SERVICE_ERROR")).toContain("回到列表点「重试」");
+  });
 });

@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 // PR-SIM-1c · D1 防作弊：
 //   未公布 → 「已提交 · 等待公布」（学生接口不区分批到哪一步）
@@ -40,6 +40,8 @@ import {
 } from "@/lib/utils/grades-transforms";
 import { fetchAllMySubmissions } from "@/lib/utils/my-submissions";
 import { applyGradeChecks, gradeTrendDelta, refreshGradeRow, type GradeCheckState } from "@/lib/utils/grade-feedback";
+import { LoadError } from "@/components/states/load-error";
+import { errorText } from "@/lib/utils/error-text";
 
 interface DashboardTask extends TaskInstanceLite {
   id: string;
@@ -109,7 +111,7 @@ export default function StudentGradesPage() {
           rawItems = await fetchAllMySubmissions();
         } catch (err) {
           if (!cancelled) {
-            setError(err instanceof Error ? err.message : "加载失败");
+            setError(errorText(err, "加载失败"));
             setLoading(false);
           }
           return;
@@ -302,17 +304,7 @@ export default function StudentGradesPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20">
-        <AlertCircle className="size-8 text-danger" />
-        <p className="text-sm text-danger">成绩没加载出来：{error}</p>
-        <button
-          type="button"
-          onClick={retryLoad}
-          className="mt-1 h-9 rounded-lg border border-line bg-surface px-4 text-[13px] font-medium text-ink-2 hover:bg-paper-alt"
-        >
-          重试
-        </button>
-      </div>
+      <LoadError message={`成绩没加载出来：${error}`} onRetry={retryLoad} />
     );
   }
 

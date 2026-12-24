@@ -69,13 +69,10 @@ const FIELD_LABEL: Record<string, string> = {
   simConstraints: "禁止行为",
   timeLimitMinutes: "时长（分钟）",
   quizMode: "测验模式",
-  shuffleQuestions: "题目乱序",
   showResult: "显示答案",
   questions: "题目",
   prompt: "题干",
-  wordLimit: "字数上限",
   allowAttachment: "允许附件",
-  maxAttachments: "最大附件数",
   dueAt: "截止时间",
 };
 
@@ -151,6 +148,8 @@ export default function TaskBuildDraftReviewPage() {
     const keys = new Set<string>();
     if (aiForm) Object.keys(aiForm).forEach((k) => keys.add(k));
     if (editedForm) Object.keys(editedForm).forEach((k) => keys.add(k));
+    // 旧草稿里还有这三项：从来没生效过，向导里已经拿掉
+    for (const unused of ["shuffleQuestions", "wordLimit", "maxAttachments"]) keys.delete(unused);
     return Array.from(keys);
   }, [aiForm, editedForm]);
 
