@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-vi.mock("@/lib/db/prisma", () => ({ prisma: { submission: { findMany: vi.fn(), findUnique: vi.fn() }, taskInstance: { findUnique: vi.fn() } } }));
+vi.mock("@/lib/db/prisma", () => ({ prisma: { submission: { count: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() }, taskInstance: { findUnique: vi.fn() } } }));
 vi.mock("@/lib/auth/guards", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/auth/resource-access", () => ({ assertTaskInstanceReadable: vi.fn(async () => {}) }));
 import { GET } from "@/app/api/lms/task-instances/[id]/route";

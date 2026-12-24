@@ -142,7 +142,7 @@ interface TaskDetail {
   /** 发布过几次（草稿不算） */
   _count: { taskInstances: number };
   /** 现在看的、改的是这个班正在用的那一份；没有就是任务本身（从没发布过） */
-  classCopy?: TaskInstance & { contentVersion?: number };
+  classCopy?: TaskInstance & { contentVersion?: number; contentLocked?: boolean };
 }
 
 const taskTypeLabels: Record<string, string> = {
@@ -285,7 +285,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
       const { taskInstances, _count } = json.data as TaskDetail;
       let content = json.data;
       let classCopy = classToEdit(taskInstances, wantedClass, _count.taskInstances > 0);
-      let contentVersion: number | undefined;
+      let ofClass: Pick<NonNullable<TaskDetail["classCopy"]>, "contentVersion" | "contentLocked"> = {};
       if (classCopy) {
         const own = await (await fetch(`/api/lms/task-instances/${classCopy.id}`)).json();
         if (!own.success) {
@@ -295,14 +295,14 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
         // 很早发布的班级没有自己的一份：按任务本身填好，第一次保存就存下来
         if (own.data.taskSnapshot || _count.taskInstances > 0) content = own.data.taskSnapshot ?? own.data.task;
         else classCopy = undefined;
-        contentVersion = own.data.contentVersion;
+        ofClass = { contentVersion: own.data.contentVersion, contentLocked: own.data.contentLocked };
       }
       const taskData = {
         ...content,
         taskName: json.data.taskName,
         taskInstances,
         _count,
-        classCopy: classCopy && { ...classCopy, contentVersion },
+        classCopy: classCopy && { ...classCopy, ...ofClass },
         scoringCriteria: content.scoringCriteria ?? [],
         allocationSections: content.allocationSections ?? [],
         quizQuestions: (content.quizQuestions ?? []).map((q: QuizQuestion) => ({
@@ -533,7 +533,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
   const { classCopy } = task;
   /** 改的是任务本身（从没发布过）：什么都能改，能从 PDF 导题 */
   const wholeTask = !published && !classCopy;
-  const canEdit = wholeTask || !!classCopy;
+  const canEdit = wholeTask || (!!classCopy && !classCopy.contentLocked);
   /** 同一个班发过两次的，用截止日期分清 */
   const classLabel = (ti: TaskInstance) => {
     const notes = [
@@ -666,12 +666,13 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
       {classCopy && (
         <div className="space-y-1.5 rounded-md bg-paper-alt p-3 text-sm text-ink-3">
           <p>
-            这里看到的、改的，都是<strong className="text-ink">「{classLabel(classCopy)}」</strong>
-            {classCopy.status === "published" ? "正在用的内容，保存以后学生打开就是新的。" : "自己的内容。"}
+            {canEdit ? "这里看到的、改的，都是" : "这里看到的是"}
+            <strong className="text-ink">「{classLabel(classCopy)}」</strong>
+            {canEdit && classCopy.status === "published" ? "正在用的内容，保存以后学生打开就是新的。" : "自己的内容。"}
           </p>
           {!editing && task.taskInstances.length > 1 && (
             <p>
-              每个班各用各的，改这个班不影响别的班。换一个班：
+              每个班各用各的，{canEdit && "改这个班不影响别的班。"}换一个班：
               {task.taskInstances.filter((ti) => ti.id !== classCopy.id).map((ti) => (
                 <Link key={ti.id} href={`/teacher/tasks/${taskId}?instance=${ti.id}`} className="mr-3 text-brand underline">
                   {classLabel(ti)}
@@ -680,8 +681,9 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
             </p>
           )}
           <p>
-            {task.taskType === "quiz" && "模式和「显示答案」发布以后不能改，也不能从 PDF 导入题目；可以手动加题、删题。"}
-            {task.simulationConfig &&
+            {!canEdit && "这个班有 9 月 9 日以前交的作业，改内容会影响它们的回看和重批，所以不能改了。要改请新建一个任务。"}
+            {canEdit && task.taskType === "quiz" && "模式和「显示答案」发布以后不能改，也不能从 PDF 导入题目；可以手动加题、删题。"}
+            {canEdit && task.simulationConfig &&
               `${["资产配置", task.simulationConfig.studentCard && "学生作答卡", task.simulationConfig.teachingPlan && "新教学模式"].filter(Boolean).join("、")}发布以后不能改。`}
             学生看到的标题在
             <Link href={`/teacher/instances/${classCopy.id}`} className="text-brand underline">班级页</Link>
@@ -689,7 +691,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
           </p>
         </div>
       )}
-      {!canEdit && (
+      {!canEdit && !classCopy && (
         <p className="rounded-md bg-paper-alt p-3 text-sm text-ink-3">这个任务发布到了别的老师的课程，你在这里只能看。</p>
       )}
 

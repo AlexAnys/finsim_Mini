@@ -124,6 +124,12 @@ test("fixed quiz hides answers, grades its displayed snapshot, and replays one r
   await pilot.teacher.getByRole("alertdialog").getByRole("button", { name: "保存", exact: true }).click();
   await expect(pilot.teacher.getByText("老班级补的要求", { exact: true })).toBeVisible();
   expect((await pilot.db.taskInstance.findUniqueOrThrow({ where: { id: instance.id } })).taskSnapshot).toMatchObject({ requirements: "老班级补的要求", quizQuestions: [{ id: qid, prompt: question.prompt }] });
+
+  // 9 月 9 日以前交的没有存自己那份题：这个班的内容不能再改，页面说清为什么
+  await pilot.db.submission.updateMany({ where: { taskInstanceId: instance.id }, data: { taskSnapshot: Prisma.DbNull } });
+  await pilot.teacher.reload();
+  await expect(pilot.teacher.getByText(/这个班有 9 月 9 日以前交的作业.+要改请新建一个任务/)).toBeVisible();
+  await expect(pilot.teacher.getByRole("button", { name: "编辑", exact: true })).toHaveCount(0);
 });
 
 test("adaptive student UI stops at two issued questions and receives 4/4 from a five-question bank", async ({ pilot }) => {

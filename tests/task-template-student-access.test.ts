@@ -11,7 +11,7 @@ vi.mock("@/lib/db/prisma", () => ({
   prisma: {
     task: { findUnique: vi.fn() },
     taskInstance: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
-    submission: { findFirst: vi.fn(), findMany: vi.fn(async () => []) },
+    submission: { count: vi.fn(async () => 0), findFirst: vi.fn(), findMany: vi.fn(async () => []) },
     studentGroupMember: { findFirst: vi.fn() },
     studyBuddyPost: { create: vi.fn(), findUnique: vi.fn(async () => null), update: vi.fn() },
     course: { findUnique: vi.fn(), findFirst: vi.fn() },
@@ -218,7 +218,7 @@ describe("GET /api/lms/task-instances/:id（学生）", () => {
     mk(requireRole).mockResolvedValue(mockAuthResult({ ...fixtureUsers.teacher1, id: "t1" }));
     mk(prisma.taskInstance.findUnique).mockResolvedValue(row(frozen));
     const body = await readJson<{ data: unknown }>(await get());
-    expect(body.data).toEqual(row(frozen));
+    expect(body.data).toEqual({ ...row(frozen), contentLocked: false });
   });
 
   it("401 / 403 照旧", async () => {

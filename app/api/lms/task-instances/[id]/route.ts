@@ -2,7 +2,7 @@ import { studentTaskView } from "@/lib/utils/student-task-view";
 import { NextRequest } from "next/server";
 import { requireRole } from "@/lib/auth/guards";
 import { assertTaskInstanceReadable } from "@/lib/auth/resource-access";
-import { updateTaskInstance, deleteTaskInstance, getOwnHandIns, getTaskInstanceById } from "@/lib/services/task-instance.service";
+import { updateTaskInstance, deleteTaskInstance, getOwnHandIns, getTaskInstanceById, hasOldHandIns } from "@/lib/services/task-instance.service";
 import { getSubmissionById } from "@/lib/services/submission.service";
 import { updateTaskInstanceSchema } from "@/lib/validators/task.schema";
 import { success, notFound, validationError, handleServiceError } from "@/lib/api-utils";
@@ -27,7 +27,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     );
     const instance = await getTaskInstanceById(id);
     if (!instance) return notFound("任务不存在");
-    if (user.role !== "student") return success(instance);
+    if (user.role !== "student") return success({ ...instance, contentLocked: await hasOldHandIns(id) });
     const handIns = await getOwnHandIns(id, user.id);
     // 学生拿到的 task 是班级正在用的那一份；任务关了以后回看，给他交的那一份，老师后来改的不算
     const own = instance.status === "closed" && handIns.latestSubmissionId ? await getSubmissionById(handIns.latestSubmissionId) : null;

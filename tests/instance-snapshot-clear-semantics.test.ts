@@ -8,7 +8,6 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     submission: {
       count: vi.fn(),
-      updateMany: vi.fn(),
     },
     courseTeacher: {
       findUnique: vi.fn(),

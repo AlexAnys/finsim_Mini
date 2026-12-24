@@ -341,6 +341,11 @@ export async function getTaskInstanceById(instanceId: string) {
   });
 }
 
+/** 9 月 9 日以前交的没有存自己那一份题，回看、重批读的是班级这一份：有这种提交（删掉的也算，能恢复）的班，内容不能再改 */
+export async function hasOldHandIns(instanceId: string) {
+  return (await prisma.submission.count({ where: { taskInstanceId: instanceId, taskSnapshot: { equals: Prisma.DbNull } } })) > 0;
+}
+
 export async function updateTaskInstance(
   instanceId: string,
   createdBy: string,
@@ -526,6 +531,7 @@ export async function updateTaskInstanceSnapshot(
   if (existing.taskType !== patch.taskType) {
     throw new Error("TASK_TYPE_MISMATCH");
   }
+  if (await hasOldHandIns(instanceId)) throw new Error("TASK_INSTANCE_HAS_OLD_HAND_INS");
 
   // Deep-merge patch 顶层键到现有 snapshot，守 id / taskType / taskName 不变
   const currentSnapshot = (existing.taskSnapshot ?? existing.task ?? {}) as Record<string, unknown>;
@@ -589,12 +595,6 @@ export async function updateTaskInstanceSnapshot(
     }
   }
 
-  // 9 月 9 日以前交的没有自己的一份，关闭后回看、重批读的都是班级这一份：改之前先给它们存下来，不然会跟着变。
-  // 任务原件后来又改过题、编号对不上的，不知道当时答的是哪一份，不替它们填
-  const rowIds = (task: Record<string, unknown> | null) =>
-    JSON.stringify(["quizQuestions", "scoringCriteria"].map((field) => ((task?.[field] ?? []) as SnapshotRow[]).map((row) => row.id)));
-  const keepsOldPapers = rowIds(currentSnapshot) === rowIds(existing.task);
-
   const actorRole = await instanceActorRole(existing, createdBy, userRole);
   const [updated, gradedCount] = await prisma.$transaction([
     prisma.taskInstance.update({
@@ -604,10 +604,6 @@ export async function updateTaskInstanceSnapshot(
     prisma.submission.count({
       where: { taskInstanceId: instanceId, status: "graded" },
     }),
-    ...(keepsOldPapers ? [prisma.submission.updateMany({
-      where: { taskInstanceId: instanceId, taskSnapshot: { equals: Prisma.DbNull } },
-      data: { taskSnapshot: JSON.parse(JSON.stringify(currentSnapshot)) },
-    })] : []),
   ]).catch((err: unknown) => {
     if (err && typeof err === "object" && "code" in err && err.code === "P2025") throw new Error("TASK_INSTANCE_CHANGED");
     throw err;

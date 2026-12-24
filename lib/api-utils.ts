@@ -177,6 +177,8 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
         return notFound("任务不存在");
       case "TASK_INSTANCE_CHANGED":
         return error("TASK_INSTANCE_CHANGED", "这个任务刚被改过，请刷新后再保存", 409);
+      case "TASK_INSTANCE_HAS_OLD_HAND_INS":
+        return error("TASK_INSTANCE_HAS_OLD_HAND_INS", "这个班有 9 月 9 日以前交的作业，改内容会影响它们的回看和重批，所以不能改了。要改请新建一个任务", 409);
       case "TASK_RUBRIC_REQUIRED":
         return error("TASK_RUBRIC_REQUIRED", "请至少添加一项有效评分标准（名称不能为空、分值须大于 0）；还没发布的可以先保存草稿", 400);
       case "QUIZ_QUESTION_INCOMPLETE":

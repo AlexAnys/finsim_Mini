@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/prisma", () => ({
   prisma: {
     taskInstance: { findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
-    submission: { updateMany: vi.fn(), count: vi.fn() },
+    submission: { count: vi.fn() },
     $transaction: vi.fn(async (steps: Promise<unknown>[]) => Promise.all(steps)),
     course: { findUnique: vi.fn() },
     courseTeacher: { findUnique: vi.fn() },

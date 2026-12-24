@@ -60,6 +60,7 @@ beforeEach(() => {
   prisma.course.findUnique.mockResolvedValue({ createdBy: owner.id });
   prisma.courseTeacher.findUnique.mockImplementation(async ({ where }) => (collaborators.includes(where.courseId_teacherId.teacherId) ? { id: "ct" } : null));
   prisma.submission.findMany.mockResolvedValue([]);
+  prisma.submission.count.mockResolvedValue(0);
   as(owner);
 });
 
@@ -98,11 +99,17 @@ describe("改完这个班", () => {
     as(student);
     expect(await result()).toEqual(before);
     expect(prisma.submission.update).not.toHaveBeenCalled();
-    // 只给以前交的、没有自己那一份的补上改之前的内容，分和评语不碰
-    for (const [call] of prisma.submission.updateMany.mock.calls) {
-      expect(call.where).toEqual({ taskInstanceId: "a", taskSnapshot: { equals: expect.anything() } });
-      expect(call.data).toEqual({ taskSnapshot: paper() });
-    }
+    expect(prisma.submission.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("班里有 9 月 9 日以前交的（没存自己那份题）：老师的页面知道不能改，硬存也存不进；没有的班照常", async () => {
+    prisma.submission.count.mockImplementation(async ({ where }) => (where.taskInstanceId === "a" && where.taskSnapshot ? 1 : 0));
+    expect(await open("a")).toMatchObject({ contentLocked: true });
+    expect(await open("b")).toMatchObject({ contentLocked: false });
+    expect(await save("a", edited)).toMatchObject({ status: 409, body: { error: { code: "TASK_INSTANCE_HAS_OLD_HAND_INS" } } });
+    expect(await shown("a")).toEqual(paper());
+    expect(prisma.submission.updateMany).not.toHaveBeenCalled();
+    expect((await save("b", edited)).status).toBe(200);
   });
 });
 
