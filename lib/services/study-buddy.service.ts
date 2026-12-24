@@ -5,6 +5,7 @@ import * as aiService from "./ai.service";
 import { z } from "zod";
 import {
   assertTaskInstanceReadable,
+  assertTaskInstanceWritable,
   assertTaskReadable,
 } from "@/lib/auth/resource-access";
 import { assertTaskReadableByStudent } from "@/lib/auth/instance-groups";
@@ -347,7 +348,7 @@ export async function listStudyBuddyPosts(
 /**
  * Unit 5b: 软删 Study Buddy post（隐藏）
  * - 学生：仅能 hide 自己的 post
- * - 老师：仅能 hide 自己创建的 task 下的 post（Unit 5c 协作上扬不含 SB hide）
+ * - 老师：仅能 hide 自己创建的 task 下的 post（Unit 5c 协作上扬不含 SB hide）；发到班里的，还得管这个班
  * - admin：任意
  * 已 hidden 的 post 重复调用是 idempotent（不写第二条 audit）
  */
@@ -358,6 +359,7 @@ export async function hideStudyBuddyPost(postId: string, user: UserLike) {
       id: true,
       studentId: true,
       taskId: true,
+      taskInstanceId: true,
       hiddenAt: true,
       task: { select: { creatorId: true } },
     },
@@ -372,6 +374,7 @@ export async function hideStudyBuddyPost(postId: string, user: UserLike) {
     if (!post.task || post.task.creatorId !== user.id) {
       throw new Error("FORBIDDEN");
     }
+    if (post.taskInstanceId) await assertTaskInstanceWritable(post.taskInstanceId, user);
   } // admin: pass through
 
   await prisma.studyBuddyPost.update({
