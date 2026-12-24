@@ -1,6 +1,7 @@
 "use client";
 
 import { submissionRequestId, finishSubmissionRequest, peekSubmissionRequestId, submissionRefusal } from "@/lib/utils/submission-request";
+import { tellTaskChanged, type SwitchToChangedTask } from "@/lib/utils/changed-task";
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -125,6 +126,8 @@ interface SimulationRunnerProps {
   systemPrompt?: string;
   /** 本任务最多可交几次（null / 0 为不限）；交卷预览里显示，不改变计次规则 */
   attemptsAllowed?: number | null;
+  /** 交卷时老师刚改过任务：由页面原地换成新的一版 */
+  onTaskChanged?: SwitchToChangedTask;
 }
 
 /** 交卷预览在地址里的标记：浏览器「后退」回到对话页，而不是离开模拟 */
@@ -258,6 +261,7 @@ export function SimulationRunner({
   isPreview,
   systemPrompt,
   attemptsAllowed,
+  onTaskChanged,
 }: SimulationRunnerProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -278,7 +282,7 @@ export function SimulationRunner({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return restoredMessages<TranscriptMessage>(parsed.messages);
+        return restoredMessages<TranscriptMessage>(parsed.messages, openingLine);
       } catch {
         return [];
       }
@@ -1251,7 +1255,16 @@ export function SimulationRunner({
           studentCard: submitCard,
         }),
       });
-      if (!res.ok) throw submissionRefusal(await res.json().catch(() => null), () => retireRequest(requestId, tab));
+      if (!res.ok) {
+        const refusal = await res.json().catch(() => null);
+        if (await onTaskChanged?.(refusal)) {
+          // 被拒的这次服务器没有收下：编号作废，学生回去改几句再交，不用等「上一次交卷还在确认中」
+          retireRequest(requestId, tab);
+          tellTaskChanged();
+          return;
+        }
+        throw submissionRefusal(refusal, () => retireRequest(requestId, tab));
+      }
       const data = await res.json();
       const receiptAt = typeof data.data?.submittedAt === "string" ? data.data.submittedAt : new Date().toISOString();
 
