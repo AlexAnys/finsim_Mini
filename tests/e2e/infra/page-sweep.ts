@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 /**
  * Read-only page sweep: opens every page a signed-in role can reach (its menu pages plus the links
  * found on them) and reports anything a user would see as broken. Writes are blocked, so it is safe
- * on shared staging. One or two examples of each detail page (courses/[id], tasks/[id] …) are enough.
+ * on any copy of the site. One or two examples of each detail page (courses/[id], tasks/[id] …) are enough.
  */
 export const ROLE_PAGES = {
   anonymous: ["/login", "/register"],
