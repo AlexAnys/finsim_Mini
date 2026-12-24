@@ -6,18 +6,23 @@ export interface OverviewStats {
   submitted: number | null;
   grading: number | null;
   graded: number | null;
-  /** 交了但还没分数、AI 也不会再批的学生数（批改失败、需复核），要老师处理 */
+  /** 交了但还没分数、AI 也不会再批的学生数（批改失败、需复核、撤销了批改），要老师处理 */
   needTeacher?: number;
   /** 按份数算的待办，和上方「处理进度」面板同一口径 */
-  work?: { failed: number; review: number; running: number };
+  work?: { failed: number; review: number; withdrawn: number; running: number };
 }
 
-type OverviewRow = { studentId: string; status: string; score?: number | null; maxScore?: number | null; reviewReason?: string | null; analysisStatus?: string };
+type OverviewRow = { studentId: string; status: string; score?: number | null; maxScore?: number | null; reviewReason?: string | null; analysisStatus?: string; gradeWithdrawn?: boolean };
+
+/** AI 正在批或排着队，批完会自动出分；老师撤销了批改的不算，AI 不会再批它 */
+export function isAiGrading(row: Pick<OverviewRow, "status" | "gradeWithdrawn">): boolean {
+  return (row.status === "grading" || row.status === "submitted") && !row.gradeWithdrawn;
+}
 
 /**
  * 任务页顶部漏斗的几个数，都按学生人数算（同一人交多次算一人），和班级人数能直接比。
  * 知道名单时只算名单里的人：交完又离开班级的不算，到交率不会超过 100%。
- * 同一人有好几份时：有一份有分数就算已出分；没有的，有一份还在批就算批改中；剩下的要老师处理（批改失败、需复核）。
+ * 同一人有好几份时：有一份有分数就算已出分；没有的，有一份还在批就算批改中；剩下的要老师处理（批改失败、需复核、撤销了批改）。
  * 「需要你处理」另按份数算：重做的那份还没批，也是一件事。
  */
 export function overviewStats(
@@ -33,7 +38,7 @@ export function overviewStats(
   let needTeacher = 0;
   for (const own of byStudent.values()) {
     if (own.some((row) => row.status === "graded" && scorePercent(row.score ?? null, row.maxScore ?? null) !== null)) graded++;
-    else if (own.some((row) => row.status === "grading" || row.status === "submitted")) grading++;
+    else if (own.some(isAiGrading)) grading++;
     else needTeacher++;
   }
   return {
@@ -42,7 +47,8 @@ export function overviewStats(
     work: {
       failed: rows.filter((row) => row.status === "failed").length,
       review: rows.filter((row) => row.status === "graded" && row.reviewReason && row.analysisStatus !== "released").length,
-      running: rows.filter((row) => row.status === "grading" || row.status === "submitted").length,
+      withdrawn: rows.filter((row) => row.gradeWithdrawn).length,
+      running: rows.filter(isAiGrading).length,
     },
   };
 }
