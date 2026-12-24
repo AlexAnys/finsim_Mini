@@ -48,8 +48,8 @@ export function OverviewTab({
 
   const countdown = formatCountdown(instance.dueAt);
   const unsubmitted = missingCount ?? 0;
-  const { failed, review, running } = stats.work ?? { failed: 0, review: 0, running: 0 };
-  const toHandle = failed + review;
+  const { failed, review, withdrawn, running } = stats.work ?? { failed: 0, review: 0, withdrawn: 0, running: 0 };
+  const toHandle = failed + review + withdrawn;
   const graded = stats.graded ?? 0;
 
   const publishedLabel = instance.publishedAt
@@ -194,7 +194,7 @@ export function OverviewTab({
                       {toHandle} 份等你批改
                     </div>
                     <div className="mt-0.5 text-[11px] text-ink-5">
-                      {[failed > 0 && `AI 没批成 ${failed} 份`, review > 0 && `需复核 ${review} 份`].filter(Boolean).join("，")}
+                      {[failed > 0 && `AI 没批成 ${failed} 份`, review > 0 && `需复核 ${review} 份`, withdrawn > 0 && `撤销了批改 ${withdrawn} 份`].filter(Boolean).join("，")}
                     </div>
                   </div>
                   <Button variant="outline" size="xs" onClick={onStartGrading}>

@@ -80,7 +80,10 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
     const next = unansweredId ? frozen.quizQuestions.find(q => q.id === unansweredId) : selectNextQuestion(state, frozen.quizQuestions, config);
     // 到点后多留的 30 秒只给手上这一题，不再发新题
     if (attempt.completedAt || expired(frozen, attempt.createdAt) || (!unansweredId && (shouldStop(state, config) || !next || (left !== null && left <= 0)))) {
-      await tx.quizAttempt.update({ where: { id: attempt.id }, data: { completedAt: attempt.completedAt ?? new Date() } });
+      // 限时没答完就到点：还差的题按卷子顺序算进来，批改时记「未作答」0 分，和固定题目一样。答满的、题库出完的本来就不差
+      const issued = attempt.issuedQuestionIds;
+      const missed = frozen.quizQuestions.map((q) => q.id).filter((id) => !issued.includes(id)).slice(0, Math.max(0, config.maxQuestions - issued.length));
+      if (!attempt.completedAt) await tx.quizAttempt.update({ where: { id: attempt.id }, data: { completedAt: new Date(), issuedQuestionIds: [...issued, ...missed] } });
       // 答完了还没点交卷的，页面到点自动交。作业先截止的，提前半分钟交，免得早就答完的被算成迟交
       const toDue = instance.dueAt ? Math.round((instance.dueAt.getTime() - Date.now()) / 1000) : 0;
       const handInLeft = left !== null && toDue > 0 ? Math.min(left, Math.max(0, toDue - 30)) : left;

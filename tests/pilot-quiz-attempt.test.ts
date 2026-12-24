@@ -86,7 +86,7 @@ describe("server-issued adaptive attempt", () => {
       vi.useRealTimers();
     }
   });
-  it("到点后不再发新题；到点前后交上来的简答题，AI 判得慢也照样收", async () => {
+  it("到点后不再发新题，还差的题按没答算；到点前后交上来的简答题，AI 判得慢也照样收", async () => {
     vi.useFakeTimers();
     try {
       const start = new Date("2026-12-23T08:00:00Z");
@@ -102,7 +102,7 @@ describe("server-issued adaptive attempt", () => {
       expect(attempt.answers).toHaveLength(1);
       vi.setSystemTime(new Date(start.getTime() + 10 * 60_000 + 15_000));
       expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ done: true });
-      expect(attempt.issuedQuestionIds).toEqual(["q1"]);
+      expect(attempt.issuedQuestionIds).toEqual(["q1", "q2"]);
       await expect(checkQuizAttemptAnswer("attempt", "instance", "student", "q1", { textAnswer: "再交一次" })).rejects.toThrow("QUIZ_ATTEMPT_COMPLETE");
     } finally {
       vi.useRealTimers();
