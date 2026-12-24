@@ -63,16 +63,18 @@ describe("改班级正在用的那一份", () => {
     expect(saved().simulationConfig).toEqual({ scenario: "s" });
   });
 
-  it("题目换了顺序、删了、加了：编号跟着原来那道题，页面看不到的难度和标签照原样留着", async () => {
+  it("题目换了顺序、删了、加了：编号跟着原来那道题，页面看不到的难度照原样留着，标签只有内容没改的题才留", async () => {
     const row = (id: string, more = {}) => ({ id, type: "short_answer", prompt: `题${id}`, correctAnswer: "旧答案", explanation: "旧解析", difficulty: 4, knowledgeTagIds: ["风险"], points: 1, ...more });
-    publish("quiz", { quizQuestions: [row("q1"), row("q2"), row("q3", { type: "single_choice", options: [{ id: "A", text: "对" }] })] });
+    publish("quiz", { quizQuestions: [row("q1"), row("q2"), row("q3", { type: "single_choice", options: [{ id: "A", text: "对" }] }), row("q4")] });
     const sent = (id: string, more = {}) => ({ id, type: "short_answer", prompt: `新题${id}`, points: 2, ...more });
-    await save({ taskType: "quiz", quizQuestions: [sent("q3"), { ...sent("new-1"), prompt: "加的题" }, sent("q1", { correctAnswer: null, explanation: null }), sent("q1")] });
-    const [third, added, first, twice] = saved().quizQuestions;
+    await save({ taskType: "quiz", quizQuestions: [sent("q3"), { ...sent("new-1"), prompt: "加的题" }, sent("q1", { correctAnswer: null, explanation: null }), sent("q1"), sent("q4", { prompt: "题q4 ", correctAnswer: "旧答案", explanation: "新解析" })] });
+    const [third, added, first, twice, same] = saved().quizQuestions;
     // 单选改成简答：原来的选项去掉，不给学生看
-    expect(third).toMatchObject({ id: "q3", prompt: "新题q3", type: "short_answer", options: null, difficulty: 4, knowledgeTagIds: ["风险"], correctAnswer: "旧答案" });
+    expect(third).toMatchObject({ id: "q3", prompt: "新题q3", type: "short_answer", options: null, difficulty: 4, knowledgeTagIds: [], correctAnswer: "旧答案" });
     expect(added).toEqual({ id: expect.any(String), type: "short_answer", prompt: "加的题", points: 2 });
-    expect(first).toMatchObject({ id: "q1", points: 2, correctAnswer: null, explanation: null, difficulty: 4, knowledgeTagIds: ["风险"] });
+    expect(first).toMatchObject({ id: "q1", points: 2, correctAnswer: null, explanation: null, difficulty: 4, knowledgeTagIds: [] });
+    // 只改了分值和解析，考的还是同一个知识点
+    expect(same).toMatchObject({ id: "q4", points: 2, explanation: "新解析", difficulty: 4, knowledgeTagIds: ["风险"] });
     // 编号不重：认不出的、出现第二次的都算新题
     expect(new Set([third, added, first, twice].map((q) => q.id)).size).toBe(4);
     expect(added.id).not.toBe("new-1");

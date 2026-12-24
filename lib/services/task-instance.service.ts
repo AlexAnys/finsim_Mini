@@ -17,7 +17,7 @@ import type {
   UpdateTaskInstanceSnapshotInput,
 } from "@/lib/validators/task.schema";
 import { Prisma } from "@prisma/client";
-import { editedQuestions, questionForEdit, type EditedQuizQuestion } from "@/lib/utils/quiz-question-payload";
+import { editedQuestions, questionForEdit, sameQuestionContent, type EditedQuizQuestion } from "@/lib/utils/quiz-question-payload";
 import { notifyTaskPublished } from "./notification.service";
 import { recordUsage } from "./usage.service";
 
@@ -114,14 +114,18 @@ function applyClearSemantics(
 type SnapshotRow = Record<string, unknown> & { id?: string };
 /**
  * 题目、评分标准按编号对上原来那一行：编号不变，页面没带回来的（难度、知识点标签等）照原样留着。
- * 对不上的、或同一个编号出现第二次的，算新加的，给新编号。改成简答题的，原来的选项去掉
+ * 对不上的、或同一个编号出现第二次的，算新加的，给新编号。改成简答题的，原来的选项去掉；
+ * 题目内容改过的，知识点标签清掉（归「未分类」），和改草稿一样，不让新题带着旧题的知识点
  */
 function mergeRows(before: unknown, rows: SnapshotRow[]): SnapshotRow[] {
   const stored = new Map((Array.isArray(before) ? (before as SnapshotRow[]) : []).map((row) => [row.id, row]));
   return rows.map((row) => {
     const old = row.id ? stored.get(row.id) : undefined;
     stored.delete(row.id);
-    return { ...old, ...(row.type === "short_answer" && old?.options ? { options: null } : {}), ...row, id: old?.id ?? randomUUID() };
+    const next = { ...old, ...(row.type === "short_answer" && old?.options ? { options: null } : {}), ...row, id: old?.id ?? randomUUID() };
+    if (!old?.knowledgeTagIds) return next;
+    const [was, now] = [old, next] as unknown as EditedQuizQuestion[];
+    return sameQuestionContent(was, now) ? next : { ...next, knowledgeTagIds: [] };
   });
 }
 
