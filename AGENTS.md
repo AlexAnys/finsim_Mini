@@ -6,7 +6,7 @@
 
 - 主分支：`main`（受 GitHub branch protection 保护）
 - 部署：应用或配置变更合并到 `main` 后自动部署；纯说明文档不重建生产。
-- Staging：完整验证路径部署 https://staging.finsim.anlanai.cn（共享栈）；纯说明文档只完成同名轻量检查。
+- Staging（试用站）：会上线的改动，每次推送都在 GitHub 自己的一台机器上按上线的步骤装一遍、点一遍，跑完就扔，没有网址；纯说明文档，以及只改测试、CI、Agent 规则的，不跑它（它自己要用的文件除外）。
 - 文档：`agent_docs/deployment.md` 是单一来源；`CLAUDE.md` 含项目架构
 
 ## 二、铁律
@@ -14,7 +14,7 @@
 1. **绝对不直 push main**：一律走 PR。注意当前分支保护只约束非管理员，管理员身份在技术上不会被拦住，这条靠纪律遵守，不是机器保证。
 2. **每个任务一个 feature 分支**：命名 `<agent>-<topic>`，例：`claude-quiz-fix`、`codex-deploy-env`；云端会话使用平台分配的分支名（如 `claude/project-thread-*`）也可以。
 3. **按影响范围验证**：先执行下方变更分类，再跑那一类要求的检查。应用代码提交前跑 `npx tsc --noEmit && npx vitest run`。
-4. **必需检查名称不变**：`quality` 与 `staging-deploy` 都必须成功；纯说明文档由它们报告轻量验证成功。草稿 PR 不部署 staging，它的运行以别的名字报告，不能满足 `staging-deploy`；推送后马上转可审也会由其中一次运行完成部署（`.github/scripts/staging_gate.py`）。
+4. **必需检查名称不变**：`quality` 与 `staging-deploy` 都必须成功；纯说明文档由它们报告轻量验证成功，只改测试、CI、Agent 规则的照跑全部测试、不跑 staging（它自己要用的文件除外）。草稿 PR 每次推送也照跑，所以可以先查好再转可审。
 5. **squash merge 强制**：repo 设置只允许 squash，merge 后自动删 feature 分支。
 6. **分支/worktree 必须从最新 `origin/main` 出生**：创建前**先 `git fetch origin`**，再基于 `origin/main` 建，**绝不从本地 `main` 切**。原因：PR 的 squash 合并发生在 GitHub 服务器端，本地 `main` 不主动 `pull` 就会滞后，从它切出的分支一出生就缺最新 commit、卡在「This branch is out of date with the base branch」。仓库不提供快捷别名，按下方标准任务流的命令执行。
 
@@ -55,12 +55,12 @@ git push -u origin <branch>
 
 # 4. 开 PR 前先审先测：没写它的 agent 看全部改动（git diff origin/main...HEAD），
 #    应用变更还要在跑起来的这一版上走一遍改到的地方；问题改完再开 PR
-#    本机起不来的写明原因，开 PR 后在试用站补走，走完前不合并
+#    本机起不来的写明原因，把要走的流程写成浏览器测试放进 PR（tests/e2e/pilot/），由 CI 走，走通前不合并
 
 # 5. 开 PR，正文写谁审的、审的哪一版、走过什么
 gh pr create --base main --fill
 
-# 6. 等 quality + staging-deploy 成功（只有完整路径有 staging URL），Codex 审到最新一版（见「十一」）
+# 6. 等 quality + staging-deploy 成功，Codex 审到最新一版（见「十一」）
 gh pr checks
 
 # 7. 按「十」判断要不要问负责人，在 PR 正文写明合并许可，再 squash merge
@@ -94,11 +94,11 @@ git push --force-with-lease     # 你自己的 feature 分支安全 force-push
 
 ## 六、紧急 hotfix
 
-如果 staging 临时坏了急需上线，仍按保护要求处理；不要关闭保护或伪造检查结果。流程见 `agent_docs/deployment.md` 「紧急 hotfix 流程」章节。
+如果 GitHub 的检查临时坏了急需上线，仍按保护要求处理；不要关闭保护或伪造检查结果。流程见 `agent_docs/deployment.md` 「紧急 hotfix 流程」章节。
 
-## 七、staging 数据 reset
+## 七、想亲眼看页面
 
-staging 数据共享单一栈。如果某个 agent 在 staging 留了脏数据影响他人，admin 可走 `agent_docs/deployment.md` 「Staging 重置」章节命令重灌生产快照。
+试用站没有网址，也没有人登录它。每次跑完，各身份看到的每个页面都有截图，在那次运行的 artifact `staging-pages-<PR 号>` 里；失败时还有录屏和操作记录，都只有演示数据；应用日志加密后打在运行日志里（应用用的是真的 AI 钥匙）。有的云端会话下载不了 artifact，那就看运行日志。要自己点，用本地预览槽位（`agent_docs/preview-slots.md`）；本机起不来，就把流程写成浏览器测试让 CI 走。
 
 ## 八、commit 消息
 
@@ -162,14 +162,14 @@ CI质量检查由PR opened/synchronize/reopened或手动dispatch触发，不再�
 - **档位只升不降**：任何人（门禁自己除外）加过的 `tier-1`/`tier-2`/`tier-3` 或 `needs-owner` 都把 PR 至少抬到那一档，事后摘掉也不降；低于判定档位的档位标签不算，门禁换成判定的那一档并在结果里写明。
 - **每份改动都要有第二个人读过**：除了只改说明文字（`README.md`、`docs/`、`agent_docs/` 里不属于规则的 `.md`）和测试的 PR，第一、二档都要等一个没写它的 Agent 审完这一版，在评论里写「独立审查：…」那一行，门禁才放行；没有就停在等待，去找人审，不用问负责人。审完没有要负责人定的，照上面的格式写「不属于第三档」；放宽权限或可见范围、新增花钱这类要他定的（包括上面说「不写这行」的），把这几个字换成「要负责人同意」，门禁就按第二档等他：早先记过的同意不算，把这一点问过他以后，摘掉 `owner-approved` 再加一次。第二档正文的「合并许可」行要带他同意的日期（如 `2026-12-22`）。
 - **谁判定**：`.github/workflows/merge-gate.yml` 用 main 上的 `.github/scripts/merge_gate.py` 读 PR 改动和 Codex 摘要，在 PR 最新一版写 `merge-gate` 状态，并打 `tier-1`、`tier-2` 或 `tier-3` 标签。机器只做保守的路径和逐行检查，宁可判高一档；看不出来的（产品方向、普通文件里藏着的行为变化）由 Codex 按下方审查规则把关。Codex 审到的内容和最新一版只差追平 main 时不用重审。
-- **Agent 怎么做**：开非草稿 PR，Codex 会自动审；有问题就修，再发 `@codex review`，直到没有未解决的问题，最多 3 轮（见下一条）。`merge-gate` 成功、会上线的改动也在试用站走过以后，才打开自动合并（`gh pr merge --auto --squash`，或 REST `pulls/{n}/ccr/auto_merge`）；这时检查已全部通过的，直接合并。`merge-gate` 不成功时门禁会关掉自动合并，状态说明写着还差什么。分支落后 main 时先更新分支。Codex 关于档位的意见不能自己标为已解决，改成第二档等负责人。
+- **Agent 怎么做**：开非草稿 PR，Codex 会自动审；有问题就修，再发 `@codex review`，直到没有未解决的问题，最多 3 轮（见下一条）。`merge-gate` 成功、会上线的改动，改到的流程也真的走过以后，才打开自动合并（`gh pr merge --auto --squash`，或 REST `pulls/{n}/ccr/auto_merge`）；这时检查已全部通过的，直接合并。`merge-gate` 不成功时门禁会关掉自动合并，状态说明写着还差什么。分支落后 main 时先更新分支。Codex 关于档位的意见不能自己标为已解决，改成第二档等负责人。
 - **审查最多 3 轮**：
   - 同一版几个人审都算一轮。开 PR 前最多 2 轮；Codex 第一次看已是第 3 轮的，再加一轮复核。只追平 main、解冲突或修检查失败，只补审那一处，不算。
   - 每个审查者第一次看全部改动，之后只看新改的部分和上一轮的问题；写「独立审查」那一行的人必须看过全部改动。修的人把同一类问题一次找全改完，不要一轮补一处。
   - 问题算不算解决由审查者定，写代码的不能自己标；有没解决的问题不合并。
   - 第 3 轮还有没解决的，不接着一处处补：先写清为什么反复出问题，再把出问题的那块拿出去另开 PR（原 PR 只复核拿掉得干不干净），或整个换做法。新 PR 写明接的是哪个 PR、还有哪些问题，原来的 `tier-3`、`needs-owner`、`teacher-feedback` 带过去。只能这样换一次，再过不了就报告负责人。
 - **撤回同意和改门禁自身**：负责人撤回同意时，去掉 `owner-approved`（第三档删掉正文的「合并许可」行或摘掉 `tier-3-owner-ok`）、关掉这个 PR 的自动合并，并发 `repository_dispatch merge-gate {pr}` 重判。改了门禁自身（`.github/workflows/merge-gate*.yml`、`.github/scripts/merge_gate.py`）的 PR 不开自动合并，门禁每次判定都会关掉它（它们属于第三档）；负责人同意并按「十一」记下后，Agent 先发 `repository_dispatch` 重判，看到 `merge-gate` 成功再带 sha 手动合并。转发器在 PR 自己的版本里运行，这样标签变化即使没被转发也不会放行。
-- **谁合并谁管到底**（负责人 2026-12-22 定）：会上线的，合并前在试用站把改到的流程真的走一遍；上线后确认正式站跑的就是这一版、过了观察期、改到的功能真的好了。正式站只看：不造数据，不动学生的作业和成绩。看不到的照实写靠什么判断。核对结果写在那个 PR 的评论里；自己合的上一份没核对完，不合下一份（撤回除外）。
+- **谁合并谁管到底**（负责人 2026-12-22 定）：会上线的，合并前在跑起来的这一版上把改到的流程真的走一遍（本地预览，或 CI 里跑的浏览器测试；`tests/e2e/pilot/` 用的是假 AI，改到 AI 怎么回答的，写进 `tests/e2e/smoke/` 让试用站用真 AI 走，没走过就写明）；上线后确认正式站跑的就是这一版、过了观察期、改到的功能真的好了。正式站只看：不造数据，不动学生的作业和成绩。看不到的照实写靠什么判断。核对结果写在那个 PR 的评论里；自己合的上一份没核对完，不合下一份（撤回除外）。
 - **出错退回**：正式站上线时体检或观察期失败会自动退回上一版。之后合并这个 PR 的 Agent 立刻开 `Revert "…"` PR 把改动从 main 撤掉；上线后才发现的问题也一样。撤回不用先问他：只原样撤那一份、不夹别的，检查照跑，审过再合；正文写「合并许可：负责人 2026-12-22 定，撤回由 Agent 负责，撤的是 #<号>」并加 `owner-approved`，撤完告诉他。原样恢复上一版成绩口径或公布方式的，审查者不加 `tier-3`。只限自己合的、还没核对完的那一份，或正式站正因它出错的；更早的按「十」当新改动。带数据库迁移的、撤了会改合并或上线规则的（`.github/`、本文件、`CLAUDE.md`、部署脚本）、撤了会放开权限、数据可见范围或让未公布成绩露出来的，先问。试行期间每次自动退回、被放行检查拦下和事后撤回都记进每晚汇总。
 
 ## Code Review Rules

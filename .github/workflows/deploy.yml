@@ -21,7 +21,7 @@ on:
         default: false
 
 # 部署架构：确认合并内容就是已通过 PR 检查（含试用站）的那一份（否则不上线，等负责人手动确认）→ 打包源码 tarball → scp 到阿里云服务器 →
-# 服务器本地 docker compose build + up。镜像不含 commit SHA，内容与 staging 相同时直接命中构建缓存。
+# 服务器本地 docker compose build + up。
 # 不再走 ghcr.io 镜像推拉，规避国际带宽问题。
 #
 # 备用方案（A+E）：如本路径出现问题，可 git revert 此 workflow 切回 ghcr.io 推拉路径。
@@ -135,7 +135,7 @@ jobs:
           exit 1
 
   # Owner-started runs only: the same checks as PR quality in ci.yml (kept equal by test_deploy_workflow.py),
-  # including the isolated browser pilot. Shared-staging smoke cannot be replayed here.
+  # including the isolated browser pilot. The staging run belongs to the PR and is not replayed here.
   quality:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true'
@@ -236,7 +236,7 @@ jobs:
 
       - name: Build and deploy on server
         if: steps.forward.outputs.proceed == 'true'
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
         env:
           GIT_SHA: ${{ github.sha }}
           CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
@@ -282,7 +282,7 @@ jobs:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
-          envs: GIT_SHA,PR_NUMBER,CRON_TOKEN,MIMO_API_KEY,MIMO_BASE_URL,DEEPSEEK_API_KEY,DEEPSEEK_BASE_URL,AI_PROVIDER,AI_FALLBACK_PROVIDER,AI_SIMULATION_PROVIDER,AI_SIMULATION_MODEL,AI_EVALUATION_PROVIDER,AI_EVALUATION_MODEL,AI_EVALUATION_FALLBACK_PROVIDER,AI_EVALUATION_FALLBACK_MODEL,AI_QUIZ_GRADE_PROVIDER,AI_QUIZ_GRADE_MODEL,AI_SUBJECTIVE_GRADE_PROVIDER,AI_SUBJECTIVE_GRADE_MODEL,AI_TASK_DRAFT_PROVIDER,AI_TASK_DRAFT_MODEL,AI_QUIZ_DRAFT_PROVIDER,AI_QUIZ_DRAFT_MODEL,AI_SUBJECTIVE_DRAFT_PROVIDER,AI_SUBJECTIVE_DRAFT_MODEL,AI_LESSON_POLISH_PROVIDER,AI_LESSON_POLISH_MODEL,AI_IDEOLOGY_MINING_PROVIDER,AI_IDEOLOGY_MINING_MODEL,AI_QUESTION_ANALYSIS_PROVIDER,AI_QUESTION_ANALYSIS_MODEL,AI_EXAM_CHECK_PROVIDER,AI_EXAM_CHECK_MODEL,AI_STUDY_BUDDY_PROVIDER,AI_STUDY_BUDDY_MODEL,AI_IMPORT_PROVIDER,AI_IMPORT_MODEL,AI_INSIGHTS_PROVIDER,AI_INSIGHTS_MODEL,AI_WEEKLY_INSIGHT_PROVIDER,AI_WEEKLY_INSIGHT_MODEL
+          envs: GIT_SHA,CRON_TOKEN,MIMO_API_KEY,MIMO_BASE_URL,DEEPSEEK_API_KEY,DEEPSEEK_BASE_URL,AI_PROVIDER,AI_FALLBACK_PROVIDER,AI_SIMULATION_PROVIDER,AI_SIMULATION_MODEL,AI_EVALUATION_PROVIDER,AI_EVALUATION_MODEL,AI_EVALUATION_FALLBACK_PROVIDER,AI_EVALUATION_FALLBACK_MODEL,AI_QUIZ_GRADE_PROVIDER,AI_QUIZ_GRADE_MODEL,AI_SUBJECTIVE_GRADE_PROVIDER,AI_SUBJECTIVE_GRADE_MODEL,AI_TASK_DRAFT_PROVIDER,AI_TASK_DRAFT_MODEL,AI_QUIZ_DRAFT_PROVIDER,AI_QUIZ_DRAFT_MODEL,AI_SUBJECTIVE_DRAFT_PROVIDER,AI_SUBJECTIVE_DRAFT_MODEL,AI_LESSON_POLISH_PROVIDER,AI_LESSON_POLISH_MODEL,AI_IDEOLOGY_MINING_PROVIDER,AI_IDEOLOGY_MINING_MODEL,AI_QUESTION_ANALYSIS_PROVIDER,AI_QUESTION_ANALYSIS_MODEL,AI_EXAM_CHECK_PROVIDER,AI_EXAM_CHECK_MODEL,AI_STUDY_BUDDY_PROVIDER,AI_STUDY_BUDDY_MODEL,AI_IMPORT_PROVIDER,AI_IMPORT_MODEL,AI_INSIGHTS_PROVIDER,AI_INSIGHTS_MODEL,AI_WEEKLY_INSIGHT_PROVIDER,AI_WEEKLY_INSIGHT_MODEL
           command_timeout: 180m
           script: |
             set -euo pipefail
@@ -290,7 +290,7 @@ jobs:
             bootstrap=$(mktemp -d)
             trap 'rm -rf "$bootstrap"' EXIT
             tar -xzf finsim-src.tar.gz -C "$bootstrap" scripts/ops
-            bash "$bootstrap/scripts/ops/deploy-release.sh" /opt/finsim production "/opt/finsim/finsim-src.tar.gz" "$GIT_SHA" "${PR_NUMBER:-}"
+            bash "$bootstrap/scripts/ops/deploy-release.sh" /opt/finsim production "/opt/finsim/finsim-src.tar.gz" "$GIT_SHA"
 
       - name: Verify deployed revision and database readiness
         if: steps.forward.outputs.proceed == 'true'

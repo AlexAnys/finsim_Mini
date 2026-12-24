@@ -16,8 +16,6 @@
   <p>
     <a href="https://finsim.anlanai.cn">生产</a>
     ·
-    <a href="https://staging.finsim.anlanai.cn">Staging</a>
-    ·
     <a href="agent_docs/deployment.md">部署架构</a>
     ·
     <a href="AGENTS.md">协作流程</a>
@@ -175,15 +173,11 @@ feat 分支 → push → 先审先测 → 开 PR
 GitHub Actions 并行：
   · ci.yml#quality           typecheck / lint / vitest
   · ci.yml#core-change-label 触摸 auth/grading/schema/deploy 时打红色 label
-  · deploy-staging.yml       部到 https://staging.finsim.anlanai.cn + 核心主线 Playwright smoke
+  · deploy-staging.yml       在 GitHub 的一台临时机器上按上线步骤装一遍 + 核心主线 Playwright smoke
   ↓
-PR 评论自动出现 staging URL
+按 AGENTS.md 第十节判断是否先问负责人 → Squash and merge
   ↓
-staging 实测 → 按 AGENTS.md 第十节判断是否先问负责人 → Squash and merge
-  ↓
-deploy.yml 触发 → 生产构建、等空闲、备份、体检、切换、观察（通常 6–12 分钟）
-  ↓
-cleanup-staging.yml 关 staging（仅当当前 staging 是这个 PR 时）
+deploy.yml 触发 → 生产构建、等空闲、备份、在备份副本上试跑迁移、体检、切换、观察
 ```
 
 `main` 受 GitHub branch protection 保护：必须 PR + `quality` + `staging-deploy` 双绿才能 merge（目前只约束非管理员）。强制 squash merge + 自动删 feature 分支。
@@ -220,7 +214,7 @@ gh pr checks                 # 看 CI 状态
 | AI 批改与一周洞察 | ✅ 上线 |
 | 题库 PDF 导入 | ✅ Regex 主路径覆盖 80% 中文格式 + AI fallback |
 | 手机端适配 | ✅ runner + grades + dashboard 全 md 断点适配 |
-| Staging 兜底环境 | ✅ 非草稿的应用类 PR 自动部署 + 主线 Playwright smoke 自跑 |
+| Staging 兜底环境 | ✅ 应用类 PR 每次推送都按上线步骤装一遍 + 主线 Playwright smoke 自跑 |
 | 测试自动护栏 | ✅ CI 跑 vitest、隔离环境浏览器测试和试用站主线 smoke，失败即拦下 |
 | 审计完整性 | ✅ default-on + actorRole 字段；ai_grading.complete/failed 留痕 |
 | AI prompt 治理 | ✅ 统一 registry；basePromptPreview 派生单源；AiRun.promptVersion |
