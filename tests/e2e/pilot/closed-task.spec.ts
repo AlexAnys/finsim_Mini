@@ -44,3 +44,15 @@ for (const [kind, { path, title, question, task }] of Object.entries(KINDS)) {
     }
   });
 }
+
+test("the overdue badge mentions the late penalty only while the task can still be handed in", async ({ pilot }) => {
+  const { db, teacher } = pilot;
+  const instance = await createPublished(pilot, KINDS.subjective.task);
+  await db.taskInstance.update({ where: { id: instance.id }, data: { dueAt: new Date(Date.now() - 60_000) } });
+  // 关闭以后学生只看得到「已经结束了」，这一行只剩老师的预览会看到
+  await teacher.goto(`/tasks/${instance.id}?preview=true`);
+  await expect(teacher.getByText("已过期 · 迟交扣 20%", { exact: true })).toBeVisible();
+  await api(teacher.request, "post", `/api/lms/task-instances/${instance.id}/close`);
+  await teacher.reload();
+  await expect(teacher.getByText("已过期", { exact: true })).toBeVisible();
+});

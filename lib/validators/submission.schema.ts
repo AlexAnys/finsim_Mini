@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { spendingCardAnswerSchema } from "@/lib/student-card/spending";
+import { SHORT_ANSWER_MAX } from "@/lib/utils/task-answer-limits";
 import { MAX_TRANSCRIPT_MESSAGES } from "@/lib/simulation/limits";
 
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
@@ -92,7 +93,7 @@ export const simulationEvaluationSchema = z.object({
 export const quizAnswerSchema = z.object({
   questionId: z.string().max(120),
   selectedOptionIds: z.array(z.string().max(120)).max(20).optional(),
-  textAnswer: z.string().max(2000).optional(),
+  textAnswer: z.string().max(SHORT_ANSWER_MAX).optional(),
 });
 
 // 测验分项结果
