@@ -1,9 +1,10 @@
 "use client";
 
 import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
-import { trueFalseDraft, trueFalseOptions } from "@/lib/utils/task-quiz-options";
+import { tellTaskChanged, type SwitchToChangedTask } from "@/lib/utils/changed-task";
+import { draftAnswers, trueFalseOptions } from "@/lib/utils/task-quiz-options";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import {
   ChevronLeft,
@@ -64,6 +65,8 @@ interface QuizRunnerProps {
   userId: string;
   taskSubtitle?: string;
   isPreview?: boolean;
+  /** 交卷时老师刚改过题：由页面原地换成新的一版 */
+  onTaskChanged?: SwitchToChangedTask;
 }
 
 type AnswerValue = string | string[];
@@ -103,6 +106,14 @@ function shuffleArray<T>(arr: T[]): T[] {
   return shuffled;
 }
 
+/** 老师改了限时（分钟），剩下的秒数：加长的补上多出来的；缩短的最多剩新时限那么多，不会因此当场收卷；已经到点的不再加 */
+export function carryTime(left: number | null, before: number | null, now: number | null): number | null {
+  if (left === 0) return 0;
+  if (!now) return null;
+  if (left === null || !before) return now * 60;
+  return Math.min(left + Math.max(0, now - before) * 60, now * 60);
+}
+
 // ---------- Component ----------
 
 export function QuizRunner({
@@ -114,6 +125,7 @@ export function QuizRunner({
   userId,
   taskSubtitle,
   isPreview = false,
+  onTaskChanged,
 }: QuizRunnerProps) {
   const router = useRouter();
   const {
@@ -124,11 +136,10 @@ export function QuizRunner({
     questions: rawQuestions,
   } = taskConfig;
 
-  // Shuffle questions on mount if needed (stable across re-renders)
-  const questions = useMemo(() => {
-    return shuffleQuestions ? shuffleArray(rawQuestions) : rawQuestions;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Shuffle questions once per task version if needed (stable across re-renders)
+  const arrange = () => ({ taskVersion, timeLimit, questions: shuffleQuestions ? shuffleArray(rawQuestions) : rawQuestions });
+  const [shown, setShown] = useState(arrange);
+  const { questions } = shown;
 
   // Navigation state
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -140,7 +151,7 @@ export function QuizRunner({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return trueFalseDraft(parsed.answers, rawQuestions);
+        return draftAnswers(parsed.answers, rawQuestions, parsed.types);
       } catch {
         return {};
       }
@@ -161,7 +172,7 @@ export function QuizRunner({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (typeof parsed.timeRemaining === "number") return parsed.timeRemaining;
+        if (typeof parsed.timeRemaining === "number") return carryTime(parsed.timeRemaining, parsed.timeLimit ?? timeLimit, timeLimit);
       } catch {
         // fall through
       }
@@ -170,10 +181,21 @@ export function QuizRunner({
   });
   const startTimeRef = useRef(Date.now());
 
+  // 老师刚改过题，页面换来了新的一版：写过的按题号留着，停在原来那一题
+  if (shown.taskVersion !== taskVersion) {
+    const next = arrange();
+    setShown(next);
+    setAnswers(draftAnswers(answers, next.questions, questions));
+    setCurrentIndex(Math.max(0, next.questions.findIndex((q) => q.id === questions[currentIndex]?.id)));
+    setTimeRemaining(carryTime(timeRemaining, shown.timeLimit, timeLimit));
+  }
+
   // Submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
+  // 换成新的一版之后：记着被拒那次的提交编号
+  const [switched, setSwitched] = useState<{ requestId: string } | null>(null);
 
   // Timer countdown
   useEffect(() => {
@@ -192,14 +214,22 @@ export function QuizRunner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeRemaining !== null, submitted, timeRemaining === 0]);
 
+  // 换好了：还有时间就请学生看一眼再交；时间已经到了就接着自动交上，沿用原编号，几个页面同时到点也只算一份
+  useEffect(() => {
+    if (!switched) return;
+    if (timeRemaining === 0) void handleSubmit(switched.requestId);
+    else tellTaskChanged();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [switched]);
+
   // Save draft
   const saveDraft = useCallback(() => {
     if (typeof window === "undefined") return;
     localStorage.setItem(
       buildDraftKey(userId, isPreview, taskInstanceId),
-      JSON.stringify({ answers, timeRemaining })
+      JSON.stringify({ answers, timeRemaining, timeLimit, types: questions.map(({ id, type }) => ({ id, type })) })
     );
-  }, [answers, timeRemaining, taskInstanceId, userId, isPreview]);
+  }, [answers, timeRemaining, timeLimit, questions, taskInstanceId, userId, isPreview]);
 
   useEffect(() => {
     saveDraft();
@@ -251,8 +281,8 @@ export function QuizRunner({
     startTimeRef.current = Date.now();
   }
 
-  // Submit all answers
-  async function handleSubmit() {
+  // Submit all answers。retryId：到点自动交被拒、换成新题后接着交的那一次，不再换第二次
+  async function handleSubmit(retryId?: string) {
     if (submitted || isSubmitting) return;
 
     const unanswered = questions.filter((q) => {
@@ -279,11 +309,12 @@ export function QuizRunner({
         return;
       }
 
+      const requestId = retryId ?? submissionRequestId(userId, taskInstanceId);
       const payload = {
         taskType: "quiz" as const,
         taskId,
         taskInstanceId,
-        requestId: submissionRequestId(userId, taskInstanceId),
+        requestId,
         taskVersion,
         answers: questions.map((q) => {
           const raw = answers[q.id];
@@ -304,7 +335,12 @@ export function QuizRunner({
       });
 
       if (!res.ok) {
-        throw submissionRefusal(await res.json().catch(() => null), startOver);
+        const refusal = await res.json().catch(() => null);
+        if (!retryId && (await onTaskChanged?.(refusal))) {
+          setSwitched({ requestId });
+          return;
+        }
+        throw submissionRefusal(refusal, startOver);
       }
 
       const data = await res.json();
@@ -480,7 +516,7 @@ export function QuizRunner({
         actions={[
           {
             label: isPreview ? "完成预览" : "提交答卷",
-            onClick: handleSubmit,
+            onClick: () => handleSubmit(),
             icon: Check,
             variant: "primary",
             loading: isSubmitting,

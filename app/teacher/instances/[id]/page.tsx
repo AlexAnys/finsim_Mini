@@ -52,13 +52,11 @@ import {
   ReleaseConfigCard,
   type ReleaseMode,
 } from "@/components/instance-detail/release-config-card";
-import { SnapshotEditSheet } from "@/components/instance-detail/snapshot-edit-sheet";
 import {
   normalizeSubmission,
   type NormalizedSubmission,
 } from "@/components/instance-detail/submissions-utils";
 import { ContextSourcesPanel } from "@/components/course/context-sources-panel";
-import { TaskConfigSummary } from "@/components/teacher/task-config-summary";
 import { StudyBuddyMini } from "@/components/instance-detail/study-buddy-mini";
 import { taskTotalPoints } from "@/lib/utils/task-points";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
@@ -206,9 +204,6 @@ export default function InstanceDetailPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeSubmissionId, setActiveSubmissionId] = useState<string | null>(null);
 
-  // Unit A1 r1b · 实例配置编辑 Sheet
-  const [snapshotSheetOpen, setSnapshotSheetOpen] = useState(false);
-
   // Discussion state
   const [posts, setPosts] = useState<DiscussionPost[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
@@ -325,17 +320,6 @@ export default function InstanceDetailPage() {
     },
     [instanceId]
   );
-
-  // Unit A1 r1b · 打开/关闭 SnapshotEditSheet + 保存后刷新
-  const handleSnapshotSaved = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/lms/task-instances/${instanceId}`);
-      const json = await res.json();
-      if (json.success) setInstance(json.data);
-    } catch {
-      // silent; UI 仍可关闭 Sheet
-    }
-  }, [instanceId]);
 
   // PR-SIM-1b · D1 单条公布 / 撤回
   const handleReleaseSubmission = useCallback(
@@ -874,18 +858,12 @@ export default function InstanceDetailPage() {
       </div>
 
       <div className="px-6 py-6 md:px-10 md:py-6">
-        {/* Unit-FB1: 任务配置折叠卡 — 仅 overview tab 展示，避免其他 tab 噪声 */}
-        {tab === "overview" && instance.task?.id && (
-          <TaskConfigSummary
-            taskId={instance.task.id}
-            returnTo={`/teacher/instances/${instance.id}`}
-          />
-        )}
         {tab === "overview" && (
           <>
             <OverviewTab
               instance={{
                 id: instance.id,
+                taskId: instance.task.id,
                 title: instance.title,
                 description: instance.description,
                 taskType: instance.task.taskType,
@@ -900,7 +878,6 @@ export default function InstanceDetailPage() {
               onRemind={handleRemind}
               onStartGrading={handleStartGrading}
               onPreviewStudent={handlePreviewStudent}
-              onEditSnapshot={() => setSnapshotSheetOpen(true)}
             />
             {/* PR-15 bug 4: Study Buddy mini 模块 */}
             <div className="mt-5">
@@ -1200,23 +1177,6 @@ export default function InstanceDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <SnapshotEditSheet
-        open={snapshotSheetOpen}
-        onOpenChange={setSnapshotSheetOpen}
-        instanceId={instanceId}
-        taskType={
-          (instance.task.taskType as
-            | "simulation"
-            | "quiz"
-            | "subjective") ?? "simulation"
-        }
-        snapshot={instance.taskSnapshot ?? null}
-        gradedCount={normalizedRows.filter((row) => row.status === "graded").length}
-        onSaved={() => {
-          void handleSnapshotSaved();
-        }}
-      />
 
       <GradingDrawer
         open={drawerOpen}

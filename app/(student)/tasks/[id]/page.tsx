@@ -28,6 +28,7 @@ import { HandedInNotice, type HandIns } from "@/components/student/handed-in-not
 import { ClosedTaskQuestions } from "@/components/student/closed-task-questions";
 import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
 import { forgetAcceptedSubmission } from "@/lib/utils/submission-request";
+import { changedTaskSwitcher, type SwitchToChangedTask } from "@/lib/utils/changed-task";
 import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
@@ -133,6 +134,7 @@ function renderRunner(
   task: TaskInstanceDetail["task"],
   isPreview: boolean,
   userId: string,
+  onTaskChanged: SwitchToChangedTask,
 ) {
 
   // Simulation tasks are handled by the full-page /sim/[id] route
@@ -166,6 +168,7 @@ function renderRunner(
         taskName={instance.title || task.taskName}
         taskSubtitle={`测验 · 考试模式`}
         isPreview={isPreview}
+        onTaskChanged={onTaskChanged}
         taskConfig={{
           timeLimit: task.quizConfig.timeLimitMinutes,
           mode: "exam",
@@ -196,6 +199,7 @@ function renderRunner(
         taskName={instance.title || task.taskName}
         taskSubtitle="主观题"
         isPreview={isPreview}
+        onTaskChanged={onTaskChanged}
         taskConfig={{
           prompt: task.subjectiveConfig.prompt,
           allowTextAnswer: task.subjectiveConfig.allowTextAnswer,
@@ -426,7 +430,7 @@ export default function StudentTaskPage() {
       {/* 等 session 解析完成才挂 runner — runner 的 localStorage draft key 必须含
           userId 才能避免同浏览器多账号串数据。 */}
       {userId ? (
-        renderRunner(instance, resolvedTask, isPreview, userId)
+        renderRunner(instance, resolvedTask, isPreview, userId, changedTaskSwitcher(instance, setInstance))
       ) : (
         <div className="flex items-center justify-center py-10">
           <Loader2 className="size-5 animate-spin text-muted-foreground" />

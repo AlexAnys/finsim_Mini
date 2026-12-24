@@ -27,7 +27,7 @@ const chat = async (over: Record<string, unknown>) => {
   expect(response.status).toBe(200);
   return (vi.mocked(chatReply).mock.calls.at(-1)![1] as { systemPrompt?: string }).systemPrompt;
 };
-const frozen = (systemPrompt: string | null) =>
+const frozen = (systemPrompt: string | null | undefined) =>
   vi.mocked(loadInstanceGradingTask).mockResolvedValue({ taskName: "t", simulationConfig: { scenario: "s", openingLine: "o", systemPrompt }, scoringCriteria: [] } as never);
 
 beforeEach(() => {
@@ -40,11 +40,16 @@ beforeEach(() => {
 });
 
 describe("客户的人设从哪来", () => {
-  it("学生带的不算：用发布时存下的；发布时没写，用任务里的", async () => {
-    frozen("发布时写的");
-    expect(await chat({ taskId: TASK, taskInstanceId: INSTANCE })).toBe("发布时写的");
-    frozen(null);
-    expect(await chat({ taskId: TASK, taskInstanceId: INSTANCE })).toBe("老师现在写的");
+  it("发到班里的只认班里那一份：老师清空了就是没有，不回头用原件的；学生、老师带来的都不算", async () => {
+    for (const user of [fixtureUsers.studentA1, fixtureUsers.teacher1]) {
+      vi.mocked(requireAuth).mockResolvedValue(mockAuthResult(user) as never);
+      frozen("班里这份写的");
+      expect(await chat({ taskId: TASK, taskInstanceId: INSTANCE })).toBe("班里这份写的");
+      for (const cleared of [null, undefined]) {
+        frozen(cleared);
+        expect(await chat({ taskId: TASK, taskInstanceId: INSTANCE })).toBeUndefined();
+      }
+    }
   });
 
   it("老师在向导里预览：用正在试的这份；没带就用任务里的", async () => {

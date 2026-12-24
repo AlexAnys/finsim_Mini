@@ -34,7 +34,7 @@ beforeEach(() => {
 const status = (value: string) => fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, status: value });
 const actions: Array<[string, (userId: string, role: string) => Promise<unknown>]> = [
   ["改设置", (id, role) => updateTaskInstance("i1", id, { title: "周测（改）" }, role)],
-  ["改题面", (id, role) => { status("draft"); return updateTaskInstanceSnapshot("i1", id, { taskType: "quiz", quizConfig: { mode: "adaptive" } }, role); }],
+  ["改题面", (id, role) => { status("draft"); return updateTaskInstanceSnapshot("i1", id, { taskType: "quiz", quizConfig: { timeLimitMinutes: 20 } }, role); }],
   ["关闭", (id, role) => closeTaskInstance("i1", id, role)],
   ["重新开放", (id, role) => { status("closed"); return reopenTaskInstance("i1", id, role); }],
   ["删除", (id, role) => { status("closed"); return deleteTaskInstance("i1", id, role); }],

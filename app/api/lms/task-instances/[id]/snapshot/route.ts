@@ -5,10 +5,7 @@ import { updateTaskInstanceSnapshot } from "@/lib/services/task-instance.service
 import { updateTaskInstanceSnapshotSchema } from "@/lib/validators/task.schema";
 import { success, validationError, handleServiceError } from "@/lib/api-utils";
 
-// Unit A1: 教师在 instance overview 编辑学生看到的配置（写 taskSnapshot）
-// - 不动 task 模板（仅本 instance 的快照）
-// - service 守 task.id / taskType / taskName 不变，并按 taskType 三态合并
-// - 返回 { instance, gradedCount }，UI 用 gradedCount 显示已批改警告
+// 老师在任务页改这个班正在用的那一份（学生看到的内容），不动别的班，也不动已经交了的
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },

@@ -1,6 +1,7 @@
 "use client";
 
 import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
+import { tellTaskChanged, type SwitchToChangedTask } from "@/lib/utils/changed-task";
 import { attachmentExtensions } from "@/lib/utils/task-attachment-types";
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
@@ -80,6 +81,8 @@ interface SubjectiveRunnerProps {
   userId: string;
   taskSubtitle?: string;
   isPreview?: boolean;
+  /** 交卷时老师刚改过任务：由页面原地换成新的一版 */
+  onTaskChanged?: SwitchToChangedTask;
 }
 
 interface UploadedFile {
@@ -153,6 +156,7 @@ export function SubjectiveRunner({
   userId,
   taskSubtitle,
   isPreview = false,
+  onTaskChanged,
 }: SubjectiveRunnerProps) {
   const router = useRouter();
   const config = useMemo(() => unwrapConfig(rawTaskConfig), [rawTaskConfig]);
@@ -365,7 +369,9 @@ export function SubjectiveRunner({
       return;
     }
 
-    if ((!content.trim() || config.allowTextAnswer === false) && files.length === 0) {
+    // 老师中途改成不收附件：传过的留在草稿里，不跟着交
+    const handInFiles = allowAttachment ? files : [];
+    if ((!content.trim() || config.allowTextAnswer === false) && handInFiles.length === 0) {
       toast.error("请输入答案或上传附件");
       return;
     }
@@ -391,7 +397,7 @@ export function SubjectiveRunner({
         requestId: submissionRequestId(userId, taskInstanceId),
         taskVersion,
         textAnswer: config.allowTextAnswer === false ? undefined : content.trim(),
-        attachments: files.filter(f => f.filePath).map(f => ({
+        attachments: handInFiles.filter(f => f.filePath).map(f => ({
           uploadId: f.uploadId,
           fileName: f.name,
           filePath: f.filePath!,
@@ -407,7 +413,12 @@ export function SubjectiveRunner({
       });
 
       if (!res.ok) {
-        throw submissionRefusal(await res.json().catch(() => null), () => finishSubmissionRequest(userId, taskInstanceId));
+        const refusal = await res.json().catch(() => null);
+        if (await onTaskChanged?.(refusal)) {
+          tellTaskChanged();
+          return;
+        }
+        throw submissionRefusal(refusal, () => finishSubmissionRequest(userId, taskInstanceId));
       }
 
       finishSubmissionRequest(userId, taskInstanceId);
