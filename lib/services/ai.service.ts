@@ -58,6 +58,8 @@ export interface AiCallOptions {
   /** Absolute action deadline, shared by retries and additional hint/evidence calls. */
   deadlineAt?: number;
   timeoutMs?: number;
+  /** 只作测量 */
+  onAttemptError?: (message: string) => void;
   /** One-off diagnostic settings; never persisted. */
   runtimeSetting?: AiRuntimeSetting;
   allowFallback?: boolean;
@@ -988,6 +990,7 @@ async function executeAi<T>(
           delete totals.outputTokens;
         }
         lastError = error;
+        options.onAttemptError?.(error instanceof Error ? error.message : String(error)); // 只作测量
         // JSON/contract repairs stay with the selected model. Network failures use the next provider once.
         if (!isJsonShapeError(error instanceof Error ? error : new Error(String(error))) || Date.now() >= deadlineAt) break;
       }
