@@ -159,9 +159,11 @@ test("reopened after time ran out: handed in by itself before the due date; afte
     await student.goto(`/tasks/${instance.id}`);
     return instance.id as string;
   };
+  const penaltyOf = async (id: string) => ((await db.quizSubmission.findFirstOrThrow({ where: { submission: { taskInstanceId: id } } })).evaluation as { latePenalty: unknown }).latePenalty;
   const onTime = await leaveAndReopen("没截止", 60 * 60_000);
   await expect(student.getByText("测验已提交")).toBeVisible();
-  expect((await gradeRow(pilot, onTime)).evaluation).toMatchObject({ latePenalty: { applied: false } });
+  await gradeRow(pilot, onTime);
+  expect(await penaltyOf(onTime)).toMatchObject({ applied: false });
 
   const late = await leaveAndReopen("已截止", -60_000);
   await expect(student.getByText("现在交按迟交算，会扣 20%", { exact: false })).toBeVisible();
@@ -171,7 +173,8 @@ test("reopened after time ran out: handed in by itself before the due date; afte
   expect(await db.submission.count({ where: { taskInstanceId: late } })).toBe(0);
   await student.getByRole("button", { name: "提交答卷", exact: true }).click();
   await expect(student.getByText("测验已提交")).toBeVisible();
-  expect((await gradeRow(pilot, late)).evaluation).toMatchObject({ latePenalty: { applied: true } });
+  await gradeRow(pilot, late);
+  expect(await penaltyOf(late)).toMatchObject({ applied: true });
 });
 
 test("a one-attempt adaptive quiz finished but not handed in can still be handed in from another device", async ({ pilot }) => {
