@@ -10,7 +10,7 @@
 
 先用 `node scripts/dev/new-feature.mjs <key> <中文名> --flag` 建好 `features/<key>/` 文件夹（见 [feature-template.md](feature-template.md)），再做下面几步。
 
-1. 在 `lib/features/registry.ts` 的 `DEFINITIONS` 加一项：`key`（上线后不改名）、中文名、说明、「完整用一次」的定义、`actions` 及其中文名；浏览器可以直接上报的动作放进 `clientActions`。默认只给名单里的人；要默认所有人打开（管理员仍可关）就写 `defaultRollout: "all"`。
+1. 在 `lib/features/registry.ts` 的 `DEFINITIONS` 加一项：`key`（上线后不改名）、中文名、说明、「完整用一次」的定义、`actions` 及其中文名；浏览器可以直接上报的动作放进 `clientActions`。默认只给名单里的人；要默认所有人打开（管理员仍可关）就写 `defaultRollout: "all"`（试做功能这样写等于开给师生，要负责人本人开口）。
 2. 老师能看到的入口处判断是否打开：
    - 服务端：`await isFeatureEnabled(key, userId)`（`lib/services/feature-flag.service.ts`）
    - 前端：`const on = useFeature(key)`（`lib/hooks/use-feature.ts`，加载中为 `null`）
