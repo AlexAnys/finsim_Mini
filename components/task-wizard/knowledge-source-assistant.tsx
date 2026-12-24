@@ -1,5 +1,6 @@
 "use client";
 
+import { knowledgeSourceErrorText } from "@/lib/utils/knowledge-source-status";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Loader2, RefreshCw, ShieldCheck, Sparkles, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -52,13 +53,13 @@ function statusLabel(status: KnowledgeSourceItem["status"]) {
     case "ai_summary_failed":
       return "文本可用";
     case "ocr_required":
-      return "需 OCR";
+      return "没读出文字";
     case "failed":
       return "失败";
     case "extracting":
       return "抽取中";
     case "ocr_processing":
-      return "OCR 中";
+      return "识别文字中";
     default:
       return "处理中";
   }
@@ -143,7 +144,7 @@ export function KnowledgeSourceAssistant({
         onSelectedSourceIdsChange(Array.from(new Set([...selectedSourceIds, source.id])));
         toast.success("素材已解析并加入本次草稿素材");
       } else {
-        toast.warning(source.error || "素材已入队处理，完成后会自动刷新状态");
+        toast.warning(source.error ? knowledgeSourceErrorText(source.error) : "素材已入队处理，完成后会自动刷新状态");
       }
     } catch {
       toast.error("素材上传解析失败");
@@ -301,7 +302,7 @@ export function KnowledgeSourceAssistant({
                         </Badge>
                       </div>
                       <p className="mt-1 line-clamp-2 text-[11px] leading-[1.45] text-ink-4">
-                        {source.summary || source.excerpt || source.error || "暂无摘要"}
+                        {source.summary || source.excerpt || (source.error ? knowledgeSourceErrorText(source.error) : "暂无摘要")}
                       </p>
                       {source.conceptTags.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1">

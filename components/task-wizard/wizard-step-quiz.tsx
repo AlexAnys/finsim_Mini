@@ -54,13 +54,11 @@ const QUESTION_TYPE_LABELS: Record<QuizQuestionType, string> = {
 interface QuizStepProps {
   timeLimitMinutes: string;
   quizMode: "fixed" | "adaptive";
-  shuffleQuestions: boolean;
   showResult: boolean;
   questions: QuizQuestion[];
   errors: Record<string, string>;
   onTimeLimit: (v: string) => void;
   onQuizMode: (v: "fixed" | "adaptive") => void;
-  onShuffle: (v: boolean) => void;
   onShowResult: (v: boolean) => void;
   onQuestionAdd: () => void;
   onQuestionRemove: (idx: number) => void;
@@ -76,13 +74,11 @@ interface QuizStepProps {
 export function WizardStepQuiz({
   timeLimitMinutes,
   quizMode,
-  shuffleQuestions,
   showResult,
   questions,
   errors,
   onTimeLimit,
   onQuizMode,
-  onShuffle,
   onShowResult,
   onQuestionAdd,
   onQuestionRemove,
@@ -100,7 +96,7 @@ export function WizardStepQuiz({
     <>
       <WizardCard
         title="测验设置"
-        subtitle="时间限制 · 模式 · 题序随机 · 提交后显示答案。"
+        subtitle="时间限制 · 模式 · 提交后显示答案。"
       >
         <div className="grid gap-3.5 sm:grid-cols-3">
           <div className="flex flex-col gap-1">
@@ -130,13 +126,6 @@ export function WizardStepQuiz({
           <div className="flex flex-col gap-1">
             <Label className="text-xs font-semibold text-ink-2">选项</Label>
             <div className="flex flex-col gap-1 pt-1">
-              <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-ink-3">
-                <Checkbox
-                  checked={shuffleQuestions}
-                  onCheckedChange={(v) => onShuffle(!!v)}
-                />
-                随机题目顺序
-              </label>
               <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] text-ink-3">
                 <Checkbox
                   checked={showResult}

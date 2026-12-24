@@ -334,7 +334,7 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
       case "DOCUMENT_OCR_REQUIRED":
         return error(
           "DOCUMENT_OCR_REQUIRED",
-          "该文件需要 OCR 才能识别。当前已保留文件，请配置 OCR provider，或上传可复制文字的 PDF/DOCX/TXT。",
+          "文件里的字读不出来（多半是扫描件或照片）。文件已保留，请换成文字能复制的 PDF、Word 或 TXT 再传。",
           400,
         );
       case "NO_GRADED_SUBMISSIONS":

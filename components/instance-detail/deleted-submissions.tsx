@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { errorText } from "@/lib/utils/error-text";
 interface DeletedRow { id: string; student: { name: string }; deletedAt: string; score: string | null }
 export function DeletedSubmissions({ instanceId, onRestore }: { instanceId: string; onRestore: () => void }) {
   const [rows, setRows] = useState<DeletedRow[] | null>(null);
@@ -12,7 +13,7 @@ export function DeletedSubmissions({ instanceId, onRestore }: { instanceId: stri
       const json = await (await fetch(`/api/submissions?taskInstanceId=${instanceId}&deleted=true&pageSize=100`)).json();
       if (!json.success) throw new Error(json.error?.message || "加载失败");
       setRows(json.data.items);
-    } catch (err) { toast.error(err instanceof Error ? err.message : "加载失败"); }
+    } catch (err) { toast.error(errorText(err, "加载失败")); }
     finally { setBusy(false); }
   }
   async function restore(id: string) {
@@ -21,7 +22,7 @@ export function DeletedSubmissions({ instanceId, onRestore }: { instanceId: stri
       const json = await (await fetch(`/api/submissions/${id}/restore`, { method: "POST" })).json();
       if (!json.success) throw new Error(json.error?.message || "恢复失败");
       toast.success("提交已恢复"); await load(); onRestore();
-    } catch (err) { toast.error(err instanceof Error ? err.message : "恢复失败"); }
+    } catch (err) { toast.error(errorText(err, "恢复失败")); }
     finally { setBusy(false); }
   }
   return <section className="space-y-3 rounded-lg border p-4">
