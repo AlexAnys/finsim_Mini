@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { ownerName } from "@/lib/features/api-owners";
 import { scorePercent } from "@/lib/metrics/scores";
 import type { AIFeature } from "@/lib/types";
-import { getProviderConfig } from "@/lib/services/ai.service";
+import { textAccount } from "@/lib/services/ai.service";
 import { deploymentIdentity } from "@/lib/services/health.service";
 import { currentBuild, FAILED_ACTION, listUnsavedFailures } from "@/lib/services/server-failure-log";
 import { hourlyStatsCheck, type StatsCheckResult } from "@/lib/services/stats-check.service";
@@ -566,7 +566,7 @@ const LOW_BALANCE: Record<string, number> = { CNY: 50, USD: 7 };
 
 /** AI 账号还剩的钱够不够，等到批改失败才知道就晚了。只说够不够，不带数目；问不到就跳过，不算出事。 */
 async function balanceCheck(now: Date): Promise<FunctionHealth | null> {
-  const { apiKey, baseURL } = getProviderConfig("deepseek")!;
+  const { apiKey, baseURL } = textAccount();
   if (!apiKey) return null;
   try {
     const response = await fetch(new URL("/user/balance", baseURL), { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) });

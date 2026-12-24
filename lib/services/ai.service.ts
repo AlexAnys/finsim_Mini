@@ -118,11 +118,13 @@ const LEGACY_FEATURE_TOOL_KEYS: Partial<Record<AIFeature, string>> = {
 /** 文字 AI 只有 DeepSeek 一家；用哪个模型见 lib/ai/text-model.ts */
 export const TEXT_PROVIDER = "deepseek";
 
+export const textAccount = () => ({ apiKey: process.env.DEEPSEEK_API_KEY, baseURL: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1" });
+
 /** 没配钥匙时直接报错，不拿空钥匙去请求 */
 export function textClient() {
-  const apiKey = process.env.DEEPSEEK_API_KEY;
+  const { apiKey, baseURL } = textAccount();
   if (!apiKey) throw new Error(`AI_PROVIDER_NOT_CONFIGURED: ${TEXT_PROVIDER}`);
-  return createOpenAI({ apiKey, baseURL: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1", fetch: thinkingFetch });
+  return createOpenAI({ apiKey, baseURL, fetch: thinkingFetch });
 }
 
 /** Vendor fields must be written after the SDK serializes its allowlisted options.

@@ -238,7 +238,7 @@ export function summarizeGradingSettings(
   let defaults: GradingSettingsSummary["defaults"] = null;
   try {
     textClient(); // 没配钥匙会报错
-    // 批改默认不开深度思考（getProviderOptions：没有老师设置时为 disabled），一份批改最多 90 秒（grading.service）
+    // 批改默认不开深度思考（thinkingOptions：没有老师设置时为 disabled），一份批改最多 90 秒（grading.service）
     defaults = { provider: TEXT_PROVIDER, model: TEXT_MODEL, temperature: defaultTemperatureFor("evaluation"), thinking: "disabled", timeoutSeconds: 90 };
   } catch {
     defaults = null;
