@@ -122,6 +122,8 @@ test("fixed quiz hides answers, grades its displayed snapshot, and replays one r
   await pilot.teacher.getByPlaceholder("任务描述...").fill("老班级补的要求");
   await pilot.teacher.getByRole("button", { name: "保存", exact: true }).click();
   await pilot.teacher.getByRole("alertdialog").getByRole("button", { name: "保存", exact: true }).click();
+  // 「编辑」又出来才算存完：输入框里的字也算「看得到」，只等文字会抢在保存前面
+  await expect(pilot.teacher.getByRole("button", { name: "编辑", exact: true })).toBeVisible();
   await expect(pilot.teacher.getByText("老班级补的要求", { exact: true })).toBeVisible();
   expect((await pilot.db.taskInstance.findUniqueOrThrow({ where: { id: instance.id } })).taskSnapshot).toMatchObject({ requirements: "老班级补的要求", quizQuestions: [{ id: qid, prompt: question.prompt }] });
 
