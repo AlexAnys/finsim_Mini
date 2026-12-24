@@ -12,6 +12,9 @@ vi.mock("@/lib/db/prisma", () => ({
     courseTeacher: {
       findUnique: vi.fn(),
     },
+    course: {
+      findUnique: vi.fn(),
+    },
     $transaction: vi.fn(),
     auditLog: {
       create: vi.fn(),
