@@ -144,6 +144,36 @@ test("a timed adaptive quiz opened but never answered starts over; one finished 
   expect(await db.submission.count({ where: { taskInstanceId: instance.id } })).toBe(1);
 });
 
+test("reopened after time ran out: handed in by itself before the due date; after it, the student is told about the 20% first", async ({ pilot }) => {
+  const { student, db } = pilot;
+  // 答完一题就离开，过了测验时间再打开
+  const leaveAndReopen = async (name: string, dueIn: number) => {
+    const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions: 2, startDifficulty: 1, difficultyStep: 1, timeLimitMinutes: 5 }, quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(`${name}第${i + 1}题：分散投资的作用？`, i)) });
+    await student.goto(`/tasks/${instance.id}`);
+    await student.getByRole("radio", { name: /分散风险/ }).check();
+    await student.getByRole("button", { name: "提交本题", exact: true }).click();
+    await expect(student.getByText(/第 2 题/)).toBeVisible();
+    await student.goto("/tasks");
+    await db.quizAttempt.updateMany({ where: { taskInstanceId: instance.id }, data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
+    await db.taskInstance.update({ where: { id: instance.id }, data: { dueAt: new Date(Date.now() + dueIn) } });
+    await student.goto(`/tasks/${instance.id}`);
+    return instance.id as string;
+  };
+  const onTime = await leaveAndReopen("没截止", 60 * 60_000);
+  await expect(student.getByText("测验已提交")).toBeVisible();
+  expect((await gradeRow(pilot, onTime)).evaluation).toMatchObject({ latePenalty: { applied: false } });
+
+  const late = await leaveAndReopen("已截止", -60_000);
+  await expect(student.getByText("现在交按迟交算，会扣 20%", { exact: false })).toBeVisible();
+  // 等一会儿也不会自己交上去；点了才交
+  await student.waitForTimeout(3_000);
+  await expect(student.getByText("测验已提交")).toBeHidden();
+  expect(await db.submission.count({ where: { taskInstanceId: late } })).toBe(0);
+  await student.getByRole("button", { name: "提交答卷", exact: true }).click();
+  await expect(student.getByText("测验已提交")).toBeVisible();
+  expect((await gradeRow(pilot, late)).evaluation).toMatchObject({ latePenalty: { applied: true } });
+});
+
 test("a one-attempt adaptive quiz finished but not handed in can still be handed in from another device", async ({ pilot }) => {
   const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions: 2, startDifficulty: 1, difficultyStep: 1 }, quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(`换设备第${i + 1}题：分散投资的作用？`, i)) });
   await pilot.db.taskInstance.update({ where: { id: instance.id }, data: { attemptsAllowed: 1 } });

@@ -115,6 +115,8 @@ export function QuizAdaptiveRunner({
   const [submitted, setSubmitted] = useState(false);
   // 因为到时间才结束的（包括离开以后过了时间再打开）
   const [timedOut, setTimedOut] = useState(false);
+  // 打开页面时，测验时间过了、作业也截止了：现在交会扣分，先告诉学生，由学生自己点
+  const [reopenedLate, setReopenedLate] = useState(false);
   // 以前交过一份：这次不自动交，免得没做完的盖掉原来的成绩，由学生自己决定
   const [handedInBefore, setHandedInBefore] = useState(false);
   const [nothingAnswered, setNothingAnswered] = useState(false);
@@ -130,10 +132,9 @@ export function QuizAdaptiveRunner({
   const attemptKey = `finsim_quiz_attempt_${userId}_${taskInstanceId}`;
   const attemptIdRef = useRef<string | null>(typeof window === "undefined" ? null : localStorage.getItem(attemptKey));
 
-  /** 拉下一题（或终态） */
+  /** 拉下一题（或终态）；currentHistory 是空的、又不是到点，就是刚打开页面 */
   const fetchNext = useCallback(
     async (currentHistory: typeof history, timeUp = false) => {
-      void currentHistory;
       setLoading(true);
       setErrorMsg(null);
       try {
@@ -169,6 +170,7 @@ export function QuizAdaptiveRunner({
             setSubmitted(true);
           }
           setTimedOut(data.data.timedOut === true);
+          setReopenedLate(currentHistory.length === 0 && !timeUp && data.data.timedOut === true && data.data.pastDue === true);
           setNothingAnswered(data.data.answered === 0);
           setMasteryReport(data.data.masteryReport as MasteryReport);
           return;
@@ -312,8 +314,8 @@ export function QuizAdaptiveRunner({
   }, [deadline, currentQuestion, currentAnswer, checking]);
 
   // 时间到了就直接交卷：学生可能已经走开了（包括提前答完、停在报告页没点交卷的），不能等他再点一次。
-  // 一题没答的、以前交过一份的、老师预览的不自动交
-  const autoHandIn = !!masteryReport && !submitted && !isPreview && !handedInBefore && !nothingAnswered;
+  // 一题没答的、以前交过一份的、老师预览的、过了截止才再打开的不自动交
+  const autoHandIn = !!masteryReport && !submitted && !isPreview && !handedInBefore && !nothingAnswered && !reopenedLate;
   useEffect(() => {
     if (!autoHandIn || deadline === null) return;
     const left = Math.max(0, deadline - Date.now());
@@ -456,6 +458,8 @@ export function QuizAdaptiveRunner({
                 `时间到了，这次一题也没答，不会交上去，${handedInBefore ? "原来交的那份不受影响。" : "可以重新开始。"}`
               ) : handedInBefore ? (
                 `${timedOut ? "时间到了。" : ""}你之前交过一份。这份还没交：点「提交答卷」就以这份的成绩为准，不交就还是原来那份。`
+              ) : reopenedLate ? (
+                "这次的时间已经过了，作业也截止了，答过的都在。现在交按迟交算，会扣 20%。"
               ) : (
                 <>查看上方诊断报告后，点击&ldquo;提交答卷&rdquo;完成本次测验。{autoHandIn && countdown && "没点的话，到时间会自动交。"}</>
               )}

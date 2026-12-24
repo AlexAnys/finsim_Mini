@@ -83,7 +83,7 @@ export async function nextQuizQuestion(taskId: string, instanceId: string, userI
       // 答完了还没点交卷的，页面到点自动交。作业先截止的，提前半分钟交，免得早就答完的被算成迟交
       const toDue = instance.dueAt ? Math.round((instance.dueAt.getTime() - Date.now()) / 1000) : 0;
       const handInLeft = left !== null && toDue > 0 ? Math.min(left, Math.max(0, toDue - 30)) : left;
-      return { attemptId: attempt.id, done: true, timedOut: left !== null && left <= 0, secondsLeft: handInLeft, handedIn, handedInBefore, answered: history.length, masteryReport: buildMasteryReport(state, judged) };
+      return { attemptId: attempt.id, done: true, timedOut: left !== null && left <= 0, secondsLeft: handInLeft, pastDue: !!instance.dueAt && instance.dueAt.getTime() < Date.now(), handedIn, handedInBefore, answered: history.length, masteryReport: buildMasteryReport(state, judged) };
     }
     const question = frozen.quizQuestions.find(q => q.id === next?.id);
     if (!question) throw new Error("QUESTION_NOT_FOUND");

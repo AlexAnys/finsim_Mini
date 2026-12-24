@@ -196,7 +196,7 @@ describe("server-issued adaptive attempt", () => {
     const due = (seconds: number) => fn(prisma.taskInstance.findUnique).mockResolvedValue({ id: "instance", taskId: "task", taskSnapshot: attempt.taskSnapshot, task, dueAt: new Date(Date.now() + seconds * 1000) });
     for (const [seconds, left] of [[120, 90], [10, 0], [3600, 360], [-60, 360]]) {
       due(seconds);
-      expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ timedOut: false, secondsLeft: left });
+      expect(await nextQuizQuestion("task", "instance", "student", "attempt")).toMatchObject({ timedOut: false, secondsLeft: left, pastDue: seconds < 0 });
     }
   });
   it("点进来看一眼、没答就过了时间的那次清空重来，不留下一堆没交的，也不算次数；以前交没交过都一样", async () => {
