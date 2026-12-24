@@ -12,9 +12,13 @@ import { createRubricEvaluationSchema } from "./ai-grade-validation";
 import { getAiDeadline } from "./ai-deadline-context";
 import { aiRunBusinessMetadata, captureAiRunStarted, captureAiRunFinished } from "./ai-run-context";
 import { TEXT_MODEL } from "@/lib/ai/text-model";
+import { hasClosed, questionsIn } from "@/lib/simulation/client-questions";
 import {
   buildSimulationChatPrompt,
   buildSimulationChatPersona,
+  hasSeenHandIn,
+  type ChatTurn,
+  type ClientBrief,
   SIMULATION_CHAT_PROMPT_VERSION,
 } from "@/lib/ai/prompts/simulation-chat";
 import {
@@ -115,7 +119,8 @@ export function resolveMimoBaseUrl(apiKey = process.env.MIMO_API_KEY || "") {
 
 // Feature -> Temperature 映射
 const FEATURE_TEMPERATURES: Record<AIFeature, number> = {
-  simulation: 0.9,
+  // 客户要守规矩、前后说法一致，又要像真人聊天：比写作类低，比批改高
+  simulation: 0.5,
   evaluation: 0.3,
   studyBuddyReply: 0.9,
   studyBuddySummary: 0.9,
@@ -935,8 +940,10 @@ const chatReplySchema = z.object({
   mood_label: z.enum(VALID_MOOD_LABELS),
   student_perf: z.number().min(0).max(1),
   deviated_dimensions: z.array(z.string()).default([]),
-  /** 学生作答卡：客户对卡片的表态（仅 card_submission 时要求输出） */
+  /** 客户同不同意刚交来的配置或卡片（只在交的那一轮要求输出） */
   card_verdict: z.enum(["confirmed", "objection"]).optional().catch(undefined),
+  /** 客户说完这句就收尾了 */
+  end: z.boolean().catch(false),
 });
 
 // PR-FIX-2 B2: NEUTRAL 兜底时同步重写 label 字段（保持 key/label 一致）
@@ -962,8 +969,10 @@ export interface ChatReplyResult {
   studentPerf: number;
   deviatedDimensions: string[];
   hintTriggered: boolean;
-  /** 学生作答卡：客户对卡片的表态，只在 card_submission 且 AI 给出时有 */
+  /** 客户同不同意刚交来的配置或卡片；只在交的那一轮、AI 给出时有 */
   cardVerdict?: "confirmed" | "objection";
+  /** 客户已经收尾：页面告诉学生可以交卷了，学习伙伴也不再提示 */
+  end?: boolean;
 }
 
 /** PR-SIM-3 D3: 学生交互类型。
@@ -985,15 +994,15 @@ interface ChatRequestData {
   /** 新教学模式：任务打开时由 chat route 从发布快照组装，没打开时为空、完全走原来的对话 */
   teaching?: TeachingContext;
   /** PR-FIX-2 B1: optional hint 字段允许服务端从 transcript 自行推导 lastHintTurn（不信任客户端 optional 字段） */
-  transcript: Array<{ role: string; text: string; hint?: string }>;
+  transcript: Array<ChatTurn & { hint?: string }>;
   scenario: string;
   openingLine?: string;
   systemPrompt?: string;
+  /** 老师要看学生什么，由服务端从发布的任务里取 */
+  brief?: ClientBrief;
   /** PR-7B: turn index of the most recent hint.
    *  PR-FIX-2 B1: 服务端会自行推导，客户端值仅用于校验/选最大（防客户端漏报刷 token）。 */
   lastHintTurn?: number;
-  /** 太早的对话不发给 AI（只发最近一段）；这里是没发的那段里学生说过几句，算「第几轮」时要加上 */
-  earlierStudentTurns?: number;
   /** PR-7B: dialog goal hints used for student_perf grading (rubric criteria names) */
   objectives?: string[];
   /** PR-SIM-3 D3: 默认 user_message（学生发文字）；config_submission 表示
@@ -1026,6 +1035,7 @@ function buildChatPrompts(data: ChatRequestData): {
     systemPrompt: data.systemPrompt,
     scenario: data.scenario,
     objectives: data.objectives ?? [],
+    brief: data.brief,
     messageType,
     transcript: data.transcript,
     allocations: data.allocations,
@@ -1058,15 +1068,14 @@ async function finalizeChatReply(
     ? KEY_TO_LABEL[moodKey]
     : parsed.mood_label;
 
-  const earlierTurns = data.earlierStudentTurns ?? 0;
-  const currentTurn = earlierTurns + data.transcript.filter((m) => m.role === "student").length;
+  const currentTurn = data.transcript.filter((m) => m.role === "student").length;
 
   // PR-FIX-2 B1: 服务端从 transcript 自行推导 lastHintTurn（不信任客户端 optional 字段）。
   // 走 transcript 找最近一条带 hint 的 ai 消息，并以"截止该 ai 消息为止的 student-turn 计数"作为 lastHintTurn。
   // 与客户端值取较大者（保守，节流更严，防客户端漏报刷 token）。最终 clamp 到 [0, currentTurn]。
   let serverDerivedLastHintTurn: number | undefined;
   {
-    let runningStudentTurns = earlierTurns;
+    let runningStudentTurns = 0;
     for (const m of data.transcript) {
       if (m.role === "student") runningStudentTurns++;
       if (m.role === "ai" && typeof m.hint === "string" && m.hint.length > 0) {
@@ -1092,7 +1101,11 @@ async function finalizeChatReply(
   if (data.teaching) parsed = { ...parsed, deviated_dimensions: parsed.deviated_dimensions.filter((d) => data.objectives?.includes(d)) };
   const offTrack =
     parsed.student_perf < 0.5 || parsed.deviated_dimensions.length >= 1;
-  const hintAllowed = !data.teaching || (data.teaching.plan.mode !== "assessment" && data.messageType !== "card_submission");
+  // 收过了，学生再说话也算收着。没收过的由客户定，但这几种不算收：对刚交来的方案有意见；还在问；要交方案的任务，还没看到方案
+  const messageType = data.messageType ?? "user_message";
+  const end = !data.teaching && ((messageType === "user_message" && hasClosed(data.transcript))
+    || (parsed.end && parsed.card_verdict !== "objection" && !questionsIn(parsed.reply).length && (!data.brief?.handIn || hasSeenHandIn({ messageType, transcript: data.transcript }))));
+  const hintAllowed = !end && (!data.teaching || (data.teaching.plan.mode !== "assessment" && data.messageType !== "card_submission"));
   const hintTriggered = hintAllowed && offTrack && turnsSinceHint >= 3;
 
   let hint: string | undefined;
@@ -1116,7 +1129,8 @@ async function finalizeChatReply(
     studentPerf: parsed.student_perf,
     deviatedDimensions: parsed.deviated_dimensions,
     hintTriggered: hintTriggered && !!hint,
-    ...(data.messageType === "card_submission" && parsed.card_verdict ? { cardVerdict: parsed.card_verdict } : {}),
+    ...(messageType !== "user_message" && parsed.card_verdict ? { cardVerdict: parsed.card_verdict } : {}),
+    ...(end ? { end } : {}),
   };
 }
 
@@ -1191,6 +1205,7 @@ export interface ChatReplyStreamResult {
     deviatedDimensions: string[];
     hintTriggered: boolean;
     cardVerdict?: "confirmed" | "objection";
+    end?: boolean;
     /** true = JSON 解析失败兜底（与 chatReply 行为一致）。前端 logger 可降权。 */
     degraded: boolean;
   }>;

@@ -148,6 +148,12 @@ export interface TranscriptMessage {
   hint?: string;
   /** 服务器对这条客户回复签的凭证（lib/simulation/transcript-receipt.ts），交卷时核对 */
   receipt?: string;
+  /** 客户说完这句就收尾了，学生没有要补充的就可以交卷 */
+  end?: boolean;
+  /** 客户看了学生交来的配置或卡片之后说的 */
+  handIn?: boolean;
+  /** 客户看了刚交来的配置或卡片，没同意 */
+  objected?: boolean;
 }
 
 // 资产配置

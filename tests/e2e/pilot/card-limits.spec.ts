@@ -21,6 +21,8 @@ test("teacher sets optional item limits in the wizard; the student card starts w
   await next.click();
   await d.locator("#scenario").fill("小林要多存一些钱");
   await d.locator("#openingLine").fill("我想保留聚餐。");
+  // 人设不再预填一段默认话：老师没写就不存，客户用系统当前的默认
+  await expect(d.locator("#simPersona")).toHaveValue("");
   await d.getByPlaceholder("例如：需要了解客户的风险偏好").first().fill("请核实需求");
   await d.getByPlaceholder("例如：需求分析").first().fill("方案可行性");
   await d.getByPlaceholder("该评分标准的详细说明…").first().fill("尊重客户意愿");
@@ -36,7 +38,9 @@ test("teacher sets optional item limits in the wizard; the student card starts w
   await d.getByRole("button", { name: "创建并发布", exact: true }).click();
   expect((await publish).ok()).toBeTruthy();
   const instance = await db.taskInstance.findFirstOrThrow({ where: { courseId } });
-  expect(instance.taskSnapshot).toMatchObject({ simulationConfig: { studentCard: { minItems: 2, maxItems: 3, items: [] } } });
+  expect(instance.taskSnapshot).toMatchObject({ simulationConfig: { systemPrompt: null, dialogueRequirements: "请核实需求", studentCard: { minItems: 2, maxItems: 3, items: [] } } });
+  // 「对话要求」是给 AI 客户的考点，页面上写着「学生看不到」
+  expect(JSON.stringify(await api(pilot.student.request, "get", "/api/lms/task-instances/" + instance.id))).not.toContain("请核实需求");
   await pilot.student.goto("/sim/" + instance.id);
   await expect(pilot.student.getByLabel("删掉第 02 项")).toBeDisabled();
   await expect(pilot.student.getByRole("button", { name: "发给客户确认" })).toBeDisabled();
@@ -62,6 +66,8 @@ test("a minimum-item card can be sent and handed in only with enough real change
   await student.getByPlaceholder(/^继续对话/).fill("您每月主要花在哪些地方？");
   await student.getByRole("button", { name: /^发送/ }).click();
   await expect(student.getByText(/我希望先保留应急资金/).first()).toBeVisible();
+  const wrapUp = student.getByText("客户没有别的问题了，没有要补充的就可以交卷");
+  await expect(wrapUp).toHaveCount(0);
   const send = student.getByRole("button", { name: "发给客户确认" });
   const fill = async (n: string, name: string, before: string, after: string, saved: string) => {
     await student.getByLabel(`第 ${n} 项要优化的消费`).fill(name);
@@ -82,6 +88,15 @@ test("a minimum-item card can be sent and handed in only with enough real change
   await expect(send).toBeEnabled();
   await send.click();
   await expect(student.getByText("客户已确认", { exact: true })).toBeVisible();
+  // 客户看过卡片就收尾：告诉学生可以交卷了
+  await expect(wrapUp).toBeVisible();
+  // 再说一句：发给客户的对话里，看过卡片的那条带着记号，客户才知道方案已经看过、自己已经收了
+  const next = student.waitForRequest("**/api/ai/chat");
+  await student.getByPlaceholder(/^继续对话/).fill("好的，那就先这样。");
+  await student.getByRole("button", { name: /^发送/ }).click();
+  const sent = (await next).postDataJSON().transcript as Array<{ role: string; text: string; handIn?: boolean; end?: boolean }>;
+  expect(sent.filter((m) => m.handIn || m.end)).toEqual([expect.objectContaining({ role: "ai", text: expect.stringContaining("我看了你的消费优化卡"), handIn: true, end: true })]);
+  await expect(wrapUp).toBeVisible();
   // 第一项抄客户对卡片本身的回应：这不算访谈里的原话。
   // 交卷时把卡片的发送记录删掉也没用：服务器按凭证认出哪条是对卡片的回应
   await student.getByLabel("第 01 项的客户原话").fill("奶茶夜宵每周留两次我能做到");
@@ -90,7 +105,7 @@ test("a minimum-item card can be sent and handed in only with enough real change
   await expect(source("01")).toContainText("自己写的");
   await expect(source("02")).toContainText("在第 1 句找到");
   await expect(student.getByText(/我看了你的消费优化卡/).first()).toBeVisible();
-  await expect(student.getByRole("button", { name: "引用到卡片" })).toHaveCount(2);
+  await expect(student.getByRole("button", { name: "引用到卡片" })).toHaveCount(3);
   await student.route("**/api/submissions", async (route) => {
     const body = route.request().postDataJSON();
     expect(body.studentCard.sends.length).toBe(1);
