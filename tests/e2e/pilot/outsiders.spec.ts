@@ -57,10 +57,8 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "POST /api/ai/question-bank": { refused: ["/api/ai/question-bank", { action: "import", courseId: o.course, sourceIds: [o.source] }] },
   "POST /api/ai/speech-to-text": { own: "只把自己上传的录音转成文字，不接收编号" },
   "POST /api/ai/study-buddy/reply": { refused: ["/api/ai/study-buddy/reply", { postId: o.buddyPost, content: "外人追问" }], students: true },
-  "POST /api/ai/study-buddy/summary": { refused: ["/api/ai/study-buddy/summary", { taskId: o.task }] },
   "POST /api/ai/task-draft/from-context": { refused: ["/api/ai/task-draft/from-context", { taskType: "quiz", courseId: o.course, sourceIds: [o.source] }] },
   "POST /api/ai/task-draft/quiz": { own: "只按填写的课程名、章节名出题，不接收编号", staff: ["/api/ai/task-draft/quiz", {}] },
-  "POST /api/ai/task-draft/subjective": { own: "只按填写的课程名、章节名出题，不接收编号", staff: ["/api/ai/task-draft/subjective", {}] },
   "GET /api/ai/tool-settings": { own: "只读自己的设置", staff: ["/api/ai/tool-settings"] },
   "PATCH /api/ai/tool-settings": { own: "只改自己的设置", staff: ["/api/ai/tool-settings", {}] },
   "POST /api/ai/tool-settings/test-connection": { own: "只试一下模型连不连得上，不接收编号", staff: ["/api/ai/tool-settings/test-connection", {}] },
@@ -248,7 +246,6 @@ async function ownerData(db: PrismaClient, name: string, outside: string) {
   const shared = await instanceOf(sharedTask);
   await db.taskInstance.create({ data: { title: outside, taskId: sharedTask.id, taskType: "subjective", classId: outsiderClass.id, courseId: outsiderCourse.id, status: "published", publishedAt: new Date(), dueAt: new Date(Date.now() + DAY), createdBy: outsiderTeacher.id } });
   await db.submission.create({ data: { studentId: student.id, taskId: sharedTask.id, taskInstanceId: shared.id, taskType: "subjective", status: "submitted", subjectiveSubmission: { create: { textAnswer: name } } } });
-  await db.studyBuddySummary.create({ data: { taskId: sharedTask.id, generatedAt: new Date(), topQuestions: [{ question: name, count: 1, examples: [name] }], knowledgeGaps: [] } });
   await db.studyBuddyPost.create({ data: { studentId: student.id, taskId: sharedTask.id, taskInstanceId: shared.id, courseId: course.id, title: name, question: name, mode: "direct", anonymous: false } });
 
   const submission = await db.submission.create({ data: { studentId: student.id, taskId: task.id, taskInstanceId: instance.id, taskType: "subjective", status: "graded", score: 80, maxScore: 100, gradedAt: new Date(), subjectiveSubmission: { create: { textAnswer: name } } } });
@@ -307,7 +304,6 @@ async function cleanUp(db: PrismaClient, name: string, outside: string) {
   const mine = { in: people };
   await db.submission.deleteMany({ where: { studentId: mine } });
   await db.studyBuddyPost.deleteMany({ where: { studentId: mine } });
-  await db.studyBuddySummary.deleteMany({ where: { task: { creatorId: mine } } });
   await db.analysisReport.deleteMany({ where: { createdBy: mine } });
   await db.importJob.deleteMany({ where: { teacherId: mine } });
   await db.taskInstance.deleteMany({ where: { createdBy: mine } });

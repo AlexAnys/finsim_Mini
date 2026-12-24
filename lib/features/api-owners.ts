@@ -49,7 +49,6 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   "/api/study-buddy/posts": "study_buddy",
   "/api/study-buddy/posts/[id]": "study_buddy",
   "/api/ai/study-buddy/reply": "study_buddy",
-  "/api/ai/study-buddy/summary": "course_buddy_questions",
   "/api/lms/study-buddy/analytics": "course_buddy_questions",
   "/api/teacher/study-buddy/posts": "student_questions",
 
@@ -123,7 +122,6 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   // AI 出题、导入、备课工具
   "/api/ai/task-draft/from-context": "ai_task_draft",
   "/api/ai/task-draft/quiz": "ai_task_draft",
-  "/api/ai/task-draft/subjective": "ai_task_draft",
   "/api/lms/task-build-drafts": "ai_task_draft",
   "/api/lms/task-build-drafts/[id]": "ai_task_draft",
   "/api/lms/task-build-drafts/[id]/approve": "ai_task_draft",

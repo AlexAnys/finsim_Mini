@@ -11,7 +11,6 @@ vi.mock("@/lib/auth/course-access", () => ({
 
 vi.mock("@/lib/services/scope-insights.service", () => ({
   getScopeSimulationInsights: vi.fn(),
-  getScopeStudyBuddySummary: vi.fn(),
   getScopeTeachingAdvice: vi.fn(),
 }));
 
@@ -19,7 +18,6 @@ import { requireRole } from "@/lib/auth/guards";
 import { assertCourseAccess } from "@/lib/auth/course-access";
 import {
   getScopeSimulationInsights,
-  getScopeStudyBuddySummary,
   getScopeTeachingAdvice,
 } from "@/lib/services/scope-insights.service";
 import { GET, POST } from "@/app/api/lms/analytics-v2/scope-insights/route";
@@ -65,7 +63,7 @@ describe("GET /api/lms/analytics-v2/scope-insights", () => {
     expect(getScopeSimulationInsights).not.toHaveBeenCalled();
   });
 
-  it("returns 200 with simulation/studyBuddy/teachingAdvice on success", async () => {
+  it("returns 200 with simulation/teachingAdvice on success", async () => {
     mk(requireRole).mockResolvedValue({
       session: { user: { id: "t-1", role: "teacher" } },
       error: null,
@@ -76,11 +74,6 @@ describe("GET /api/lms/analytics-v2/scope-insights", () => {
       highlights: [],
       commonIssues: [],
       source: "fresh",
-    });
-    mk(getScopeStudyBuddySummary).mockResolvedValue({
-      scope: { courseId: "c-1" },
-      generatedAt: "2026-05-03T00:00:00Z",
-      bySection: [],
     });
     mk(getScopeTeachingAdvice).mockResolvedValue({
       scope: { courseId: "c-1" },
@@ -99,9 +92,7 @@ describe("GET /api/lms/analytics-v2/scope-insights", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.success).toBe(true);
-    expect(body.data).toHaveProperty("simulation");
-    expect(body.data).toHaveProperty("studyBuddy");
-    expect(body.data).toHaveProperty("teachingAdvice");
+    expect(Object.keys(body.data)).toEqual(["simulation", "teachingAdvice"]);
     expect(getScopeSimulationInsights).toHaveBeenCalledWith(
       expect.objectContaining({ courseId: "c-1" }),
       { teacherId: "t-1" },
@@ -119,11 +110,6 @@ describe("GET /api/lms/analytics-v2/scope-insights", () => {
       highlights: [],
       commonIssues: [],
       source: "fresh",
-    });
-    mk(getScopeStudyBuddySummary).mockResolvedValue({
-      scope: { courseId: "c-1" },
-      generatedAt: "2026-05-03T00:00:00Z",
-      bySection: [],
     });
     mk(getScopeTeachingAdvice).mockResolvedValue({
       scope: { courseId: "c-1" },
@@ -156,11 +142,6 @@ describe("GET /api/lms/analytics-v2/scope-insights", () => {
       highlights: [],
       commonIssues: [],
       source: "fresh",
-    });
-    mk(getScopeStudyBuddySummary).mockResolvedValue({
-      scope: { courseId: "c-1" },
-      generatedAt: "2026-05-03T00:00:00Z",
-      bySection: [],
     });
     mk(getScopeTeachingAdvice).mockResolvedValue({
       scope: { courseId: "c-1" },
@@ -209,7 +190,7 @@ describe("POST /api/lms/analytics-v2/scope-insights", () => {
     expect(getScopeSimulationInsights).not.toHaveBeenCalled();
   });
 
-  it("invokes simulation/studyBuddy/teachingAdvice with forceFresh on POST", async () => {
+  it("invokes simulation/teachingAdvice with forceFresh on POST", async () => {
     mk(requireRole).mockResolvedValue({
       session: { user: { id: "t-1", role: "teacher" } },
       error: null,
@@ -220,11 +201,6 @@ describe("POST /api/lms/analytics-v2/scope-insights", () => {
       highlights: [],
       commonIssues: [],
       source: "fresh",
-    });
-    mk(getScopeStudyBuddySummary).mockResolvedValue({
-      scope: { courseId: "c-1" },
-      generatedAt: "2026-05-03T00:00:00Z",
-      bySection: [],
     });
     mk(getScopeTeachingAdvice).mockResolvedValue({
       scope: { courseId: "c-1" },

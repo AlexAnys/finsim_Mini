@@ -14,14 +14,12 @@ import { Separator } from "@/components/ui/separator";
 import type {
   ScopeSimulationHighlight,
   ScopeSimulationIssue,
-  ScopeStudyBuddyQuestion,
   TranscriptExcerpt,
 } from "@/lib/services/scope-insights.service";
 
 export type EvidenceItem =
   | { type: "highlight"; data: ScopeSimulationHighlight }
-  | { type: "issue"; data: ScopeSimulationIssue }
-  | { type: "studybuddy_question"; data: ScopeStudyBuddyQuestion; sectionLabel: string };
+  | { type: "issue"; data: ScopeSimulationIssue };
 
 interface Props {
   open: boolean;
@@ -44,8 +42,7 @@ export function EvidenceDrawer({ open, onOpenChange, evidence }: Props) {
 
 function renderEvidence(evidence: EvidenceItem) {
   if (evidence.type === "highlight") return <HighlightEvidence data={evidence.data} />;
-  if (evidence.type === "issue") return <IssueEvidence data={evidence.data} />;
-  return <StudyBuddyEvidence data={evidence.data} sectionLabel={evidence.sectionLabel} />;
+  return <IssueEvidence data={evidence.data} />;
 }
 
 function EmptyState() {
@@ -161,49 +158,6 @@ function IssueEvidence({ data }: { data: ScopeSimulationIssue }) {
                   查看完整提交
                 </Link>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function StudyBuddyEvidence({
-  data,
-  sectionLabel,
-}: {
-  data: ScopeStudyBuddyQuestion;
-  sectionLabel: string;
-}) {
-  return (
-    <div className="space-y-4 px-1">
-      <SheetHeader className="space-y-2 px-0">
-        <div className="flex items-center gap-2">
-          <Badge className="rounded-md" variant="secondary">
-            学习伙伴 ×{data.count}
-          </Badge>
-          <Badge variant="outline" className="rounded-md">
-            {sectionLabel}
-          </Badge>
-        </div>
-        <SheetTitle className="text-base">{data.text}</SheetTitle>
-      </SheetHeader>
-
-      <Separator />
-
-      <div className="space-y-3">
-        <div className="text-sm font-medium">提问学生（{data.studentSampleNames.length} 人样本）</div>
-        {data.studentSampleNames.length === 0 ? (
-          <div className="rounded-md border border-dashed py-8 text-center text-sm text-muted-foreground">
-            暂无可展示的学生样本
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {data.studentSampleNames.map((name, idx) => (
-              <Badge key={`${name}-${idx}`} variant="outline" className="rounded-md">
-                {name}
-              </Badge>
             ))}
           </div>
         )}
