@@ -144,18 +144,17 @@ function AlertDialogMedia({
   )
 }
 
+// 不收 className：写在这里的颜色盖不过按钮自己的（二十来处「删除」「撤销」因此一直是深蓝）。会丢东西的写 variant="destructive"。
 function AlertDialogAction({
-  className,
   variant = "default",
   size = "default",
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
+}: Omit<React.ComponentProps<typeof AlertDialogPrimitive.Action>, "className"> &
   Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
   return (
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Action
         data-slot="alert-dialog-action"
-        className={cn(className)}
         {...props}
       />
     </Button>
@@ -163,17 +162,15 @@ function AlertDialogAction({
 }
 
 function AlertDialogCancel({
-  className,
   variant = "outline",
   size = "default",
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Cancel> &
+}: Omit<React.ComponentProps<typeof AlertDialogPrimitive.Cancel>, "className"> &
   Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
   return (
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Cancel
         data-slot="alert-dialog-cancel"
-        className={cn(className)}
         {...props}
       />
     </Button>

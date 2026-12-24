@@ -37,13 +37,18 @@ export function redoAnswerHref(task: Pick<StudentTaskLink, "id" | "taskType">, l
   return `${answerHref(task)}?redo=${latestSubmissionId}`;
 }
 
-/** 学生打开作答页时，要不要先告诉他「你已经交过」。关闭了的任务照旧能打开回看题目 */
+/**
+ * 学生打开作答页时，要不要先告诉他「你已经交过」。
+ * 任务关闭以后一律先告诉：以前打开的是能写却交不上去的空白卷，限时测验还会接着倒数，
+ * 把「剩 0 秒」记进草稿；老师重新开放后，再做一次一打开就自动交白卷。
+ */
 export function shouldShowHandedIn(
   instance: { status: string; handIns?: { latestSubmissionId: string | null } | null },
   redo: string | null,
 ): boolean {
   const latest = instance.handIns?.latestSubmissionId;
-  return instance.status === "published" && Boolean(latest) && latest !== redo;
+  if (!latest) return false;
+  return instance.status === "closed" || (instance.status === "published" && latest !== redo);
 }
 
 export function studentTaskAction(task: StudentTaskLink): {

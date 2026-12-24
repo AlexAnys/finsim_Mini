@@ -1531,7 +1531,7 @@ export function TaskWizardModal({
               <AlertDialogCancel>继续编辑</AlertDialogCancel>
               <AlertDialogAction
                 onClick={closeWithoutSaving}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                variant="destructive"
               >
                 不保存，关掉
               </AlertDialogAction>

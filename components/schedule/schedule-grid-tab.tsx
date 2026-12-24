@@ -577,7 +577,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                 <AlertDialogAction
                   onClick={handleDelete}
                   disabled={deleting}
-                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  variant="destructive"
                 >
                   {deleting ? (
                     <>
