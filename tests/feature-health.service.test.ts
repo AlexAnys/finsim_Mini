@@ -468,13 +468,17 @@ describe("AI 账号余额", () => {
 
   it("问不到余额就跳过，别的功能照查", async () => {
     runs = [run(30), run(20), run(10)];
-    for (const [body, status] of [[{ error: "x" }, 401], [{ error: "x" }, 200], ["不是对象", 200]] as const) {
+    for (const [body, status] of [[{ error: "x" }, 401], [{ error: "x" }, 200], ["不是对象", 200], [{ is_available: true, balance_infos: [] }, 200], [{ is_available: false, balance_infos: [{}] }, 500]] as const) {
       answer(body, status);
       expect(await find("balance")).toBeUndefined();
     }
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("fetch failed")));
     expect(await find("balance")).toBeUndefined();
     expect((await find("chat"))?.incident).toMatchObject({ failures: 3 });
+    vi.stubEnv("DEEPSEEK_API_KEY", "");
+    vi.mocked(fetch).mockClear();
+    expect(await find("balance")).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

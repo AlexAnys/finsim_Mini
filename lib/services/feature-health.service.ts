@@ -506,10 +506,9 @@ export function ownerRule(feature: string): { openAfter?: number; withinMs?: num
 export async function getFeatureHealth(options: { now?: Date } = {}): Promise<FeatureHealthReport> {
   const now = options.now ?? new Date();
   const statsCheck = await statsCheckResult(now);
-  const { byFunction, byJob, byOwner } = await loadOutcomes(new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE));
+  const [{ byFunction, byJob, byOwner }, balance] = await Promise.all([loadOutcomes(new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE)), balanceCheck(now)]);
 
-  const balance = await balanceCheck(now);
-  const functions: FunctionHealth[] = balance ? [balance] : [];
+  const functions: FunctionHealth[] = [];
   for (const watched of WATCHED_FUNCTIONS) {
     const lines = [byFunction.get(watched.key), byJob.get(watched.key)].flatMap((o) => (o ? [o] : []));
     if (!lines.length) continue;
@@ -555,6 +554,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     });
   }
 
+  if (balance) functions.push(balance); // 放最后：单子的标题写的是第一个功能的原因
   return { generatedAt: now.toISOString(), windowHours: WINDOW_HOURS, gitSha: deploymentIdentity().gitSha, functions };
 }
 
@@ -573,7 +573,7 @@ async function balanceCheck(now: Date): Promise<FunctionHealth | null> {
   try {
     const response = await fetch(new URL("/user/balance", baseURL), { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) });
     const { is_available, balance_infos } = await response.json() as { is_available: boolean; balance_infos: Array<{ currency: string; total_balance: string }> };
-    if (!response.ok || typeof is_available !== "boolean") return null;
+    if (!response.ok || typeof is_available !== "boolean" || !balance_infos.length) return null;
     const low = !is_available || balance_infos.every((b) => Number(b.total_balance) < (LOW_BALANCE[b.currency] ?? 0));
     const at = now.toISOString();
     return {

@@ -133,6 +133,9 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.board.check(low(0, later), now=later), [('edit', 1)])   # still low: no second call
         # Chat now fails over the same thing: the same issue, and it says so.
         self.assertEqual(self.board.check(low(0, later), function(reason='quota', now=later), now=later), [('edit', 1), ('comment', 1)])
+        # Something else goes wrong meanwhile: topping up is not the answer to that.
+        text = watch.verdict([function(start=40), low(0)], iso(60))
+        self.assertTrue(text.startswith('上一次上线后 20 分钟开始失败，先看那次改动。') and text.endswith('要充值。'), text)
         topped_up = later + dt.timedelta(hours=3)
         enough = {**quiet('balance', 'AI 账号余额'), 'lastSuccessAt': iso(0, topped_up)}
         self.board.check(enough, {**quiet(), 'lastSuccessAt': iso(5, topped_up)}, now=topped_up)

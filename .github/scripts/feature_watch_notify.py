@@ -192,6 +192,9 @@ def triage(functions, markers, now):
 
 def verdict(functions, deployed_at, nature='broken', times=0):
     """What to do next. Deployment time is the one clue about our own code that is always available."""
+    others = [f for f in functions if f['key'] != 'balance']
+    if others and others != functions and not any(top_reason(f) in NEEDS_OWNER for f in others):
+        return verdict(others, deployed_at, nature, times) + 'AI 账号的余额也不够两周了，要充值。'
     reasons = [top_reason(f) for f in functions]
     for reason in reasons:
         if reason in NEEDS_OWNER:
