@@ -27,7 +27,13 @@ describe("任务页顶部的数按人算", () => {
       row("a", "submitted"), row("a", "graded"), row("b", "failed"), row("c", "graded", { score: null, reviewReason: "核对不上" }),
       row("d", "graded", { reviewReason: "核对不上", analysisStatus: "released" }),
     ], members("a", "b", "c", "d"));
-    expect(work).toEqual({ failed: 1, review: 1, running: 1 });
+    expect(work).toEqual({ failed: 1, review: 1, withdrawn: 0, running: 1 });
+  });
+
+  it("撤销了批改的等老师重新评分，不写成 AI 还在批改", () => {
+    const stats = overviewStats([row("a", "submitted", { gradeWithdrawn: true }), row("b", "submitted")], members("a", "b"));
+    expect(stats).toMatchObject({ graded: 0, grading: 1, needTeacher: 1, work: { withdrawn: 1, running: 1 } });
+    expect(buildFunnel(stats).find((f) => f.key === "grading")!.sub).toContain("1 人还没出分，要你处理");
   });
 
   it("不知道名单时不编应交人数", () => {

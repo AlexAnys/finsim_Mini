@@ -195,7 +195,7 @@ export function ProgressSummaryPanel({
                   未出分 {counts.unscored} 份
                 </div>
                 <p className="mt-1 text-[11.5px] text-ink-3">
-                  待批改 {unscored.queued} · 批改中 {unscored.grading} · 批改失败 {unscored.failed}
+                  待批改 {unscored.queued + unscored.withdrawn} · 批改中 {unscored.grading} · 批改失败 {unscored.failed}
                 </p>
               </div>
               <Button size="xs" variant="outline" onClick={() => onViewGroup("unscored")} className="shrink-0 bg-surface">

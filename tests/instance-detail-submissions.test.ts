@@ -118,6 +118,23 @@ describe("normalizeSubmission", () => {
     });
     expect([row().aiScore, row(true).aiScore]).toEqual([85, null]);
   });
+
+  it("没批成的不显示 0 分；撤销了批改的认得出来，不当成 AI 还在批", () => {
+    const row = (status: string, score: number | null, evaluation?: object) => {
+      const { score: shown, aiScore, gradeWithdrawn } = normalizeSubmission({
+        id: "s1", status, score, maxScore: 100, submittedAt: "2026-04-07T10:00:00Z", gradedAt: null, taskType: "quiz",
+        student: { id: "u1", name: "甲" }, quizSubmission: { evaluation },
+      });
+      return [shown, aiScore, gradeWithdrawn];
+    };
+    const failed = { totalScore: 0, failureReason: "AI_TIMEOUT" };
+    expect(row("failed", 0, failed)).toEqual([null, null, false]);
+    expect(row("submitted", null, failed)).toEqual([null, null, false]); // 点了重试，在排队
+    expect(row("submitted", null, { totalScore: 80 })).toEqual([null, 80, true]); // 撤销了批改
+    expect(row("submitted", null, { adaptiveMasteryReport: {} })).toEqual([null, null, false]); // 刚交，只有掌握报告
+    expect(row("submitted", null)).toEqual([null, null, false]);
+    expect(row("graded", 0, { totalScore: 0 })).toEqual([0, 0, false]); // 真的 0 分照常显示
+  });
 });
 
 describe("filterSubmissions", () => {

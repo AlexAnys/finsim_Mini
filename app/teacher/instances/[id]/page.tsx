@@ -35,7 +35,7 @@ import {
   type InstanceTabKey,
 } from "@/components/instance-detail/tabs-nav";
 import { OverviewTab } from "@/components/instance-detail/overview-tab";
-import { overviewStats, type OverviewStats } from "@/components/instance-detail/overview-utils";
+import { isAiGrading, overviewStats, type OverviewStats } from "@/components/instance-detail/overview-utils";
 import { gradesCsv } from "@/components/instance-detail/grades-csv";
 import { SubmissionsTab, type SubmissionsView } from "@/components/instance-detail/submissions-tab";
 import { ProgressSummaryPanel } from "@/components/instance-detail/progress-summary";
@@ -424,10 +424,7 @@ export default function InstanceDetailPage() {
   }, [fetchPosts]);
 
   useEffect(() => {
-    const hasInProgress = submissions?.items?.some(
-      (submission) => submission.status === "submitted" || submission.status === "grading",
-    );
-    if (!hasInProgress) return;
+    if (!submissions?.items?.some((submission) => isAiGrading(normalizeSubmission(submission)))) return;
     const timer = window.setInterval(() => {
       void refreshSubmissions({ quiet: true });
     }, 2500);

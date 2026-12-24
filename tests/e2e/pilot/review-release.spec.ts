@@ -106,6 +106,13 @@ test("after 撤销批改 the new grade follows the task's release setting; pulle
   expect([ungraded.releasedAt, ungraded.releaseSuppressedAt]).toEqual([null, null]);
   expect((await api(student.request, "get", `/api/submissions/${first.id}`)).score).toBeNull();
 
+  // AI 不会再批撤销了的这份：概览里算老师要做的事，点「开始」找得到它
+  await teacher.goto(`/teacher/instances/${instance.id}`);
+  await expect(teacher.getByText("撤销了批改 1 份")).toBeVisible({ timeout: 30_000 });
+  await expect(teacher.getByText(/份 AI 还在批改/)).toHaveCount(0);
+  await teacher.getByRole("button", { name: "开始", exact: true }).click();
+  await expect(col("unscored").locator(`[data-submission-id="${first.id}"]`).getByRole("button", { name: "批改", exact: true })).toBeVisible();
+
   // The AI grades again: released at once, the student sees the score and gets exactly one new notice.
   await api(teacher.request, "post", `/api/submissions/${first.id}/retry-grade`);
   const again = await gradeRow(pilot, instance.id);
