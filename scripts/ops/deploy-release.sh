@@ -23,7 +23,7 @@ mkdir -p /run/lock && exec 7>/run/lock/finsim-images.lock
 flock -s -w 3600 7
 RELEASE="$(python3 "$SCRIPT_DIR/prepare-release.py" "$ROOT" "$ARCHIVE" "$SHA")"
 CANDIDATE="$ROOT/.candidate-$SHA.env"
-python3 "$SCRIPT_DIR/sync-env.py" "$ROOT/.env" "$CANDIDATE" "$ROOT" "$SHA" "$ENVIRONMENT" --policy "$RELEASE/lib/ai/text-model-policy.json"
+python3 "$SCRIPT_DIR/sync-env.py" "$ROOT/.env" "$CANDIDATE" "$ROOT" "$SHA" "$ENVIRONMENT"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 HISTORY="$ROOT/deployment-history/$STAMP"
 mkdir -p "$HISTORY"
