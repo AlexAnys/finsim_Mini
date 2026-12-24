@@ -3,6 +3,7 @@ import {
   RELEASE_BATCH_LIMIT,
   buildReleasePlan,
   describeOpenWork,
+  describeUngradeEffect,
   groupSubmissions,
   isGradableNow,
   isReleasable,
@@ -140,5 +141,51 @@ describe("work the teacher pulled back", () => {
     const plan = buildReleasePlan([...eight, pulled]);
     expect(plan.ids).toEqual(["p1", "p2"]);
     expect(plan.heldBack).toBe(1);
+  });
+});
+
+// 带「不自动公布」标记的（老师撤回过公布，或以前撤销批改时留下的）：老师不用逐个点开就知道有几份、要逐份公布
+describe("work that will not be released automatically", () => {
+  const members = eight.map((r) => ({ id: r.studentId, name: r.studentName }));
+  it("is counted on the task page and named in the one-sentence summary", () => {
+    const held = [row({ id: "h1", releaseSuppressed: true }), row({ id: "h2", releaseSuppressed: true })];
+    const summary = summarizeProgress([...eight, ...held], members);
+    expect(summary.counts.releasable).toBe(4);
+    expect(summary.heldBack).toBe(2);
+    expect(describeOpenWork(summary)).toContain("4 份已出分、等你公布（其中 2 份不会自动公布，要逐份点「公布」）");
+    expect(summarizeProgress(eight, members).heldBack).toBe(0);
+    expect(describeOpenWork(summarizeProgress(eight, members))).not.toContain("不会自动公布");
+  });
+
+  it("does not count one that still needs review or is not graded yet (those cannot be released at all)", () => {
+    const rows = [row({ id: "hr", releaseSuppressed: true, reviewReason: "引用核对不上" }), row({ id: "hq", releaseSuppressed: true, status: "submitted", analysisStatus: "pending" })];
+    expect(summarizeProgress(rows, null).heldBack).toBe(0);
+  });
+});
+
+describe("撤销批改 confirmation says when the student will see the new grade", () => {
+  const now = new Date("2026-12-20T02:00:00Z");
+  it("automatic release: soon after the AI or the teacher grades again", () => {
+    const text = describeUngradeEffect({ releaseMode: "auto", autoReleaseAt: null, heldBack: false, now });
+    expect(text).toContain("按这个任务的公布方式");
+    expect(text).toContain("自动公布，AI 批完或你打完分，学生很快就能看到");
+    expect(describeUngradeEffect({ releaseMode: "auto", autoReleaseAt: "2026-12-19T02:00:00Z", heldBack: false, now })).toBe(text);
+  });
+  it("automatic release at a later time: at that time", () => {
+    const text = describeUngradeEffect({ releaseMode: "auto", autoReleaseAt: "2026-12-21T02:00:00Z", heldBack: false, now });
+    expect(text).toMatch(/定在 .+ 自动公布，到时间学生就能看到/);
+    expect(text).not.toContain("很快");
+  });
+  it("manual release: only when the teacher releases", () => {
+    const text = describeUngradeEffect({ releaseMode: "manual", autoReleaseAt: null, heldBack: false, now });
+    expect(text).toContain("手动公布，要你点「公布」学生才看得到");
+    expect(describeUngradeEffect({ releaseMode: null, autoReleaseAt: null, heldBack: false, now })).toBe(text);
+  });
+  it("a submission whose release the teacher pulled back stays held whatever the task setting", () => {
+    for (const releaseMode of ["auto", "manual"] as const) {
+      const text = describeUngradeEffect({ releaseMode, autoReleaseAt: null, heldBack: true, now });
+      expect(text).toContain("重新出分后仍不会自动公布，要你单独点「公布」");
+      expect(text).not.toContain("很快");
+    }
   });
 });
