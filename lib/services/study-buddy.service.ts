@@ -2,7 +2,6 @@ import { isFeaturePaused } from "@/lib/services/feature-flag.service";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { prisma } from "@/lib/db/prisma";
 import * as aiService from "./ai.service";
-import { z } from "zod";
 import {
   assertTaskInstanceReadable,
   assertTaskInstanceWritable,
@@ -17,10 +16,6 @@ import {
   DIRECT_MODE_PROMPT,
   STUDY_BUDDY_REPLY_PROMPT_VERSION,
 } from "@/lib/ai/prompts/study-buddy-reply";
-import {
-  buildStudyBuddySummaryPrompt,
-  STUDY_BUDDY_SUMMARY_PROMPT_VERSION,
-} from "@/lib/ai/prompts/study-buddy-summary";
 
 /** 新教学模式的考核任务：作答期间不开学习伙伴（紧急停用新教学模式时照常开放）。 */
 async function assertNotAssessment(snapshot: unknown) {
@@ -388,58 +383,6 @@ export async function hideStudyBuddyPost(postId: string, user: UserLike) {
     metadata: {
       studentId: post.studentId,
       byOwner: user.id === post.studentId,
-    },
-  });
-}
-
-export async function generateSummary(taskId: string, user: UserLike) {
-  await assertTaskReadable(taskId, user);
-
-  const posts = await prisma.studyBuddyPost.findMany({
-    where: { taskId, status: "answered", isPreview: false },
-    select: { question: true, aiReply: true, messages: true },
-    take: 100,
-  });
-
-  if (posts.length === 0) {
-    throw new Error("NO_POSTS_TO_SUMMARIZE");
-  }
-
-  const summarySchema = z.object({
-    topQuestions: z.array(z.object({
-      question: z.string(),
-      count: z.number(),
-      examples: z.array(z.string()),
-    })),
-    knowledgeGaps: z.array(z.object({
-      topic: z.string(),
-      description: z.string(),
-      frequency: z.number(),
-    })),
-  });
-
-  const questionsText = posts.map((p) => p.question).join("\n---\n");
-
-  const builtSummary = buildStudyBuddySummaryPrompt({
-    postCount: posts.length,
-    questionsText,
-  });
-  const result = await aiService.aiGenerateJSON(
-    "studyBuddySummary",
-    user.id,
-    builtSummary.systemPrompt,
-    builtSummary.userPrompt,
-    summarySchema,
-    2,
-    { promptVersion: STUDY_BUDDY_SUMMARY_PROMPT_VERSION },
-  );
-
-  return prisma.studyBuddySummary.create({
-    data: {
-      taskId,
-      generatedAt: new Date(),
-      topQuestions: result.topQuestions,
-      knowledgeGaps: result.knowledgeGaps,
     },
   });
 }

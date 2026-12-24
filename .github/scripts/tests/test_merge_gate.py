@@ -697,7 +697,6 @@ class GradeCoverageTests(unittest.TestCase):
         'lib/services/feature-health.service.ts': '数批改有没有连着失败，好开问题单（PR 101 加进来）',
         'app/api/ai/task-draft/from-context/route.ts': 'AI 起草，老师改过、发布时才成为题目',
         'app/api/ai/task-draft/quiz/route.ts': 'AI 起草，老师改过、发布时才成为题目',
-        'app/api/ai/task-draft/subjective/route.ts': 'AI 起草，老师改过、发布时才成为题目',
     }
     # Imported by the grading services, without a say in the result.
     PLUMBING = {'lib/db/prisma.ts', 'lib/pagination.ts', 'lib/utils.ts', 'lib/services/audit.service.ts',

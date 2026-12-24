@@ -52,12 +52,6 @@ describe("handleServiceError — newly mapped service error codes (Fix 9)", () =
       expectMessageContains: "任务草稿不属于当前课程",
     },
     {
-      code: "NO_POSTS_TO_SUMMARIZE",
-      expectStatus: 400,
-      expectResponseCode: "NO_POSTS_TO_SUMMARIZE",
-      expectMessageContains: "暂无可总结的讨论帖",
-    },
-    {
       code: "WORK_ASSISTANT_EMPTY_INPUT",
       expectStatus: 400,
       expectResponseCode: "WORK_ASSISTANT_EMPTY_INPUT",

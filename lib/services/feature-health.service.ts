@@ -63,7 +63,7 @@ export const WATCHED_FUNCTIONS: readonly WatchedFunction[] = [
 ];
 
 const AI_FEATURES: AIFeature[] = [
-  "simulation", "studyBuddyReply", "studyBuddySummary", "taskDraft", "quizDraft", "subjectiveDraft", "importParse",
+  "simulation", "studyBuddyReply", "studyBuddySummary", "taskDraft", "quizDraft", "importParse",
   "lessonPolish", "ideologyMining", "questionAnalysis", "examCheck", "insights", "weeklyInsight",
 ];
 const GRADING_FEATURES: AIFeature[] = ["evaluation", "quizGrade", "subjectiveGrade"];
@@ -82,7 +82,6 @@ export function functionOfRun(run: { feature: string; metadata: unknown }): stri
       return meta.studyBuddyPostId ? "buddy" : null; // 其余是对话里的提示，失败时学生只是看不到提示
     case "taskDraft":
     case "quizDraft":
-    case "subjectiveDraft":
       return meta.sourceId ? "import" : "task_draft";
     case "importParse":
       return "import";

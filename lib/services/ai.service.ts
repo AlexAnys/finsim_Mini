@@ -128,7 +128,6 @@ const FEATURE_TEMPERATURES: Record<AIFeature, number> = {
   subjectiveGrade: 0.3,
   taskDraft: 0.7,
   quizDraft: 0.7,
-  subjectiveDraft: 0.7,
   importParse: 0.4,
   insights: 0.4,
   weeklyInsight: 0.4,
@@ -152,7 +151,6 @@ const FEATURE_TOOL_KEYS: Record<AIFeature, string> = {
   subjectiveGrade: "subjectiveGrade",
   taskDraft: "taskDraft",
   quizDraft: "quizDraft",
-  subjectiveDraft: "subjectiveDraft",
   importParse: "importParse",
   insights: "insights",
   weeklyInsight: "weeklyInsight",
@@ -279,7 +277,6 @@ const JSON_FORCE_DISABLE_THINKING: ReadonlySet<AIFeature> = new Set([
   "examCheck",
   "insights",
   "quizDraft",
-  "subjectiveDraft",
   "taskDraft",
   // 新增：学生/教师 sync 对话路径（学生在等客户回复 / 在等学习助手回复）
   "simulation",
