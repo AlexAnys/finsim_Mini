@@ -146,6 +146,8 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
         return error("CLASS_NAME_EXISTS", "班级名称已存在", 409);
       case "USER_NOT_FOUND":
         return notFound("用户不存在");
+      case "ANNOUNCEMENT_NOT_FOUND":
+        return notFound("公告不存在，可能已经删掉了");
       case "CHAPTER_NOT_FOUND":
         return notFound("章节不存在");
       case "SECTION_NOT_FOUND":
