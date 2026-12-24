@@ -297,7 +297,7 @@ export async function getSubmissions(filters: {
   const skip = (page - 1) * pageSize;
 
   const actorScope: Prisma.SubmissionWhereInput = filters.actor?.role === "teacher" ? { OR: [
-    { task: { creatorId: filters.actor.id } },
+    { taskInstanceId: null, task: { creatorId: filters.actor.id } },
     { taskInstance: { createdBy: filters.actor.id } },
     { taskInstance: { course: { OR: [{ createdBy: filters.actor.id }, { teachers: { some: { teacherId: filters.actor.id } } }] } } },
   ] } : {};
