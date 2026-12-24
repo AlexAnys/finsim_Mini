@@ -12,12 +12,15 @@ import { recordUsage } from "@/lib/services/usage.service";
 import { recordServerFailure } from "@/lib/services/server-failure-log";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { signReply } from "@/lib/simulation/transcript-receipt";
+import { MAX_MESSAGE_CHARS, MAX_TRANSCRIPT_MESSAGES } from "@/lib/simulation/limits";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { teachingContextFor } from "@/lib/learning/chat";
 
 // PR-FIX-1 A9: 长度上限，防 prompt-injection / token 浪费 / context overflow
-const MAX_TRANSCRIPT_ENTRIES = 50;
-const MAX_TRANSCRIPT_TEXT_CHARS = 2000;
+// 对话条数和交卷同一个上限（以前这里是 50，聊到第 26 句就发不出去）
+const MAX_TRANSCRIPT_ENTRIES = MAX_TRANSCRIPT_MESSAGES;
+// 客户的回复也在这里面，和交卷时一样最多 4000 字；学生自己的一句在输入框里限 MAX_MESSAGE_CHARS
+const MAX_TRANSCRIPT_TEXT_CHARS = 4000;
 const MAX_SCENARIO_CHARS = 4000;
 const MAX_SYSTEM_PROMPT_CHARS = 4000;
 const MAX_OPENING_CHARS = 2000;
@@ -41,7 +44,7 @@ const chatSchema = z.object({
         text: z.string().max(MAX_TRANSCRIPT_TEXT_CHARS, "单条消息超长"),
         // PR-FIX-2 B1: 服务端从 transcript 推导 lastHintTurn，需要可选 hint 字段
         hint: z.string().max(MAX_TRANSCRIPT_TEXT_CHARS).optional(),
-      })
+      }).refine((m) => m.role !== "student" || m.text.length <= MAX_MESSAGE_CHARS, "单条消息超长")
     )
     .max(MAX_TRANSCRIPT_ENTRIES, "对话历史超长"),
   scenario: z.string().max(MAX_SCENARIO_CHARS, "场景描述超长"),
@@ -177,6 +180,7 @@ export async function POST(request: NextRequest) {
       cardText,
       teaching,
       transcript: trimmedTranscript,
+      earlierStudentTurns: parsed.data.transcript.slice(0, -SERVER_TRIM_RECENT_TURNS).filter((m) => m.role === "student").length,
       systemPrompt: frozenConfig?.systemPrompt ?? trustedSystemPrompt,
       ...(frozenConfig && { scenario: frozenConfig.scenario, openingLine: frozenConfig.openingLine, objectives: frozenTask!.scoringCriteria.map(c => c.name) }),
     };
