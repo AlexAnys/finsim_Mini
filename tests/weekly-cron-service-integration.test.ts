@@ -33,7 +33,7 @@ beforeEach(() => {
   });
   vi.mocked(prisma.user.findMany).mockResolvedValue(["failed", "empty", "succeeded"].map((id) => ({ id, email: `${id}@example.invalid` })) as never);
   vi.mocked(prisma.submission.findMany).mockImplementation((args) => {
-    const teacherId = (args?.where?.OR?.[0] as { task: { creatorId: string } }).task.creatorId;
+    const teacherId = (args?.where?.OR?.[0] as { taskInstance: { createdBy: string } }).taskInstance.createdBy;
     const submissions = teacherId === "empty" ? [] : [{
       id: `sub-${teacherId}`, studentId: `student-${teacherId}`, taskId: "task", taskInstanceId: "instance",
       score: 8, maxScore: 10, student: { id: `student-${teacherId}`, name: "测试学生" },

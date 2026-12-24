@@ -149,11 +149,7 @@ function unreleasedWhere(teacherId: string, held = false): Prisma.SubmissionWher
     status: "graded",
     releasedAt: null,
     ...(held ? { releaseSuppressedAt: { not: null }, reviewReason: null } : { releaseSuppressedAt: null }),
-    OR: [
-      { taskInstanceId: null, task: { creatorId: teacherId } },
-      { taskInstance: { createdBy: teacherId, OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
-      { taskInstance: { course: teacherCourseFilter(teacherId) } },
-    ],
+    ...teacherSubmissionScope(teacherId),
   };
 }
 
@@ -230,17 +226,12 @@ export async function getUnreleasedGrades(teacherId: string) {
   return { total, listed: rows.length, groups: Array.from(groups.values()), held: { total: heldTotal, tasks: Array.from(heldTasks.values()) } };
 }
 
-// 老师能看到的提交：本人任务的（排除已归档课程里的实例），或本人任教课程里的。
+// 老师能看到的提交：自己发到班里的、或任教课程里的，已归档课程的不算；没有班级的看任务是谁建的。
 function teacherSubmissionScope(teacherId: string) {
   return {
     OR: [
-      {
-        task: { creatorId: teacherId },
-        OR: [
-          { taskInstanceId: null },
-          { taskInstance: { OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
-        ],
-      },
+      { taskInstanceId: null, task: { creatorId: teacherId } },
+      { taskInstance: { createdBy: teacherId, OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
       { taskInstance: { course: teacherCourseFilter(teacherId) } },
     ],
   };
