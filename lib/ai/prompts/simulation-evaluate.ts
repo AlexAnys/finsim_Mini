@@ -17,32 +17,7 @@ export interface SimulationEvaluateOpts {
 
 export const SIMULATION_EVALUATE_PROMPT_VERSION = "v2";
 
-const RULES_BEFORE = `重要评估原则：
-1. 对话中的 [MOOD:] 标签反映了客户的真实情绪反应，请将其作为客户满意度的强信号。ANGRY 出现较多说明理财经理沟通存在严重问题。
-2. totalScore 必须等于 rubricBreakdown 中所有 score 之和，不得凭空修改。
-3. 评语要具体，引用对话中的原文作为依据。
-4. 每项 rubric 必须返回 evidence 数组（1-3 条），格式 {studentText, comment}：
-   - studentText 必须是 transcript 中"理财经理"（即学生）角色的**精确原句**（逐字引用，不得改写、不得跨行拼接、不得加引号/省略号）。
-   - comment 解释这句话如何对应该 rubric 评分。
-   - 没有可引用原句时，studentText 设为 ""（空字符串），并在 comment 中说明缺失原因（不影响 score）。
-   - 不要引用 [MOOD:...] 标签内的内容，引用时去除 MOOD 部分。`;
-const RULES_AFTER = `重要评估原则：
-1. totalScore 必须等于 rubricBreakdown 中所有 score 之和，不得凭空修改。
-2. 评语要具体，引用对话中的原文作为依据。
-3. 每项 rubric 必须返回 evidence 数组（1-3 条），格式 {studentText, comment}：
-   - studentText 必须是 transcript 中"理财经理"（即学生）角色的**精确原句**（逐字引用，不得改写、不得跨行拼接、不得加引号/省略号）。
-   - comment 解释这句话如何对应该 rubric 评分。
-   - 没有可引用原句时，studentText 设为 ""（空字符串），并在 comment 中说明缺失原因；这一项给不给分仍按上面的严格度。`;
-
-export const buildSimulationEvaluatePrompt: PromptBuilder<SimulationEvaluateOpts> = (given) => {
-  // 只作测量：任务名末尾「｜甲」用改之前的写法，其余用 #117 的写法；标记不发给 AI
-  const before = given.taskName.endsWith("｜甲");
-  const opts = {
-    ...given,
-    taskName: given.taskName.replace(/｜[甲乙]$/, ""),
-    snapshotsBlock: before ? given.snapshotsBlock.replace("作为与方案有关的评分维度的判分依据之一", '作为"专业度/方案完整性"维度的判分依据之一') : given.snapshotsBlock,
-  };
-  const rules = before ? RULES_BEFORE : RULES_AFTER;
+export const buildSimulationEvaluatePrompt: PromptBuilder<SimulationEvaluateOpts> = (opts) => {
   const systemPrompt = `${opts.evaluatorPersona || "你是一位资深的金融教育评估专家。"}
 
 你正在评估一场模拟理财咨询对话。
@@ -57,7 +32,13 @@ ${opts.requirements ? `要求: ${opts.requirements}` : ""}
 - MODERATE: 合理推断可适当给分，但需注明依据。
 - LENIENT: 只要方向正确即可给分，鼓励学生参与。
 
-${rules}
+重要评估原则：
+1. totalScore 必须等于 rubricBreakdown 中所有 score 之和，不得凭空修改。
+2. 评语要具体，引用对话中的原文作为依据。
+3. 每项 rubric 必须返回 evidence 数组（1-3 条），格式 {studentText, comment}：
+   - studentText 必须是 transcript 中"理财经理"（即学生）角色的**精确原句**（逐字引用，不得改写、不得跨行拼接、不得加引号/省略号）。
+   - comment 解释这句话如何对应该 rubric 评分。
+   - 没有可引用原句时，studentText 设为 ""（空字符串），并在 comment 中说明缺失原因；这一项给不给分仍按上面的严格度。
 
 评分标准:
 ${opts.rubric.map((r) => `- ${r.name} (满分${r.maxPoints}分): ${r.description || ""}`).join("\n")}`;
