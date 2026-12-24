@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   Loader2,
@@ -63,7 +63,8 @@ import {
   questionForEdit,
   retypeQuestion,
 } from "@/lib/utils/quiz-question-payload";
-import { clearedSystemPrompt, parsePromptSections } from "@/lib/utils/task-edit-payload";
+import { classToEdit, editedSystemPrompt, parsePromptSections } from "@/lib/utils/task-edit-payload";
+import { attachmentExtensions, toggleAttachmentType } from "@/lib/utils/task-attachment-types";
 import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
@@ -120,6 +121,8 @@ interface TaskDetail {
     dialogueRequirements: string | null;
     strictnessLevel: string;
     systemPrompt: string | null;
+    studentCard?: unknown;
+    teachingPlan?: unknown;
   } | null;
   quizConfig?: {
     mode: string;
@@ -138,6 +141,8 @@ interface TaskDetail {
   taskInstances: TaskInstance[];
   /** 发布过几次（草稿不算） */
   _count: { taskInstances: number };
+  /** 现在看的、改的是这个班正在用的那一份；没有就是任务本身（从没发布过） */
+  classCopy?: TaskInstance;
 }
 
 const taskTypeLabels: Record<string, string> = {
@@ -151,6 +156,26 @@ const taskTypeIcons: Record<string, React.ComponentType<{ className?: string }>>
   quiz: HelpCircle,
   subjective: FileText,
 };
+
+const STRICTNESS_OPTIONS = [
+  { value: "LENIENT", label: "宽松" },
+  { value: "MODERATE", label: "均衡" },
+  { value: "STRICT", label: "严格" },
+  { value: "VERY_STRICT", label: "非常严格" },
+];
+
+const ATTACHMENT_TYPES = [
+  { value: "image", label: "图片" },
+  { value: "pdf", label: "PDF" },
+  { value: "docx", label: "Word" },
+  { value: "xlsx", label: "Excel" },
+];
+
+const PROMPT_SECTIONS = [
+  { key: "persona", label: "核心人设", placeholder: "描述 AI 客户的性格、背景和态度..." },
+  { key: "dialogueStyle", label: "对话风格", placeholder: "描述 AI 客户的说话方式和回复规则..." },
+  { key: "constraints", label: "禁止行为", placeholder: "列出 AI 客户不应做的事情..." },
+] as const;
 
 const questionTypeLabels: Record<string, string> = {
   single_choice: "单选题",
@@ -177,6 +202,7 @@ export default function TaskDetailPage() {
   const params = useParams();
   const router = useRouter();
   const taskId = params.id as string;
+  const wantedClass = useSearchParams().get("instance");
 
   const [task, setTask] = useState<TaskDetail | null>(null);
   // Unit 5a: 删除任务 confirm dialog
@@ -186,6 +212,8 @@ export default function TaskDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 有人交过才问一句：几份、要存的内容
+  const [confirmSave, setConfirmSave] = useState<{ handedIn: number; body: Record<string, unknown> } | null>(null);
   const importFileRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const [importJobId, setImportJobId] = useState<string | null>(null);
@@ -198,9 +226,11 @@ export default function TaskDetailPage() {
   const [editScenario, setEditScenario] = useState("");
   const [editOpeningLine, setEditOpeningLine] = useState("");
   const [editPrompt, setEditPrompt] = useState("");
-  const [editSimPersona, setEditSimPersona] = useState("");
-  const [editSimDialogueStyle, setEditSimDialogueStyle] = useState("");
-  const [editSimConstraints, setEditSimConstraints] = useState("");
+  const [editDialogueRequirements, setEditDialogueRequirements] = useState("");
+  const [editPromptSections, setEditPromptSections] = useState(parsePromptSections(null));
+  const [editStrictness, setEditStrictness] = useState("MODERATE");
+  const [editAllowText, setEditAllowText] = useState(true);
+  const [editAttachments, setEditAttachments] = useState<string[]>([]);
   // Unit 4 commit-2: quiz config + questions
   const [editQuizMode, setEditQuizMode] = useState<"fixed" | "adaptive">("fixed");
   const [editQuizTimeLimit, setEditQuizTimeLimit] = useState<string>("");
@@ -218,12 +248,15 @@ export default function TaskDetailPage() {
     if (data.simulationConfig) {
       setEditScenario(data.simulationConfig.scenario);
       setEditOpeningLine(data.simulationConfig.openingLine);
-      const sections = parsePromptSections(data.simulationConfig.systemPrompt);
-      setEditSimPersona(sections.persona);
-      setEditSimDialogueStyle(sections.dialogueStyle);
-      setEditSimConstraints(sections.constraints);
+      setEditDialogueRequirements(data.simulationConfig.dialogueRequirements || "");
+      setEditPromptSections(parsePromptSections(data.simulationConfig.systemPrompt));
     }
-    if (data.subjectiveConfig) setEditPrompt(data.subjectiveConfig.prompt);
+    setEditStrictness((data.simulationConfig ?? data.subjectiveConfig)?.strictnessLevel || "MODERATE");
+    if (data.subjectiveConfig) {
+      setEditPrompt(data.subjectiveConfig.prompt);
+      setEditAllowText(data.subjectiveConfig.allowTextAnswer);
+      setEditAttachments(attachmentExtensions(data.subjectiveConfig.allowedAttachmentTypes));
+    }
     if (data.quizConfig) {
       setEditQuizMode(data.quizConfig.mode === "adaptive" ? "adaptive" : "fixed");
       setEditQuizTimeLimit(data.quizConfig.timeLimitMinutes != null ? String(data.quizConfig.timeLimitMinutes) : "");
@@ -244,14 +277,31 @@ export default function TaskDetailPage() {
         setError(json.error?.message || "加载失败");
         return;
       }
+      const { taskInstances, _count } = json.data as TaskDetail;
+      let content = json.data;
+      let classCopy = classToEdit(taskInstances, wantedClass, _count.taskInstances > 0);
+      if (classCopy) {
+        const own = await (await fetch(`/api/lms/task-instances/${classCopy.id}`)).json();
+        if (!own.success) {
+          setError(own.error?.message || "加载失败");
+          return;
+        }
+        // 很早发布的班级没有自己的一份：按任务本身填好，第一次保存就存下来
+        if (own.data.taskSnapshot || _count.taskInstances > 0) content = own.data.taskSnapshot ?? own.data.task;
+        else classCopy = undefined;
+      }
       const taskData = {
-        ...json.data,
-        quizQuestions: Array.isArray(json.data.quizQuestions)
-          ? json.data.quizQuestions.map((q: QuizQuestion) => ({
-              ...q,
-              options: normalizeStoredQuizOptions(q.options),
-            }))
-          : [],
+        ...content,
+        taskName: json.data.taskName,
+        taskInstances,
+        _count,
+        classCopy,
+        scoringCriteria: content.scoringCriteria ?? [],
+        allocationSections: content.allocationSections ?? [],
+        quizQuestions: (content.quizQuestions ?? []).map((q: QuizQuestion) => ({
+          ...q,
+          options: normalizeStoredQuizOptions(q.options),
+        })),
       } as TaskDetail;
       setTask(taskData);
       resetEditForm(taskData);
@@ -260,49 +310,38 @@ export default function TaskDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [taskId, resetEditForm]);
+  }, [taskId, wantedClass, resetEditForm]);
 
   useEffect(() => {
     fetchTask();
   }, [fetchTask]);
 
   function buildPatchBody(): Record<string, unknown> | null {
-    if (!editName.trim()) {
+    if (!task?.classCopy && !editName.trim()) {
       toast.error("任务名称不能为空");
       return null;
     }
+    // 改班级那一份时任务名、资产配置不能改，不发
     const body: Record<string, unknown> = {
-      taskName: editName.trim(),
+      ...(task?.classCopy ? { taskType: task.taskType } : { taskName: editName.trim() }),
       requirements: editRequirements.trim() || null,
     };
 
     if (task?.taskType === "simulation" && task.simulationConfig) {
-      // Build systemPrompt from the 3 prompt sections
-      const promptParts = [
-        editSimPersona.trim() ? `【核心人设】\n${editSimPersona.trim()}` : "",
-        editSimDialogueStyle.trim() ? `【对话风格】\n${editSimDialogueStyle.trim()}` : "",
-        editSimConstraints.trim() ? `【禁止行为】\n${editSimConstraints.trim()}` : "",
-      ].filter(Boolean);
-      // PR-FIX-4 D1: 同 new/page.tsx — 清掉旧 5 档 [MOOD:] 指令
-      // (PR-7B 已切到 8 档 JSON 协议，运行时由 ai.service.chatReply 注入)
-      const systemPrompt = promptParts.length > 0
-        ? `你是一个金融理财场景中的模拟客户。请按照以下角色设定进行对话：\n\n{scenario}\n\n${promptParts.join("\n\n")}`
-        : undefined;
-
       body.simulationConfig = {
         scenario: editScenario.trim(),
         openingLine: editOpeningLine.trim(),
-        dialogueRequirements: task.simulationConfig.dialogueRequirements,
-        strictnessLevel: task.simulationConfig.strictnessLevel,
-        systemPrompt: systemPrompt ?? clearedSystemPrompt(task.simulationConfig.systemPrompt),
+        dialogueRequirements: editDialogueRequirements.trim() || null,
+        strictnessLevel: editStrictness,
+        systemPrompt: editedSystemPrompt(task.simulationConfig.systemPrompt, editPromptSections),
       };
     }
     if (task?.taskType === "subjective" && task.subjectiveConfig) {
       body.subjectiveConfig = {
         prompt: editPrompt.trim(),
-        allowTextAnswer: task.subjectiveConfig.allowTextAnswer,
-        allowedAttachmentTypes: task.subjectiveConfig.allowedAttachmentTypes,
-        strictnessLevel: task.subjectiveConfig.strictnessLevel,
+        allowTextAnswer: editAllowText,
+        allowedAttachmentTypes: editAttachments,
+        strictnessLevel: editStrictness,
       };
     }
     // Unit 4 commit-2: quiz config + questions
@@ -323,17 +362,15 @@ export default function TaskDetailPage() {
     // Unit 4 commit-2: scoring criteria
     if (editCriteria.length > 0 || (task?.scoringCriteria.length ?? 0) > 0) {
       body.scoringCriteria = editCriteria.map((c, idx) => ({
+        id: c.id,
         name: c.name.trim(),
-        description: c.description?.trim() || undefined,
+        description: c.description?.trim() || null,
         maxPoints: c.maxPoints,
         order: idx,
       }));
     }
     // Unit 4 commit-3 r2: allocation sections (仅 simulation 任务在 wizard 创建时填）
-    if (
-      editAllocations.length > 0 ||
-      (task?.allocationSections.length ?? 0) > 0
-    ) {
+    if (!task?.classCopy && (editAllocations.length > 0 || (task?.allocationSections.length ?? 0) > 0)) {
       body.allocationSections = editAllocations.map((sec, idx) => ({
         label: sec.label.trim(),
         order: idx,
@@ -349,9 +386,28 @@ export default function TaskDetailPage() {
   async function handleSave() {
     const body = buildPatchBody();
     if (!body) return;
+    const classCopy = task?.classCopy;
+    if (!classCopy) return save(body);
     setSaving(true);
     try {
-      const res = await fetch(`/api/tasks/${taskId}`, {
+      // 交了几份按点「保存」这一刻的算：页面开着的时候可能又有人交了
+      const json = await (await fetch(`/api/lms/task-instances/${classCopy.id}`)).json();
+      if (!json.success) toast.error(json.error?.message || "保存失败");
+      else if (json.data._count.submissions > 0) setConfirmSave({ handedIn: json.data._count.submissions, body });
+      else await save(body);
+    } catch {
+      toast.error("网络错误，请稍后重试");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function save(body: Record<string, unknown>) {
+    setConfirmSave(null);
+    setSaving(true);
+    try {
+      const url = task?.classCopy ? `/api/lms/task-instances/${task.classCopy.id}/snapshot` : `/api/tasks/${taskId}`;
+      const res = await fetch(url, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -468,6 +524,38 @@ export default function TaskDetailPage() {
 
   const Icon = taskTypeIcons[task.taskType] || FileText;
   const published = task._count.taskInstances > 0;
+  const { classCopy } = task;
+  /** 改的是任务本身（从没发布过）：什么都能改，能从 PDF 导题 */
+  const wholeTask = !published && !classCopy;
+  const canEdit = wholeTask || !!classCopy;
+  /** 同一个班发过两次的，用截止日期分清 */
+  const classLabel = (ti: TaskInstance) => {
+    const notes = [
+      task.taskInstances.filter((other) => other.class.id === ti.class.id).length > 1 && `${new Date(ti.dueAt).toLocaleDateString("zh-CN")} 截止`,
+      ti.status !== "published" && statusLabels[ti.status],
+    ].filter(Boolean);
+    return ti.class.name + (notes.length > 0 ? `（${notes.join("，")}）` : "");
+  };
+
+  const strictness = (saved: string) => (
+    <div className="space-y-1">
+      <Label className="text-muted-foreground">评分严格度</Label>
+      {editing ? (
+        <Select value={editStrictness} onValueChange={setEditStrictness}>
+          <SelectTrigger aria-label="评分严格度" className="w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {STRICTNESS_OPTIONS.map((o) => (
+              <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <p className="text-sm">{STRICTNESS_OPTIONS.find((o) => o.value === saved)?.label ?? "均衡"}</p>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -487,7 +575,7 @@ export default function TaskDetailPage() {
             <Icon className="size-6" />
           </div>
           <div>
-            {editing ? (
+            {editing && wholeTask ? (
               <Input
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
@@ -530,7 +618,7 @@ export default function TaskDetailPage() {
             </>
           ) : (
             <>
-              {!published && (
+              {canEdit && (
                 <Button variant="outline" onClick={() => setEditing(true)}>
                   <Pencil className="size-4 mr-1" />
                   编辑
@@ -569,10 +657,34 @@ export default function TaskDetailPage() {
         </div>
       </div>
 
-      {published && (
-        <p className="rounded-md bg-paper-alt p-3 text-sm text-ink-3">
-          这个任务已经发布，原件不能再改。要改班级里的设置，点下面那个班级的「查看」，再按「编辑配置」；那里改不了的（比如题目、客户人设），请在课程里新建一个任务。
-        </p>
+      {classCopy && (
+        <div className="space-y-1.5 rounded-md bg-paper-alt p-3 text-sm text-ink-3">
+          <p>
+            这里看到的、改的，都是<strong className="text-ink">「{classLabel(classCopy)}」</strong>
+            {classCopy.status === "published" ? "正在用的内容，保存以后学生打开就是新的。" : "自己的内容。"}
+          </p>
+          {!editing && task.taskInstances.length > 1 && (
+            <p>
+              每个班各用各的，改这个班不影响别的班。换一个班：
+              {task.taskInstances.filter((ti) => ti.id !== classCopy.id).map((ti) => (
+                <Link key={ti.id} href={`/teacher/tasks/${taskId}?instance=${ti.id}`} className="mr-3 text-brand underline">
+                  {classLabel(ti)}
+                </Link>
+              ))}
+            </p>
+          )}
+          <p>
+            {task.taskType === "quiz" && "发布以后不能从 PDF 导入题目，可以手动加题、删题。"}
+            {task.simulationConfig &&
+              `${["资产配置", task.simulationConfig.studentCard && "学生作答卡", task.simulationConfig.teachingPlan && "新教学模式"].filter(Boolean).join("、")}发布以后不能改。`}
+            学生看到的标题在
+            <Link href={`/teacher/instances/${classCopy.id}`} className="text-brand underline">班级页</Link>
+            改。
+          </p>
+        </div>
+      )}
+      {!canEdit && (
+        <p className="rounded-md bg-paper-alt p-3 text-sm text-ink-3">这个任务发布到了别的老师的课程，你在这里只能看。</p>
       )}
 
       {/* Description / Requirements */}
@@ -607,6 +719,7 @@ export default function TaskDetailPage() {
               <Label className="text-muted-foreground">角色扮演场景</Label>
               {editing ? (
                 <Textarea
+                  aria-label="角色扮演场景"
                   value={editScenario}
                   onChange={(e) => setEditScenario(e.target.value)}
                   rows={4}
@@ -621,6 +734,7 @@ export default function TaskDetailPage() {
               <Label className="text-muted-foreground">AI 开场白</Label>
               {editing ? (
                 <Input
+                  aria-label="AI 开场白"
                   value={editOpeningLine}
                   onChange={(e) => setEditOpeningLine(e.target.value)}
                 />
@@ -628,79 +742,48 @@ export default function TaskDetailPage() {
                 <p className="text-sm">{task.simulationConfig.openingLine}</p>
               )}
             </div>
-            {task.simulationConfig.dialogueRequirements && (
+            {(task.simulationConfig.dialogueRequirements || editing) && (
               <div className="space-y-1">
                 <Label className="text-muted-foreground">对话要求</Label>
-                <p className="text-sm whitespace-pre-wrap">
-                  {task.simulationConfig.dialogueRequirements}
-                </p>
+                {editing ? (
+                  <Textarea
+                    aria-label="对话要求"
+                    value={editDialogueRequirements}
+                    onChange={(e) => setEditDialogueRequirements(e.target.value)}
+                    rows={3}
+                  />
+                ) : (
+                  <p className="text-sm whitespace-pre-wrap">
+                    {task.simulationConfig.dialogueRequirements}
+                  </p>
+                )}
               </div>
             )}
+            {strictness(task.simulationConfig.strictnessLevel)}
 
             <Separator />
             <p className="text-xs text-muted-foreground">
-              以下提示词控制 AI 客户的行为方式。{!editing && !published && "点击「编辑」可修改。"}
+              以下提示词控制 AI 客户的行为方式。{!editing && canEdit && "点击「编辑」可修改。"}
             </p>
 
-            <div className="space-y-1">
-              <Label className="text-muted-foreground">核心人设</Label>
-              {editing ? (
-                <Textarea
-                  value={editSimPersona}
-                  onChange={(e) => setEditSimPersona(e.target.value)}
-                  placeholder="描述 AI 客户的性格、背景和态度..."
-                  rows={4}
-                />
-              ) : (
-                <p className="text-sm whitespace-pre-wrap text-muted-foreground">
-                  {(() => {
-                    const sp = task.simulationConfig!.systemPrompt || "";
-                    const m = sp.match(/【核心人设】\n([\s\S]*?)(?=\n\n【|$)/);
-                    return m?.[1]?.trim() || "（使用默认值）";
-                  })()}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-muted-foreground">对话风格</Label>
-              {editing ? (
-                <Textarea
-                  value={editSimDialogueStyle}
-                  onChange={(e) => setEditSimDialogueStyle(e.target.value)}
-                  placeholder="描述 AI 客户的说话方式和回复规则..."
-                  rows={4}
-                />
-              ) : (
-                <p className="text-sm whitespace-pre-wrap text-muted-foreground">
-                  {(() => {
-                    const sp = task.simulationConfig!.systemPrompt || "";
-                    const m = sp.match(/【对话风格】\n([\s\S]*?)(?=\n\n【|$)/);
-                    return m?.[1]?.trim() || "（使用默认值）";
-                  })()}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-muted-foreground">禁止行为</Label>
-              {editing ? (
-                <Textarea
-                  value={editSimConstraints}
-                  onChange={(e) => setEditSimConstraints(e.target.value)}
-                  placeholder="列出 AI 客户不应做的事情..."
-                  rows={3}
-                />
-              ) : (
-                <p className="text-sm whitespace-pre-wrap text-muted-foreground">
-                  {(() => {
-                    const sp = task.simulationConfig!.systemPrompt || "";
-                    const m = sp.match(/【禁止行为】\n([\s\S]*?)(?=\n\n【|$)/);
-                    return m?.[1]?.trim() || "（使用默认值）";
-                  })()}
-                </p>
-              )}
-            </div>
+            {PROMPT_SECTIONS.map(({ key, label, placeholder }) => (
+              <div key={key} className="space-y-1">
+                <Label className="text-muted-foreground">{label}</Label>
+                {editing ? (
+                  <Textarea
+                    aria-label={label}
+                    value={editPromptSections[key]}
+                    onChange={(e) => setEditPromptSections((prev) => ({ ...prev, [key]: e.target.value }))}
+                    placeholder={placeholder}
+                    rows={4}
+                  />
+                ) : (
+                  <p className="text-sm whitespace-pre-wrap text-muted-foreground">
+                    {parsePromptSections(task.simulationConfig!.systemPrompt)[key] || "（使用默认值）"}
+                  </p>
+                )}
+              </div>
+            ))}
           </CardContent>
         </Card>
       )}
@@ -785,6 +868,7 @@ export default function TaskDetailPage() {
               <Label className="text-muted-foreground">题目提示</Label>
               {editing ? (
                 <Textarea
+                  aria-label="题目提示"
                   value={editPrompt}
                   onChange={(e) => setEditPrompt(e.target.value)}
                   rows={4}
@@ -796,17 +880,33 @@ export default function TaskDetailPage() {
               )}
             </div>
             <div className="grid gap-4 sm:grid-cols-2 text-sm">
-              <div>
+              <div className="flex items-center gap-2">
                 <span className="text-muted-foreground">允许文本回答: </span>
-                {task.subjectiveConfig.allowTextAnswer ? "是" : "否"}
+                {editing && <Switch aria-label="允许文本回答" checked={editAllowText} onCheckedChange={setEditAllowText} />}
+                {(editing ? editAllowText : task.subjectiveConfig.allowTextAnswer) ? "是" : "否"}
               </div>
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-muted-foreground">附件类型: </span>
-                {(task.subjectiveConfig.allowedAttachmentTypes?.length ?? 0) > 0
-                  ? task.subjectiveConfig.allowedAttachmentTypes!.join(", ")
-                  : "不允许附件"}
+                {editing
+                  ? ATTACHMENT_TYPES.map((type) => {
+                      const active = attachmentExtensions([type.value]).some((ext) => editAttachments.includes(ext));
+                      return (
+                        <Button
+                          key={type.value}
+                          type="button"
+                          size="sm"
+                          variant={active ? "default" : "outline"}
+                          aria-pressed={active}
+                          onClick={() => setEditAttachments((types) => toggleAttachmentType(types, type.value))}
+                        >
+                          {type.label}
+                        </Button>
+                      );
+                    })
+                  : (task.subjectiveConfig.allowedAttachmentTypes ?? []).join(", ") || "不允许附件"}
               </div>
             </div>
+            {strictness(task.subjectiveConfig.strictnessLevel)}
           </CardContent>
         </Card>
       )}
@@ -941,12 +1041,12 @@ export default function TaskDetailPage() {
 
       {/* Allocation Sections */}
       {(task.allocationSections.length > 0 ||
-        (editing && task.taskType === "simulation")) && (
+        (editing && wholeTask && task.taskType === "simulation")) && (
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle>资产配置</CardTitle>
-              {editing && (
+              {editing && wholeTask && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -969,7 +1069,7 @@ export default function TaskDetailPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {editing ? (
+            {editing && wholeTask ? (
               editAllocations.length === 0 ? (
                 <p className="text-sm text-muted-foreground">暂无资产配置分区，点「添加分区」开始。</p>
               ) : (
@@ -1133,7 +1233,7 @@ export default function TaskDetailPage() {
                     添加题目
                   </Button>
                 )}
-                {!published && (
+                {wholeTask && (
                   <>
                     <input
                       ref={importFileRef}
@@ -1163,7 +1263,7 @@ export default function TaskDetailPage() {
           <CardContent className="space-y-4">
             {editing ? (
               editQuestions.length === 0 ? (
-                <p className="text-sm text-muted-foreground">暂无题目，点「添加题目」或「从 PDF 导入」开始。</p>
+                <p className="text-sm text-muted-foreground">暂无题目，点「添加题目」{wholeTask && "或「从 PDF 导入题目」"}开始。</p>
               ) : (
                 editQuestions.map((q, i) => (
                   <div key={q.id} className="rounded-lg border p-3 space-y-2">
@@ -1419,6 +1519,21 @@ export default function TaskDetailPage() {
         onComplete={handleImportComplete}
         onRetry={handleImportRetry}
       />
+
+      <AlertDialog open={confirmSave !== null} onOpenChange={(open) => !open && setConfirmSave(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>保存这次修改？</AlertDialogTitle>
+            <AlertDialogDescription>
+              已经有 {confirmSave?.handedIn} 份交了，它们的题和分都不变。正在做的学生会先看到新的，再交。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => confirmSave && void save(confirmSave.body)}>保存</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Unit 5a: 删除任务 confirm dialog */}
       <AlertDialog

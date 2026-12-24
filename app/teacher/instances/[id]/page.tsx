@@ -52,7 +52,6 @@ import {
   ReleaseConfigCard,
   type ReleaseMode,
 } from "@/components/instance-detail/release-config-card";
-import { SnapshotEditSheet } from "@/components/instance-detail/snapshot-edit-sheet";
 import {
   normalizeSubmission,
   type NormalizedSubmission,
@@ -205,9 +204,6 @@ export default function InstanceDetailPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeSubmissionId, setActiveSubmissionId] = useState<string | null>(null);
 
-  // Unit A1 r1b · 实例配置编辑 Sheet
-  const [snapshotSheetOpen, setSnapshotSheetOpen] = useState(false);
-
   // Discussion state
   const [posts, setPosts] = useState<DiscussionPost[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
@@ -324,17 +320,6 @@ export default function InstanceDetailPage() {
     },
     [instanceId]
   );
-
-  // Unit A1 r1b · 打开/关闭 SnapshotEditSheet + 保存后刷新
-  const handleSnapshotSaved = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/lms/task-instances/${instanceId}`);
-      const json = await res.json();
-      if (json.success) setInstance(json.data);
-    } catch {
-      // silent; UI 仍可关闭 Sheet
-    }
-  }, [instanceId]);
 
   // PR-SIM-1b · D1 单条公布 / 撤回
   const handleReleaseSubmission = useCallback(
@@ -878,6 +863,7 @@ export default function InstanceDetailPage() {
             <OverviewTab
               instance={{
                 id: instance.id,
+                taskId: instance.task.id,
                 title: instance.title,
                 description: instance.description,
                 taskType: instance.task.taskType,
@@ -892,7 +878,6 @@ export default function InstanceDetailPage() {
               onRemind={handleRemind}
               onStartGrading={handleStartGrading}
               onPreviewStudent={handlePreviewStudent}
-              onEditSnapshot={() => setSnapshotSheetOpen(true)}
             />
             {/* PR-15 bug 4: Study Buddy mini 模块 */}
             <div className="mt-5">
@@ -1192,23 +1177,6 @@ export default function InstanceDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <SnapshotEditSheet
-        open={snapshotSheetOpen}
-        onOpenChange={setSnapshotSheetOpen}
-        instanceId={instanceId}
-        taskType={
-          (instance.task.taskType as
-            | "simulation"
-            | "quiz"
-            | "subjective") ?? "simulation"
-        }
-        snapshot={instance.taskSnapshot ?? (instance.task as Record<string, unknown>)}
-        gradedCount={normalizedRows.filter((row) => row.status === "graded").length}
-        onSaved={() => {
-          void handleSnapshotSaved();
-        }}
-      />
 
       <GradingDrawer
         open={drawerOpen}
