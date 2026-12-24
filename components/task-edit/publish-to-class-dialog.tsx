@@ -76,11 +76,14 @@ export function PublishToClassDialog({ taskId, taskType, from, fromLabel, sentTo
     setError(null);
   }
 
+  const chapter = chapters.find((row) => row.sections.some((section) => section.id === sectionId));
+  // 章节还没读出来时不能发，免得不声不响地没放进章节
+  const ready = !!classId && isFuture(dueAt) && (sectionId === NO_SECTION || !!chapter);
+
   async function send() {
     setSending(true);
     setError(null);
     try {
-      const chapter = chapters.find((row) => row.sections.some((section) => section.id === sectionId));
       const created = await call("/api/lms/task-instances", {
         fromInstanceId: from.id, taskId, taskType, courseId, classId,
         title: from.title,
@@ -148,12 +151,13 @@ export function PublishToClassDialog({ taskId, taskType, from, fromLabel, sentTo
           <div className="space-y-1.5">
             <Label htmlFor="to-due">截止时间</Label>
             <Input id="to-due" type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} disabled={sending} />
+            {!isFuture(dueAt) && <p className="text-xs text-destructive">截止时间要晚于现在</p>}
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={sending}>取消</Button>
-          <Button onClick={send} disabled={sending || !classId || !isFuture(dueAt)}>
+          <Button onClick={send} disabled={sending || !ready}>
             {sending && <Loader2 className="size-4 mr-2 animate-spin" />}
             发布
           </Button>
