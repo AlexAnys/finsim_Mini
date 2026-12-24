@@ -6,7 +6,8 @@ import { z } from "zod";
 
 const updateProfileSchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  avatarUrl: z.string().max(500).optional(),
+  /** null = 没填或清空头像（设置页留空时发的就是 null） */
+  avatarUrl: z.string().max(500).nullable().optional(),
 });
 
 export async function GET() {

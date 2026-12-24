@@ -22,6 +22,12 @@ describe("handleServiceError — newly mapped service error codes (Fix 9)", () =
       expectMessageContains: "模拟对话数据",
     },
     {
+      code: "TASK_INSTANCE_CLOSED",
+      expectStatus: 403,
+      expectResponseCode: "TASK_INSTANCE_CLOSED",
+      expectMessageContains: "老师已经关闭了这个任务",
+    },
+    {
       code: "MISSING_QUIZ_DATA",
       expectStatus: 400,
       expectResponseCode: "MISSING_QUIZ_DATA",

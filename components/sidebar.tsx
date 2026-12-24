@@ -161,19 +161,27 @@ function SidebarContent({
       {/* User card */}
       <div className="border-t border-line p-3">
         <div className="flex items-center gap-2.5 px-1 py-1">
-          <Avatar size="default" className="size-8">
-            <AvatarFallback className="bg-brand text-[13px] font-semibold text-brand-fg">
-              {getInitials(displayName)}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[12.5px] font-semibold text-ink-2">
-              {displayName || "用户"}
-            </p>
-            <p className="truncate text-[11px] text-ink-4">
-              {getRoleLabel(role)}
-            </p>
-          </div>
+          {/* 手机上没有右上角的用户菜单，账户设置（改名、改密码）从这里进 */}
+          <Link
+            href="/settings"
+            onClick={onNavigate}
+            title="账户设置"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md hover:bg-paper"
+          >
+            <Avatar size="default" className="size-8">
+              <AvatarFallback className="bg-brand text-[13px] font-semibold text-brand-fg">
+                {getInitials(displayName)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12.5px] font-semibold text-ink-2">
+                {displayName || "用户"}
+              </p>
+              <p className="truncate text-[11px] text-ink-4">
+                {getRoleLabel(role)} · 账户设置
+              </p>
+            </div>
+          </Link>
           <Button
             variant="ghost"
             size="icon"
