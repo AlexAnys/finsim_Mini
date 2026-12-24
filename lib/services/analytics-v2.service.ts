@@ -2292,11 +2292,15 @@ async function kpisAsOf(metrics: InstanceMetrics[], at: Date, scorePolicy: Analy
     .filter((s) => before(s.submittedAt) && s.gradedAt && !before(s.gradedAt) && !before(s.releasedAt))
     .map((s) => s.id);
   const doneThen = touchedSince.length === 0 ? [] : await prisma.asyncJob.findMany({
-    where: { type: "submission_grade", status: "succeeded", entityId: { in: touchedSince }, completedAt: { lt: at } },
-    select: { entityId: true },
+    where: { type: "submission_grade", status: "succeeded", entityType: "Submission", entityId: { in: touchedSince }, completedAt: { lt: at } },
+    select: { entityId: true, result: true },
   });
   const ungradedThen = new Set(touchedSince);
-  for (const job of doneThen) if (job.entityId) ungradedThen.delete(job.entityId);
+  // 判成「需复核」的，自动批改虽然完成了，当时并没有给分
+  for (const job of doneThen) {
+    const score = (job.result as { score?: unknown } | null)?.score;
+    if (job.entityId && score !== null && score !== undefined) ungradedThen.delete(job.entityId);
+  }
   let assigned = 0;
   let submitted = 0;
   const scores: number[] = [];

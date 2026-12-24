@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import {
   Loader2,
-  AlertCircle,
   Plus,
   Megaphone,
   Trash2,
@@ -39,6 +38,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import { LoadError } from "@/components/states/load-error";
 
 interface Announcement {
   id: string;
@@ -163,10 +163,7 @@ export default function TeacherAnnouncementsPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 
