@@ -85,7 +85,7 @@ const ADVICE: Record<TroubleRow["advice"], { label: string; variant: "destructiv
 
 /** 和问题单用同一套说法（.github/scripts/feature_watch_notify.py 的 REASON，测试会核对） */
 const REASON: Record<string, string> = {
-  quota: "AI 服务账号的余额或额度用完了",
+  quota: "AI 服务账号的余额或额度不够了",
   auth: "AI 服务不认我们的钥匙",
   not_configured: "网站上没有配置好 AI 服务",
   rate_limit: "AI 服务限流，短时间内请求太多",

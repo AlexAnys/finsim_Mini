@@ -1505,7 +1505,7 @@ export default function TaskDetailPage() {
             <AlertDialogAction
               onClick={handleConfirmedDeleteTask}
               disabled={deletingTask}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {deletingTask ? (
                 <>
@@ -1557,7 +1557,7 @@ export default function TaskDetailPage() {
             <AlertDialogAction
               onClick={handleForceSave}
               disabled={saving || copying}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {saving ? (
                 <>

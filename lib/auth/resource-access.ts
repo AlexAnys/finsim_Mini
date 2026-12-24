@@ -74,7 +74,8 @@ export async function assertTaskInstanceReadable(
       if (hasOwnSub) return;
       throw new Error("TASK_INSTANCE_CLOSED_NO_SUBMISSION");
     }
-    // closed without opt-in, archived, etc.
+    if (inst.status === "closed") throw new Error("TASK_INSTANCE_CLOSED");
+    // archived, etc.
     throw new Error("FORBIDDEN");
   }
 

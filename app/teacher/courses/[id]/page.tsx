@@ -1596,7 +1596,7 @@ export default function TeacherCourseDetailPage() {
                 if (removeClassTarget) await handleRemoveClass(removeClassTarget.classId);
                 setRemoveClassTarget(null);
               }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               确认移除
             </AlertDialogAction>
@@ -1629,7 +1629,7 @@ export default function TeacherCourseDetailPage() {
                 }
                 setRemoveTeacherTarget(null);
               }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               确认移除
             </AlertDialogAction>
@@ -1981,7 +1981,7 @@ export default function TeacherCourseDetailPage() {
             <AlertDialogAction
               onClick={handleConfirmedDeleteCourse}
               disabled={deletingCourse}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {deletingCourse ? (
                 <>

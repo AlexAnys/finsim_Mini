@@ -107,11 +107,11 @@ export default function SimulationPage() {
   }, [taskInstanceId, router]);
 
   // 交过了又从课表、通知进来：先说清楚，不直接开一段空白的新对话。
-  // 本机还有没交的对话时照常打开，由作答页自己核对上一次交卷有没有成功。
+  // 本机还有没交的对话时照常打开，由作答页自己核对上一次交卷有没有成功；任务关闭以后那段也交不上去了，不再打开。
   // 只在加载时判一次：交完以后草稿会清掉，不能这时把「提交成功」换掉。
   const redo = searchParams.get("redo");
   const handedIn = useMemo(
-    () => (!isPreview && userId && instance?.handIns && shouldShowHandedIn(instance, redo) && !hasSimulationDraft(userId, instance.id) ? instance.handIns : null),
+    () => (!isPreview && userId && instance?.handIns && shouldShowHandedIn(instance, redo) && (instance.status === "closed" || !hasSimulationDraft(userId, instance.id)) ? instance.handIns : null),
     [instance, userId, redo, isPreview],
   );
 
@@ -126,10 +126,14 @@ export default function SimulationPage() {
 
   // 模拟全屏页无 sidebar，出错时必须给用户中文返回 CTA，否则陷入死路。
   if (error) {
-    if (error.code === "FORBIDDEN") {
+    // 已经结束、还没开放、不是发给你的：重试也没有用，只说清楚为什么
+    const refused = error.code?.startsWith("TASK_INSTANCE_CLOSED")
+      ? "这个模拟已经结束了"
+      : ({ TASK_INSTANCE_DRAFT_NOT_VISIBLE: "这个模拟还没有开放", FORBIDDEN: "你还不能进入这个模拟" })[error.code ?? ""];
+    if (refused) {
       return (
         <ForbiddenState
-          title="你还不能进入这个模拟"
+          title={refused}
           description={error.message || "这个模拟任务可能不属于你所在的班级。"}
           primaryAction={{ label: "退出模拟，返回作业列表", href: "/dashboard" }}
           secondaryAction={{ label: "查看课程", href: "/courses" }}

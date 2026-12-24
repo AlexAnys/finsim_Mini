@@ -1,3 +1,4 @@
+import { withStudentBlocks } from "@/lib/utils/student-block-data";
 import { studentTaskView } from "@/lib/utils/student-task-view";
 import { NextRequest } from "next/server";
 import { requireAuth, requireRole } from "@/lib/auth/guards";
@@ -23,7 +24,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     });
     const course = await getCourseWithStructure(id, user);
     if (!course) return notFound("课程不存在");
-    return success(user.role === "student" ? studentTaskView(course) : course);
+    return success(user.role === "student" ? studentTaskView(withStudentBlocks(course)) : course);
   } catch (err) {
     return handleServiceError(err, { user: result.session.user });
   }

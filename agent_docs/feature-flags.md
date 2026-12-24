@@ -1,6 +1,6 @@
 # 试做功能开关与使用记录
 
-为老师需求做的新功能，先只对提出的老师打开，用熟、反馈好再开给所有人；不好用就收回。开放范围和紧急停用由管理员在「试做功能」页（`/admin/features`）修改，1 分钟内生效，不需要重新部署。
+为老师需求做的新功能，先关着，负责人本人开口后先只对提出的老师打开，用熟、反馈好再开给所有人；不好用就收回。开放范围和紧急停用由管理员在「试做功能」页（`/admin/features`）修改，1 分钟内生效，不需要重新部署。
 
 目前在用的试做功能：学生作答卡，见 [student-card.md](student-card.md)；新教学模式（默认只给名单里的老师），见 [teaching-mode.md](teaching-mode.md)。
 
@@ -10,7 +10,7 @@
 
 先用 `node scripts/dev/new-feature.mjs <key> <中文名> --flag` 建好 `features/<key>/` 文件夹（见 [feature-template.md](feature-template.md)），再做下面几步。
 
-1. 在 `lib/features/registry.ts` 的 `DEFINITIONS` 加一项：`key`（上线后不改名）、中文名、说明、「完整用一次」的定义、`actions` 及其中文名；浏览器可以直接上报的动作放进 `clientActions`。默认只给名单里的人；要默认所有人打开（管理员仍可关）就写 `defaultRollout: "all"`。
+1. 在 `lib/features/registry.ts` 的 `DEFINITIONS` 加一项：`key`（上线后不改名）、中文名、说明、「完整用一次」的定义、`actions` 及其中文名；浏览器可以直接上报的动作放进 `clientActions`。默认只给名单里的人；要默认所有人打开（管理员仍可关）就写 `defaultRollout: "all"`（试做功能这样写等于开给师生，要负责人本人开口）。
 2. 老师能看到的入口处判断是否打开：
    - 服务端：`await isFeatureEnabled(key, userId)`（`lib/services/feature-flag.service.ts`）
    - 前端：`const on = useFeature(key)`（`lib/hooks/use-feature.ts`，加载中为 `null`）

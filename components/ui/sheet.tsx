@@ -5,6 +5,7 @@ import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { ignoreFeedback } from "@/lib/feedback/keep-dialog-open"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -49,6 +50,8 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  onInteractOutside,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
@@ -72,6 +75,8 @@ function SheetContent({
           className
         )}
         {...props}
+        onInteractOutside={ignoreFeedback(onInteractOutside)}
+        onEscapeKeyDown={ignoreFeedback(onEscapeKeyDown)}
       >
         {children}
         {showCloseButton && (

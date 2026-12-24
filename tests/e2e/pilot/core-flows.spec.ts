@@ -26,6 +26,13 @@ test("teacher UI publishes an attachment task; student upload reaches grading, t
   await expect(unsaved.getByText("填的内容还没保存")).toBeVisible();
   await unsaved.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(dialog.getByLabel("任务名称")).toHaveValue(pilot.prefix + "-附件作业");
+  // 点「反馈」不算点到外面：只开反馈，不关向导也不追问
+  await teacher.locator('button.fixed[aria-label="反馈"]').click();
+  await expect(teacher.getByText("反馈一下")).toBeVisible();
+  await expect(teacher.getByText("填的内容还没保存")).toHaveCount(0);
+  await teacher.keyboard.press("Escape");
+  await expect(teacher.getByText("反馈一下")).toHaveCount(0);
+  await expect(dialog.getByLabel("任务名称")).toHaveValue(pilot.prefix + "-附件作业");
   await dialog.getByRole("button", { name: "下一步", exact: true }).click();
   await dialog.getByLabel("题目内容").fill("说明分散投资与风险的关系，完整论证可放在附件。");
   await dialog.getByRole("button", { name: "开启", exact: true }).click();
