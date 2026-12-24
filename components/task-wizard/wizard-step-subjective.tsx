@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_ATTACHMENTS } from "@/lib/utils/task-attachment-types";
 import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,18 +16,14 @@ interface ScoringCriterion {
 
 interface SubjectiveStepProps {
   prompt: string;
-  wordLimit: string;
   allowAttachment: boolean;
-  maxAttachments: string;
   requirements: string[];
   scoringCriteria: ScoringCriterion[];
   aiGenerating: boolean;
   aiButtonLabel?: string;
   errors: Record<string, string>;
   onPrompt: (v: string) => void;
-  onWordLimit: (v: string) => void;
   onAllowAttachment: (v: boolean) => void;
-  onMaxAttachments: (v: string) => void;
   onRequirementAdd: () => void;
   onRequirementRemove: (idx: number) => void;
   onRequirementChange: (idx: number, v: string) => void;
@@ -42,18 +39,14 @@ interface SubjectiveStepProps {
 
 export function WizardStepSubjective({
   prompt,
-  wordLimit,
   allowAttachment,
-  maxAttachments,
   requirements,
   scoringCriteria,
   aiGenerating,
   aiButtonLabel = "AI 出题",
   errors,
   onPrompt,
-  onWordLimit,
   onAllowAttachment,
-  onMaxAttachments,
   onRequirementAdd,
   onRequirementRemove,
   onRequirementChange,
@@ -105,16 +98,6 @@ export function WizardStepSubjective({
 
         <div className="grid gap-3.5 sm:grid-cols-3">
           <div className="flex flex-col gap-1">
-            <Label className="text-xs font-semibold text-ink-2">字数上限</Label>
-            <Input
-              type="number"
-              min={0}
-              placeholder="留空 = 不限"
-              value={wordLimit}
-              onChange={(e) => onWordLimit(e.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
             <Label className="text-xs font-semibold text-ink-2">允许附件</Label>
             <div className="flex gap-1.5">
               <button
@@ -141,17 +124,7 @@ export function WizardStepSubjective({
               </button>
             </div>
           </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs font-semibold text-ink-2">最多附件数</Label>
-            <Input
-              type="number"
-              min={1}
-              value={maxAttachments}
-              onChange={(e) => onMaxAttachments(e.target.value)}
-              disabled={!allowAttachment}
-              className="disabled:opacity-50"
-            />
-          </div>
+          {allowAttachment && <p className="self-end text-[11px] leading-[1.6] text-ink-5 sm:col-span-2">每人最多 {MAX_ATTACHMENTS} 个附件。</p>}
         </div>
 
         <div className="rounded-lg border-l-[3px] border-subj bg-subj-soft px-3 py-3">

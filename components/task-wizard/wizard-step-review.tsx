@@ -1,4 +1,5 @@
 "use client";
+import { MAX_ATTACHMENTS } from "@/lib/utils/task-attachment-types";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
 
 import { Check, Clock, Info, Trophy } from "lucide-react";
@@ -66,14 +67,11 @@ interface ReviewProps {
   allocationSections: AllocationSection[];
   // quiz
   quizMode: "fixed" | "adaptive";
-  shuffleQuestions: boolean;
   showResult: boolean;
   questions: QuizQuestion[];
   // subjective
   prompt: string;
-  wordLimit: string;
   allowAttachment: boolean;
-  maxAttachments: string;
   draftSourceLabel?: string;
   // task-publish-gate: 关联草稿的状态/ID — ready（AI 已生成、未批准）时显示软提醒
   draftStatus?: string | null;
@@ -284,7 +282,7 @@ function SimReviewBody(props: ReviewProps) {
 }
 
 function QuizReviewBody(props: ReviewProps) {
-  const { quizMode, timeLimitMinutes, shuffleQuestions, showResult, questions } = props;
+  const { quizMode, timeLimitMinutes, showResult, questions } = props;
   const totalQuestionPoints = questions.reduce(
     (s, q) => s + (q.points || 0),
     0
@@ -332,10 +330,6 @@ function QuizReviewBody(props: ReviewProps) {
             </b>
           </div>
           <div>
-            <span className="text-ink-5">随机题序：</span>
-            <b className="text-ink-2">{shuffleQuestions ? "是" : "否"}</b>
-          </div>
-          <div>
             <span className="text-ink-5">提交后显示答案：</span>
             <b className="text-ink-2">{showResult ? "是" : "否"}</b>
           </div>
@@ -348,9 +342,7 @@ function QuizReviewBody(props: ReviewProps) {
 function SubjectiveReviewBody(props: ReviewProps) {
   const {
     prompt,
-    wordLimit,
     allowAttachment,
-    maxAttachments,
     requirements,
     scoringCriteria,
   } = props;
@@ -365,13 +357,9 @@ function SubjectiveReviewBody(props: ReviewProps) {
       <WizardReviewBlock title="提交要求">
         <div className="flex flex-col gap-1 text-xs text-ink-3">
           <div>
-            <span className="text-ink-5">字数上限：</span>
-            <b className="text-ink-2">{wordLimit ? `${wordLimit} 字` : "不限"}</b>
-          </div>
-          <div>
             <span className="text-ink-5">附件：</span>
             <b className="text-ink-2">
-              {allowAttachment ? `最多 ${maxAttachments} 个` : "不允许"}
+              {allowAttachment ? `最多 ${MAX_ATTACHMENTS} 个` : "不允许"}
             </b>
           </div>
         </div>

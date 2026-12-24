@@ -41,7 +41,8 @@ import { checkSpendingCard, parseStoredSpendingCard } from "@/lib/student-card/s
 import { reportUsage } from "@/lib/hooks/use-feature";
 import { ObjectiveBehaviorCard } from "@/components/instance-detail/objective-behavior-card";
 import { QuizAnswers, quizAnswerRows, type StoredQuizAnswer, type StoredQuizQuestion } from "@/components/instance-detail/quiz-answers";
-import { gradePayload, gradingForm, type GradeEvaluation, type ScoringCriterion } from "@/components/instance-detail/grading-form";
+import { describeUngradeEffect } from "@/components/instance-detail/progress-groups";
+import { gradePayload, gradingForm, lateSaveNote, type GradeEvaluation, type ScoringCriterion } from "@/components/instance-detail/grading-form";
 
 interface SubmissionDetail {
   id: string;
@@ -51,6 +52,8 @@ interface SubmissionDetail {
   taskType: string;
   /** 对话记录和系统记录对不上：AI 先不给分，老师评分保存后清除 */
   reviewReason?: string | null;
+  /** 老师撤回过公布（或以前撤销批改时留下的）：重新出分后也不会自动公布 */
+  releaseSuppressedAt?: string | null;
   student: { id: string; name: string };
   task: {
     id: string;
@@ -93,6 +96,9 @@ export interface GradingDrawerProps {
   showAiSuggestion: boolean;
   onSaved: (submissionId: string) => void;
   onNext?: (currentId: string) => void;
+  /** 这个任务的公布方式：撤销批改的确认框要说清重新出分后学生什么时候看得到 */
+  releaseMode?: "auto" | "manual" | null;
+  autoReleaseAt?: string | null;
 }
 
 export function GradingDrawer({
@@ -102,6 +108,8 @@ export function GradingDrawer({
   showAiSuggestion,
   onSaved,
   onNext,
+  releaseMode,
+  autoReleaseAt,
 }: GradingDrawerProps) {
   const [detail, setDetail] = useState<SubmissionDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -109,7 +117,7 @@ export function GradingDrawer({
   const [criteriaScores, setCriteriaScores] = useState<Record<string, number>>({});
   // 没有评分维度的（测验）只填一个总分
   const [plainScore, setPlainScore] = useState(0);
-  // 老师动过分数才按界面上的合计保存；没动就只改评语，得分不变
+  // 老师动过分数才按界面上的合计保存；没动就只改评语，得分不变（还没出分、迟交扣过分的，没动就保留扣过的分）
   const [scoreTouched, setScoreTouched] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
@@ -186,7 +194,12 @@ export function GradingDrawer({
     [criteria, criteriaScores, plainScore]
   );
   const saved = form?.saved ?? null;
-  const showsOtherScore = !!saved && !scoreTouched && (saved.score !== totalScore || saved.maxScore !== totalMax);
+  // 没动分数就保存时会留住的得分：已经出的分，或还没出分、迟交扣过的分
+  const kept = saved ?? form?.lateKept ?? null;
+  const showsOtherScore = !!kept && !scoreTouched && (kept.score !== totalScore || kept.maxScore !== totalMax);
+  // 迟交扣过分的：现在点保存会存成多少分、迟交分还扣不扣（保存按钮旁边一直看得到）
+  const lateNote = form ? lateSaveNote(form, { scores: criteriaScores, total: totalScore, scoreTouched }) : null;
+  const untouchedKeepsLate = !!form && !!lateSaveNote(form, { scores: form.scores, total: totalScore, scoreTouched: false })?.keepsPenalty;
 
   // S1 (P1): AI 评分建议的 totalScore 是扣分后分（85→68），rubric 维度之和是原始分（85）。
   // 展示扣分行解释二者差额；applied=false / 缺失 → null（不渲染）。
@@ -198,6 +211,14 @@ export function GradingDrawer({
       ...prev,
       [criterionId]: Math.max(0, Math.min(max, value)),
     }));
+  };
+
+  // 改了又不想改：回到刚打开时的分数，保存时照「没动分数」算
+  const restoreScores = () => {
+    if (!form) return;
+    setCriteriaScores(form.scores);
+    setPlainScore(form.plainScore);
+    setScoreTouched(false);
   };
 
   const handleUngrade = async () => {
@@ -320,7 +341,7 @@ export function GradingDrawer({
                 )}
                 {detail.status === "failed" && (
                   <p role="status" className="rounded-lg border border-danger/20 bg-danger-soft p-3 text-[12.5px] text-danger">
-                    AI 没批成这一份，没有评分建议。可以在这里手动评分，或回到列表点「重试」。
+                    {form?.failedHint}
                   </p>
                 )}
                 {evaluation && showAiSuggestion && (
@@ -381,7 +402,9 @@ export function GradingDrawer({
                               </span>
                             </div>
                             <div className="mt-0.5 text-[10px] leading-relaxed text-ink-5">
-                              下方各维度为扣分前原始分（合计 = 原始得分）。{saved ? "改了分数" : "保存后"}以你给的合计为准，不再扣迟交分。
+                              {criteria.length > 0 ? "下方各维度为扣分前原始分（合计 = 原始得分）。" : "下方总分是扣过迟交的分。"}
+                              {untouchedKeepsLate && "不改分数直接保存，保留扣过迟交的分；"}
+                              改了分数，以你给的{criteria.length > 0 ? "合计" : "总分"}为准，不再扣迟交分。
                             </div>
                           </div>
                         )}
@@ -413,9 +436,10 @@ export function GradingDrawer({
                       <span className="text-ink-5"> / {totalMax}</span>
                     </span>
                   </div>
-                  {showsOtherScore && saved && (
+                  {showsOtherScore && kept && (
                     <p role="status" className="mb-2 rounded-md border border-warn/30 bg-warn-soft/60 px-2.5 py-2 text-[11.5px] leading-relaxed text-ink-3">
-                      现在的得分是 <b className="tabular-nums text-ink">{saved.score} / {saved.maxScore}</b>。不改分数直接保存，得分不变；改了任何一项，就以合计为准。
+                      {saved ? "现在的得分是" : "扣过迟交的得分是"} <b className="tabular-nums text-ink">{kept.score} / {kept.maxScore}</b>
+                      {lateNote?.keepsPenalty && `（已扣迟交 ${lateNote.ratePercent}%）`}。不改分数直接保存，{saved ? "得分不变" : "就是这个分"}；改了任何一项，就以合计为准{lateNote?.keepsPenalty && "，不再扣迟交分"}。
                       <button type="button" className="ml-1 text-brand underline underline-offset-2" onClick={() => setScoreTouched(true)}>
                         直接用合计 {totalScore}
                       </button>
@@ -565,6 +589,19 @@ export function GradingDrawer({
 
               {/* Footer（窄屏按钮多时换行，不从左边裁掉） */}
               <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-line bg-paper-alt p-3">
+                {lateNote && !gradingNow && (
+                  <p role="status" data-testid="late-save-note" className="w-full text-right text-[11.5px] leading-relaxed text-ink-3">
+                    保存后得分 <b className="tabular-nums text-ink">{lateNote.score} / {lateNote.maxScore}</b>，
+                    {lateNote.keepsPenalty
+                      ? `已扣迟交 ${lateNote.ratePercent}%。`
+                      : `以你给的${criteria.length > 0 ? "合计" : "总分"}为准，不再扣迟交分。`}
+                    {scoreTouched && kept && !lateNote.keepsPenalty && (
+                      <button type="button" className="ml-1 text-brand underline underline-offset-2" onClick={restoreScores}>
+                        {form?.lateKept ? "改回扣过迟交的" : "改回原来的"} {kept.score}
+                      </button>
+                    )}
+                  </p>
+                )}
                 {detail.status === "graded" && (
                   <Button
                     variant="outline"
@@ -634,8 +671,8 @@ export function GradingDrawer({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>撤销批改</AlertDialogTitle>
-          <AlertDialogDescription>
-            撤销后此次评分作废，提交回到待批改状态，可重新批改。学生的作答，和现在的评语、分项得分都会保留。
+          <AlertDialogDescription data-testid="ungrade-effect">
+            {describeUngradeEffect({ releaseMode, autoReleaseAt, heldBack: !!detail?.releaseSuppressedAt })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

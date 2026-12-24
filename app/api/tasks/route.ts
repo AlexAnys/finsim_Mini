@@ -1,3 +1,4 @@
+import { taskProblem } from "@/lib/utils/task-problem";
 import { NextRequest } from "next/server";
 import { requireRole } from "@/lib/auth/guards";
 import { createTask, getTasksByCreator } from "@/lib/services/task.service";
@@ -13,7 +14,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = createTaskSchema.safeParse(body);
     if (!parsed.success) {
-      return validationError("请求参数错误", parsed.error.flatten());
+      return validationError(taskProblem(parsed.error), parsed.error.flatten());
     }
 
     const task = await createTask(result.session.user.id, parsed.data);

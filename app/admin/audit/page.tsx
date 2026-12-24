@@ -1,5 +1,6 @@
 "use client";
 
+import { FEATURE_LABEL, STATUS_LABEL } from "@/components/ai-workbench/usage-tab";
 import { useEffect, useState } from "react";
 import { Loader2, ShieldAlert, AlertCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -164,7 +165,7 @@ export default function AdminAuditPage() {
               <CardContent className="space-y-1 py-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant="outline" className="text-[10.5px]">
-                    {r.feature}
+                    {FEATURE_LABEL[r.feature] ?? r.feature}
                   </Badge>
                   <Badge variant="secondary" className="text-[10.5px]">
                     {r.provider}:{r.model}
@@ -173,7 +174,7 @@ export default function AdminAuditPage() {
                     variant={r.status === "succeeded" ? "secondary" : r.status === "failed" ? "destructive" : "outline"}
                     className="text-[10.5px]"
                   >
-                    {r.status}
+                    {STATUS_LABEL[r.status] ?? r.status}
                   </Badge>
                   <span className="ml-auto text-[11px] text-ink-4">
                     {new Date(r.createdAt).toLocaleString("zh-CN")}
@@ -182,7 +183,7 @@ export default function AdminAuditPage() {
                 <div className="text-[12px] text-ink-3">
                   用户：{r.userName ?? r.userEmail ?? "—"} ·
                   耗时 {r.latencyMs != null ? `${(r.latencyMs / 1000).toFixed(2)}s` : "—"} ·
-                  in {r.inputTokens ?? "—"} / out {r.outputTokens ?? "—"} tokens ·
+                  读入 {r.inputTokens ?? "—"} / 写出 {r.outputTokens ?? "—"} 个词元 ·
                   成本 {r.costEstUSD != null ? `$${r.costEstUSD.toFixed(4)}` : "—"}
                 </div>
                 {r.summary && (

@@ -56,6 +56,8 @@ import {
   type SubmitPlan,
 } from "@/lib/simulation/submit-review";
 import { currentTabId, holdTabPresence, openTabIds, withHandInLock } from "@/lib/simulation/tab-presence";
+import { draftableMessages, historyBeforeSending, restoredMessages, unansweredMessage } from "@/lib/simulation/draft-messages";
+import { MAX_MESSAGE_CHARS, transcriptFull } from "@/lib/simulation/limits";
 import { isSendKey } from "@/lib/utils/send-key";
 import {
   AlertDialog,
@@ -79,6 +81,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { checkQuote, emptySpendingAnswer, emptySpendingItem, interviewTurns, SPENDING_QUOTE_MAX, spendingCardAnswerSchema, spendingLimits, spendingRangeIssue, type SpendingCardConfig } from "@/lib/student-card/spending";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
 
@@ -275,14 +278,17 @@ export function SimulationRunner({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return parsed.messages || [];
+        return restoredMessages<TranscriptMessage>(parsed.messages);
       } catch {
         return [];
       }
     }
     return [];
   });
-  const [inputValue, setInputValue] = useState("");
+  const [restoredUnanswered] = useState(() => unansweredMessage(messages));
+  const [inputValue, setInputValue] = useState(restoredUnanswered?.text ?? "");
+  // 刷新后把没得到回复的那句放回输入框时，在输入框上方说明一声；发出下一条就收起
+  const [restoredNote, setRestoredNote] = useState(restoredUnanswered !== null);
   const [isSending, setIsSending] = useState(false);
   // 手机端三 tab 切换（< md）：背景 / 对话 / 配置；桌面端 3 列同时显示
   const [mobileTab, setMobileTab] = useState<"info" | "chat" | "alloc">("chat");
@@ -359,7 +365,9 @@ export function SimulationRunner({
   const submittedRef = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   // 没得到回复、已放回输入框的那句学生的话；「重来」之后不再认之前那轮
-  const unansweredRef = useRef<string | null>(null);
+  const unansweredRef = useRef<string | null>(restoredUnanswered?.id ?? null);
+  // 客户正在说、还没说完的那条：不存进草稿
+  const streamingIdRef = useRef<string | null>(null);
   const roundRef = useRef(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [reviewCheck, setReviewCheck] = useState<ReviewCheck>({ state: "checking" });
@@ -441,18 +449,14 @@ export function SimulationRunner({
     }
   }
 
+  function openingMessages(): TranscriptMessage[] {
+    if (!openingLine) return [];
+    return [{ id: generateId(), role: "ai", text: openingLine, timestamp: new Date().toISOString(), mood: "NEUTRAL" }];
+  }
+
   // Auto-send opening line
   useEffect(() => {
-    if (messages.length === 0 && openingLine) {
-      const aiMsg: TranscriptMessage = {
-        id: generateId(),
-        role: "ai",
-        text: openingLine,
-        timestamp: new Date().toISOString(),
-        mood: "NEUTRAL",
-      };
-      setMessages([aiMsg]);
-    }
+    if (messages.length === 0 && openingLine) setMessages(openingMessages());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -485,7 +489,7 @@ export function SimulationRunner({
 
   useEffect(() => {
     if (submittedRef.current) return;
-    saveDraft(messages, mood, allocations, snapshots);
+    saveDraft(draftableMessages(messages, streamingIdRef.current), mood, allocations, snapshots);
   }, [messages, mood, allocations, snapshots, saveDraft]);
 
   // PR-7B legacy fallback: still strip residual [MOOD: XXX] tag if a non-JSON
@@ -509,10 +513,32 @@ export function SimulationRunner({
     }
   }
 
+  // 对话到上限就别再发：再发一条，交卷时也收不下
+  function warnTranscriptFull(history = messages, nextChars = 0): boolean {
+    if (!transcriptFull(history, nextChars)) return false;
+    toast.error("这次对话已经到上限了，请直接交卷");
+    return true;
+  }
+
+  // 没得到回复的那句还留在对话里：改发配置或卡片时，客户会连它一起回，输入框里就不用再留一份
+  function settleUnanswered() {
+    const waiting = messages.at(-1);
+    if (!waiting || waiting.id !== unansweredRef.current) return;
+    unansweredRef.current = null;
+    setRestoredNote(false);
+    setInputValue((prev) => (prev.trim() === waiting.text.trim() ? "" : prev));
+  }
+
   // Send message — Fix 3 · SSE 流式渲染
   async function handleSend() {
     const text = inputValue.trim();
     if (!text || isSending || editLocked) return;
+    if (text.length > MAX_MESSAGE_CHARS) {
+      toast.error(`一次最多发 ${MAX_MESSAGE_CHARS} 字，请分成几句发`);
+      return;
+    }
+    const history = historyBeforeSending(messages, unansweredRef.current, text);
+    if (warnTranscriptFull(history, text.length)) return;
 
     const studentMsg: TranscriptMessage = {
       id: generateId(),
@@ -522,10 +548,8 @@ export function SimulationRunner({
     };
 
     const round = roundRef.current;
-    // 重发没得到回复的那句：换成输入框里现在的话，对话里不会出现两遍
-    const unanswered = unansweredRef.current;
     unansweredRef.current = null;
-    const history = unanswered && messages.at(-1)?.id === unanswered ? messages.slice(0, -1) : messages;
+    setRestoredNote(false);
     const updatedMessages = [...history, studentMsg];
     setMessages(updatedMessages);
     setInputValue("");
@@ -587,6 +611,7 @@ export function SimulationRunner({
       timestamp: new Date().toISOString(),
       mood: "NEUTRAL",
     };
+    streamingIdRef.current = aiMsgId;
     setMessages((prev) => [...prev, placeholder]);
 
     // 30 秒前端兜底超时（服务端也有 30s，但前端额外保险防 SSE 连接挂死）
@@ -657,6 +682,7 @@ export function SimulationRunner({
               typeof evt.data?.reply === "string" && evt.data.reply.length > 0
                 ? receipt ? (evt.data.reply as string) : stripLegacyMoodTag(evt.data.reply as string)
                 : stripLegacyMoodTag(accumulatedReply);
+            streamingIdRef.current = null;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === aiMsgId
@@ -682,19 +708,22 @@ export function SimulationRunner({
             setMessages((prev) => prev.filter((m) => m.id !== aiMsgId));
             onError(msg);
             return;
-          } else if (evt.event === "done") {
+          } else if (evt.event === "done" && streamingIdRef.current !== aiMsgId) {
             return;
           }
         }
       }
+      // 连接断在半路：半句话没有系统凭证，不能当成说完了
+      if (streamingIdRef.current === aiMsgId) throw new Error("客户的话没有传完，请重试");
     } catch (err) {
       const isAbort = err instanceof DOMException && err.name === "AbortError";
       setMessages((prev) => prev.filter((m) => m.id !== aiMsgId && !(m.id === aiMsgId)));
       if (!receivedAnyChunk) {
         setMessages((prev) => prev.filter((m) => m.id !== aiMsgId));
       }
-      onError(isAbort ? "AI 回复超时，请稍后再试" : err instanceof Error ? err.message : "发送消息失败，请重试");
+      onError(isAbort ? "AI 回复超时，请稍后再试" : errorText(err, "发送消息失败，请重试"));
     } finally {
+      streamingIdRef.current = null;
       window.clearTimeout(abortHandle);
     }
   }
@@ -723,7 +752,7 @@ export function SimulationRunner({
   // 4. snapshot 仍 push 到 snapshots[]（PR-7C 持久化兜底，教师 insights 用）
   // Fix 3 · 走流式 SSE（同 handleSend）
   async function handleSubmitAllocation() {
-    if (isSending || editLocked) return;
+    if (isSending || editLocked || warnTranscriptFull()) return;
     for (const section of allocations) {
       const total = section.items.reduce((sum, item) => sum + item.value, 0);
       if (total !== 100) {
@@ -746,6 +775,7 @@ export function SimulationRunner({
     const objectives = scoringCriteria.map((c) => c.label);
 
     setIsSending(true);
+    settleUnanswered();
     const loadingToastId = toast.loading("客户正在阅读你的配置...");
     let pushedSnapshot = false;
     const aiMsgId = generateId();
@@ -821,13 +851,14 @@ export function SimulationRunner({
   // 学生作答卡：把卡片发给客户确认，客户在对话里表态，表态记进「客户意见」
   async function handleSendCard() {
     const snapshot = card.answer;
-    if (isSending || editLocked || !snapshot) return;
+    if (isSending || editLocked || !snapshot || warnTranscriptFull()) return;
     if (snapshot.sends.length >= MAX_CARD_SENDS) {
       toast.error(`最多发给${cardClientName} ${MAX_CARD_SENDS} 次`);
       return;
     }
     setIsSending(true);
     setCardSending(true);
+    settleUnanswered();
     card.setAnswer((prev) => ({ ...prev, status: "pending" }));
     const loadingToastId = toast.loading(`${cardClientName}正在看你的卡片...`);
     const aiMsgId = generateId();
@@ -1117,7 +1148,7 @@ export function SimulationRunner({
         popReviewEntry();
         setEvaluation(data.data || data);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "评估失败，请重试";
+        const msg = errorText(err, "评估失败，请重试");
         setSubmitError(msg);
         toast.error(msg);
       } finally {
@@ -1273,9 +1304,7 @@ export function SimulationRunner({
       const msg =
         err instanceof TypeError
           ? "网络中断，没收到服务器回执"
-          : err instanceof Error
-            ? err.message
-            : "提交失败，请重试";
+          : errorText(err, "提交失败，请重试");
       setSubmitError(msg);
       if (opts.recovering) setReviewCheck({ state: "accepted" });
       toast.error(msg);
@@ -1319,7 +1348,7 @@ export function SimulationRunner({
       card.clear();
       toast.success("提交成功，等待成绩公布");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "提交失败，请重试");
+      toast.error(errorText(err, "提交失败，请重试"));
     } finally {
       setIsSubmitting(false);
     }
@@ -1331,7 +1360,9 @@ export function SimulationRunner({
     submittedRef.current = false;
     roundRef.current++;
     unansweredRef.current = null;
-    setMessages([]);
+    setRestoredNote(false);
+    setInputValue("");
+    setMessages(openingMessages());
     setEvaluation(null);
     setSubmitted(false);
     setMood("NEUTRAL");
@@ -1503,6 +1534,7 @@ export function SimulationRunner({
           quoteExclude={cardReplyIds}
           onQuote={showCard ? handleQuote : undefined}
           composerRef={composerRef}
+          note={restoredNote ? "上一句还没得到客户的回复，已放回下面，点发送就是重发。" : undefined}
         />
 
         {/* Right · alloc · md+ 320px；手机端非 alloc tab 时隐藏。任务配了作答卡时换成卡片 */}
@@ -1946,6 +1978,7 @@ function SimChat({
   onQuote,
   interviewer = false,
   composerRef,
+  note,
 }: {
   messages: TranscriptMessage[];
   isSending: boolean;
@@ -1968,6 +2001,8 @@ function SimChat({
   interviewer?: boolean;
   /** 从交卷预览点「去回复」回来时把光标放进输入框 */
   composerRef?: React.Ref<HTMLTextAreaElement>;
+  /** 输入框上方的一句说明 */
+  note?: string;
 }) {
   // 手机没有实体键盘，不提示 Enter / Shift + Enter（审计 2-3）
   const touchOnly = useMediaQuery("(hover: none) and (pointer: coarse)");
@@ -2202,6 +2237,11 @@ function SimChat({
           borderTop: "1px solid var(--fs-line-2)",
         }}
       >
+        {note && (
+          <p role="status" className="mb-1.5 px-1 text-[12px]" style={{ color: "var(--fs-ink-4)" }}>
+            {note}
+          </p>
+        )}
         <div
           className="rounded-xl p-2.5"
           style={{
@@ -2235,6 +2275,8 @@ function SimChat({
             >
               字数{" "}
               <span style={{ color: "var(--fs-ink-3)" }}>{inputValue.length}</span>
+              {inputValue.length > MAX_MESSAGE_CHARS * 0.9 && ` / ${MAX_MESSAGE_CHARS}`}
+              {inputValue.length > MAX_MESSAGE_CHARS && "，太长了，请分成几句发"}
             </div>
             <div className="flex items-center gap-2">
               <button
