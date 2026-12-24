@@ -16,7 +16,7 @@ import type {
   UpdateTaskInstanceInput,
   UpdateTaskInstanceSnapshotInput,
 } from "@/lib/validators/task.schema";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { editedQuestions, questionForEdit, type EditedQuizQuestion } from "@/lib/utils/quiz-question-payload";
 import { notifyTaskPublished } from "./notification.service";
 import { recordUsage } from "./usage.service";
@@ -589,15 +589,25 @@ export async function updateTaskInstanceSnapshot(
     }
   }
 
+  // 9 月 9 日以前交的没有自己的一份，读的是班级这一份：改之前先给它们存下来，不然题和重批的分会跟着变。
+  // 任务本身后来又改过题、编号对不上的，它们看到的本来就不是班级这一份，不动
+  const rowIds = (task: Record<string, unknown> | null) =>
+    JSON.stringify(["quizQuestions", "scoringCriteria"].map((field) => ((task?.[field] ?? []) as SnapshotRow[]).map((row) => row.id)));
+  const keepsOldPapers = rowIds(currentSnapshot) === rowIds(existing.task);
+
   const actorRole = await instanceActorRole(existing, createdBy, userRole);
   const [updated, gradedCount] = await prisma.$transaction([
     prisma.taskInstance.update({
-      where: { id: instanceId, status: existing.status },
+      where: { id: instanceId, status: existing.status, ...(patch.contentVersion !== undefined && { contentVersion: patch.contentVersion }) },
       data: { taskSnapshot: mergedSnapshot as Prisma.InputJsonValue, contentVersion: { increment: 1 } },
     }),
     prisma.submission.count({
       where: { taskInstanceId: instanceId, status: "graded" },
     }),
+    ...(keepsOldPapers ? [prisma.submission.updateMany({
+      where: { taskInstanceId: instanceId, taskSnapshot: { equals: Prisma.DbNull } },
+      data: { taskSnapshot: JSON.parse(JSON.stringify(currentSnapshot)) },
+    })] : []),
   ]).catch((err: unknown) => {
     if (err && typeof err === "object" && "code" in err && err.code === "P2025") throw new Error("TASK_INSTANCE_CHANGED");
     throw err;

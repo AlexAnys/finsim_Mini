@@ -46,8 +46,9 @@ describe("写过的答案对到新的题上", () => {
     { id: "single", type: "single_choice", options }, { id: "multi", type: "multiple_choice", options }, { id: "text", type: "short_answer" },
     { id: "gone", type: "short_answer" }, { id: "toText", type: "single_choice", options }, { id: "toMulti", type: "single_choice", options },
     { id: "toSingle", type: "multiple_choice", options }, { id: "textToSingle", type: "short_answer" }, { id: "lostOption", type: "single_choice", options },
+    { id: "textToJudge", type: "short_answer" },
   ];
-  const wrote = { single: "B", multi: ["A", "B"], text: "先留应急金", gone: "删掉的题", toText: "A", toMulti: "A", toSingle: ["A", "B"], textToSingle: "国债", lostOption: "B" };
+  const wrote = { single: "B", multi: ["A", "B"], text: "先留应急金", gone: "删掉的题", toText: "A", toMulti: "A", toSingle: ["A", "B"], textToSingle: "国债", lostOption: "B", textToJudge: "我觉得是正确的" };
 
   it("改错字、调顺序：一个不少", () => {
     expect(draftAnswers(wrote, [...before].reverse(), before)).toEqual(wrote);
@@ -58,6 +59,7 @@ describe("写过的答案对到新的题上", () => {
       { id: "new", type: "short_answer" }, { id: "single", type: "single_choice", options }, { id: "multi", type: "multiple_choice", options: [options[1]] }, { id: "text", type: "short_answer" },
       { id: "toText", type: "short_answer" }, { id: "toMulti", type: "multiple_choice", options }, { id: "toSingle", type: "single_choice", options },
       { id: "textToSingle", type: "single_choice", options }, { id: "lostOption", type: "single_choice", options: [options[0]] },
+      { id: "textToJudge", type: "true_false", options: [{ label: "A", content: "正确" }, { label: "B", content: "错误" }] },
     ];
     expect(draftAnswers(wrote, now, before)).toEqual({ single: "B", multi: ["B"], text: "先留应急金", toMulti: ["A"] });
   });

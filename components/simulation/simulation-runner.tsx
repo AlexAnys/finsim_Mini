@@ -1257,9 +1257,9 @@ export function SimulationRunner({
       });
       if (!res.ok) {
         const refusal = await res.json().catch(() => null);
+        // 任务改过而被拒的，服务器肯定没有收下：编号作废，学生回去改几句再交，不用等「上一次交卷还在确认中」
+        if (refusal?.error?.code === "TASK_VERSION_CHANGED") retireRequest(requestId, tab);
         if (await onTaskChanged?.(refusal)) {
-          // 被拒的这次服务器没有收下：编号作废，学生回去改几句再交，不用等「上一次交卷还在确认中」
-          retireRequest(requestId, tab);
           tellTaskChanged();
           return;
         }

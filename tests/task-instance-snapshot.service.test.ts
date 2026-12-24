@@ -5,10 +5,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/prisma", () => ({
-  prisma: { taskInstance: { findUnique: vi.fn(), update: vi.fn() }, submission: { count: vi.fn() }, course: { findUnique: vi.fn(async () => ({ createdBy: "teacher" })) }, courseTeacher: { findUnique: vi.fn() }, $transaction: vi.fn() },
+  prisma: { taskInstance: { findUnique: vi.fn(), update: vi.fn() }, submission: { count: vi.fn(), updateMany: vi.fn() }, course: { findUnique: vi.fn(async () => ({ createdBy: "teacher" })) }, courseTeacher: { findUnique: vi.fn() }, $transaction: vi.fn() },
 }));
 vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn(async () => {}) }));
 
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { updateTaskInstanceSnapshot } from "@/lib/services/task-instance.service";
@@ -148,6 +149,29 @@ describe("改班级正在用的那一份", () => {
     expect(await save({ taskType: "quiz", quizConfig: { timeLimitMinutes: 5 } })).toMatchObject({ gradedCount: 3 });
     expect(prisma.submission.count).toHaveBeenCalledWith({ where: { taskInstanceId: "i1", status: "graded" } });
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ metadata: { taskType: "quiz", gradedCount: 3, force: true } }));
+  });
+
+  it("以前交的、没有自己那一份的：改之前先给它们存下来；任务本身后来又改过题的不动", async () => {
+    const quizQuestions = [{ id: "q1", prompt: "旧题" }];
+    const instance = (task: Record<string, unknown>) => vi.mocked(prisma.taskInstance.findUnique).mockResolvedValue({
+      id: "i1", createdBy: "teacher", courseId: "c1", taskType: "quiz", status: "draft", taskSnapshot: { id: "t1", taskType: "quiz", taskName: "原名", quizQuestions }, task,
+    } as never);
+    instance({ quizQuestions, scoringCriteria: [] });
+    await save({ taskType: "quiz", quizQuestions: [{ id: "q1", prompt: "新题" }] });
+    expect(prisma.submission.updateMany).toHaveBeenCalledWith({
+      where: { taskInstanceId: "i1", taskSnapshot: { equals: Prisma.DbNull } }, data: { taskSnapshot: expect.objectContaining({ quizQuestions }) },
+    });
+    vi.mocked(prisma.submission.updateMany).mockClear();
+    instance({ quizQuestions: [{ id: "后来换过的编号" }], scoringCriteria: [] });
+    await save({ taskType: "quiz", quizQuestions: [{ id: "q1", prompt: "新题" }] });
+    expect(prisma.submission.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("打开页面以后别人先存过的，不盖掉；测验的模式发布以后不收", async () => {
+    publish("quiz", { quizConfig: { mode: "fixed" } });
+    await save({ taskType: "quiz", contentVersion: 4, quizConfig: { timeLimitMinutes: 5 } });
+    expect(vi.mocked(prisma.taskInstance.update).mock.calls[0][0].where).toEqual({ id: "i1", status: "draft", contentVersion: 4 });
+    expect(updateTaskInstanceSnapshotSchema.parse({ taskType: "quiz", quizConfig: { mode: "adaptive", timeLimitMinutes: 5 } })).toEqual({ taskType: "quiz", quizConfig: { timeLimitMinutes: 5 } });
   });
 
   it("保存的一刻任务状态变了：提示已变化，不当成功", async () => {

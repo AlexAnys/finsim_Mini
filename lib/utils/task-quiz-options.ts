@@ -89,8 +89,7 @@ export function quizOptionText(option: QuizOptionView): string {
 
 /**
  * 把写过的答案对到现在这版题上（打开草稿时、老师中途改了题时）。以前判断题存的 true / false 换成题目的选项名，学生不用重选；
- * 题删掉了、选的那项没有了、换了题型对不上的当没答，免得看着没选却算答过。
- * before 是改之前的题：选择题改成简答题时，不把选过的「A」当成写的答案。
+ * 题删掉了、选的那项没有了的当没答，免得看着没选却算答过。before 是改之前的题：换了题型的也当没答（单选、多选互换除外），不替学生选。
  */
 export function draftAnswers(
   saved: Record<string, string | string[]> | undefined,
@@ -100,9 +99,10 @@ export function draftAnswers(
   const answers: Record<string, string | string[]> = {};
   for (const q of questions) {
     const answer = saved?.[q.id];
-    if (!answer) continue;
+    const was = before.find((b) => b.id === q.id)?.type;
+    if (!answer || (was !== q.type && !(was?.endsWith("_choice") && q.type.endsWith("_choice")))) continue;
     if (q.type === "short_answer") {
-      if (typeof answer === "string" && before.find((b) => b.id === q.id)?.type === "short_answer") answers[q.id] = answer;
+      if (typeof answer === "string") answers[q.id] = answer;
       continue;
     }
     const labels = (q.type === "true_false" ? trueFalseOptions(q.options) : quizOptions(q.options)).map((o) => o.label);

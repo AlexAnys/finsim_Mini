@@ -176,9 +176,9 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
       case "TASK_NOT_FOUND":
         return notFound("任务不存在");
       case "TASK_INSTANCE_CHANGED":
-        return error("TASK_INSTANCE_CHANGED", "任务状态已变化，请刷新后再保存", 409);
+        return error("TASK_INSTANCE_CHANGED", "这个任务刚被改过，请刷新后再保存", 409);
       case "TASK_RUBRIC_REQUIRED":
-        return error("TASK_RUBRIC_REQUIRED", "请至少添加一项有效评分标准（名称不能为空、分值须大于 0）后再发布；也可以先保存草稿", 400);
+        return error("TASK_RUBRIC_REQUIRED", "请至少添加一项有效评分标准（名称不能为空、分值须大于 0）；还没发布的可以先保存草稿", 400);
       case "QUIZ_QUESTION_INCOMPLETE":
         return error("QUIZ_QUESTION_INCOMPLETE", "有题目还没写全：每道题都要有题干，选择题、判断题至少两个选项，并选好正确答案", 400);
       case "TASK_CONFIG_INCOMPLETE":

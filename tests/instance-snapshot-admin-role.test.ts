@@ -8,6 +8,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     submission: {
       count: vi.fn(),
+      updateMany: vi.fn(),
     },
     courseTeacher: {
       findUnique: vi.fn(),
@@ -69,7 +70,7 @@ describe("Slice 4 · updateTaskInstanceSnapshot admin auth", () => {
       updateTaskInstanceSnapshot(
         "i1",
         "admin-user-id",
-        { taskType: "quiz", quizConfig: { mode: "adaptive" } },
+        { taskType: "quiz", quizConfig: { timeLimitMinutes: 20 } },
         "admin",
       ),
     ).resolves.toBeDefined();
@@ -94,7 +95,7 @@ describe("Slice 4 · updateTaskInstanceSnapshot admin auth", () => {
       updateTaskInstanceSnapshot(
         "i2",
         "other-teacher",
-        { taskType: "quiz", quizConfig: { mode: "fixed" } },
+        { taskType: "quiz", quizConfig: { timeLimitMinutes: 20 } },
         "teacher",
       ),
     ).rejects.toThrow("FORBIDDEN");
@@ -117,7 +118,7 @@ describe("Slice 4 · updateTaskInstanceSnapshot admin auth", () => {
       updateTaskInstanceSnapshot(
         "i5",
         "course-owner",
-        { taskType: "quiz", quizConfig: { mode: "fixed" } },
+        { taskType: "quiz", quizConfig: { timeLimitMinutes: 20 } },
         "teacher",
       ),
     ).resolves.toBeDefined();
@@ -142,7 +143,7 @@ describe("Slice 4 · updateTaskInstanceSnapshot admin auth", () => {
       updateTaskInstanceSnapshot(
         "i3",
         "teacher-1",
-        { taskType: "quiz", quizConfig: { mode: "adaptive" } },
+        { taskType: "quiz", quizConfig: { timeLimitMinutes: 20 } },
         "teacher",
       ),
     ).resolves.toBeDefined();
@@ -168,7 +169,7 @@ describe("Slice 4 · updateTaskInstanceSnapshot admin auth", () => {
       updateTaskInstanceSnapshot(
         "i4",
         "collab-teacher",
-        { taskType: "quiz", quizConfig: { mode: "adaptive" } },
+        { taskType: "quiz", quizConfig: { timeLimitMinutes: 20 } },
         "teacher",
       ),
     ).resolves.toBeDefined();

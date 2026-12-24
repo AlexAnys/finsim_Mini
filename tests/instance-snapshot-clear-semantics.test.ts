@@ -8,6 +8,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     submission: {
       count: vi.fn(),
+      updateMany: vi.fn(),
     },
     courseTeacher: {
       findUnique: vi.fn(),
@@ -184,7 +185,7 @@ describe("Slice 1 · service null=clear 语义", () => {
 
     await updateTaskInstanceSnapshot("i3", "u1", {
       taskType: "quiz",
-      quizConfig: { mode: "fixed" },
+      quizConfig: { showCorrectAnswer: true },
     });
 
     const call = mUpdate().mock.calls[0][0];

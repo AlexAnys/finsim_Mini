@@ -98,7 +98,11 @@ describe("改完这个班", () => {
     as(student);
     expect(await result()).toEqual(before);
     expect(prisma.submission.update).not.toHaveBeenCalled();
-    expect(prisma.submission.updateMany).not.toHaveBeenCalled();
+    // 只给以前交的、没有自己那一份的补上改之前的内容，分和评语不碰
+    for (const [call] of prisma.submission.updateMany.mock.calls) {
+      expect(call.where).toEqual({ taskInstanceId: "a", taskSnapshot: { equals: expect.anything() } });
+      expect(call.data).toEqual({ taskSnapshot: paper() });
+    }
   });
 });
 

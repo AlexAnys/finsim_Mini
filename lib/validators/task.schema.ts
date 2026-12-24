@@ -173,7 +173,8 @@ const simulationConfigPatchSchema = simulationConfigSchema.omit({ studentCard: t
   systemPrompt: clearableText,
 });
 
-const quizConfigPatchSchema = quizConfigSchema.partial().extend({
+// 模式也不收：学生答到一半换了模式，写过的带不过去
+const quizConfigPatchSchema = quizConfigSchema.omit({ mode: true }).partial().extend({
   showCorrectAnswer: z.boolean().optional(),
   timeLimitMinutes: z.number().int().min(1).nullable().optional(),
   maxQuestions: z.number().int().min(1).nullable().optional(),
@@ -191,6 +192,8 @@ const subjectiveConfigPatchSchema = subjectiveConfigSchema.partial().extend({
 
 /** 三类任务都能改的 */
 const snapshotPatchBase = {
+  /** 打开页面时是第几版：对不上说明刚被别人改过，不收 */
+  contentVersion: z.number().int().optional(),
   requirements: clearableText,
   scoringCriteria: z.array(scoringCriterionSchema.extend({ id: z.string().max(120).optional() })).optional(),
 };

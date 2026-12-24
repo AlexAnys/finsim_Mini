@@ -142,7 +142,7 @@ interface TaskDetail {
   /** 发布过几次（草稿不算） */
   _count: { taskInstances: number };
   /** 现在看的、改的是这个班正在用的那一份；没有就是任务本身（从没发布过） */
-  classCopy?: TaskInstance;
+  classCopy?: TaskInstance & { contentVersion?: number };
 }
 
 const taskTypeLabels: Record<string, string> = {
@@ -198,11 +198,16 @@ const statusVariant: Record<string, "default" | "secondary" | "destructive" | "o
   archived: "destructive",
 };
 
+/** 换一个班就整页重来：编辑到一半、确认框还开着时后退到别的班，不会把这个班的内容存过去 */
 export default function TaskDetailPage() {
+  const wantedClass = useSearchParams().get("instance");
+  return <TaskDetailView key={wantedClass} wantedClass={wantedClass} />;
+}
+
+function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
   const params = useParams();
   const router = useRouter();
   const taskId = params.id as string;
-  const wantedClass = useSearchParams().get("instance");
 
   const [task, setTask] = useState<TaskDetail | null>(null);
   // Unit 5a: 删除任务 confirm dialog
@@ -280,6 +285,7 @@ export default function TaskDetailPage() {
       const { taskInstances, _count } = json.data as TaskDetail;
       let content = json.data;
       let classCopy = classToEdit(taskInstances, wantedClass, _count.taskInstances > 0);
+      let contentVersion: number | undefined;
       if (classCopy) {
         const own = await (await fetch(`/api/lms/task-instances/${classCopy.id}`)).json();
         if (!own.success) {
@@ -289,13 +295,14 @@ export default function TaskDetailPage() {
         // 很早发布的班级没有自己的一份：按任务本身填好，第一次保存就存下来
         if (own.data.taskSnapshot || _count.taskInstances > 0) content = own.data.taskSnapshot ?? own.data.task;
         else classCopy = undefined;
+        contentVersion = own.data.contentVersion;
       }
       const taskData = {
         ...content,
         taskName: json.data.taskName,
         taskInstances,
         _count,
-        classCopy,
+        classCopy: classCopy && { ...classCopy, contentVersion },
         scoringCriteria: content.scoringCriteria ?? [],
         allocationSections: content.allocationSections ?? [],
         quizQuestions: (content.quizQuestions ?? []).map((q: QuizQuestion) => ({
@@ -323,7 +330,7 @@ export default function TaskDetailPage() {
     }
     // 改班级那一份时任务名、资产配置不能改，不发
     const body: Record<string, unknown> = {
-      ...(task?.classCopy ? { taskType: task.taskType } : { taskName: editName.trim() }),
+      ...(task?.classCopy ? { taskType: task.taskType, contentVersion: task.classCopy.contentVersion } : { taskName: editName.trim() }),
       requirements: editRequirements.trim() || null,
     };
 
@@ -348,9 +355,8 @@ export default function TaskDetailPage() {
     if (task?.taskType === "quiz" && task.quizConfig) {
       const timeLimitNum = parseInt(editQuizTimeLimit.trim() || "0", 10);
       body.quizConfig = {
-        mode: editQuizMode,
+        ...(!task.classCopy && { mode: editQuizMode, showCorrectAnswer: editQuizShowAnswer }),
         timeLimitMinutes: timeLimitNum > 0 ? timeLimitNum : null,
-        showCorrectAnswer: editQuizShowAnswer,
       };
       const { problem, payload } = editedQuestions(editQuestions, task.quizQuestions);
       if (problem) {
@@ -624,7 +630,7 @@ export default function TaskDetailPage() {
                   编辑
                 </Button>
               )}
-              {task.taskInstances.length === 0 ? (
+              {task.taskInstances.length === 0 && !published ? (
                 <Button
                   variant="outline"
                   onClick={() => setDeleteTaskOpen(true)}
@@ -648,7 +654,7 @@ export default function TaskDetailPage() {
                     </span>
                   </TooltipTrigger>
                   <TooltipContent side="bottom">
-                    该任务已发布到 {task.taskInstances.length} 个班级，请先在「已发布的任务」里删除后再删任务
+                    该任务已发布到班级，请先在「已发布的任务」里删除后再删任务
                   </TooltipContent>
                 </Tooltip>
               )}
@@ -674,7 +680,7 @@ export default function TaskDetailPage() {
             </p>
           )}
           <p>
-            {task.taskType === "quiz" && "发布以后不能从 PDF 导入题目，可以手动加题、删题。"}
+            {task.taskType === "quiz" && "模式和「显示答案」发布以后不能改，也不能从 PDF 导入题目；可以手动加题、删题。"}
             {task.simulationConfig &&
               `${["资产配置", task.simulationConfig.studentCard && "学生作答卡", task.simulationConfig.teachingPlan && "新教学模式"].filter(Boolean).join("、")}发布以后不能改。`}
             学生看到的标题在
@@ -800,6 +806,7 @@ export default function TaskDetailPage() {
                 <div className="space-y-1">
                   <Label className="text-muted-foreground">模式</Label>
                   <Select
+                    disabled={!!classCopy}
                     value={editQuizMode}
                     onValueChange={(v: "fixed" | "adaptive") => setEditQuizMode(v)}
                   >
@@ -826,6 +833,7 @@ export default function TaskDetailPage() {
                   <Label className="text-muted-foreground">显示答案</Label>
                   <div className="flex h-9 items-center gap-2">
                     <Switch
+                      disabled={!!classCopy}
                       checked={editQuizShowAnswer}
                       onCheckedChange={setEditQuizShowAnswer}
                     />
@@ -1469,7 +1477,7 @@ export default function TaskDetailPage() {
         </CardHeader>
         <CardContent>
           {task.taskInstances.length === 0 ? (
-            <p className="text-sm text-muted-foreground">还没有发布到班级</p>
+            <p className="text-sm text-muted-foreground">{published ? "发布到的都是别的老师的班级" : "还没有发布到班级"}</p>
           ) : (
             <Table>
               <TableHeader>
