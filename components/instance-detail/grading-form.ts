@@ -98,6 +98,11 @@ export function gradingForm(d: GradingSource): GradingForm {
   };
 }
 
+/** 老师改过分数或评语、还没保存：关掉、跳过、刷新之前要先问 */
+export function hasUnsavedGrade(form: GradingForm, input: { scoreTouched: boolean; feedback: string }) {
+  return input.scoreTouched || input.feedback.trim() !== form.feedback.trim();
+}
+
 /**
  * 老师没动分数：已出分的得分和分维度都不变，只更新评语；还没出分、迟交扣过分的，保留扣过的分（各维度显示的是扣分前的分，
  * 按合计存会把迟交分加回去）。动过分数，或还没出过分又没有迟交扣分：以界面上的合计为准，不再扣迟交分。
