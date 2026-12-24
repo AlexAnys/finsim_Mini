@@ -17,6 +17,10 @@ MEDIA_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".m
 OFF_SERVER_DIRS = {"tests", ".harness", ".claude", ".github", "agent_docs"}
 OFF_SERVER_ROOT_FILES = {"playwright.config.ts", "vitest.config.ts"}
 SERVER_CONFIG_FILES = {".github/workflows/deploy.yml"}
+# Never shipped, but part of what a staging run does: its workflow, its routing and the browser tests it runs there.
+STAGING_RUN_FILES = {".github/workflows/deploy-staging.yml", ".github/scripts/rehearse-release.sh",
+                     ".github/scripts/change_policy.py", "playwright.config.ts"}
+STAGING_RUN_DIRS = (".github/actions/", "tests/e2e/smoke/", "tests/e2e/infra/", "tests/grading-samples/")
 
 
 def is_doc_path(name: str) -> bool:
@@ -45,6 +49,11 @@ def reaches_server(name: str) -> bool:
     return not (len(p.parts) == 1 and (p.suffix == ".md" or name in OFF_SERVER_ROOT_FILES))
 
 
+def needs_staging(name: str) -> bool:
+    """Whether deploying staging tells anything about this change: it ships, or it is part of the staging run itself."""
+    return reaches_server(name) or name in STAGING_RUN_FILES or name.startswith(STAGING_RUN_DIRS)
+
+
 def git(repo: Path, *args: str) -> bytes:
     return subprocess.check_output(["git", "-C", str(repo), *args], stderr=subprocess.PIPE)
 
@@ -70,7 +79,7 @@ def event_refs(event: dict, event_name: str, env: dict) -> tuple[str, str, bool]
 
 
 def classify(repo: Path, base: str, head: str = "HEAD", merge_base: bool = True, working_tree: bool = False) -> dict:
-    result = {"docs_only": False, "shipped": True, "base": None, "head": None, "changes": [], "reason": "unknown diff"}
+    result = {"docs_only": False, "shipped": True, "staging": True, "base": None, "head": None, "changes": [], "reason": "unknown diff"}
     try:
         base_sha, head_sha = commit(repo, base), commit(repo, head)
         if merge_base:
@@ -96,7 +105,7 @@ def classify(repo: Path, base: str, head: str = "HEAD", merge_base: bool = True,
                     ordinary = False
             changes.append({"status": status, "path": name, "doc": is_doc_path(name) and ordinary})
         result.update(docs_only=all(x["doc"] for x in changes), shipped=any(reaches_server(x["path"]) for x in changes),
-                      base=base_sha, head=head_sha,
+                      staging=any(needs_staging(x["path"]) for x in changes), base=base_sha, head=head_sha,
                       changes=changes, reason="all paths are non-runtime documentation" if all(x["doc"] for x in changes)
                       else "code, configuration, runtime instructions, or unknown paths changed")
     except (subprocess.CalledProcessError, ValueError, OSError) as exc:
@@ -120,9 +129,9 @@ def main() -> None:
             base, head, use_merge_base = event_refs(json.loads(args.event.read_text()), os.environ.get("GITHUB_EVENT_NAME", ""), os.environ)
             result = classify(args.repo, base, head, use_merge_base)
             if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-                result.update(docs_only=False, shipped=True, reason="explicit manual full validation")
+                result.update(docs_only=False, shipped=True, staging=True, reason="explicit manual full validation")
         except (KeyError, ValueError, OSError):
-            result = {"docs_only": False, "shipped": True, "base": None, "head": None, "changes": [], "reason": "event unavailable; full checks required"}
+            result = {"docs_only": False, "shipped": True, "staging": True, "base": None, "head": None, "changes": [], "reason": "event unavailable; full checks required"}
     else:
         result = classify(args.repo, args.base, args.head, not args.direct, args.working_tree)
     payload = json.dumps(result, ensure_ascii=True, indent=2) + "\n"
@@ -132,6 +141,7 @@ def main() -> None:
         with args.github_output.open("a") as out:
             out.write("docs_only=" + str(result["docs_only"]).lower() + "\n")
             out.write("shipped=" + str(result["shipped"]).lower() + "\n")
+            out.write("staging=" + str(result["staging"]).lower() + "\n")
     print(payload, end="")
 
 
