@@ -266,6 +266,7 @@ export async function generateWeeklyInsight(
       gradedAt: { gte: windowStart, lte: windowEnd },
       OR: [
         { taskInstance: { createdBy: teacherId } },
+        { taskInstanceId: null, task: { creatorId: teacherId } },
         { taskInstance: { course: teacherCourseFilter(teacherId) } },
       ],
     },
