@@ -224,7 +224,8 @@ export function GradingDrawer({
     setScoreTouched(false);
   };
 
-  const unsaved = open && !!form && hasUnsavedGrade(form, { scoreTouched, feedback });
+  // 换下一份、还没载入时，界面上留着的是上一份（已经存过或说了不要）的内容，不算没保存
+  const unsaved = open && !loading && detail?.id === submissionId && !!form && hasUnsavedGrade(form, { scoreTouched, feedback });
   const leave = (how: "close" | "skip") => {
     setLeaving(null);
     if (how === "skip" && detail) onNext?.(detail.id);
@@ -239,7 +240,10 @@ export function GradingDrawer({
   // 刷新、关掉浏览器标签页：由浏览器自己问，文字改不了
   useEffect(() => {
     if (!unsaved) return;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    const ask = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "unsaved"; // 旧一点的浏览器只认这个
+    };
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }, [unsaved]);
@@ -289,7 +293,7 @@ export function GradingDrawer({
           return;
         }
         if (json.error?.code === "SUBMISSION_STATUS_CHANGED") {
-          setNotice("这份的处理状态刚变了（可能 AI 刚批改完），已重新载入，请核对后再保存。");
+          setNotice("这份的处理状态刚变了（可能 AI 刚批改完），已重新载入，你刚填的没有存上，请核对后再填一次。");
           setReloadKey((k) => k + 1);
           return;
         }

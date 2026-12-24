@@ -248,4 +248,20 @@ test("typed grades are not thrown away: closing, skipping and leaving the page a
   expect(Number((await db.submission.findUniqueOrThrow({ where: { id: quiz.id } })).score)).toBe(2);
   await open();
   await expect(comment).toHaveValue("原来的评语");
+
+  // Just saved and the next one is still loading: nothing is unsaved, so closing does not ask.
+  const other = await db.user.findFirstOrThrow({ where: { classId: pilot.classId, role: "student", id: { not: pilot.studentId } }, select: { id: true } });
+  const next = await db.submission.create({ data: { taskId: instance.taskId, taskInstanceId: instance.id, taskType: "quiz", studentId: other.id, status: "submitted", submittedAt: new Date(Date.now() - 3_600_000), createdAt: new Date(Date.now() - 3_600_000), quizSubmission: { create: { answers: [] } } } });
+  await teacher.reload();
+  await teacher.getByRole("tab", { name: /提交列表/ }).click();
+  await open();
+  await total.fill("1");
+  const loadingNext = teacher.waitForRequest((r) => r.url().endsWith(`/api/submissions/${next.id}`));
+  await teacher.route(`**/api/submissions/${next.id}`, async (route) => { await new Promise((done) => setTimeout(done, 3_000)); await route.continue().catch(() => {}); });
+  await drawer.getByRole("button", { name: "保存 & 下一份", exact: true }).click();
+  await loadingNext;
+  await teacher.keyboard.press("Escape");
+  await expect(drawer).toBeHidden({ timeout: 2_000 });
+  await expect(ask).toHaveCount(0);
+  expect(Number((await db.submission.findUniqueOrThrow({ where: { id: quiz.id } })).score)).toBe(1);
 });
