@@ -135,7 +135,7 @@ export function RunnerMetaSavedChip({ saving }: { saving: boolean }) {
         className="inline-block h-1.5 w-1.5 rounded-full"
         style={{ background: "#51C08E" }}
       />
-      <span className="text-white/85">{saving ? "保存中..." : "已自动保存"}</span>
+      <span className="text-white/85">{saving ? "保存中..." : "已保存在这台设备"}</span>
     </RunnerMetaPill>
   );
 }

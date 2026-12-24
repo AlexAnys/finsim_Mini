@@ -22,10 +22,12 @@ import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { QuizAdaptiveRunner } from "@/components/quiz/quiz-adaptive-runner";
 import { SubjectiveRunner } from "@/components/subjective/subjective-runner";
 import { NotFoundState, ForbiddenState } from "@/components/states";
+import { MAX_ATTACHMENTS } from "@/lib/utils/task-attachment-types";
 import { useFeatureOpen } from "@/lib/usage/track-client";
 import { HandedInNotice, type HandIns } from "@/components/student/handed-in-notice";
 import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
 import { forgetAcceptedSubmission } from "@/lib/utils/submission-request";
+import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
   id: string;
@@ -198,7 +200,7 @@ function renderRunner(
           wordLimit: null,
           allowAttachment: task.subjectiveConfig.allowedAttachmentTypes.length > 0,
           allowedTypes: task.subjectiveConfig.allowedAttachmentTypes,
-          maxAttachments: 5,
+          maxAttachments: MAX_ATTACHMENTS,
           scoringCriteria: task.scoringCriteria.map((c) => ({
             id: c.id,
             label: c.name,
@@ -331,6 +333,10 @@ export default function StudentTaskPage() {
           fullPage={false}
         />
       );
+    }
+    // 只有真的找不到才说「不存在」；断网、服务器出错、登录过期都让学生能重试
+    if (error.code !== "NOT_FOUND") {
+      return <LoadError message={error.message} back={{ href: "/tasks", label: "返回作业列表" }} />;
     }
     return (
       <NotFoundState

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { errorText } from "@/lib/utils/error-text";
 
 type Choice = { id: string; name: string };
 type Preview = {
@@ -51,7 +52,7 @@ export function BulkRosterDialog(props: {
         await props.onComplete(`已完成 ${data.appliedCount ?? 0} 人，跳过 ${data.skippedCount} 人，失败 0 人。`);
         props.onClose();
       }
-    } catch (err) { setError(err instanceof Error ? err.message : "网络异常，请重试；重复确认不会重复添加。"); }
+    } catch (err) { setError(errorText(err, "网络异常，请重试；重复确认不会重复添加。")); }
     finally { setBusy(false); }
   }
   return <Dialog open onOpenChange={open => !open && !busy && props.onClose()}>

@@ -321,7 +321,7 @@ export function GradingDrawer({
                 )}
                 {detail.status === "failed" && (
                   <p role="status" className="rounded-lg border border-danger/20 bg-danger-soft p-3 text-[12.5px] text-danger">
-                    AI 没批成这一份，没有评分建议。可以在这里手动评分，或回到列表点「重试」。
+                    {form?.failedHint}
                   </p>
                 )}
                 {evaluation && showAiSuggestion && (
