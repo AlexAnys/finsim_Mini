@@ -696,7 +696,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
             {canEdit && task.taskType === "quiz" && "模式和「显示答案」发布以后不能改，也不能从 PDF 导入题目；可以手动加题、删题。"}
             {canEdit && task.simulationConfig &&
               `${["资产配置", task.simulationConfig.studentCard && "学生作答卡", task.simulationConfig.teachingPlan && "新教学模式"].filter(Boolean).join("、")}发布以后不能改。`}
-            学生看到的标题在
+            学生看到的标题和截止时间在
             <Link href={`/teacher/instances/${classCopy.id}`} className="text-brand underline">班级页</Link>
             改。
           </p>

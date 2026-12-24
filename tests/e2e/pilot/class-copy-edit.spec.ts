@@ -134,6 +134,7 @@ test("sending the task to another class copies what this class is using now, and
   const change = (id: string, prompt: string) =>
     api(teacher.request, "patch", `/api/lms/task-instances/${id}/snapshot`, { taskType: "quiz", quizQuestions: [{ ...taskSnapshot.quizQuestions[0], prompt }] });
   await change(first.id, "第一个班改过错字的题");
+  await db.taskInstance.update({ where: { id: first.id }, data: { releaseMode: "auto", autoReleaseAt: new Date(Date.now() + 3 * 86400_000) } });
 
   await teacher.goto(`/teacher/tasks/${first.taskId}`);
   await teacher.getByRole("button", { name: "再发给一个班" }).click();
@@ -157,7 +158,7 @@ test("sending the task to another class copies what this class is using now, and
   await expect(teacher).toHaveURL(new RegExp(`/teacher/tasks/${first.taskId}\\?instance=`));
   await expect(teacher.getByText(`「${name}」`)).toBeVisible();
   const second = await db.taskInstance.findFirstOrThrow({ where: { taskId: first.taskId, classId } });
-  expect(second).toMatchObject({ status: "published", sectionId: pilot.sectionId, chapterId: pilot.chapterId });
+  expect(second).toMatchObject({ status: "published", releaseMode: "manual", sectionId: pilot.sectionId, chapterId: pilot.chapterId });
   await other.goto(`/tasks/${second.id}`);
   await expect(other.getByText("第一个班改过错字的题")).toBeVisible();
 
