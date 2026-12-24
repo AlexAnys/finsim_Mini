@@ -10,7 +10,6 @@
     "simulationGrading": "deepseek-v4-pro",
     "taskDraft": "deepseek-v4-pro",
     "quizDraft": "deepseek-v4-pro",
-    "subjectiveDraft": "deepseek-v4-pro",
     "importParse": "deepseek-flash",
     "quizGrade": "deepseek-flash",
     "subjectiveGrade": "deepseek-v4-pro",

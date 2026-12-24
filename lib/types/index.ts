@@ -84,7 +84,6 @@ export type AIFeature =
   | "subjectiveGrade"
   | "taskDraft"
   | "quizDraft"
-  | "subjectiveDraft"
   | "importParse"
   | "insights"
   | "weeklyInsight"
