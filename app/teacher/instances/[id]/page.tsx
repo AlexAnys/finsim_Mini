@@ -845,9 +845,13 @@ export default function InstanceDetailPage() {
       {dueOpen && (
         <DueDateDialog
           dueAt={instance.dueAt}
+          status={instance.status}
           penalized={submissions && normalizedRows.filter((row) => latePenaltyOf(row.evaluation)).length}
           autoReleaseAt={instance.releaseMode === "auto" ? instance.autoReleaseAt ?? null : null}
-          onSave={(dueAt) => saveInstance({ dueAt }, "截止时间已更新")}
+          onSave={async (dueAt, remind) => {
+            await saveInstance({ dueAt }, "截止时间已更新");
+            if (remind) void handleRemind();
+          }}
           onClose={() => setDueOpen(false)}
         />
       )}
