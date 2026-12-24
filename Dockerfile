@@ -62,9 +62,6 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
 # Layer 7: prisma schema（仅 schema/migration 变才变）— migrate deploy 需要
 COPY --from=builder /app/prisma ./prisma
-# One-off root maintenance process only; the app still runs as nextjs.
-COPY --from=builder /app/scripts/ops/migrate-text-ai-settings.mjs ./scripts/ops/migrate-text-ai-settings.mjs
-COPY --from=builder /app/lib/ai/text-model-policy.json ./lib/ai/text-model-policy.json
 
 USER nextjs
 EXPOSE 3000

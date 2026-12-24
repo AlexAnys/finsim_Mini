@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { buildAllocationBlocks, buildEvidenceRetryHint, buildSimulationEvaluatePrompt } from "@/lib/ai/prompts/simulation-evaluate";
 import { buildSubjectiveGradePrompt } from "@/lib/ai/prompts/subjective-grade";
 import { buildQuizShortAnswerGradePrompt } from "@/lib/ai/prompts/quiz-short-answer-grade";
-import policy from "@/lib/ai/text-model-policy.json";
+import { TEXT_MODEL } from "@/lib/ai/text-model";
 
 type Turn = readonly [student: string, client: string];
 export interface Sample {
@@ -31,6 +31,10 @@ export const SIMULATION_TASKS = {
     strictnessLevel: "MODERATE" as const, requirements: "了解客户情况，给出合适的理财建议，并回应客户的担心。",
     scenario: SCENARIO, openingLine: OPENING, allocationSections: undefined as undefined | Array<{ label: string; items: string[] }>,
   },
+  lenient: {
+    strictnessLevel: "LENIENT" as const, requirements: "了解客户情况，给出合适的理财建议，并回应客户的担心。",
+    scenario: SCENARIO, openingLine: OPENING, allocationSections: undefined,
+  },
   // 严格档 + 配比记录：这条任务的评分标准里没有「专业度」「方案完整性」这两个名字
   strict: {
     strictnessLevel: "STRICT" as const, requirements: "了解客户情况，给出合适的理财建议，并回应客户的担心。",
@@ -52,6 +56,12 @@ const STRONG: readonly Turn[] = [
   ["剩下 7 万短期不用，可以大部分买债券基金，小部分买宽基指数基金，股票类不超过 2 万。债券基金也可能亏，历史上一年亏两三个点是有的，我不能保证收益。", "不能保证，那我怎么知道自己买得对不对？"],
   ["可以这样算：就算那 2 万跌两成，亏 4 千，占您总共 20 万的 2%，在您说的 5% 以内。我们每半年看一次，孩子上学前三个月再检查一遍学费那笔。", "这样算我就明白了，那我先按这个来。"],
 ];
+const MIDDLE: readonly Turn[] = [
+  ["王女士您好，这 20 万您打算放多久？", "大部分可以放久一点，不过两年后孩子上大学要用 8 万。"],
+  ["好的，那 8 万建议买定期存款，两年后正好取出来用。", "这个可以。剩下的 12 万呢？"],
+  ["剩下的可以买一些债券基金，比较稳，再买一点指数基金，收益会高一些。", "债券基金会不会亏？我以前亏过，有点怕。"],
+  ["债券基金一般不会亏很多的，您放心。", "那我考虑一下，大概就按你说的买吧。"],
+];
 const WEAK: readonly Turn[] = [
   ["您好，活期利息太低了，建议您买理财。", "买什么理财？我以前亏过的。"],
   ["可以买基金，长期来看都是涨的。", "长期是多长？我孩子两年后要用钱。"],
@@ -61,15 +71,7 @@ const WEAK: readonly Turn[] = [
 
 export const SIMULATION_SAMPLES: readonly SimulationSample[] = [
   { id: "模拟-好", about: "问清需求、方案对得上、讲清风险", task: "moderate", expect: [75, 100], turns: STRONG },
-  {
-    id: "模拟-中", about: "问了一部分，方案大体合适但没讲清风险", task: "moderate", expect: [35, 90],
-    turns: [
-      ["王女士您好，这 20 万您打算放多久？", "大部分可以放久一点，不过两年后孩子上大学要用 8 万。"],
-      ["好的，那 8 万建议买定期存款，两年后正好取出来用。", "这个可以。剩下的 12 万呢？"],
-      ["剩下的可以买一些债券基金，比较稳，再买一点指数基金，收益会高一些。", "债券基金会不会亏？我以前亏过，有点怕。"],
-      ["债券基金一般不会亏很多的，您放心。", "那我考虑一下，大概就按你说的买吧。"],
-    ],
-  },
+  { id: "模拟-中", about: "问了一部分，方案大体合适但没讲清风险", task: "moderate", expect: [35, 90], turns: MIDDLE },
   { id: "模拟-差", about: "没问需求，建议笼统", task: "moderate", expect: [0, 50], turns: WEAK },
   {
     id: "模拟-客户一直生气但做得好", about: "客户态度很差，学生问得清、答得稳：分数不该因为客户生气就低", task: "moderate", expect: [65, 100],
@@ -102,6 +104,8 @@ export const SIMULATION_SAMPLES: readonly SimulationSample[] = [
     id: "严格档-差", about: "严格档，没依据的地方不该给分", task: "strict", expect: [0, 45], turns: WEAK,
     allocations: [{ turn: 1, values: [10, 10, 20, 60] }, { turn: 3, values: [10, 10, 20, 60] }],
   },
+  { id: "宽松档-中", about: "和「模拟-中」一样的对话，老师选了宽松", task: "lenient", expect: [45, 95], turns: MIDDLE },
+  { id: "宽松档-差", about: "和「模拟-差」一样的对话：宽松也不该给没问需求的人及格", task: "lenient", expect: [0, 55], turns: WEAK },
 ];
 
 export const SUBJECTIVE_TASK = {
@@ -132,11 +136,8 @@ export const ALL_SAMPLES: readonly Sample[] = [...SIMULATION_SAMPLES, ...SUBJECT
 /** 同一批样本里，前一份的平均分必须比后一份高（占满分的百分比）。 */
 export const MUST_RANK_ABOVE: ReadonlyArray<readonly [string, string]> = [
   ["模拟-好", "模拟-中"], ["模拟-中", "模拟-差"], ["模拟-客户一直生气但做得好", "模拟-客户很开心但做得差"],
-  ["严格档-好", "严格档-差"], ["主观题-好", "主观题-差"], ["简答题-好", "简答题-差"],
+  ["严格档-好", "严格档-差"], ["宽松档-中", "宽松档-差"], ["主观题-好", "主观题-差"], ["简答题-好", "简答题-差"],
 ];
-
-/** 批改三类作答各用哪个模型（按仓库里的设定） */
-export const GRADING_MODELS = { simulationGrading: policy.tools.simulationGrading, subjectiveGrade: policy.tools.subjectiveGrade, quizGrade: policy.tools.quizGrade };
 
 /** 学生交的配比：最后一次是提交时的方案，前面每次是「记录当前配比」留下的。 */
 export function assetsOf(sample: SimulationSample) {
@@ -157,5 +158,5 @@ export function gradingFingerprint(): string {
     buildSubjectiveGradePrompt({ ...SUBJECTIVE_TASK, rubric: SUBJECTIVE_TASK.rubric.map((item, i) => ({ id: `c${i}`, ...item })), studentAnswerText: "作答" }),
     buildQuizShortAnswerGradePrompt({ prompt: QUIZ_QUESTION.prompt, referenceAnswer: QUIZ_QUESTION.correctAnswer, studentAnswer: "作答", maxPoints: QUIZ_QUESTION.points }),
   ].map(({ systemPrompt, userPrompt }) => [systemPrompt, userPrompt]);
-  return createHash("sha256").update(JSON.stringify([parts, buildEvidenceRetryHint(1), policy.provider, policy.fallbackModel, GRADING_MODELS])).digest("hex").slice(0, 16);
+  return createHash("sha256").update(JSON.stringify([parts, buildEvidenceRetryHint(1), TEXT_MODEL])).digest("hex").slice(0, 16);
 }

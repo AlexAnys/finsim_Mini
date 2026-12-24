@@ -190,16 +190,16 @@ function fallbackResult(toolKey: WorkAssistantToolKey, materialText: string, tea
   };
   const baseResult = {
     title: `${toolLabel[toolKey]}（离线占位）`,
-    summary: "AI 服务暂不可用，系统已完成材料识别。请稍后重试或检查 AI 设置。",
+    summary: "AI 服务暂不可用，系统已完成材料识别。请稍后重试。",
     sections: [
       {
         heading: "已识别材料",
         diagnosis: `已读取 ${materialText.length} 个字符。${teacherRequest ? `教师需求：${teacherRequest}` : ""}`,
-        suggestions: ["检查上传材料是否完整", "在 AI 设置中确认模型和账号额度", "必要时缩短材料后重试"],
+        suggestions: ["检查上传材料是否完整", "必要时缩短材料后重试"],
         examples: [],
       },
     ],
-    actionItems: ["稍后重新生成", "确认 OCR/AI provider 配置"],
+    actionItems: ["稍后重新生成"],
     cautions: [errorMessage(err)],
   };
   return toolKey === "examCheck" ? { ...baseResult, gradingTable: [] } : baseResult;

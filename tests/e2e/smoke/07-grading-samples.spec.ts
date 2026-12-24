@@ -2,9 +2,10 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 import { apiLoginAs, cleanupPublishedTaskAndInstance, getOwnClassId } from "./_setup";
 import baseline from "../../grading-samples/baseline.json";
 import {
-  ALL_SAMPLES, GRADING_MODELS, MUST_RANK_ABOVE, QUIZ_QUESTION, QUIZ_SAMPLES, RUBRIC, SIMULATION_SAMPLES, SIMULATION_TASKS,
+  ALL_SAMPLES, MUST_RANK_ABOVE, QUIZ_QUESTION, QUIZ_SAMPLES, RUBRIC, SIMULATION_SAMPLES, SIMULATION_TASKS,
   SUBJECTIVE_SAMPLES, SUBJECTIVE_TASK, assetsOf, gradingFingerprint, type SimulationSample,
 } from "../../grading-samples/samples";
+import { TEXT_MODEL } from "@/lib/ai/text-model";
 
 /**
  * 固定评分样本：评分提示词或批改模型变了，就在试用站上用真的 AI 把同一批作答各批几次，和上次记下的分数放在一起。
@@ -61,12 +62,10 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
     return entry;
   };
   const problems: string[] = [];
-  // 老师在「AI 设置」里改过、或服务器上另外配过的，会盖过仓库里的设定；那样批出来的分数不能当基准
-  const { tools } = await data<{ tools: Array<{ key: string; provider: string; model: string; temperature: number | null; thinking: string; systemPromptSuffix: string }> }>(await teacher.get("/api/ai/tool-settings"));
-  const used = tools.filter(({ key }) => key in GRADING_MODELS);
-  for (const tool of used) {
-    const expected = GRADING_MODELS[tool.key as keyof typeof GRADING_MODELS];
-    if (tool.model !== expected || tool.temperature !== null || tool.thinking !== "disabled" || tool.systemPromptSuffix) problems.push(`${tool.key} 用的不是仓库里的设定：${tool.provider} ${tool.model}，应为 ${expected}，温度、深度思考和补充要求都应为默认`);
+  // 老师在「AI 设置」里改过的会影响批改，那样批出来的分数不能当基准
+  const { tools } = await data<{ tools: Array<{ key: string; temperature: number | null; thinking: string; systemPromptSuffix: string }> }>(await teacher.get("/api/ai/tool-settings"));
+  for (const tool of tools.filter(({ key }) => ["simulationGrading", "subjectiveGrade", "quizGrade"].includes(key))) {
+    if (tool.temperature !== null || tool.thinking !== "disabled" || tool.systemPromptSuffix) problems.push(`${tool.key} 用的不是仓库里的设定：温度、深度思考和补充要求都应为默认`);
   }
   const scores = new Map<string, number[]>(ALL_SAMPLES.map((sample) => [sample.id, []]));
 
@@ -121,7 +120,7 @@ test("评分提示词或批改模型变了，用固定样本比一遍分数", as
   const before = baseline.averages as Record<string, number>;
   const averages = Object.fromEntries(ALL_SAMPLES.map(({ id }) => [id, average(id)]));
   problems.push(...outOfLine(averages));
-  console.log(["", `批改设定：${used.map(({ key, provider, model }) => `${key} = ${provider} ${model}`).join("；")}`, "样本 | 上次平均 | 这次平均 | 这次每次的分（百分制）",
+  console.log(["", `批改用的模型：${TEXT_MODEL}`, "样本 | 上次平均 | 这次平均 | 这次每次的分（百分制）",
     ...ALL_SAMPLES.map(({ id }) => `${id} | ${before[id] ?? "没有"} | ${averages[id]} | ${scores.get(id)!.join("、")}`), "",
     ...(problems.length ? ["这次的分数有问题（见下面的报错），不能当基准"] : ["这次的分数和上次差不多，或负责人认可了这样变，就把下面这段写进 tests/grading-samples/baseline.json：",
       JSON.stringify({ fingerprint, recordedAt: new Date().toISOString().slice(0, 10), averages })])].join("\n"));
