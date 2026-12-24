@@ -72,6 +72,8 @@ function normalizeOptions(raw: unknown): QuizOption[] | null {
 const MAX_TIMER_MS = 2 ** 31 - 1;
 /** 每秒走一次的钟隔了这么久才又走：手机锁屏或电脑睡了，刚醒。浏览器给后台标签页最慢一分钟走一次，所以要比一分钟长 */
 const ASLEEP_MS = 65_000;
+/** 到点一分钟以后才亮屏的，才当成离开以后又回来；刚到点的那半分钟页面写着「之后自动交卷」，照旧自动交 */
+const BACK_LATE_MS = 60_000;
 /** 到点后服务器多收 30 秒；到第 26 秒把手上写的送出去，万一断网还来得及再试一次 */
 const LATE_SEND_MS = 26_000;
 
@@ -185,7 +187,7 @@ export function QuizAdaptiveRunner({
             setSubmitted(true);
           }
           setTimedOut(data.data.timedOut === true);
-          const cameBack = (currentHistory.length === 0 && !timeUp) || (end !== null && wokeAt() > end);
+          const cameBack = (currentHistory.length === 0 && !timeUp) || (end !== null && wokeAt() > end + BACK_LATE_MS);
           setBackLate(cameBack && data.data.timedOut === true && data.data.pastDue === true);
           setNothingAnswered(data.data.answered === 0);
           setMasteryReport(data.data.masteryReport as MasteryReport);
@@ -495,7 +497,7 @@ export function QuizAdaptiveRunner({
                 重新开始
               </Button>
             ) : (
-              <Button onClick={finalSubmit} disabled={isSubmitting}>
+              <Button onClick={finalSubmit} disabled={isSubmitting || loading}>
                 {isSubmitting ? "提交中..." : "提交答卷"}
               </Button>
             )}
