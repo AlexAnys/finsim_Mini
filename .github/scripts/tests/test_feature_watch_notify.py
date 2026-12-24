@@ -119,6 +119,26 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('作业批改', self.board.comments[0][1])
         self.assertNotIn('学习伙伴', self.board.comments[0][1])
 
+    def test_a_low_balance_asks_the_owner_to_top_up_before_anything_fails(self):
+        def low(minutes_ago, now=NOW):
+            return function(key='balance', name='AI 账号余额', kind='check', start=minutes_ago, last=minutes_ago, reason='quota', signature='', failures=1, now=now)
+        self.assertEqual(self.board.check(low(0)), [('create', None)])
+        issue = self.board.issues[0]
+        self.assertEqual(issue['title'], 'AI 账号余额不够了（12-22 14:00 起）')
+        self.assertTrue(issue['body'].startswith('@AlexAnys AI 账号余额不够了，还没充值（'))
+        self.assertIn('剩下的不够用两周了', issue['body'])
+        self.assertIn('需要负责人处理：不是代码问题，要给 AI 服务账号充值或换账号。', issue['body'])
+        self.assertNotIn('的代码：', issue['body'])
+        later = NOW + dt.timedelta(hours=3)
+        self.assertEqual(self.board.check(low(0, later), now=later), [('edit', 1)])   # still low: no second call
+        # Chat now fails over the same thing: the same issue, and it says so.
+        self.assertEqual(self.board.check(low(0, later), function(reason='quota', now=later), now=later), [('edit', 1), ('comment', 1)])
+        topped_up = later + dt.timedelta(hours=3)
+        enough = {**quiet('balance', 'AI 账号余额'), 'lastSuccessAt': iso(0, topped_up)}
+        self.board.check(enough, {**quiet(), 'lastSuccessAt': iso(5, topped_up)}, now=topped_up)
+        self.assertEqual(issue['state'], 'closed')
+        self.assertIn('现在够用了。', self.board.comments[-1][1])
+
     def test_different_problems_get_their_own_issue(self):
         self.assertEqual(self.board.check(function(), function(**GRADING)), [('create', None), ('create', None)])
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/prisma", () => ({ prisma: {
   aiRun: { findMany: vi.fn() },
@@ -441,6 +441,43 @@ describe("统计数字对不上", () => {
   });
 });
 
+describe("AI 账号余额", () => {
+  const answer = (body: unknown, status = 200) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
+  const balance = (is_available: boolean, ...amounts: Array<[string, string]>) =>
+    answer({ is_available, balance_infos: amounts.map(([currency, total_balance]) => ({ currency, total_balance })) });
+  beforeEach(() => { vi.stubEnv("DEEPSEEK_API_KEY", "sk-test"); vi.stubEnv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1"); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it.each<[string, Parameters<typeof balance>]>([
+    ["人民币不够两周", [true, ["CNY", "87.65"]]],
+    ["美元不够两周", [true, ["USD", "8.76"]]],
+    ["两种都不够", [true, ["CNY", "87.65"], ["USD", "0.00"]]],
+    ["对方说不够用了", [false, ["CNY", "876.50"]]],
+  ])("%s：开单说余额不够，不带数目", async (_, args) => {
+    balance(...args);
+    const found = await find("balance");
+    expect(found).toMatchObject({ lastSuccessAt: null, incident: { recoveredAt: null, reasons: [{ reason: "quota", signature: "" }] } });
+    expect(JSON.stringify(found)).not.toMatch(/87|8\.76|CNY|USD/);
+    expect(fetch).toHaveBeenCalledWith(new URL("https://api.deepseek.com/user/balance"), expect.objectContaining({ headers: { Authorization: "Bearer sk-test" } }));
+  });
+
+  it("够用，或者有一种货币够用：不算出事，充值后靠它关单", async () => {
+    balance(true, ["CNY", "0.00"], ["USD", "87.65"]);
+    expect(await find("balance")).toMatchObject({ lastSuccessAt: NOW.toISOString(), incident: null });
+  });
+
+  it("问不到余额就跳过，别的功能照查", async () => {
+    runs = [run(30), run(20), run(10)];
+    for (const [body, status] of [[{ error: "x" }, 401], [{ error: "x" }, 200], ["不是对象", 200]] as const) {
+      answer(body, status);
+      expect(await find("balance")).toBeUndefined();
+    }
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("fetch failed")));
+    expect(await find("balance")).toBeUndefined();
+    expect((await find("chat"))?.incident).toMatchObject({ failures: 3 });
+  });
+});
+
 describe("原因归类和公开特征", () => {
   it.each([
     ["Insufficient Balance", "quota", ""],
@@ -451,6 +488,7 @@ describe("原因归类和公开特征", () => {
     ["This operation was aborted", "timeout", ""],
     ["Server Overloaded (HTTP 503)", "provider", "HTTP 503"],
     ["Insufficient Balance (HTTP 402)", "quota", "HTTP 402"],
+    ["Too many requests. Your current concurrency is 11, which exceeds your concurrency limit of 10 based on your remaining balance. (HTTP 429)", "quota", "HTTP 429"],
     ["fetch failed: ECONNRESET", "provider", "ECONNRESET"],
     ["Controlled upstream failure 503", "provider", "HTTP 503"],
     ["AI_PROVIDER_NOT_CONFIGURED: deepseek", "not_configured", "AI_PROVIDER_NOT_CONFIGURED"],
