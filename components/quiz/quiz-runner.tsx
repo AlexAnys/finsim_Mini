@@ -26,6 +26,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { RunnerMetaProgress, RunnerMetaTimer } from "@/components/runner/runner-meta";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
 
@@ -316,7 +317,7 @@ export function QuizRunner({
 
       toast.success("提交成功，等待成绩公布");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "提交失败，请重试");
+      toast.error(errorText(err, "提交失败，请重试"));
     } finally {
       setIsSubmitting(false);
     }

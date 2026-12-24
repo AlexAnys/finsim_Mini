@@ -421,7 +421,7 @@ export default function AIAssistantPage() {
                     <Upload className="size-4 text-brand" />
                     上传材料
                   </div>
-                  <p className="mt-1 text-xs text-ink-4">支持 PDF、DOCX、TXT/MD、ZIP、图片；扫描件需 OCR provider。</p>
+                  <p className="mt-1 text-xs text-ink-4">支持 PDF、DOCX、TXT/MD、ZIP、图片；扫描件和照片要先识别文字，读不出来时会提示。</p>
                 </div>
                 <Input
                   ref={fileRef}
