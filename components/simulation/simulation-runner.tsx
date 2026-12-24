@@ -56,7 +56,7 @@ import {
   type SubmitPlan,
 } from "@/lib/simulation/submit-review";
 import { currentTabId, holdTabPresence, openTabIds, withHandInLock } from "@/lib/simulation/tab-presence";
-import { draftableMessages, isResendOf, restoredMessages, unansweredMessage } from "@/lib/simulation/draft-messages";
+import { draftableMessages, historyBeforeSending, restoredMessages, unansweredMessage } from "@/lib/simulation/draft-messages";
 import { MAX_MESSAGE_CHARS, transcriptFull } from "@/lib/simulation/limits";
 import { isSendKey } from "@/lib/utils/send-key";
 import {
@@ -513,8 +513,8 @@ export function SimulationRunner({
   }
 
   // 对话到上限就别再发：再发一条，交卷时也收不下
-  function warnTranscriptFull(nextChars = 0): boolean {
-    if (!transcriptFull(messages, nextChars)) return false;
+  function warnTranscriptFull(history = messages, nextChars = 0): boolean {
+    if (!transcriptFull(history, nextChars)) return false;
     toast.error("这次对话已经到上限了，请直接交卷");
     return true;
   }
@@ -536,7 +536,8 @@ export function SimulationRunner({
       toast.error(`一次最多发 ${MAX_MESSAGE_CHARS} 字，请分成几句发`);
       return;
     }
-    if (warnTranscriptFull(text.length)) return;
+    const history = historyBeforeSending(messages, unansweredRef.current, text);
+    if (warnTranscriptFull(history, text.length)) return;
 
     const studentMsg: TranscriptMessage = {
       id: generateId(),
@@ -546,12 +547,8 @@ export function SimulationRunner({
     };
 
     const round = roundRef.current;
-    // 重发没得到回复的那句：换成输入框里现在的话，对话里不会出现两遍；另写的一句就接在后面
-    const waiting = messages.at(-1);
-    const resend = waiting !== undefined && waiting.id === unansweredRef.current && isResendOf(waiting.text, text);
     unansweredRef.current = null;
     setRestoredNote(false);
-    const history = resend ? messages.slice(0, -1) : messages;
     const updatedMessages = [...history, studentMsg];
     setMessages(updatedMessages);
     setInputValue("");
@@ -1364,6 +1361,8 @@ export function SimulationRunner({
     submittedRef.current = false;
     roundRef.current++;
     unansweredRef.current = null;
+    setRestoredNote(false);
+    setInputValue("");
     setMessages(openingMessages());
     setEvaluation(null);
     setSubmitted(false);
