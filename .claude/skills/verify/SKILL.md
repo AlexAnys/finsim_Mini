@@ -19,7 +19,7 @@ python3 scripts/dev/slot.py logs 1 --source app --grep error
 python3 scripts/dev/slot.py clean 1                      # 用完收掉
 ```
 
-没有 Docker（比如云端容器）：装一个 Postgres 16，听 `127.0.0.1:55439`、建库 `finsim_pilot`，再照 `scripts/ops/pilot-ci.sh` 里建容器之后的步骤逐条执行。连不起来就在 PR 里写明没跑，由 CI 的 `quality` 跑全套，不要写成通过。
+没有 Docker（比如云端容器）：装一个 Postgres 16，听 `127.0.0.1:55439`、建库 `finsim_pilot`，再照 `scripts/ops/pilot-ci.sh` 里建容器之后的步骤逐条执行。连不起来就写明原因，把要走的流程写成浏览器测试放进 PR（`tests/e2e/pilot/`），由 CI 的 `quality` 走，走通前不合并，也不要写成通过。
 
 ## 2. 挑路径
 
