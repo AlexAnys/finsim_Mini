@@ -8,14 +8,13 @@
 
 ## CI/CD Pipeline（GitHub Actions）
 
-十个 workflow，位于 `.github/workflows/`：
+九个 workflow，位于 `.github/workflows/`：
 
 | Workflow | 触发条件 | 作用 |
 |----------|---------|------|
 | `ci.yml` | PR opened/synchronize/reopened 或手动dispatch | 先分类；纯文档轻量检查，其余类型检查 + lint + 测试；核心改动打标签 |
-| `deploy-staging.yml` | PR 开/同步/重开/转 ready_for_review | 纯文档报告轻量检查成功；其余部署 staging、迁移、健康检查与 Playwright smoke |
+| `deploy-staging.yml` | PR 每次推送（草稿也跑） | 纯文档，以及只改测试、CI、Agent 工具的，直接报告成功；其余在这次运行自己的 GitHub 机器上按上线步骤装一遍，再跑 Playwright smoke，见下面「Staging」 |
 | `deploy.yml` | push 到 main（PR merge 触发） | 纯文档只检查文档；只改测试/CI/Agent 工具也不部署；其余 tarball→scp→build→docker compose up→prod SHA + schema-ready smoke |
-| `cleanup-staging.yml` | PR closed | 纯文档不连接服务器；其余仅在 staging 属于这个 PR 时 down |
 | `usage-report.yml` | 合并到 main；每日定时（12-16 起有触发，常晚 5 小时以上） | 在服务器上生成功能使用汇总，加密后才输出 |
 | `production-watch.yml` | 每 10 分钟定时（实际常晚数小时）、手动 | 正式站先救再报；核心功能连续失败时开或更新问题单，见 `agent_docs/feature-watch.md` |
 | `server-diagnose.yml` | 手动 | 只读诊断：明文只有状态字段，日志和响应头加密后输出 |
@@ -23,17 +22,17 @@
 | `merge-gate.yml` | Codex 摘要更新、repository_dispatch `merge-gate`（PR 变化经 `merge-gate-relay.yml` 转来）、fork PR 的转发器跑完（workflow_run） | 第一档自动合并试行：判定档位和 Codex 是否审到最终内容，写 `merge-gate` 状态，见 AGENTS.md「十二」 |
 | `merge-gate-relay.yml` | PR 推送、改标题、加减标签、转可审、开自动合并 | 本仓库分支的 PR 发 repository_dispatch 请 main 上的 merge-gate 重判；fork 的 PR 什么都不做，由 merge-gate 经 workflow_run 接手；不运行 PR 代码 |
 
-仓库、Actions 日志和 artifact 都是公开的。会打出日志、展开后的配置或查询结果的命令，只能放在 `# >>> encrypted` / `# <<< encrypted` 之间，并紧接着用 `openssl cms -encrypt` 加密；staging 失败的截图、视频和 trace 用 `.github/certs/ops-evidence.crt` 加密后才上传。`.github/scripts/tests/test_public_outputs.py` 检查这些规则。解密私钥不在仓库里。
+仓库、Actions 日志和 artifact 都是公开的。会打出日志、展开后的配置或查询结果的命令，只能放在 `# >>> encrypted` / `# <<< encrypted` 之间，并紧接着用 `openssl cms -encrypt` 加密。staging 只有演示数据：每个页面的截图、失败时的视频和 trace 直接上传；应用日志照样加密后才打出，因为应用用的是真的 AI 钥匙。`.github/scripts/tests/test_public_outputs.py` 检查这些规则。解密私钥不在仓库里。
 
-分类范围与本地命令见 [按变更范围验证](validation-routing.md)。只有完整路径占用共享 staging 锁；文档失败会明确报告失败，不把整个必需检查留在等待状态。
+分类范围与本地命令见 [按变更范围验证](validation-routing.md)。文档失败会明确报告失败，不把整个必需检查留在等待状态。
 
-完整路径的部署架构（不走 ghcr.io）：合并提交与 PR head 的 tree 相同、且 PR 最后一版上两项必需检查各自最近一次 GitHub Actions 结果都是成功时才部署（`.github/scripts/release_gate.py reuse`）→ `git archive` 成 tarball → scp 到阿里云 → 服务器本地 `docker compose build + up`。规避国际带宽问题。镜像不含 commit SHA（`APP_GIT_SHA` 由 compose 在运行时注入），所以与 staging 内容相同的生产构建直接命中服务器上的构建缓存。
+完整路径的部署架构（不走 ghcr.io）：合并提交与 PR head 的 tree 相同、且 PR 最后一版上两项必需检查各自最近一次 GitHub Actions 结果都是成功时才部署（`.github/scripts/release_gate.py reuse`）→ `git archive` 成 tarball → scp 到阿里云 → 服务器本地 `docker compose build + up`。规避国际带宽问题。镜像不含 commit SHA（`APP_GIT_SHA` 由 compose 在运行时注入），内容没变就直接用服务器上的构建缓存。
 
 缺这份证据时（管理员合并、分支落后、直接推送、试用站被跳过或后来失败），正式站保持上一版，`held` job 失败并写明原因。补救有两条：下一个经过试用站的 PR 合并时会把这次改动一起上线；或由负责人在 Actions → Deploy → Run workflow 勾选 `confirm_unverified`，先跑与 `ci.yml#quality` 相同的检查（含 pilot，`test_deploy_workflow.py` 保证两边一致）再上线当前 main。Agent 不得在没有负责人明确同意时发起这个手动上线。部署前还会读正式站当前版本，正式站已是更新的提交时放弃这次切换，旧运行被重跑也不会盖掉新版。
 
 ## 干净版本发布与运行身份
 
-完整路径由 `scripts/ops/deploy-release.sh` 统一执行：tarball 解到全新的 `releases/<完整SHA>/`，构建 `finsim-app:<SHA>`（staging为 `finsim-staging-app:<SHA>`），等待 PostgreSQL ready → 生产先等一个空闲时刻（最近 10 分钟没有 AI 调用、答题或提交，最多等 90 分钟，查不到就不等；切换会让站点中断约 10 秒并打断进行中的 AI 回复）→ 私有备份 → migrate → 新镜像先在旁路端口（生产 3002、staging 3003）启动，`live-check.py candidate` 确认就绪、SHA、`/login` 及其静态资源，不通过就不切换 → 切换 current/根 compose → 启动 → 校验 `/api/health/ready` 中实际 SHA 与必要数据库列/表 → 观察期（生产 5 分钟、staging 1 分钟，每 10 秒一次）连续 3 次失败自动退回上一版本 → 安装定时任务 → 写 last-deployed。同一台机器上同一时间只构建一个镜像（`/run/lock/finsim-build.lock`）；构建最多 40 分钟，超时即取消、本次部署失败（staging 会重新拉起构建前停掉的应用），不再长时间占着锁。不会覆盖解包旧源码，不 reseed、不删卷、不自动回滚数据库迁移。
+完整路径由 `scripts/ops/deploy-release.sh` 统一执行：tarball 解到全新的 `releases/<完整SHA>/`，构建 `finsim-app:<SHA>`（staging为 `finsim-staging-app:<SHA>`），等待 PostgreSQL ready → 生产先等一个空闲时刻（最近 10 分钟没有 AI 调用、答题或提交，最多等 90 分钟，查不到就不等；切换会让站点中断约 10 秒并打断进行中的 AI 回复）→ 私有备份 → 把备份还原成临时库 `finsim_rehearsal`，在它上面试跑迁移，过了就删掉、不过就停，正式库不动 → migrate → 新镜像先在旁路端口（生产 3002、staging 3003）启动，`live-check.py candidate` 确认就绪、SHA、`/login` 及其静态资源，不通过就不切换 → 切换 current/根 compose → 启动 → 校验 `/api/health/ready` 中实际 SHA 与必要数据库列/表 → 观察期（生产 5 分钟、staging 1 分钟，每 10 秒一次）连续 3 次失败自动退回上一版本 → 安装定时任务 → 写 last-deployed。同一台机器上同一时间只构建一个镜像（`/run/lock/finsim-build.lock`）；构建最多 40 分钟，超时即取消、本次部署失败，不再长时间占着锁。不会覆盖解包旧源码，不 reseed、不删卷、不自动回滚数据库迁移。
 
 因为退回只恢复代码，迁移必须让上一版仍能运行：只加表、加可空或带默认值的列、加索引。删除/改名/改类型/改必填/批量改写数据的迁移，以及对已上线迁移的任何修改，会被 `.github/scripts/migration_guard.py` 在 quality、staging 和生产的变更分类里拦下，直到产品负责人同意并把迁移目录名写进 `.github/migration-approvals.txt`。
 
@@ -45,13 +44,12 @@
 
 ## 业务调度、备份与恢复边界
 
-- 两个环境部署都要求CRON_TOKEN。GitHub Secrets注入CRON_TOKEN及已配置的provider密钥；GitHub Variables可显式配置AI_PROVIDER/AI_FALLBACK_PROVIDER及各AI_*_PROVIDER/MODEL。空值保留服务器现值，部署不再强改mimo或擅自切deepseek。Compose显式传入全部已声明feature配置。
-- Host `/etc/cron.d/finsim-production` 每2分钟运行公布扫描、job/AI-run补偿；每周一03:30生成周报。staging只跑补偿，不自动消耗周报模型。时点采用服务器本地时区。Python ops兼容当前服务器3.6，依赖现有cron、flock、Docker Compose；没有新增云防火墙规则。
-- PR 关闭时，只有归属匹配的 staging 才移除自己的 cron/logrotate，等待在途补偿退出后停栈；停栈失败保留归属记录并报错。生产调度不受影响。
-- 每次迁移前及每天03:15，`backup.sh`保存DB custom dump、uploads压缩包、runtime.env、SHA256校验到`ROOT/backups/<UTC时间>/`；目录700/文件600，不在public/uploads或Web目录。先验证pg_restore目录和gzip结构再标成功。DB和文件分步快照不等价于跨存储事务快照，需实际恢复演练。
+- 部署要求CRON_TOKEN。GitHub Secrets注入CRON_TOKEN及已配置的provider密钥；GitHub Variables（只对生产生效）可显式配置AI_PROVIDER/AI_FALLBACK_PROVIDER及各AI_*_PROVIDER/MODEL。空值保留服务器现值，部署不再强改mimo或擅自切deepseek。Compose显式传入全部已声明feature配置。
+- Host `/etc/cron.d/finsim-production` 每2分钟运行公布扫描、job/AI-run补偿；每周一03:30生成周报。时点采用服务器本地时区。Python ops兼容当前服务器3.6，依赖现有cron、flock、Docker Compose；没有新增云防火墙规则。
+- 每次迁移前及每天03:15，`backup.sh`保存DB custom dump、uploads压缩包、runtime.env、SHA256校验到`ROOT/backups/<UTC时间>/`；目录700/文件600，不在public/uploads或Web目录。先验证pg_restore目录和gzip结构再标成功；每次上线都会把当次的数据库备份真的还原一遍（uploads不会）。DB和文件分步快照不等价于跨存储事务快照，需实际恢复演练。
 - `ROOT/deployment-history/<时间>/`留前一env/compose与本次backup路径。部署失败恢复旧应用配置，保留已做的迁移和所有数据；不执行破坏性数据库回滚。新schema变更应保持旧版本至少可读，不能用应用回滚代替schema恢复计划。
 - 不自动删除备份/旧release；达到容量阈值时应转移和核验后再明确清理。**服务器本地备份不等于异地灾备**：把已校验备份另存到独立受限存储；凭据、目标和保留时长由部署负责人配置。本流程不会擅自上传学生资料。
-- 正式投用前，在隔离PostgreSQL库恢复database.dump（pg_restore --exit-on-error），解压uploads到隔离目录，校验记录数/附件读回/代表性成绩。只检查dump目录不能声称恢复成功。生产或共享staging重置需要单独明确意图。
+- 正式投用前，在隔离PostgreSQL库恢复database.dump（pg_restore --exit-on-error），解压uploads到隔离目录，校验记录数/附件读回/代表性成绩。只检查dump目录不能声称恢复成功。重置生产需要单独明确意图。
 
 检查最近调度可读ROOT/last-cron-frequent.json及last-cron-weekly.json；失败细节写私有cron.log/backup.log，按周轮转，不输出token或学生答案。生产/主机故障通知不由这些脚本自动发送，仍使用现有运维通知渠道。
 
@@ -76,7 +74,7 @@
 
 ```
 finsim.anlanai.cn          → 127.0.0.1:3000   生产
-staging.finsim.anlanai.cn  → 127.0.0.1:3001   staging（本流程改造引入）
+staging.finsim.anlanai.cn  → 127.0.0.1:3001   已停用（旧试用站）
 anlanai.cn                 → 静态 file_server
 www.anlanai.cn             → redir anlanai.cn
 ```
@@ -90,33 +88,30 @@ Reload 命令：`docker exec finsim-caddy caddy reload --config /etc/caddy/Caddy
 - Compose project：默认 `finsim`
 - 容器：`finsim-app:3000` + `finsim-postgres:5432`
 - Volumes：`pgdata` + `uploads`
-- PostgreSQL 宿主端口仅绑定 `127.0.0.1:5432`（staging 为 `127.0.0.1:5433`）；容器内继续使用服务名连接，远程维护使用 SSH 隧道或 `docker exec`。
+- PostgreSQL 宿主端口仅绑定 `127.0.0.1:5432`；容器内继续使用服务名连接，远程维护使用 SSH 隧道或 `docker exec`。
 
-## Staging stack（本轮新增）
+## Staging（试用站）
 
-- 部署目录：`/opt/finsim-staging/`
-- `.env`：`/opt/finsim-staging/.env`（一次性 `cp /opt/finsim/.env` + 改 `NEXTAUTH_URL=https://staging.finsim.anlanai.cn`，**不进 git**）
-- Compose project：`finsim-staging`（命令：`docker compose -f docker-compose.staging.yml -p finsim-staging`）
-- 容器：`finsim-staging-app:3001` + `finsim-staging-postgres:5433`
-- Volumes：`staging-pgdata` + `staging-uploads`（独立于生产）
-- DNS：`staging.finsim.anlanai.cn` A → `8.153.77.17` TTL 600（阿里云 alidns）
-- 数据：首次从生产 `pg_dump | psql` 灌入，之后 PR 部署只跑 `prisma migrate deploy`（增量），不 reseed。共享单一栈，不同 PR 之间通过 `concurrency: staging-shared` 串行排队。
+只给 Agent 检查用，没有网址。每次推送由 `.github/scripts/rehearse-release.sh` 在这次运行自己的 GitHub 机器上做一遍，跑完整台机器就扔：
 
-### Staging 重置（数据偏离生产太远时）
+1. 用 PR 分叉处的 main 建库、灌演示数据（`prisma/seed.ts`）：这份改动的迁移要在有数据的旧库上跑。
+2. 用和生产同一个 `scripts/ops/deploy-release.sh`（`staging` 模式）构建镜像、备份、在备份副本上试跑迁移、迁移、旁路体检、切换、观察 1 分钟。
+3. Playwright smoke 用演示账号真点一遍，各身份看到的每个页面留一张截图（artifact `staging-pages-<PR 号>`，保留 7 天）。评分提示词或批改模型变了时，固定评分样本用真的 AI（`DEEPSEEK_API_KEY`）重批，见 `tests/grading-samples/`。
 
-```bash
-ssh -i ~/.ssh/finsim_gha root@finsim.anlanai.cn
-docker exec finsim-postgres pg_dump -U finsim -d finsim --clean --if-exists --no-owner --no-acl > /tmp/dump.sql
-docker stop finsim-staging-app
-docker exec finsim-staging-postgres psql -U finsim -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='finsim' AND pid <> pg_backend_pid();"
-docker exec -i finsim-staging-postgres psql -U finsim -d finsim < /tmp/dump.sql
-docker start finsim-staging-app
-rm /tmp/dump.sql
-```
+它不连服务器，拿不到服务器钥匙，也没有真实师生数据。它验不到的，靠上线那一步兜住：
+
+| 试用站验不到 | 上线时怎么兜 |
+|---|---|
+| 迁移碰到真实数据才会失败 | 先在刚做好的备份副本上试跑，不过就停，正式库不动 |
+| 服务器内存、磁盘、国内下载 | 在服务器上构建，失败时正式站还是上一版 |
+| 新版在真实数据和域名下起不来 | 旁路体检、`https://finsim.anlanai.cn` 版本核对、5 分钟观察（看就绪、登录页和静态文件），连续失败自动退回 |
+| 登录后的某个页面碰到真实数据里少见的情况才出错 | **上线前查不出。** 核心功能连续失败由 `agent_docs/feature-watch.md` 的监视发现并叫人修；别的页面要等有人遇到 |
+
+2026-12 以前的试用站是正式服务器上的一套共用环境（`/opt/finsim-staging/`，从生产拷过数据）。每次生产上线会停掉它，并在上线日志里写出它的状态；容器和数据还留着，等负责人决定删不删。
 
 ## 日常开发部署流程
 
-先分类。纯说明文档只运行轻量检查，并确认新增媒体的实际展示；两个必需检查成功后正常合并，不部署 staging 或生产。只改测试、CI、Agent 工具（`deploy.yml` 除外）的 PR 照常完整验证，合并后不部署生产，见 [按变更范围验证](validation-routing.md)。以下为完整验证路径：
+先分类。纯说明文档只运行轻量检查，并确认新增媒体的实际展示；两个必需检查成功后正常合并，不部署 staging 或生产。只改测试、CI、Agent 工具（`deploy.yml` 除外）的 PR 照跑全部测试，不跑 staging（改到 staging 这一步自己的除外），也不部署生产，见 [按变更范围验证](validation-routing.md)。以下为完整验证路径：
 
 ```
 feat 分支开发 → push → 先审先测 → 开 PR
@@ -124,19 +119,13 @@ feat 分支开发 → push → 先审先测 → 开 PR
 GitHub Actions 并行跑：
   - ci.yml#quality        类型/lint/test
   - ci.yml#core-change-label  打 core-change 标签（如改 auth/grading/schema/deploy infra）
-  - deploy-staging.yml#staging-deploy  部到 staging.finsim.anlanai.cn
-    ↓
-PR 评论自动出现 staging URL
-    ↓
-人工在 staging 实测 → 确认无问题
+  - deploy-staging.yml#staging-deploy  在一台临时的 GitHub 机器上按上线步骤装一遍 + Playwright smoke
     ↓
 点 Squash and merge（branch protection 强制 squash + 合并后删分支）
     ↓
 deploy.yml 触发 → tarball → scp → docker compose up → 生产 SHA + schema-ready smoke
     ↓
-finsim.anlanai.cn 上线（约 4 分钟）
-    ↓
-cleanup-staging.yml 同时跑：仅当 staging 当前装的就是这个 PR 时才 down
+finsim.anlanai.cn 上线
 ```
 
 ## 关键命令
@@ -148,14 +137,11 @@ git fetch origin && git checkout -b <agent>-<topic> origin/main
 # 推送（已有 PR 的 synchronize 触发 CI；不开重复 push CI）
 git push -u origin <branch>
 
-# 开 PR（先分类，完整路径才起 staging）
+# 开 PR（先分类，完整路径才跑 staging）
 gh pr create --base main --fill
 
 # 看 PR 状态
 gh pr checks
-
-# 看自己的 staging URL（PR 评论也会自动贴）
-echo https://staging.finsim.anlanai.cn
 
 # 回滚生产：在 GitHub UI revert 那个 PR → 自动产生新 PR → merge 后部署回滚
 gh pr view <revert-pr-number>
@@ -166,12 +152,12 @@ gh pr view <revert-pr-number>
 - `SERVER_HOST` — `finsim.anlanai.cn`
 - `SERVER_USER` — `root`
 - `SERVER_SSH_KEY` — SSH 私钥（finsim_gha）
-- `MIMO_API_KEY` / `MIMO_BASE_URL` — AI provider key（生产 + staging 共用）
+- `MIMO_API_KEY` / `MIMO_BASE_URL` — AI provider key
 - `GITHUB_TOKEN` — workflow 自动注入，用于 gh pr comment / gh pr edit / gh label create
 
 ## 紧急 hotfix 流程
 
-如果 staging 暂时不可用，仍保留 PR 和两个必需检查，不关闭保护或伪造成功。纯文档走正常轻量路径，不受 staging 服务影响；应用变更先定位并修复实际阻塞，再按对应范围验证。紧急发布需要人工决定时，说明具体失败、影响与已验证范围。
+如果 GitHub 的机器暂时不可用，仍保留 PR 和两个必需检查，不关闭保护或伪造成功。应用变更先定位并修复实际阻塞，再按对应范围验证。紧急发布需要人工决定时，说明具体失败、影响与已验证范围。
 
 ## Branch protection 配置
 

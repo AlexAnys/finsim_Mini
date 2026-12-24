@@ -16,9 +16,11 @@ RUN npm ci
 FROM base AS builder
 WORKDIR /app
 # No commit SHA in the image: compose injects APP_GIT_SHA at runtime, so an identical
-# tree reuses the staging-built layers instead of rebuilding for production.
+# tree reuses the layers already built.
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# prisma generate fetches engines too; ENV does not carry over from deps (2026-12-22: ECONNRESET, twice).
+ENV PRISMA_ENGINES_MIRROR=https://registry.npmmirror.com/-/binary/prisma
 RUN npx prisma generate
 RUN npm run build
 

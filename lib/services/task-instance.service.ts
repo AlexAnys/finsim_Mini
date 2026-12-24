@@ -280,6 +280,16 @@ export async function getTaskInstances(filters: {
   });
 }
 
+/** 学生自己在这个任务里交过几份、最近一份是哪份（老师删掉的不算）。只给份数和编号，不带状态和分数。交卷编号给页面对一下：本机要是还留着它，说明那次其实交成功了 */
+export async function getOwnHandIns(taskInstanceId: string, studentId: string) {
+  const mine = await prisma.submission.findMany({
+    where: { taskInstanceId, studentId, deletedAt: null },
+    orderBy: { submittedAt: "desc" },
+    select: { id: true, requestId: true },
+  });
+  return { count: mine.length, latestSubmissionId: mine[0]?.id ?? null, latestRequestId: mine[0]?.requestId ?? null };
+}
+
 export async function getTaskInstanceById(instanceId: string) {
   return prisma.taskInstance.findUnique({
     where: { id: instanceId },
