@@ -70,12 +70,14 @@ test("after 撤销批改 the new grade follows the task's release setting; pulle
   expect(others.length).toBe(2);
 
   // A real hand-in on an automatic-release task: the AI grades it and the student sees it at once.
+  // Notices are written right after the grade is released, not in the same step, so each count waits for its own.
+  const noticesAtStart = await notices(pilot.studentId);
   await student.goto(`/tasks/${instance.id}`);
   await student.getByPlaceholder("请输入你的答案...").fill("预期收益通常与风险相关，不能把高收益视作保本承诺。");
   await student.getByRole("button", { name: "提交答卷", exact: true }).click();
   const first = await gradeRow(pilot, instance.id);
   expect(first.releasedAt).not.toBeNull();
-  const noticesBefore = await notices(pilot.studentId);
+  await expect.poll(() => notices(pilot.studentId), { timeout: 15_000 }).toBe(noticesAtStart + 1);
 
   // One whose release the teacher pulls back, and one already stuck before the fix (graded, marked, not released).
   const quizRow = (studentId: string, data: Record<string, unknown>) => db.submission.create({ data: {
@@ -111,8 +113,7 @@ test("after 撤销批改 the new grade follows the task's release setting; pulle
   expect(again.releasedAt).not.toBeNull();
   expect(again.releaseSuppressedAt).toBeNull();
   expect(Number((await api(student.request, "get", `/api/submissions/${first.id}`)).score)).toBe(Number(again.score));
-  // The notice is written right after the grade is released, not in the same step.
-  await expect.poll(() => notices(pilot.studentId), { timeout: 15_000 }).toBe(noticesBefore + 1);
+  await expect.poll(() => notices(pilot.studentId), { timeout: 15_000 }).toBe(noticesAtStart + 2);
 
   // 撤销批改 on the pulled-back one: the dialog says it stays held; after the teacher grades it again it is still held.
   await teacher.reload();
@@ -147,5 +148,5 @@ test("after 撤销批改 the new grade follows the task's release setting; pulle
   await expect.poll(async () => (await db.submission.findUniqueOrThrow({ where: { id: stuck.id } })).releasedAt, { timeout: 15_000 }).not.toBeNull();
   await expect.poll(() => notices(others[1].id), { timeout: 15_000 }).toBe(heldNotices[1] + 1);
   await expect(teacher.getByTestId("progress-held-back")).toContainText("1 份不会自动公布", { timeout: 15_000 });
-  expect(await notices(pilot.studentId)).toBe(noticesBefore + 1);
+  expect(await notices(pilot.studentId)).toBe(noticesAtStart + 2);
 });
