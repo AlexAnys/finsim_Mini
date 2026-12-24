@@ -115,7 +115,7 @@ jobs:
           fi
           body="$DETAIL。正式站照常在跑上一版。
 
-          给合并它的 Agent：先看这份改动为什么没上线。上线时断网的，重跑失败的那一步；否则修好或撤回，下一次合并会一起上线（AGENTS.md「十二」）。运行记录：$RUN_URL"
+          给合并它的 Agent：先看这份改动为什么没上线。上线时断网的，或服务器磁盘不够没编译的（等空间够了），重跑失败的那一步；否则修好或撤回，下一次合并会一起上线（AGENTS.md「十二」）。运行记录：$RUN_URL"
           if [ -z "$open" ]; then
             gh label create deploy-behind --force --color b60205 --description '合并了但没上正式站，自动补不上'
             gh issue create --label deploy-behind --title 'main 上有改动没上正式站' --body "$body"
@@ -123,8 +123,8 @@ jobs:
           elif [[ "$open" != *"$DETAIL"* ]]; then
             gh api -X PATCH "repos/$GH_REPO/issues/$number" -f body="$body" --silent
             tell "$body"
-          elif [ "$late" = true ] && [ "$(gh api "repos/$GH_REPO/issues/$number/comments" --jq 'any(.[]; .body | startswith("@"))')" != true ]; then
-            gh issue comment "$number" --body "@$GITHUB_REPOSITORY_OWNER 有一份改动合并一天了还没上正式站，也没有 Agent 处理好。正式站照常在跑上一版。"
+          elif [ "$late" = true ] && [ "$(gh api "repos/$GH_REPO/issues/$number/comments" --jq 'any(.[]; .user.login == "github-actions[bot]" and (.body | startswith("@")))')" != true ]; then
+            gh issue comment "$number" --body "@$GITHUB_REPOSITORY_OWNER 正式站已经一天没跟上 main，也没有 Agent 处理好，网站照常在跑上一版。把这一页的链接发给任意一个 Agent 就行。"
           fi
 
   # Production stays on the previous version. Failing here makes the missing evidence visible to the owner.
@@ -175,7 +175,7 @@ jobs:
       - name: Install Chromium for isolated pilot E2E
         # Under a minute as a rule; on 2026-12-24 a stalled download took 20. So after 5 minutes it starts over, once.
         timeout-minutes: 15
-        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
+        run: timeout 300 npx playwright install --with-deps chromium || { sudo pkill -x apt-get || true; npx playwright install --with-deps chromium; }
 
       - name: Isolated pilot UI and database flows (controlled AI transport)
         run: bash scripts/ops/pilot-ci.sh

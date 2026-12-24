@@ -81,7 +81,7 @@ jobs:
         if: needs.changes.outputs.deploy == 'true'
         # Under a minute as a rule; on 2026-12-24 a stalled download took 20. So after 5 minutes it starts over, once.
         timeout-minutes: 15
-        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
+        run: timeout 300 npx playwright install --with-deps chromium || { sudo pkill -x apt-get || true; npx playwright install --with-deps chromium; }
 
       # 用演示账号真点一遍；AI 只在评分提示词或批改模型变了时才真调（tests/grading-samples）。零重试：首次失败就保留证据并排查。
       - name: Browser checks

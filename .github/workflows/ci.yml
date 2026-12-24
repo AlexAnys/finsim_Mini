@@ -57,7 +57,7 @@ jobs:
         if: steps.changes.outputs.docs_only != 'true'
         # Under a minute as a rule; on 2026-12-24 a stalled download took 20. So after 5 minutes it starts over, once.
         timeout-minutes: 15
-        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
+        run: timeout 300 npx playwright install --with-deps chromium || { sudo pkill -x apt-get || true; npx playwright install --with-deps chromium; }
 
       - name: Isolated pilot UI and database flows (controlled AI transport)
         if: steps.changes.outputs.docs_only != 'true'

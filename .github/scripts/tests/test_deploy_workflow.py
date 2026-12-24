@@ -151,7 +151,9 @@ class DeployWorkflowTests(unittest.TestCase):
         self.assertIn("catch_up_detail: ${{ steps.behind.outputs.detail }}\n", changes)
         self.assertIn("catch_up_pr: ${{ steps.behind.outputs.pr }}\n", changes)
         self.assertIn("actions: read\n", changes)
-        self.assertIn("issues: write\n", job("deploy.yml", "behind"))
+        for line in ("issues: write\n", "pull-requests: write\n", "PR: ${{ needs.changes.outputs.catch_up_pr }}\n",
+                     "STATE: ${{ needs.changes.outputs.catch_up }}\n", "DETAIL: ${{ needs.changes.outputs.catch_up_detail }}\n"):
+            self.assertIn(line, job("deploy.yml", "behind"))
 
     def test_an_earlier_try_can_be_found(self):
         # release_gate.py asks for check runs called "deploy"; under another name a failed version would be repeated.
@@ -169,14 +171,14 @@ class DeployWorkflowTests(unittest.TestCase):
                 ("stuck", [], [], [listed, "label create deploy-behind", opened, on_pr]),
                 ("stuck", issue("旧的", late), [], [listed, "api -X PATCH repos/o/r/issues/7", on_pr]),
                 ("stuck", issue("原因", new), [], [listed]),
-                ("stuck", issue("原因", late), ["在看"], [listed, comments, on_issue]),
-                ("stuck", issue("原因", late), ["@o 有一份"], [listed, comments]),
+                ("stuck", issue("原因", late), [("AlexAnys", "@codex review")], [listed, comments, on_issue]),
+                ("stuck", issue("原因", late), [("github-actions[bot]", "@o 正式站")], [listed, comments]),
                 ("current", issue("原因", late), [], [listed, "issue close 7"]),
                 ("current", [], [], [listed])]:
             with self.subTest(state=state, issues=issues, said=said), tempfile.TemporaryDirectory() as directory:
                 fake, calls = Path(directory) / "gh", Path(directory) / "calls"
                 (Path(directory) / "issues").write_text(json.dumps(issues))
-                (Path(directory) / "comments").write_text(json.dumps([{"body": body} for body in said]))
+                (Path(directory) / "comments").write_text(json.dumps([{"user": {"login": who}, "body": body} for who, body in said]))
                 fake.write_text(f"""#!/bin/bash
 echo "${{*//$'\\n'/ }}" >> {calls}
 case "$2" in *labels=*) jq -r "$4" {directory}/issues ;; */comments) jq -r "$4" {directory}/comments ;; esac
