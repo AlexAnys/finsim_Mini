@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -103,6 +105,97 @@ class DeployWorkflowTests(unittest.TestCase):
         self.assertGreaterEqual(len(later), 4)
         for step in later:
             self.assertIn("if: steps.forward.outputs.proceed == 'true'", step, step.splitlines()[0])
+
+    def runs(self, name, event, **outputs):
+        """Whether the job's own `if:` lets it start, with every needed job done unless told otherwise."""
+        text = condition(job("deploy.yml", name)).removeprefix("${{").removesuffix("}}").strip()
+        # On GitHub a job is skipped along with one it needs, unless it says always().
+        if "always()" not in text and "quality" in re.search(r"needs: (.*)", job("deploy.yml", name))[1]:
+            return False
+        text = text.replace("&&", " and ").replace("||", " or ").replace("always()", "True")
+        text = re.sub(r"needs\.changes\.outputs\.(\w+)", lambda found: repr(outputs.get(found[1], "")), text)
+        for left, right in {"needs.changes.result": "success", "needs.quality.result": outputs.get("quality", "skipped"),
+                            "github.event_name": event, "github.ref": "refs/heads/main"}.items():
+            text = text.replace(left, repr(right))
+        return bool(eval(text.replace("inputs.confirm_unverified", str(outputs.get("confirmed", False)))))
+
+    def test_what_reaches_production(self):
+        ships = {"docs_only": "false", "shipped": "true"}
+        tests_only = {"docs_only": "false", "shipped": "false"}
+        self.assertTrue(self.runs("deploy", "push", **ships, verified="true"))
+        self.assertFalse(self.runs("deploy", "push", **ships, verified="false"))
+        self.assertTrue(self.runs("held", "push", **ships, verified="false"))
+        for state in ["stuck", "wait", "current", ""]:
+            for event, scope in [("schedule", {}), ("push", tests_only), ("push", {"docs_only": "true", "shipped": "false"})]:
+                with self.subTest(event=event, state=state, scope=scope):
+                    self.assertFalse(self.runs("deploy", event, **scope, catch_up=state))
+                    self.assertTrue(self.runs("deploy", event, **scope, catch_up="go"))
+                    self.assertFalse(self.runs("held", event, **scope, catch_up=state))
+                    self.assertFalse(self.runs("quality", event, **scope, catch_up=state))
+        self.assertTrue(self.runs("deploy", "workflow_dispatch", **ships, confirmed=True, quality="success"))
+        self.assertFalse(self.runs("deploy", "workflow_dispatch", **ships, confirmed=False, quality="success"))
+        self.assertFalse(self.runs("deploy", "workflow_dispatch", **ships, confirmed=True, quality="failure"))
+
+    def test_only_runs_that_ship_nothing_themselves_look_back(self):
+        changes = job("deploy.yml", "changes")
+        steps = re.split(r"^      - ", changes, flags=re.M)
+        scope, look_back = (next(step for step in steps if text in step) for text in ["change-scope", "release_gate.py catch-up"])
+        self.assertRegex((WORKFLOWS / "deploy.yml").read_text(), r"\n  schedule:\n    - cron: ")
+        self.assertIn("if: github.event_name != 'schedule'\n", scope)  # change_policy.py knows no such event
+        self.assertIn("if: github.event_name == 'schedule' || (github.event_name == 'push' && "
+                      "(steps.scope.outputs.shipped != 'true' || steps.scope.outputs.docs_only == 'true'))\n", look_back)
+        self.assertIn("id: behind\n", look_back)
+        self.assertIn(" --url https://finsim.anlanai.cn ", look_back)
+        self.assertIn("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", look_back)
+        self.assertIn("catch_up: ${{ steps.behind.outputs.state }}\n", changes)
+        self.assertIn("catch_up_detail: ${{ steps.behind.outputs.detail }}\n", changes)
+        self.assertIn("catch_up_pr: ${{ steps.behind.outputs.pr }}\n", changes)
+        self.assertIn("actions: read\n", changes)
+        for line in ("issues: write\n", "pull-requests: write\n", "PR: ${{ needs.changes.outputs.catch_up_pr }}\n",
+                     "STATE: ${{ needs.changes.outputs.catch_up }}\n", "DETAIL: ${{ needs.changes.outputs.catch_up_detail }}\n"):
+            self.assertIn(line, job("deploy.yml", "behind"))
+
+    def test_an_earlier_try_can_be_found(self):
+        # release_gate.py asks for check runs called "deploy"; under another name a failed version would be repeated.
+        self.assertNotRegex(job("deploy.yml", "deploy"), r"(?m)^    name:")
+
+    def test_who_is_told_while_production_is_behind(self):
+        block = job("deploy.yml", "behind")
+        script = "\n".join(line.removeprefix(" " * 10) for line in block.split("        run: |\n")[1].splitlines())
+        listed, comments = "api repos/o/r/issues?labels=deploy-behind&state=open", "api repos/o/r/issues/7/comments"
+        opened, on_pr, on_issue = "issue create --label deploy-behind", "issue comment 118", "issue comment 7"
+        new, late = (datetime.now(timezone.utc) - timedelta(hours=hours) for hours in (23, 25))
+        issue = lambda reason, when: [{"number": 7, "created_at": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "body": reason + "。\n\n说明"}]
+        for state, issues, said, expected in [
+                ("go", [], [], [on_pr]),
+                ("stuck", [], [], [listed, "label create deploy-behind", opened, on_pr]),
+                ("stuck", issue("旧的", late), [], [listed, "api -X PATCH repos/o/r/issues/7", on_pr]),
+                ("stuck", issue("原因", new), [], [listed]),
+                ("stuck", issue("原因", late), [("AlexAnys", "@codex review")], [listed, comments, on_issue]),
+                ("stuck", issue("原因", late), [("github-actions[bot]", "@o 正式站")], [listed, comments]),
+                ("current", issue("原因", late), [], [listed, "issue close 7"]),
+                ("current", [], [], [listed])]:
+            with self.subTest(state=state, issues=issues, said=said), tempfile.TemporaryDirectory() as directory:
+                fake, calls = Path(directory) / "gh", Path(directory) / "calls"
+                (Path(directory) / "issues").write_text(json.dumps(issues))
+                (Path(directory) / "comments").write_text(json.dumps([{"user": {"login": who}, "body": body} for who, body in said]))
+                fake.write_text(f"""#!/bin/bash
+echo "${{*//$'\\n'/ }}" >> {calls}
+case "$2" in *labels=*) jq -r "$4" {directory}/issues ;; */comments) jq -r "$4" {directory}/comments ;; esac
+""")
+                fake.chmod(0o755)
+                env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "STATE": state, "DETAIL": "原因", "PR": "118",
+                       "RUN_URL": "y", "GH_REPO": "o/r", "GITHUB_REPOSITORY_OWNER": "o"}
+                subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
+                made = calls.read_text().splitlines()
+                self.assertEqual([call[:len(start)] for call, start in zip(made, expected, strict=True)], expected)
+                # The owner is called once, after a day, and nowhere else.
+                self.assertEqual([call for call in made if "@o" in call], [call for call in made if call.startswith(on_issue)])
+                for call in made:
+                    if state == "stuck" and call.startswith((opened, "api -X PATCH", on_pr)):
+                        self.assertIn("原因", call)
+        self.assertEqual([self.runs("behind", "schedule", catch_up=state) for state in ["go", "stuck", "current", "wait", ""]],
+                         [True, True, True, False, False])
 
 
 if __name__ == "__main__":
