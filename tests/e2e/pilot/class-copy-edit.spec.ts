@@ -11,7 +11,7 @@ const send = (pilot: Pilot, { questionId, ...work }: Work, answer: Record<string
 
 const kinds = {
   quiz: {
-    task: { quizConfig: { mode: "fixed", showCorrectAnswer: true }, quizQuestions: [objectiveQuestion("改之前的题：分散投资的作用？")] },
+    task: { quizConfig: { mode: "fixed", showCorrectAnswer: true }, quizQuestions: [{ ...objectiveQuestion("改之前的题：分散投资的作用？"), points: 5 }] },
     path: "/tasks",
     handIn: (pilot: Pilot, work: Work) => send(pilot, work, { taskType: "quiz" }),
     edit: async (teacher: Page) => {

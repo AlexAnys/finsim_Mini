@@ -4,6 +4,7 @@ import { assertTaskNotPublished } from "./task.service";
 import { z } from "zod";
 import { readFile } from "fs/promises";
 import { extractDocumentText } from "@/lib/services/document-ingestion.service";
+import { MAX_QUESTION_POINTS } from "@/lib/utils/task-points";
 import {
   buildImportParsePrompt,
   IMPORT_PARSE_PROMPT_VERSION,
@@ -18,7 +19,7 @@ const parsedQuestionsSchema = z.object({
     options: z.array(z.object({ id: z.string(), text: z.string() })).optional(),
     correctOptionIds: z.array(z.string()).optional(),
     correctAnswer: z.string().optional(),
-    points: z.number().min(1).max(5).default(1),
+    points: z.number().min(1).max(MAX_QUESTION_POINTS).default(1),
     explanation: z.string().optional(),
   })),
 });

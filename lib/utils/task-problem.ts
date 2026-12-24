@@ -1,4 +1,5 @@
 import type { ZodError } from "zod";
+import { MAX_QUESTION_POINTS } from "@/lib/utils/task-points";
 
 /**
  * 老师的任务没通过检查时，说清楚是哪一题、哪里不对。以前只说「请求参数错误」，几十道题要自己一道道找。
@@ -10,7 +11,7 @@ const LISTS: Record<string, (n: number) => string> = {
 };
 const FIELDS: Record<string, string> = {
   "quizQuestions.prompt": "题干不能为空",
-  "quizQuestions.points": "分值只能是 1、2 或 3 分",
+  "quizQuestions.points": `分值只能是 1 到 ${MAX_QUESTION_POINTS} 分，要是整数`,
   "quizQuestions.difficulty": "难度要在 1 到 5 之间",
   "quizQuestions.options": "有选项没写内容",
   "scoringCriteria.name": "名称不能为空，最多 200 字",
