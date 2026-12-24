@@ -119,7 +119,7 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 4. After editing `schema.prisma`: do all three steps under Prisma Gotchas, restart included
 5. List modified files and validation evidence; pure docs record this in the PR without forced `.harness` edits.
 6. If unsure, switch to Plan Mode: explore + propose plan before editing.
-7. **Model upgrade review** — 每次 Claude 模型升级后，回看 `.claude/agents/` 定义 + Stop/SessionStart hooks + `.harness/` 结构，删掉不再增值的脚手架，在独立 QA 报告记录删/留决策。这是防止 harness 随模型进化持续膨胀的唯一机制。
+7. **Model upgrade review** — 每次换写代码的模型后，回看这些规则、agent 说明和 hook，删掉不再增值的，删了什么、留了什么写在 PR 里。再数一遍审查提过几处要改的：连着两周一处都没有，才提议少查一道，而少查是放宽把关，照 AGENTS.md「十」第 3 条问负责人。
 
 ### Anti-Regression Rules
 
