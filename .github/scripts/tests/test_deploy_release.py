@@ -76,7 +76,7 @@ sys.exit(1 if os.environ.get('FAIL') == sys.argv[1] else 0)
     'verify-ready.py': "import os; open(os.environ['CALLS'], 'a').write('verify-ready\\n')\n",
     'update-health-guard.py': "import os; open(os.environ['CALLS'], 'a').write('health-guard\\n')\n",
     'install-schedule.sh': 'echo install-schedule >> "$CALLS"\n',
-    'docker-cleanup.sh': 'echo "docker-cleanup CACHE_ONLY=${CACHE_ONLY:-0}" >> "$CALLS"; [ -n "$FREE_AFTER_CLEANUP" ] && echo "$FREE_AFTER_CLEANUP" > "$FREE_FILE"; exit 0\n',
+    'docker-cleanup.sh': 'echo "docker-cleanup CACHE_ONLY=${CACHE_ONLY:-0} $CACHE_MAX_AGE" >> "$CALLS"; set -- $FREE_AFTER_CLEANUP; n=$(grep -c "^docker-cleanup" "$CALLS"); [ $# -gt 0 ] && echo "${!n:-${!#}}" > "$FREE_FILE"; exit 0\n',
 }
 # Free space in GB as df -Pk would report it for /var/lib/docker.
 FAKE_DF = r'''#!/bin/bash
@@ -104,7 +104,7 @@ class DeployReleaseTests(unittest.TestCase):
             executable(ops / name, body)
         executable(binary / 'docker', FAKE_DOCKER)
         executable(binary / 'timeout', FAKE_TIMEOUT)
-        executable(binary / 'flock', '#!/bin/bash\nexit 0\n')
+        executable(binary / 'flock', '#!/bin/bash\necho "flock $*" >> "$CALLS"\n')
         executable(binary / 'df', FAKE_DF)
         (temp / 'free').write_text(f'{free_gb}\n')
         executable(binary / 'sleep', '#!/bin/bash\necho "sleep $*" >> "$CALLS"\n')
@@ -148,6 +148,9 @@ class DeployReleaseTests(unittest.TestCase):
         positions = [self.index(calls, step) for step in order]
         self.assertNotIn(None, positions, dict(zip(order, positions)))
         self.assertEqual(positions, sorted(positions), dict(zip(order, positions)))
+        # Many deploys a day: what older builds left goes at once, not two days later (disk 91% on 2026-12-24).
+        self.assertIn('docker-cleanup CACHE_ONLY=0 6h', calls)
+        self.assertRegex(result.stdout, r'(?m)^backups: 1, \S+\nreleases: 2, \S+$')
         self.assertEqual((root / 'last-deployed-sha').read_text().strip(), SHA)
         self.assertEqual(os.readlink(root / 'current'), str(root / 'releases' / SHA))
         self.assertIn(f'APP_GIT_SHA={SHA}', (root / '.env').read_text())
@@ -197,7 +200,8 @@ class DeployReleaseTests(unittest.TestCase):
         result, calls, root, _ = self.deploy(free_gb=3, free_after_cleanup=5)
         self.assertEqual(result.returncode, 75)
         self.assertIn('少于 8GB', result.stderr)
-        self.assertIn('docker-cleanup CACHE_ONLY=1', calls)
+        self.assertEqual(calls.count('docker-cleanup CACHE_ONLY=1 6h'), 3)
+        self.assertEqual(calls.count('sleep 300'), 2)
         for step in (' build ', 'backup', 'migrate deploy', 'live-check'):
             self.assertIsNone(self.index(calls, step), step)
         self.assertFalse((root / 'last-deployed-sha').exists())
@@ -207,6 +211,16 @@ class DeployReleaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertLess(self.index(calls, 'docker-cleanup CACHE_ONLY=1'), self.index(calls, ' build '))
         self.assertEqual((root / 'last-deployed-sha').read_text().strip(), SHA)
+        self.assertEqual((calls.count('docker-cleanup CACHE_ONLY=1 6h'), calls.count('sleep 300')), (1, 0))
+
+    def test_a_cleanup_cut_short_is_tried_again(self):
+        # 2026-12-24: the first one stopped at the engine's memory limit with 7 GB free, and the deploy was refused.
+        result, calls, root, _ = self.deploy(free_gb=7, free_after_cleanup='7 10')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((calls.count('docker-cleanup CACHE_ONLY=1 6h'), calls.count('sleep 300')), (2, 1))
+        goes = [i for i, call in enumerate(calls) if call == 'docker-cleanup CACHE_ONLY=1 6h']
+        self.assertIn('flock -u 8', calls[:goes[0]])
+        self.assertIn('flock -w 3600 8', calls[goes[-1]:self.index(calls, ' build ')])
 
     def test_enough_disk_builds_without_extra_cleanup(self):
         result, calls, root, _ = self.deploy()
