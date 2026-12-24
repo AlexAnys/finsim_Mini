@@ -1,3 +1,4 @@
+import { taskProblem } from "@/lib/utils/task-problem";
 import { NextRequest } from "next/server";
 import { requireRole } from "@/lib/auth/guards";
 import { assertCourseAccess, assertCourseNotArchived } from "@/lib/auth/course-access";
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = createPublishedTaskWithInstanceSchema.safeParse(body);
     if (!parsed.success) {
-      return validationError("请求参数错误", parsed.error.flatten());
+      return validationError(taskProblem(parsed.error), parsed.error.flatten());
     }
 
     const { user } = result.session;

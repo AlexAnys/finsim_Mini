@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, BarChart3, Loader2, MessageSquareText, Trash2 } from "lucide-react";
+import { BarChart3, Loader2, MessageSquareText, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { InsightsViewSwitch } from "@/components/analytics-v2/insights-view-switch";
+import { LoadError } from "@/components/states/load-error";
 
 interface SbPost {
   id: string;
@@ -179,10 +180,7 @@ export function StudentQuestionsPanel() {
           <span className="ml-2 text-sm text-ink-4">加载提问中...</span>
         </div>
       ) : error ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-20">
-          <AlertCircle className="size-8 text-destructive" />
-          <p className="text-destructive">{error}</p>
-        </div>
+        <LoadError message={error} onRetry={() => fetchPosts()} />
       ) : sortedPosts.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-16 text-center text-sm text-ink-4">
