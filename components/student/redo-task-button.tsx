@@ -30,7 +30,7 @@ export function RedoTaskButton({ href, taskName, taskType, dueAt }: { href: stri
           <AlertDialogDescription>
             会打开新的作答，之前交的那份还留着。再交一次后，老师看到的以最近一次批改完的成绩为准。
             {late && "现在已经过了截止时间，这次的成绩会扣 20%。"}
-            {taskType === "quiz" && "如果测验有时间限制，打开后就开始计时，到时间会自动交卷。"}
+            {taskType === "quiz" && "如果测验有时间限制，打开后就开始计时，请在到时间之前交卷。"}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
