@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Loader2,
@@ -176,7 +176,6 @@ const statusVariant: Record<string, "default" | "secondary" | "destructive" | "o
 export default function TaskDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const taskId = params.id as string;
 
   const [task, setTask] = useState<TaskDetail | null>(null);
@@ -185,7 +184,7 @@ export default function TaskDetailPage() {
   const [deletingTask, setDeletingTask] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(searchParams.get("edit") === "true");
+  const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const importFileRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
@@ -255,7 +254,6 @@ export default function TaskDetailPage() {
           : [],
       } as TaskDetail;
       setTask(taskData);
-      if (taskData._count.taskInstances > 0) setEditing(false);
       resetEditForm(taskData);
     } catch {
       setError("网络错误，请稍后重试");
@@ -573,7 +571,7 @@ export default function TaskDetailPage() {
 
       {published && (
         <p className="rounded-md bg-paper-alt p-3 text-sm text-ink-3">
-          这个任务已经发布，原件不能再改。要改班级里的设置，点下面那个班级的「查看」，再按「编辑配置」；要换题目，请在课程里新建一个任务。
+          这个任务已经发布，原件不能再改。要改班级里的设置，点下面那个班级的「查看」，再按「编辑配置」；那里改不了的（比如题目、客户人设），请在课程里新建一个任务。
         </p>
       )}
 

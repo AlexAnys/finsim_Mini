@@ -124,7 +124,7 @@ export const CATALOG = [
     usedWhen: "打开任务页。", routes: ["/teacher/tasks"],
     entries: [{ place: "sidebar", label: "任务", order: 30, alsoActiveFor: ["/teacher/instances"] }] },
   { key: "task_editor", name: "任务编辑", area: "teacher", tier: "core", roles: T,
-    summary: "查看和修改一个任务的题目、评分标准和设置。",
+    summary: "查看一个任务的题目、评分标准和设置，还没发布的能改。",
     usedWhen: "打开一个任务。", routes: ["/teacher/tasks/[id]"] },
   { key: "task_overview", name: "已发布任务详情", area: "teacher", tier: "core", roles: T,
     summary: "一个已发布任务的总览：提交进度、截止时间、催交。",

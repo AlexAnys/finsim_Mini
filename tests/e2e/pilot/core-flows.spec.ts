@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { test, expect, api, answerDocx, createPublished, gradeRow, login, mockControl, mockURL, objectiveQuestion, submitSimulation } from "./fixtures";
 
 test("teacher UI publishes an attachment task; student upload reaches grading, then release/retract/restore", async ({ pilot }) => {
@@ -96,7 +97,7 @@ test("fixed quiz hides answers, grades its displayed snapshot, and replays one r
   const edited = await pilot.teacher.request.patch(`/api/tasks/${full.taskId}`, { data: { quizQuestions: [objectiveQuestion("发布以后改的题，不应该存进去")] } });
   expect(edited.status()).toBe(400); expect((await edited.json()).error.code).toBe("TASK_ALREADY_PUBLISHED");
   expect((await pilot.db.quizQuestion.findMany({ where: { taskId: full.taskId } })).map(q => q.prompt)).toEqual([question.prompt]);
-  await pilot.teacher.goto(`/teacher/tasks/${full.taskId}?edit=true`);
+  await pilot.teacher.goto(`/teacher/tasks/${full.taskId}`);
   await expect(pilot.teacher.getByText(/这个任务已经发布，原件不能再改/)).toBeVisible();
   await expect(pilot.teacher.getByRole("button", { name: /编辑|保存|导入题目/ })).toHaveCount(0);
   await pilot.student.goto(`/tasks/${instance.id}`);
@@ -111,6 +112,12 @@ test("fixed quiz hides answers, grades its displayed snapshot, and replays one r
   const replay = await api(pilot.student.request, "post", "/api/submissions", requestPayload);
   expect(replay.id).toBe(row.id);
   expect(await pilot.db.submission.count({ where: { taskInstanceId: instance.id } })).toBe(1);
+
+  // 很早以前发布的班级没有自己那一份：「编辑配置」打开要是原件的设置，不是空表
+  await pilot.db.taskInstance.update({ where: { id: instance.id }, data: { taskSnapshot: Prisma.DbNull } });
+  await pilot.teacher.goto(`/teacher/instances/${instance.id}`);
+  await pilot.teacher.getByRole("button", { name: "编辑配置" }).click();
+  await expect(pilot.teacher.getByText(/题库共 1 题/)).toBeVisible();
 });
 
 test("adaptive student UI stops at two issued questions and receives 4/4 from a five-question bank", async ({ pilot }) => {

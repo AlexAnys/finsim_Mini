@@ -66,6 +66,15 @@ describe("改这次发布的设置", () => {
     expect(saved()).toMatchObject({ subjectiveConfig: { prompt: "旧题面" }, scoringCriteria: [{ id: "r2", name: "深度" }] });
   });
 
+  it("老班级没存过自己那一份：以原件为底存下来，没改的都在", async () => {
+    vi.mocked(prisma.taskInstance.findUnique).mockResolvedValue({
+      id: "i1", createdBy: "teacher", courseId: "c1", taskType: "quiz", status: "published", taskSnapshot: null,
+      task: { id: "t1", taskType: "quiz", taskName: "原名", quizConfig: { mode: "fixed", timeLimitMinutes: 45 }, quizQuestions: [{ id: "q1", prompt: "旧题" }] },
+    } as never);
+    await save({ taskType: "quiz", quizConfig: { maxQuestions: 5 } });
+    expect(saved()).toMatchObject({ id: "t1", taskName: "原名", quizConfig: { mode: "fixed", timeLimitMinutes: 45, maxQuestions: 5 }, quizQuestions: [{ id: "q1", prompt: "旧题" }] });
+  });
+
   it("拿别的类型的设置来改：不收，也不写库", async () => {
     publish("quiz", {});
     await expect(save({ taskType: "simulation", simulationConfig: { scenario: "s" } })).rejects.toThrow("TASK_TYPE_MISMATCH");

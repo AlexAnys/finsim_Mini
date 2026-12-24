@@ -1203,7 +1203,7 @@ export default function InstanceDetailPage() {
             | "quiz"
             | "subjective") ?? "simulation"
         }
-        snapshot={instance.taskSnapshot ?? null}
+        snapshot={instance.taskSnapshot ?? (instance.task as Record<string, unknown>)}
         gradedCount={normalizedRows.filter((row) => row.status === "graded").length}
         onSaved={() => {
           void handleSnapshotSaved();
