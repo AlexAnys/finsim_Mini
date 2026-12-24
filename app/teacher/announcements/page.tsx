@@ -43,11 +43,11 @@ import { LoadError } from "@/components/states/load-error";
 interface Announcement {
   id: string;
   title: string;
-  content: string;
-  pinned: boolean;
+  body: string;
+  status: string;
   createdAt: string;
-  course?: { id: string; courseTitle: string };
-  creator?: { id: string; name: string };
+  course?: { courseTitle: string };
+  creator?: { name: string };
 }
 
 interface Course {
@@ -67,8 +67,8 @@ export default function TeacherAnnouncementsPage() {
   const [newTitle, setNewTitle] = useState("");
   const [newContent, setNewContent] = useState("");
   const [newCourseId, setNewCourseId] = useState("");
-  const [newPinned, setNewPinned] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   async function fetchData() {
     try {
@@ -78,7 +78,11 @@ export default function TeacherAnnouncementsPage() {
       ]);
       const annJson = await annRes.json();
       const courseJson = await courseRes.json();
-      if (annJson.success) setAnnouncements(annJson.data || []);
+      if (!annJson.success) {
+        setError(annJson.error?.message || "公告加载失败，请刷新页面重试");
+        return;
+      }
+      setAnnouncements(annJson.data || []);
       if (courseJson.success) setCourses(courseJson.data || []);
     } catch {
       setError("网络错误，请稍后重试");
@@ -103,9 +107,9 @@ export default function TeacherAnnouncementsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           courseId: newCourseId,
-          title: newTitle,
-          content: newContent,
-          pinned: newPinned,
+          title: newTitle.trim(),
+          body: newContent.trim(),
+          status: "published",
         }),
       });
       const json = await res.json();
@@ -118,7 +122,6 @@ export default function TeacherAnnouncementsPage() {
       setNewTitle("");
       setNewContent("");
       setNewCourseId("");
-      setNewPinned(false);
       fetchData();
     } catch {
       toast.error("创建失败，请重试");
@@ -128,12 +131,23 @@ export default function TeacherAnnouncementsPage() {
   }
 
   async function handleDelete() {
-    if (!deleteId) return;
+    if (!deleteId || deleting) return;
+    setDeleting(true);
     try {
-      // Note: delete endpoint may not exist yet; handle gracefully
+      const res = await fetch(`/api/lms/announcements/${deleteId}`, { method: "DELETE" });
+      const json = await res.json();
+      if (!json.success) {
+        toast.error(json.error?.message || "删除失败，请重试");
+        // 别人刚删掉了：列表里也拿掉
+        if (res.status === 404) setAnnouncements((prev) => prev.filter((a) => a.id !== deleteId));
+        return;
+      }
       toast.success("公告已删除");
       setAnnouncements((prev) => prev.filter((a) => a.id !== deleteId));
+    } catch {
+      toast.error("网络错误，公告没有删除，请重试");
     } finally {
+      setDeleting(false);
       setDeleteId(null);
     }
   }
@@ -232,7 +246,7 @@ export default function TeacherAnnouncementsPage() {
                   <div>
                     <CardTitle className="text-base flex items-center gap-2">
                       {ann.title}
-                      {ann.pinned && <Badge variant="secondary">置顶</Badge>}
+                      {ann.status === "draft" && <Badge variant="secondary">草稿，学生看不到</Badge>}
                     </CardTitle>
                     <div className="flex items-center gap-2 mt-1">
                       {ann.course && (
@@ -249,6 +263,7 @@ export default function TeacherAnnouncementsPage() {
                     variant="ghost"
                     size="icon"
                     onClick={() => setDeleteId(ann.id)}
+                    aria-label={`删除公告「${ann.title}」`}
                     className="text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="size-4" />
@@ -257,7 +272,7 @@ export default function TeacherAnnouncementsPage() {
               </CardHeader>
               <CardContent>
                 <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-                  {ann.content}
+                  {ann.body}
                 </p>
               </CardContent>
             </Card>
@@ -268,8 +283,8 @@ export default function TeacherAnnouncementsPage() {
       <AlertDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>确认删除</AlertDialogTitle>
-            <AlertDialogDescription>此操作不可恢复</AlertDialogDescription>
+            <AlertDialogTitle>删除公告「{announcements.find((a) => a.id === deleteId)?.title}」？</AlertDialogTitle>
+            <AlertDialogDescription>删除后学生和老师都看不到这条公告。</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
