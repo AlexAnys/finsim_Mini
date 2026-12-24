@@ -28,7 +28,7 @@ export function fileStatusLabel(status: string): string {
     case "ready":
       return "文本可用";
     case "ocr_required":
-      return "需要 OCR";
+      return "没读出文字";
     case "failed":
       return "识别失败";
     default:

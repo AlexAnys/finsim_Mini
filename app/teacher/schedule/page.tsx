@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   SemesterHeader,
   type SemesterHeaderCourse,
@@ -10,6 +10,7 @@ import {
 import { ThisWeekTab } from "@/components/schedule/this-week-tab";
 import { ScheduleGridTab } from "@/components/schedule/schedule-grid-tab";
 import { CourseCalendarTab } from "@/components/schedule/course-calendar-tab";
+import { LoadError } from "@/components/states/load-error";
 
 export default function TeacherSchedulePage() {
   const [courses, setCourses] = useState<SemesterHeaderCourse[]>([]);
@@ -54,10 +55,7 @@ export default function TeacherSchedulePage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 

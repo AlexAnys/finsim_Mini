@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { errorText } from "@/lib/utils/error-text";
 
 type ImportResult = {
   previewHash: string;
@@ -37,7 +38,7 @@ export function ImportStudentsDialog(props: { classId: string; className: string
       if (!json.success) throw new Error(json.error?.message || "导入失败，请重新预览");
       setResult(json.data); setCommitted(action === "commit");
       if (action === "commit") await props.onComplete();
-    } catch (err) { setError(err instanceof Error ? err.message : "网络异常，请重试；已有账号不会重复创建。"); }
+    } catch (err) { setError(errorText(err, "网络异常，请重试；已有账号不会重复创建。")); }
     finally { setBusy(false); }
   }
   return <Dialog open onOpenChange={open => !open && !busy && props.onClose()}>
