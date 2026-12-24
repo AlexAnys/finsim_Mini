@@ -43,6 +43,11 @@ describe("getTeacherDashboard", () => {
     ]);
   });
 
+  it("任务不只取最近 50 个：首页的任务数、完成率、均分都拿这份列表来算", async () => {
+    await getTeacherDashboard("teacher-1");
+    expect((prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mock.calls[0][0]).not.toHaveProperty("take");
+  });
+
   it("counts draft/published from returned task instances (including standalone ones)", async () => {
     (prisma.taskInstance.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: "ti-1", status: "draft", courseId: null },

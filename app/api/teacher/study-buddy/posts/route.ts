@@ -3,6 +3,7 @@ import { requireRole } from "@/lib/auth/guards";
 import { teacherCourseFilter } from "@/lib/services/course.service";
 import { success, handleServiceError } from "@/lib/api-utils";
 import { prisma } from "@/lib/db/prisma";
+import type { Prisma } from "@prisma/client";
 
 /**
  * Unit 6: 老师跨课程 Study Buddy 管理页数据源
@@ -75,19 +76,20 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const posts = await prisma.studyBuddyPost.findMany({
-      where: {
-        hiddenAt: null,
-        isPreview: false,
-        ...statusFilter,
-        ...(filterTaskInstanceId && { taskInstanceId: filterTaskInstanceId }),
-        OR: [
-          // task-bound：通过 taskInstance.courseId
-          { taskInstance: { courseId: { in: effectiveCourseIds } } },
-          // free-form 或 Unit 6 后 task-bound 反推：直接通过 post.courseId
-          { courseId: { in: effectiveCourseIds } },
-        ],
-      },
+    const inScope: Prisma.StudyBuddyPostWhereInput = {
+      hiddenAt: null,
+      isPreview: false,
+      ...(filterTaskInstanceId && { taskInstanceId: filterTaskInstanceId }),
+      OR: [
+        // task-bound：通过 taskInstance.courseId
+        { taskInstance: { courseId: { in: effectiveCourseIds } } },
+        // free-form 或 Unit 6 后 task-bound 反推：直接通过 post.courseId
+        { courseId: { in: effectiveCourseIds } },
+      ],
+    };
+    // 数量按全部提问数，不能拿这一页来数：点了「待回复」或超过一页时，「已回复」和总数都会少
+    const [posts, byStatus, askers] = await Promise.all([prisma.studyBuddyPost.findMany({
+      where: { ...inScope, ...statusFilter },
       include: {
         student: { select: { id: true, name: true, email: true } },
         task: { select: { id: true, taskName: true } },
@@ -103,7 +105,10 @@ export async function GET(request: NextRequest) {
       },
       orderBy: { createdAt: "desc" },
       take,
-    });
+    }),
+      prisma.studyBuddyPost.groupBy({ by: ["status"], where: inScope, _count: { _all: true } }),
+      prisma.studyBuddyPost.findMany({ where: inScope, distinct: ["studentId"], select: { studentId: true } }),
+    ]);
 
     // 推断 courseId / courseTitle（task-bound 没有 post.courseId 时从 taskInstance 反推）
     const enriched = posts.map((p) => {
@@ -119,11 +124,12 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    const countOf = (status: string) => byStatus.find((row) => row.status === status)?._count._all ?? 0;
     const stats = {
-      total: enriched.length,
-      pending: enriched.filter((p) => p.status === "pending").length,
-      answered: enriched.filter((p) => p.status === "answered").length,
-      students: new Set(enriched.map((p) => p.studentId)).size,
+      total: byStatus.reduce((sum, row) => sum + row._count._all, 0),
+      pending: countOf("pending"),
+      answered: countOf("answered"),
+      students: askers.length,
     };
 
     return success({ posts: enriched, stats });

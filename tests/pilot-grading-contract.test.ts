@@ -69,6 +69,14 @@ describe("pilot score and evidence contract", () => {
     const item = { criterionId: "r1", score: 5, maxScore: 10, comment: "证据" };
     for (const rubricBreakdown of [[item], [item, item], [item, { ...item, criterionId: "r2", maxScore: 20 }], [item, { ...item, criterionId: "r2", score: -1 }]]) expect(schema.safeParse({ totalScore: 10, feedback: "评价", rubricBreakdown }).success).toBe(false);
   });
+  it("AI 多给了概念标签：只留前 5 个，整份批改照样算数", () => {
+    const parsed = createRubricEvaluationSchema([{ id: "r1", maxPoints: 10 }]).parse({
+      totalScore: 5, feedback: "评价", rubricBreakdown: [{ criterionId: "r1", score: 5, maxScore: 10, comment: "证据" }],
+      conceptTags: ["一", "二", "三", "四", "五", "六", "七"],
+    });
+    expect(parsed.conceptTags).toEqual(["一", "二", "三", "四", "五"]);
+    expect(parsed.totalScore).toBe(5);
+  });
   it("includes extracted attachment evidence in the actual AI prompt", async () => {
     vi.mocked(prisma.submission.findUnique).mockResolvedValue({ ...submission([]), taskType: "subjective", task: { taskName: "报告", taskType: "subjective", subjectiveConfig: { prompt: "分析资产", strictnessLevel: "MODERATE" }, scoringCriteria: [{ id: "r1", name: "完整性", maxPoints: 10 }] }, subjectiveSubmission: { textAnswer: "详见附件", attachments: [{ filePath: "u.pdf", fileName: "报告.pdf", contentType: "application/pdf" }] } } as never);
     vi.mocked(extractDocumentText).mockResolvedValue({ status: "ready", kind: "pdf", text: "附件中的完整分析：分散资产并保留现金。", files: [], warnings: [] });
