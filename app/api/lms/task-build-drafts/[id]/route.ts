@@ -1,3 +1,4 @@
+import { taskProblem } from "@/lib/utils/task-problem";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/guards";
@@ -64,7 +65,7 @@ export async function PATCH(
 
     const body = await request.json();
     const parsed = updateDraftSchema.safeParse(body);
-    if (!parsed.success) return validationError("请求参数错误", parsed.error.flatten());
+    if (!parsed.success) return validationError(taskProblem(parsed.error), parsed.error.flatten());
 
     const courseId = parsed.data.courseId ?? existing.courseId;
     await assertCourseAccess(courseId, result.session.user.id, result.session.user.role);

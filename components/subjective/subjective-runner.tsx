@@ -25,6 +25,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { RunnerMetaWordCount, RunnerMetaSavedChip } from "@/components/runner/runner-meta";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Helpers ----------
 
@@ -414,7 +415,7 @@ export function SubjectiveRunner({
       localStorage.removeItem(buildDraftKey(userId, isPreview, taskInstanceId));
       toast.success("提交成功，等待成绩公布");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "提交失败，请重试");
+      toast.error(errorText(err, "提交失败，请重试"));
     } finally {
       setIsSubmitting(false);
     }
@@ -580,7 +581,7 @@ export function SubjectiveRunner({
                 <div className="flex items-center gap-2">
                   {isSavingDraft && (
                     <span className="text-muted-foreground text-xs">
-                      已自动保存
+                      已保存在这台设备
                     </span>
                   )}
                   <Badge variant={isOverLimit ? "destructive" : "secondary"}>
