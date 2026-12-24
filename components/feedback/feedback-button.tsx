@@ -278,7 +278,7 @@ export function FeedbackButton() {
             "pointer-events-auto fixed right-5 z-[60] h-11 gap-1.5 rounded-full px-4 shadow-lg shadow-black/15",
             // 有侧边栏的页面在 lg 以下有手机顶栏，模拟对话页在 md 以下有底栏：那时由它们提供入口
             isSimPage ? "top-16 hidden md:inline-flex" : "bottom-5 hidden lg:inline-flex",
-            // 批改抽屉（靠右，宽 1000px）的「保存 & 下一份」也在右下角：打开时把按钮挪到左下角，抽屉左边放不下就先收起
+            // 批改抽屉（靠右，宽 1000px）和「编辑配置」的保存也在右下角：打开时把按钮挪到左下角，抽屉左边放不下就先收起
             "[body:has([data-grading-drawer])_&]:right-auto [body:has([data-grading-drawer])_&]:left-5 max-[1150px]:[body:has([data-grading-drawer])_&]:hidden",
           )}
         >
