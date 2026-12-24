@@ -121,7 +121,7 @@ async function processImportJob(jobId: string, userId: string) {
       data: {
         status: "failed",
         error: !(error instanceof Error) ? "处理失败"
-          : error.message === "TASK_ALREADY_PUBLISHED" ? "导入还没完成，任务就发布了。原件不能再改，题目没有加进去。"
+          : error.message === "TASK_ALREADY_PUBLISHED" ? "导入还没完成，任务就发布了，题目没有加进去。请到任务页手动添加。"
           : error.message,
       },
     });

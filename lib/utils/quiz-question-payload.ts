@@ -139,7 +139,7 @@ export function optionsForType(type: string, options: QuizOptionDraft[] | null):
 
 /** 打开编辑时的样子：选项补成能编辑的；判断题的旧答案（true / false）换成选项名，老师看得到原来定的是哪个 */
 export function questionForEdit<T extends Pick<EditedQuizQuestion, "type" | "options" | "correctOptionIds">>(question: T): T {
-  const options = optionsForType(question.type, question.options);
+  const options = optionsForType(question.type, normalizeStoredQuizOptions(question.options));
   return { ...question, options, correctOptionIds: answerLabels(question.type, question.correctOptionIds, options) };
 }
 

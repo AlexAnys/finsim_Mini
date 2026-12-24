@@ -24,22 +24,15 @@ describe("Unit A1 r1a · Zod schema discriminated union", () => {
     if (r.success) expect(r.data.taskType).toBe("simulation");
   });
 
-  it("simulation 允许 scoringCriteria + allocationSections 全量替换", () => {
-    const r = updateTaskInstanceSnapshotSchema.safeParse({
+  it("任务要求、评分标准的描述可以清空；资产分组、作答卡和新教学模式发布以后不收", () => {
+    const scoringCriteria = [{ id: "r1", name: "标准 1", description: null, maxPoints: 40, order: 0 }];
+    expect(updateTaskInstanceSnapshotSchema.parse({
       taskType: "simulation",
-      scoringCriteria: [
-        { name: "标准 1", maxPoints: 40, order: 0 },
-        { name: "标准 2", maxPoints: 60, order: 1 },
-      ],
-      allocationSections: [
-        {
-          label: "投资组合",
-          order: 0,
-          items: [{ label: "现金", order: 0 }],
-        },
-      ],
-    });
-    expect(r.success).toBe(true);
+      requirements: null,
+      scoringCriteria,
+      simulationConfig: { scenario: "场景", studentCard: null, teachingPlan: null },
+      allocationSections: [{ label: "投资组合", order: 0, items: [{ label: "现金", order: 0 }] }],
+    })).toEqual({ taskType: "simulation", requirements: null, scoringCriteria, simulationConfig: { scenario: "场景" } });
   });
 
   it("quiz taskType + quizConfig + quizQuestions 合法", () => {

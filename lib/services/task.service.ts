@@ -4,6 +4,7 @@ import { logAuditEvent } from "@/lib/services/audit.service";
 import { isFeatureEnabled } from "@/lib/services/feature-flag.service";
 import { TEACHING_FEATURE } from "@/lib/learning/plan";
 import { recordUsage } from "@/lib/services/usage.service";
+import { teacherCourseScope } from "@/lib/services/course.service";
 import { assertTaskReadableByStudent } from "@/lib/auth/instance-groups";
 import { resolveGradingTask } from "./task-version";
 import type { CreateTaskInput, UpdateTaskInput } from "@/lib/validators/task.schema";
@@ -229,12 +230,13 @@ export async function createTask(creatorId: string, input: CreateTaskInput) {
 
 const PUBLISHED = { status: { not: "draft" } } satisfies Prisma.TaskInstanceWhereInput;
 
-/** 发布过（有不是草稿的班级，关闭了的也算）的任务，原件不能再改、不能再导题：班级用的是发布时存下的那一份 */
+/** 发布过（有不是草稿的班级，关闭了的也算）的任务，这一份不能再改、不能再导题：老师改的是班级正在用的那一份（updateTaskInstanceSnapshot） */
 export async function assertTaskNotPublished(taskId: string, db: Prisma.TransactionClient = prisma) {
   if (await db.taskInstance.count({ where: { taskId, ...PUBLISHED } })) throw new Error("TASK_ALREADY_PUBLISHED");
 }
 
-export async function getTaskById(taskId: string) {
+/** 传了 teacherId（老师来看）时，只列这位老师管得到的班级：任务页上能点进去改的就是这些 */
+export async function getTaskById(taskId: string, teacherId?: string) {
   return prisma.task.findUnique({
     where: { id: taskId },
     include: {
@@ -248,14 +250,14 @@ export async function getTaskById(taskId: string) {
       },
       quizQuestions: { orderBy: { order: "asc" } },
       taskInstances: {
+        where: teacherId ? { OR: [{ createdBy: teacherId }, { course: teacherCourseScope(teacherId) }] } : undefined,
         select: {
           id: true, title: true, status: true, dueAt: true,
           class: { select: { id: true, name: true } },
         },
-        orderBy: { createdAt: "desc" },
-        take: 20,
+        orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
       },
-      // 发布过几次：上面只取最近 20 个，不能拿来数
+      // 发布过几次：上面只列自己管得到的，不能拿来数
       _count: { select: { taskInstances: { where: PUBLISHED } } },
       creator: { select: { id: true, name: true, email: true } },
     },

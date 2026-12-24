@@ -8,10 +8,13 @@ export const strictnessEnum = z.enum(["LENIENT", "MODERATE", "STRICT", "VERY_STR
 export const quizModeEnum = z.enum(["fixed", "adaptive"]);
 export const quizQuestionTypeEnum = z.enum(["single_choice", "multiple_choice", "true_false", "short_answer"]);
 
+/** 可清空的字段：null 是清掉原来的值，没传是保持原样 */
+const clearableText = z.string().nullable().optional();
+
 // 评分标准
 export const scoringCriterionSchema = z.object({
   name: z.string().min(1, "标准名称不能为空").max(200),
-  description: z.string().optional(),
+  description: clearableText,
   maxPoints: z.number().int().min(1, "最高分至少为1"),
   order: z.number().int().min(0),
 });
@@ -101,10 +104,14 @@ export const createTaskSchema = z.object({
   quizQuestions: z.array(quizQuestionSchema).optional(),
 });
 
-// 修改任务：可清空的字段收 null（清掉原来的值），没传的字段保持原样。
-// simulationConfig / quizConfig / subjectiveConfig 是整份替换：里面没传的按创建时的默认值算，页面每次都要传全
-const clearableText = z.string().nullable().optional();
+const editedQuestionsSchema = z.array(quizQuestionSchema.extend({
+  id: z.string().max(120).optional(),
+  correctAnswer: clearableText,
+  explanation: clearableText,
+}));
 
+// 修改任务：没传的字段保持原样。
+// simulationConfig / quizConfig / subjectiveConfig 是整份替换：里面没传的按创建时的默认值算，页面每次都要传全
 export const updateTaskSchema = createTaskSchema.partial().extend({
   requirements: clearableText,
   // 不能沿用创建时的默认值，否则没传就被改成 false
@@ -116,11 +123,7 @@ export const updateTaskSchema = createTaskSchema.partial().extend({
   quizConfig: quizConfigSchema.extend({
     timeLimitMinutes: z.number().int().min(1).nullable().optional(),
   }).optional(),
-  quizQuestions: z.array(quizQuestionSchema.extend({
-    id: z.string().max(120).optional(),
-    correctAnswer: clearableText,
-    explanation: clearableText,
-  })).optional(),
+  quizQuestions: editedQuestionsSchema.optional(),
 });
 
 // 任务实例
@@ -160,19 +163,14 @@ export const updateTaskInstanceSchema = z.object({
   status: z.enum(["draft", "published", "closed", "archived"]).optional(),
 });
 
-// Unit A1: 教师编辑 instance.taskSnapshot（影响学生看到的配置）
-// 三态 discriminated union；taskType 必填用于 dispatch + 后端守 task.id/taskType 不变
-//
-// Slice 1 (B1): patch 内 optional 标量字段允许 `null` = clear 语义。
-// service 收到 null 显式从 snapshot 删除该 key；缺字段（undefined）保留旧值。
-// 作答卡和新教学模式不走快照编辑：已发布任务的这两项设置保持发布时的样子。
-// 带默认值的字段要在这里去掉默认值：没传就是不改，不能悄悄改回默认。
+// 改班级正在用的那一份（学生看到的内容）。没传的保持原样，null 是清掉：带默认值的字段要在这里去掉默认值，不能悄悄改回默认。
+// 资产分组、学生作答卡和新教学模式不收：发布以后保持发布时的样子。
 const simulationConfigPatchSchema = simulationConfigSchema.omit({ studentCard: true, teachingPlan: true }).partial().extend({
   strictnessLevel: strictnessEnum.optional(),
-  dialogueRequirements: z.string().nullable().optional(),
-  studyBuddyContext: z.string().nullable().optional(),
-  evaluatorPersona: z.string().nullable().optional(),
-  systemPrompt: z.string().nullable().optional(),
+  dialogueRequirements: clearableText,
+  studyBuddyContext: clearableText,
+  evaluatorPersona: clearableText,
+  systemPrompt: clearableText,
 });
 
 const quizConfigPatchSchema = quizConfigSchema.partial().extend({
@@ -187,28 +185,33 @@ const subjectiveConfigPatchSchema = subjectiveConfigSchema.partial().extend({
   allowTextAnswer: z.boolean().optional(),
   allowedAttachmentTypes: z.array(z.string()).optional(),
   strictnessLevel: strictnessEnum.optional(),
-  referenceAnswer: z.string().nullable().optional(),
-  evaluatorPersona: z.string().nullable().optional(),
+  referenceAnswer: clearableText,
+  evaluatorPersona: clearableText,
 });
+
+/** 三类任务都能改的 */
+const snapshotPatchBase = {
+  requirements: clearableText,
+  scoringCriteria: z.array(scoringCriterionSchema.extend({ id: z.string().max(120).optional() })).optional(),
+};
 
 export const updateInstanceSnapshotSimulationSchema = z.object({
   taskType: z.literal("simulation"),
   simulationConfig: simulationConfigPatchSchema.optional(),
-  scoringCriteria: z.array(scoringCriterionSchema.extend({ id: z.string().max(120).optional() })).optional(),
-  allocationSections: z.array(allocationSectionSchema).optional(),
+  ...snapshotPatchBase,
 });
 
 export const updateInstanceSnapshotQuizSchema = z.object({
   taskType: z.literal("quiz"),
   quizConfig: quizConfigPatchSchema.optional(),
-  quizQuestions: z.array(quizQuestionSchema.extend({ id: z.string().max(120).optional() })).optional(),
-  scoringCriteria: z.array(scoringCriterionSchema.extend({ id: z.string().max(120).optional() })).optional(),
+  quizQuestions: editedQuestionsSchema.optional(),
+  ...snapshotPatchBase,
 });
 
 export const updateInstanceSnapshotSubjectiveSchema = z.object({
   taskType: z.literal("subjective"),
   subjectiveConfig: subjectiveConfigPatchSchema.optional(),
-  scoringCriteria: z.array(scoringCriterionSchema.extend({ id: z.string().max(120).optional() })).optional(),
+  ...snapshotPatchBase,
 });
 
 export const updateTaskInstanceSnapshotSchema = z.discriminatedUnion("taskType", [

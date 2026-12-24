@@ -1,5 +1,5 @@
 /**
- * 任务发布过（有不是草稿的班级，关闭了的也算），原件就不能再改、不能再导题；只有草稿的、没有班级的照旧。
+ * 任务发布过（有不是草稿的班级，关闭了的也算），建任务时的那一份就不能再改、不能再导题；只有草稿的、没有班级的照旧。
  * PATCH /api/tasks/[id] 和 POST /api/import-jobs 都走真的服务，只有数据库、存文件和 AI 是假的。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,7 +74,7 @@ describe.each([[["published"]], [["closed"]], [["archived"]], [["draft", "publis
     statuses = list;
     const res = await send();
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toMatchObject({ code: "TASK_ALREADY_PUBLISHED", message: expect.stringContaining("原件不能再改") });
+    expect((await res.json()).error).toMatchObject({ code: "TASK_ALREADY_PUBLISHED", message: expect.stringContaining("刷新页面再改") });
     expect(contentWrites()).toEqual([]);
     expect(save).not.toHaveBeenCalled();
     expect(prisma.importJob.create).not.toHaveBeenCalled();

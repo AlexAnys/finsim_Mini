@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { requireRole } from "@/lib/auth/guards";
 import { assertTaskInstanceReadable } from "@/lib/auth/resource-access";
 import { updateTaskInstance, deleteTaskInstance, getOwnHandIns, getTaskInstanceById } from "@/lib/services/task-instance.service";
+import { getSubmissionById } from "@/lib/services/submission.service";
 import { updateTaskInstanceSchema } from "@/lib/validators/task.schema";
 import { success, notFound, validationError, handleServiceError } from "@/lib/api-utils";
 import { withFrozenTask } from "@/lib/services/task-version";
@@ -24,12 +25,13 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       // Unit 3: 学生回看自己 closed 任务的题目/对话只读详情
       { allowClosedWithOwnSubmission: user.role === "student" },
     );
-    const live = await getTaskInstanceById(id);
-    // 学生拿到的 task 是发布时冻结的那一版；老师、管理员照旧看现行模板
-    const instance = live && user.role === "student" ? withFrozenTask(live) : live;
+    const instance = await getTaskInstanceById(id);
     if (!instance) return notFound("任务不存在");
     if (user.role !== "student") return success(instance);
-    return success({ ...studentTaskView(instance), handIns: await getOwnHandIns(id, user.id) });
+    const handIns = await getOwnHandIns(id, user.id);
+    // 学生拿到的 task 是班级正在用的那一份；任务关了以后回看，给他交的那一份，老师后来改的不算
+    const own = instance.status === "closed" && handIns.latestSubmissionId ? await getSubmissionById(handIns.latestSubmissionId) : null;
+    return success({ ...studentTaskView(withFrozenTask({ ...instance, taskSnapshot: own?.taskSnapshot ?? instance.taskSnapshot })), handIns });
   } catch (err) {
     console.error("[task-instance GET] Error:", err);
     return handleServiceError(err, { user: result.session.user });

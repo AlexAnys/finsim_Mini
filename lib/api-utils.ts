@@ -179,8 +179,10 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
         return error("TASK_INSTANCE_CHANGED", "任务状态已变化，请刷新后再保存", 409);
       case "TASK_RUBRIC_REQUIRED":
         return error("TASK_RUBRIC_REQUIRED", "请至少添加一项有效评分标准（名称不能为空、分值须大于 0）后再发布；也可以先保存草稿", 400);
+      case "QUIZ_QUESTION_INCOMPLETE":
+        return error("QUIZ_QUESTION_INCOMPLETE", "有题目还没写全：每道题都要有题干，选择题、判断题至少两个选项，并选好正确答案", 400);
       case "TASK_CONFIG_INCOMPLETE":
-        return error("TASK_CONFIG_INCOMPLETE", "任务配置未完成，无法发布", 400);
+        return error("TASK_CONFIG_INCOMPLETE", "任务还没设置完整，学生没法做：测验至少要有一道题；主观题要有题面，并且能写文字或交附件", 400);
       case "TASK_SCOPE_MISMATCH":
         return error("TASK_SCOPE_MISMATCH", "任务不属于当前课程范围", 400);
       case "TASK_BUILD_DRAFT_NOT_FOUND":
@@ -280,7 +282,7 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
           400,
         );
       case "TASK_ALREADY_PUBLISHED":
-        return error("TASK_ALREADY_PUBLISHED", "这个任务已经发布，原件不能再改，也不能再导入题目。要改班级里的设置，请在「任务 › 已发布的任务」里打开它，按「编辑配置」。", 400);
+        return error("TASK_ALREADY_PUBLISHED", "这个任务刚刚发布到了班级，请刷新页面再改。发布以后不能再从 PDF 导入题目，可以手动添加。", 400);
       case "COURSE_HAS_INSTANCES":
         return error(
           "COURSE_HAS_INSTANCES",
