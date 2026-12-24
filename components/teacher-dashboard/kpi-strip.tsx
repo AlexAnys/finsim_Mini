@@ -117,6 +117,8 @@ export interface KpiStripData {
   pendingCount: number;
   /** 已批改、还没公布的成绩（体检 D7） */
   unreleasedCount: number;
+  /** 已出分、不会自动公布、要老师逐份公布的（不算进「需审核」的数字，只在小字里提醒） */
+  heldUnreleasedCount?: number;
   pendingHint: string | null;
   avgScore: number | null;
   avgScoreDelta: number | null;
@@ -125,6 +127,8 @@ export interface KpiStripData {
 
 export function KpiStrip({ data, onReviewClick }: { data: KpiStripData; onReviewClick?: () => void }) {
   const reviewTotal = data.pendingCount + data.unreleasedCount;
+  const held = data.heldUnreleasedCount ?? 0;
+  const heldSub = held > 0 ? `${held} 份不会自动公布` : null;
   const deltaLabel =
     data.submittedDelta != null && data.submittedDelta > 0
       ? `+${data.submittedDelta}`
@@ -180,12 +184,14 @@ export function KpiStrip({ data, onReviewClick }: { data: KpiStripData; onReview
         value={reviewTotal}
         sub={
           data.unreleasedCount > 0
-            ? `待批 ${data.pendingCount} · 待公布 ${data.unreleasedCount}`
-            : data.pendingHint ?? (data.pendingCount > 0 ? "按时间排序" : "暂无待审核")
+            ? `待批 ${data.pendingCount} · 待公布 ${data.unreleasedCount}${heldSub ? ` · 另有 ${heldSub}` : ""}`
+            : heldSub
+              ? `${data.pendingCount > 0 ? `待批 ${data.pendingCount} · ` : ""}${heldSub}，点开看`
+              : data.pendingHint ?? (data.pendingCount > 0 ? "按时间排序" : "暂无待审核")
         }
         icon={Clock}
         tone="warn"
-        urgent={reviewTotal > 0}
+        urgent={reviewTotal > 0 || held > 0}
         onClick={onReviewClick}
         actionLabel="需审核：查看待公布的成绩"
       />
