@@ -7,7 +7,6 @@ import {
   Loader2,
   Plus,
   Eye,
-  Pencil,
   Trash2,
   MessageSquare,
   HelpCircle,
@@ -195,11 +194,6 @@ function MyTasks() {
                         <Button variant="ghost" size="icon" asChild>
                           <Link href={`/teacher/tasks/${task.id}`}>
                             <Eye className="size-4" />
-                          </Link>
-                        </Button>
-                        <Button variant="ghost" size="icon" asChild>
-                          <Link href={`/teacher/tasks/${task.id}?edit=true`}>
-                            <Pencil className="size-4" />
                           </Link>
                         </Button>
                         <Button

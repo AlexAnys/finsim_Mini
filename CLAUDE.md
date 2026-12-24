@@ -4,19 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 @AGENTS.md
 
-## 行为底线（不可妥协，所有 session / agent 必须遵守）
-
-**按 AGENTS.md 的变更分类选择验证：纯说明文档走正常轻量路径，无须额外申请跳过测试；代码、运行时指令与配置保留完整验证。不得把未完成的检查写成通过。**
-
 ## Project Overview
 
 FinSim is a financial education platform for finance courses at Chinese vocational schools and colleges (职业院校). Core loop: teacher creates tasks → students complete them → AI grades → analytics flow back to teacher. All UI text is in Simplified Chinese.
-
-## Harness
-
-要分工并行的大任务才用 coordinator / builder / qa 三角色（`.claude/agents/`，见 AGENTS.md「九」），唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口就是没有进行中的任务。
-
-流程与命令见 `.harness/WORKFLOW.md`。Stop 只做确定性的证据有效性检查，不调用模型，不在讨论/等待用户时阻断，不替代独立 QA。写入报告不会使源码 QA 失效，修改源码会。历史 progress.tsv 保留只读；做完的旧报告、计划、交接、截图已移出工作区（`git show faa487f:<路径>` 可查），截图不入库。新结果使用带锁 JSONL ledger；归档默认预览且不删除原件。
 
 ## Commands
 
@@ -85,11 +75,7 @@ const { user } = result.session;
 
 ### AI Provider System
 
-Configured via env vars. Default provider + per-feature overrides:
-- `AI_PROVIDER` / `AI_FALLBACK_PROVIDER` — default providers
-- `AI_SIMULATION_PROVIDER`, `AI_EVALUATION_PROVIDER`, etc. — feature-specific overrides
-- Providers: `deepseek` (default), `mimo`, `qwen`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK); per-feature models live in `lib/ai/text-model-policy.json`
-- See `.env.example` for full list
+All text AI uses DeepSeek with one model, set only in `lib/ai/text-model.ts` (no env vars, no teacher setting). `.env` holds keys and URLs only; speech and OCR have their own settings (MiMo / Qwen). See `.env.example`.
 
 ### Feature Catalog
 
@@ -117,9 +103,9 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 2. For application changes: run `npx tsc --noEmit` and the required tests; pure docs use the validation scope above.
 3. 一个 PR 只做一件可独立验证的事，按风险拆分，不按行数（高风险改动单独成 PR）
 4. After editing `schema.prisma`: do all three steps under Prisma Gotchas, restart included
-5. List modified files and validation evidence; pure docs record this in the PR without forced `.harness` edits.
+5. List modified files and validation evidence in the PR.
 6. If unsure, switch to Plan Mode: explore + propose plan before editing.
-7. **Model upgrade review** — 每次 Claude 模型升级后，回看 `.claude/agents/` 定义 + Stop/SessionStart hooks + `.harness/` 结构，删掉不再增值的脚手架，在独立 QA 报告记录删/留决策。这是防止 harness 随模型进化持续膨胀的唯一机制。
+7. **Model upgrade review** — 每次换写代码的模型后，回看这些规则、agent 说明和 hook，删掉不再增值的，删了什么、留了什么写在 PR 里。再数一遍审查提过几处要改的：连着两周一处都没有，才提议少查一道，而少查是放宽把关，照 AGENTS.md「十」第 3 条问负责人。
 
 ### Anti-Regression Rules
 
@@ -160,7 +146,6 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 ## CI/CD & Deployment
 
 - 仓库：GitHub `AlexAnys/finsim_Mini`（公开）
-- 分支、PR、检查、staging、撞车、谁点头、谁能合并：一律按仓库根目录 `AGENTS.md`，所有 agent（Claude / Codex / 其他）都要遵守。绝不直 push main，不关闭或绕过保护
 - 部署细节：`agent_docs/deployment.md`
 
 ## 内部反馈任务（finsim-feedback → PR）

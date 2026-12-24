@@ -8,11 +8,12 @@ import { assertTaskInstanceReadable, assertTaskReadable } from "@/lib/auth/resou
 import { z } from "zod";
 import { parseSpendingCardConfig, renderCardForClient, spendingCardAnswerSchema, spendingRangeIssue } from "@/lib/student-card/spending";
 import { isFeaturePaused } from "@/lib/services/feature-flag.service";
+import { loadClientBrief } from "@/lib/simulation/client-brief";
 import { recordUsage } from "@/lib/services/usage.service";
 import { recordServerFailure } from "@/lib/services/server-failure-log";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { signReply } from "@/lib/simulation/transcript-receipt";
-import { MAX_MESSAGE_CHARS, MAX_TRANSCRIPT_MESSAGES } from "@/lib/simulation/limits";
+import { MAX_GRADED_CHARS, MAX_MESSAGE_CHARS, MAX_TRANSCRIPT_MESSAGES, transcriptChars } from "@/lib/simulation/limits";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { teachingContextFor } from "@/lib/learning/chat";
 
@@ -24,8 +25,6 @@ const MAX_TRANSCRIPT_TEXT_CHARS = 4000;
 const MAX_SCENARIO_CHARS = 4000;
 const MAX_SYSTEM_PROMPT_CHARS = 4000;
 const MAX_OPENING_CHARS = 2000;
-// PR-FIX-1 A9: 服务端最终只保留最近 N 轮（防被绕过）
-const SERVER_TRIM_RECENT_TURNS = 30;
 // PR-SIM-3 D3: 资产配置提交结构上限（防 token 浪费）
 const MAX_ALLOCATION_SECTIONS = 10;
 const MAX_ALLOCATION_ITEMS_PER_SECTION = 30;
@@ -44,9 +43,15 @@ const chatSchema = z.object({
         text: z.string().max(MAX_TRANSCRIPT_TEXT_CHARS, "单条消息超长"),
         // PR-FIX-2 B1: 服务端从 transcript 推导 lastHintTurn，需要可选 hint 字段
         hint: z.string().max(MAX_TRANSCRIPT_TEXT_CHARS).optional(),
+        // 客户说完这句就收尾了；改它只会让客户早点不再提问，不影响评分
+        end: z.boolean().optional(),
+        // 这句是客户看了学生交来的配置或卡片之后说的，和 end 一样只影响客户接着怎么聊
+        handIn: z.boolean().optional(),
       }).refine((m) => m.role !== "student" || m.text.length <= MAX_MESSAGE_CHARS, "单条消息超长")
     )
-    .max(MAX_TRANSCRIPT_ENTRIES, "对话历史超长"),
+    .max(MAX_TRANSCRIPT_ENTRIES, "对话历史超长")
+    // 整段都发给 AI，总字数和页面、评分用同一个上限；页面会先请学生交卷，走到这里的是绕过页面的
+    .refine((turns) => transcriptChars(turns) <= MAX_GRADED_CHARS, "对话历史超长"),
   scenario: z.string().max(MAX_SCENARIO_CHARS, "场景描述超长"),
   openingLine: z.string().max(MAX_OPENING_CHARS).optional(),
   systemPrompt: z
@@ -121,27 +126,6 @@ export async function POST(request: NextRequest) {
     //     真实攻击路径）光靠结构校验拦不住：每条客户回复都带服务端签的凭证
     //     （lib/simulation/transcript-receipt.ts），交卷时核对，对不上的转老师复核。
 
-    // PR-FIX-1 A9: 服务端最终只保留最近 N 轮（即使客户端绕过 max 限制 也能兜底）
-    const trimmedTranscript = parsed.data.transcript.slice(
-      -SERVER_TRIM_RECENT_TURNS
-    );
-
-    // 学生身份的 systemPrompt 处理：原 PR-FIX-1 UX4 在学生传 systemPrompt 时返回 403，
-    // 但 SimulationRunner 始终透传从 task config 读到的 systemPrompt（见 sim/[id]/page.tsx
-    // 的 systemPrompt={simConfig.systemPrompt || undefined}），导致教师只要在
-    // SimulationConfig 设了自定义 systemPrompt，所有学生发送对话都立即 403、整个
-    // simulation 任务对学生不可用。
-    //
-    // 修复：服务端从 task config 读权威 systemPrompt，**忽略学生客户端传入值**
-    // （仍然防 prompt-injection），教师/admin 在 preview 时仍允许传客户端值
-    // （任务向导预览自定义 prompt 的功能保留）。
-    const trustedSystemPrompt = await resolveSystemPrompt({
-      user: result.session.user,
-      clientValue: parsed.data.systemPrompt,
-      taskId: parsed.data.taskId,
-      taskInstanceId: parsed.data.taskInstanceId,
-    });
-
     const settingsUserId = await resolveSettingsUserId({
       user: result.session.user,
       taskId: parsed.data.taskId,
@@ -150,6 +134,11 @@ export async function POST(request: NextRequest) {
 
     const frozenTask = parsed.data.taskInstanceId ? await loadInstanceGradingTask(parsed.data.taskInstanceId) : null;
     const frozenConfig = frozenTask?.simulationConfig;
+    // 发到班里的：人设只认班里那一份，页面传上来的一律不看（学生可以自己改请求）；老师清空了就是没有，不回头用原件的。
+    // 从没存过自己那一份的老班级，这里拿到的就是原件
+    const systemPrompt = frozenTask
+      ? frozenConfig?.systemPrompt ?? undefined
+      : await resolveSystemPrompt({ user: result.session.user, clientValue: parsed.data.systemPrompt, taskId: parsed.data.taskId });
     // 学生作答卡：卡片设置以任务（发布时快照）为准，前端只传学生填的内容
     let cardText: string | undefined;
     if (parsed.data.messageType === "card_submission") {
@@ -173,15 +162,16 @@ export async function POST(request: NextRequest) {
         targetType: "TaskInstance", targetId: parsed.data.taskInstanceId,
       });
     }
+    // 客户围着老师要看的几条聊；老师预览时用同一份，遇到的客户和学生一样
+    const brief = frozenTask && !teaching ? await loadClientBrief(parsed.data.taskInstanceId!, frozenTask) : undefined;
     const { card: _card, ...chatData } = parsed.data;
     void _card;
     const chatInput = {
       ...chatData,
       cardText,
       teaching,
-      transcript: trimmedTranscript,
-      earlierStudentTurns: parsed.data.transcript.slice(0, -SERVER_TRIM_RECENT_TURNS).filter((m) => m.role === "student").length,
-      systemPrompt: frozenConfig?.systemPrompt ?? trustedSystemPrompt,
+      brief,
+      systemPrompt,
       ...(frozenConfig && { scenario: frozenConfig.scenario, openingLine: frozenConfig.openingLine, objectives: frozenTask!.scoringCriteria.map(c => c.name) }),
     };
     // 学生在任务里对话：给这条客户回复签凭证，绑定之前的整段对话（未截断）；
@@ -221,6 +211,7 @@ export async function POST(request: NextRequest) {
       studentPerf: out.studentPerf,
       deviatedDimensions: out.deviatedDimensions,
       cardVerdict: out.cardVerdict,
+      end: out.end,
     });
   } catch (err) {
     return handleServiceError(err);
@@ -265,6 +256,7 @@ function streamChatResponse(
           studentPerf: metadata.studentPerf,
           deviatedDimensions: metadata.deviatedDimensions,
           cardVerdict: metadata.cardVerdict,
+          end: metadata.end,
           degraded: metadata.degraded,
         });
         send("done", {});
@@ -301,7 +293,7 @@ function streamChatResponse(
 }
 
 /**
- * 决定本次 chat 用哪个 systemPrompt：
+ * 不是从班里进来的对话用哪个 systemPrompt：
  * - 学生：忽略客户端传入值，从 SimulationConfig 拉服务端权威值（防 prompt-injection）
  * - 教师/admin：客户端值优先（用于任务向导 preview 测试新 prompt），无客户端值时
  *   也回落到服务端值（保持行为一致）
@@ -310,7 +302,6 @@ async function resolveSystemPrompt(input: {
   user: { id: string; role: string };
   clientValue?: string;
   taskId?: string;
-  taskInstanceId?: string;
 }): Promise<string | undefined> {
   const isStudent = input.user.role === "student";
 
@@ -319,13 +310,6 @@ async function resolveSystemPrompt(input: {
   }
 
   // 服务端拉 task simulationConfig.systemPrompt
-  if (input.taskInstanceId) {
-    const instance = await prisma.taskInstance.findUnique({
-      where: { id: input.taskInstanceId },
-      select: { task: { select: { simulationConfig: { select: { systemPrompt: true } } } } },
-    });
-    return instance?.task?.simulationConfig?.systemPrompt ?? undefined;
-  }
   if (input.taskId) {
     const config = await prisma.simulationConfig.findUnique({
       where: { taskId: input.taskId },

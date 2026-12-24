@@ -436,17 +436,18 @@ describe("assertSubmissionReadable", () => {
     ).rejects.toThrow("FORBIDDEN");
   });
 
-  it("teacher creator of the task passes", async () => {
-    mk(prisma.submission.findUnique).mockResolvedValue({
-      id: "sub-1",
-      studentId: "s1",
-      taskId: "task-1",
-      taskInstanceId: "ti-1",
-    });
+  it("没有班级的提交：建任务的老师能看；发到别人课里的：建任务的老师不能看", async () => {
+    const handIn = { id: "sub-1", studentId: "s1", taskId: "task-1", taskInstanceId: null as string | null };
+    const author = { id: "t1", role: "teacher" };
     mk(prisma.task.findUnique).mockResolvedValue({ creatorId: "t1" });
-    await expect(
-      assertSubmissionReadable("sub-1", { id: "t1", role: "teacher" }),
-    ).resolves.toBeUndefined();
+    mk(prisma.submission.findUnique).mockResolvedValue(handIn);
+    await expect(assertSubmissionReadable("sub-1", author)).resolves.toBeUndefined();
+
+    mk(prisma.submission.findUnique).mockResolvedValue({ ...handIn, taskInstanceId: "ti-1" });
+    mk(prisma.taskInstance.findUnique).mockResolvedValue({ courseId: "c1", createdBy: "other" });
+    mk(prisma.course.findUnique).mockResolvedValue({ id: "c1", createdBy: "other" });
+    mk(prisma.courseTeacher.findUnique).mockResolvedValue(null);
+    await expect(assertSubmissionReadable("sub-1", author)).rejects.toThrow("FORBIDDEN");
   });
 
   it("teacher non-creator with course access passes", async () => {

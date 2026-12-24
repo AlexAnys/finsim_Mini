@@ -29,12 +29,11 @@ beforeEach(() => {
   for (const key of Object.keys(process.env)) if (/^(AI_|MIMO_|QWEN_|DEEPSEEK_|GEMINI_|OPENAI_)/.test(key)) delete process.env[key];
   Object.assign(process.env, {
     CRON_TOKEN: "controlled-local-cron",
-    AI_PROVIDER: "qwen", QWEN_API_KEY: "controlled-local-key", QWEN_MODEL: "qwen-plus",
-    AI_FALLBACK_PROVIDER: "qwen", AI_FALLBACK_MODEL: "qwen-plus",
+    DEEPSEEK_API_KEY: "controlled-local-key",
   });
   vi.mocked(prisma.user.findMany).mockResolvedValue(["failed", "empty", "succeeded"].map((id) => ({ id, email: `${id}@example.invalid` })) as never);
   vi.mocked(prisma.submission.findMany).mockImplementation((args) => {
-    const teacherId = (args?.where?.OR?.[0] as { task: { creatorId: string } }).task.creatorId;
+    const teacherId = (args?.where?.OR?.[0] as { taskInstance: { createdBy: string } }).taskInstance.createdBy;
     const submissions = teacherId === "empty" ? [] : [{
       id: `sub-${teacherId}`, studentId: `student-${teacherId}`, taskId: "task", taskInstanceId: "instance",
       score: 8, maxScore: 10, student: { id: `student-${teacherId}`, name: "测试学生" },
@@ -73,7 +72,7 @@ describe("real weekly service -> cron result accounting", () => {
     expect(failed.payload.emptyState).not.toBe(true);
     expect(empty).toMatchObject({ submissionCount: 0, payload: { emptyState: true } });
     expect(succeeded.payload.aiUnavailable).not.toBe(true);
-    expect(generateText).toHaveBeenCalledTimes(2); // No external call for the empty teacher.
+    expect(generateText).toHaveBeenCalledTimes(3); // The failing one is tried twice. No external call for the empty teacher.
     expect(getSession).not.toHaveBeenCalled(); // Exact cron token authorized this controlled test.
   });
 

@@ -1,3 +1,5 @@
+import type { LatePenalty } from "@/lib/utils/late-penalty";
+
 export type SubmissionStatus = "submitted" | "grading" | "graded" | "failed";
 export type SubmissionFilterKey = "all" | "submitted" | "grading" | "graded" | "failed";
 export type SubmissionSortKey = "score-desc" | "score-asc" | "time-desc" | "time-asc" | "name";
@@ -33,6 +35,7 @@ export interface SubmissionEvaluation {
   gradedByTeacher?: boolean;
   /** AI 没批成时留下的原因：这份里面的 0 分不是分数 */
   failureReason?: string;
+  latePenalty?: LatePenalty;
 }
 
 export interface NormalizedSubmission {

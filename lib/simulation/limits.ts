@@ -9,9 +9,13 @@ const SPEAKER_CHARS = 8;
 /** 给客户的回复留的字数 */
 const REPLY_CHARS = 1000;
 
+/** 评分时这段对话算多少字 */
+export function transcriptChars(messages: Array<{ text: string }>): number {
+  return messages.reduce((sum, m) => sum + m.text.length + SPEAKER_CHARS, 0);
+}
+
 /** 再发一条（连同客户的回复）会不会超过上限：条数和总字数，哪个先到算哪个 */
 export function transcriptFull(messages: Array<{ text: string }>, nextChars = 0): boolean {
   if (messages.length + 2 > MAX_TRANSCRIPT_MESSAGES) return true;
-  const used = messages.reduce((sum, m) => sum + m.text.length + SPEAKER_CHARS, 0);
-  return used + nextChars + REPLY_CHARS + 2 * SPEAKER_CHARS > MAX_GRADED_CHARS;
+  return transcriptChars(messages) + nextChars + REPLY_CHARS + 2 * SPEAKER_CHARS > MAX_GRADED_CHARS;
 }

@@ -26,10 +26,7 @@ const evidenceCheckOf = (result: unknown) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  process.env.AI_PROVIDER = "qwen";
-  process.env.QWEN_API_KEY = "test";
-  process.env.QWEN_BASE_URL = "https://example.test";
-  process.env.QWEN_MODEL = "qwen-plus";
+  process.env.DEEPSEEK_API_KEY = "test";
 });
 
 describe("countMismatchedEvidence", () => {

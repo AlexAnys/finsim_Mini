@@ -222,14 +222,14 @@ export function classifyAiErrorSummary(err: unknown): string {
     lower.includes("quota") ||
     lower.includes("429")
   ) {
-    return "AI 服务繁忙（配额已用尽），请联系管理员或换 provider。";
+    return "AI 服务繁忙（配额已用尽），请联系管理员。";
   }
   if (
     lower.includes("not_configured") ||
     lower.includes("not configured") ||
     lower.includes("ai_provider")
   ) {
-    return "AI 模型未配置，请管理员前往 /teacher/ai-settings 配置后再试。";
+    return "AI 模型未配置，请联系管理员。";
   }
   // 默认通用：含 err.message 前 100 字
   const tail = msg.length > 100 ? `${msg.slice(0, 100)}...` : msg;
@@ -265,7 +265,8 @@ export async function generateWeeklyInsight(
       releasedAt: { not: null },
       gradedAt: { gte: windowStart, lte: windowEnd },
       OR: [
-        { task: { creatorId: teacherId } },
+        { taskInstance: { createdBy: teacherId } },
+        { taskInstanceId: null, task: { creatorId: teacherId } },
         { taskInstance: { course: teacherCourseFilter(teacherId) } },
       ],
     },

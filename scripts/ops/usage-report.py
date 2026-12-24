@@ -90,7 +90,7 @@ def render(report):
         d = gs.get('defaults')
         base = f"默认 {d['model']}、温度 {d['temperature']}、{THINKING.get(d['thinking'], d['thinking'])}、每份最多 {d['timeoutSeconds']} 秒" if d else '默认设置读不到（批改服务没配置）'
         overrides = '；'.join(
-            f"{o['teachers']} 位老师改成 {o['model'] or '默认模型'}、{'温度没改' if o['temperature'] is None else '温度 ' + str(o['temperature'])}、{THINKING.get(o['thinking'], o['thinking'])}{'、加了补充要求' if o['extraPrompt'] else ''}"
+            f"{o['teachers']} 位老师改过：{'温度没改' if o['temperature'] is None else '温度 ' + str(o['temperature'])}、{THINKING.get(o['thinking'], o['thinking'])}{'、加了补充要求' if o['extraPrompt'] else ''}"
             for o in gs['teacherOverrides']) or '没有老师改过'
         lines += ['', f"模拟对话批改设置：{base}；{overrides}。"]
     gc = report.get('gradingChecks')

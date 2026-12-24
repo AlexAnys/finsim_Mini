@@ -117,7 +117,7 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   "/api/lms/task-instances/[id]/publish": "publish_task",
   "/api/lms/task-instances/[id]/close": "task_overview",
   "/api/lms/task-instances/[id]/reopen": "task_overview",
-  "/api/lms/task-instances/[id]/snapshot": "task_overview",
+  "/api/lms/task-instances/[id]/snapshot": "task_editor",
   "/api/lms/task-instances/[id]/remind": "remind",
 
   // AI 出题、导入、备课工具
@@ -134,7 +134,6 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   "/api/async-jobs/[id]": "ai_prep_tools",
   "/api/async-jobs/[id]/retry": "ai_prep_tools",
   "/api/ai/tool-settings": "ai_workbench",
-  "/api/ai/tool-settings/test-connection": "ai_workbench",
 
   // 所有人和管理员
   "/api/notifications": "notifications",

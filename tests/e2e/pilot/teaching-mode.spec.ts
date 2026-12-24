@@ -109,7 +109,7 @@ test("without the switch a teaching plan is ignored and the dialogue stays as be
   await expect(student.getByText(/我希望先保留应急资金/).first()).toBeVisible();
   const calls = await chatCalls();
   expect(JSON.stringify(calls.map((c) => c.body.messages))).not.toContain("核定事实");
-  expect(calls[0].body.temperature).toBe(0.9);
+  expect(calls[0].body.temperature).toBe(0.5);
 });
 
 test("a teaching-mode answer whose evidence does not check out is held for the teacher instead of being scored", async ({ pilot, browser }) => {

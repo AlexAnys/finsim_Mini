@@ -26,8 +26,19 @@ describe("pilot score and evidence contract", () => {
     expect(JSON.stringify(output)).not.toContain("correctOptionIds");
     expect(output.taskSnapshot.quizQuestions[0].prompt).toBe("题面");
   });
+  it("「对话要求」是给 AI 客户的考点，学生拿到的任务里没有", () => {
+    const config = { scenario: "场景", dialogueRequirements: "问清还款能力", teachingPlan: null };
+    expect(studentTaskView({ taskSnapshot: { simulationConfig: config } }).taskSnapshot.simulationConfig).toEqual({ scenario: "场景", teachingPlan: null });
+  });
   it("grades using the submission's version after live template IDs change", async () => {
     vi.mocked(prisma.submission.findUnique).mockResolvedValue({ ...submission(["new-q1"]), taskSnapshot: task(["q1"]) } as never);
+    await gradeSubmission("sub");
+    expect(records().find(r => r.status === "graded")).toMatchObject({ score: 1, maxScore: 1 });
+  });
+  it("交了还没批，老师改了班里的答案和分值：还是按他交的时候的批", async () => {
+    const row = submission(["q1"]);
+    const edited = { ...task(["q1"]), quizQuestions: [{ ...q("q1"), correctOptionIds: ["B"], points: 3 }] };
+    vi.mocked(prisma.submission.findUnique).mockResolvedValue({ ...row, taskSnapshot: task(["q1"]), taskInstance: { ...row.taskInstance, taskSnapshot: edited } } as never);
     await gradeSubmission("sub");
     expect(records().find(r => r.status === "graded")).toMatchObject({ score: 1, maxScore: 1 });
   });

@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
   for (const key of Object.keys(process.env)) if (/^(AI_|MIMO_|QWEN_|DEEPSEEK_|GEMINI_|OPENAI_)/.test(key)) delete process.env[key];
-  Object.assign(process.env, { AI_PROVIDER: "qwen", QWEN_API_KEY: "local-fixture", QWEN_MODEL: "qwen-plus" });
+  process.env.DEEPSEEK_API_KEY = "local-fixture";
   vi.mocked(prisma.aiToolSetting.findUnique).mockResolvedValue(null);
   vi.mocked(prisma.aiRun.create).mockResolvedValue({ id: "run" } as never);
   vi.mocked(prisma.aiRun.update).mockResolvedValue({} as never);
@@ -38,6 +38,7 @@ it("流式对话：上游报错只通知 onError、内容提前结束，也要�
     args.onError({ error: overloaded() });
     return { textStream: (async function* () {})(), get totalUsage() { return Promise.reject(new Error("no output")); } };
   }) as never);
+  vi.mocked(generateText).mockRejectedValue(overloaded()); // 再试一次，还是报错
   await expect(chat()).rejects.toThrow("Server Overloaded");
   expect(savedError()).toBe("Server Overloaded (HTTP 503)");
 });

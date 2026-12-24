@@ -17,7 +17,7 @@ describe("客户说到一半就刷新页面", () => {
   it("半句回复不存进草稿，重发后照常交卷，不会被转去复核", () => {
     // 以前：半句留在对话里 → 核对不上 → 出不了分
     const withHalf = [opening, asked, half];
-    expect(checkTranscript(binding, withHalf, "您好", secret).ok).toBe(false);
+    expect(checkTranscript(binding, withHalf, ["您好"], secret).ok).toBe(false);
 
     const restored = draftableMessages(withHalf, "2");
     expect(restored).toEqual([opening, asked]);
@@ -25,7 +25,7 @@ describe("客户说到一半就刷新页面", () => {
 
     const text = "其实我最近每个月能存一点。";
     const finished = [...restored, { id: "3", role: "ai", text, receipt: signReply(binding, restored, text, secret) }];
-    expect(checkTranscript(binding, finished, "您好", secret)).toEqual({ ok: true, cardReplies: [] });
+    expect(checkTranscript(binding, finished, ["您好"], secret)).toEqual({ ok: true, cardReplies: [] });
   });
 
   it("说完的回复照常存", () => {
