@@ -1665,7 +1665,7 @@ export function SimulationRunner({
               if (reviewing) leaveReview("chat");
               toast.success("已重新开始");
             }}
-            className="bg-danger text-white hover:bg-danger/90"
+            variant="destructive"
           >
             确认重来
           </AlertDialogAction>

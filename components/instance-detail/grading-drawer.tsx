@@ -703,7 +703,7 @@ export function GradingDrawer({
           <AlertDialogCancel>继续批改</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => leaving && leave(leaving)}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            variant="destructive"
           >
             {leaving === "skip" ? "不保存，跳过" : "不保存，关掉"}
           </AlertDialogAction>
@@ -728,7 +728,7 @@ export function GradingDrawer({
           <AlertDialogAction
             onClick={handleUngrade}
             disabled={ungrading}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            variant="destructive"
           >
             {ungrading ? (
               <>

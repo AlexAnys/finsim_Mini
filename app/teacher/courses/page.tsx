@@ -253,7 +253,7 @@ function RecycleBinDialog(props: {
                 doPurge();
               }}
               disabled={purging || purgeInput !== purgeTarget?.courseTitle}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {purging ? (
                 <>
@@ -601,7 +601,7 @@ export default function TeacherCoursesPage() {
             <AlertDialogAction
               onClick={handleConfirmedDelete}
               disabled={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {deleting ? (
                 <>
