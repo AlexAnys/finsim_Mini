@@ -41,6 +41,7 @@ import { checkSpendingCard, parseStoredSpendingCard } from "@/lib/student-card/s
 import { reportUsage } from "@/lib/hooks/use-feature";
 import { ObjectiveBehaviorCard } from "@/components/instance-detail/objective-behavior-card";
 import { QuizAnswers, quizAnswerRows, type StoredQuizAnswer, type StoredQuizQuestion } from "@/components/instance-detail/quiz-answers";
+import { describeUngradeEffect } from "@/components/instance-detail/progress-groups";
 import { gradePayload, gradingForm, type GradeEvaluation, type ScoringCriterion } from "@/components/instance-detail/grading-form";
 
 interface SubmissionDetail {
@@ -51,6 +52,8 @@ interface SubmissionDetail {
   taskType: string;
   /** 对话记录和系统记录对不上：AI 先不给分，老师评分保存后清除 */
   reviewReason?: string | null;
+  /** 老师撤回过公布（或以前撤销批改时留下的）：重新出分后也不会自动公布 */
+  releaseSuppressedAt?: string | null;
   student: { id: string; name: string };
   task: {
     id: string;
@@ -93,6 +96,9 @@ export interface GradingDrawerProps {
   showAiSuggestion: boolean;
   onSaved: (submissionId: string) => void;
   onNext?: (currentId: string) => void;
+  /** 这个任务的公布方式：撤销批改的确认框要说清重新出分后学生什么时候看得到 */
+  releaseMode?: "auto" | "manual" | null;
+  autoReleaseAt?: string | null;
 }
 
 export function GradingDrawer({
@@ -102,6 +108,8 @@ export function GradingDrawer({
   showAiSuggestion,
   onSaved,
   onNext,
+  releaseMode,
+  autoReleaseAt,
 }: GradingDrawerProps) {
   const [detail, setDetail] = useState<SubmissionDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -634,8 +642,8 @@ export function GradingDrawer({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>撤销批改</AlertDialogTitle>
-          <AlertDialogDescription>
-            撤销后此次评分作废，提交回到待批改状态，可重新批改。学生的作答，和现在的评语、分项得分都会保留。
+          <AlertDialogDescription data-testid="ungrade-effect">
+            {describeUngradeEffect({ releaseMode, autoReleaseAt, heldBack: !!detail?.releaseSuppressedAt })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -516,6 +516,8 @@ export async function resetSubmissionForRetry(submissionId: string) {
  * Unit 5b: 撤销批改（graded -> submitted）
  * - 仅 graded submission 可被撤销，否则 SUBMISSION_NOT_GRADED_YET
  * - 清 score / maxScore / gradedAt / releasedAt
+ * - 不动 releaseSuppressedAt：这个标记只表示「老师撤回过公布」。撤销批改不新加（否则重新出分后自动公布、一键公布、
+ *   首页待公布都会跳过它，学生一直等不到成绩），也不清掉已有的（老师撤回过的，重新出分后仍要老师自己点公布）
  * - **保留** evaluation + conceptTags（与 resetSubmissionForRetry 不同 — 老师参考价值）
  * - audit log submission.ungrade
  */
@@ -531,7 +533,7 @@ export async function ungradeSubmission(submissionId: string, actorId: string) {
 
   await prisma.$transaction(async tx => {
     await tx.asyncJob.updateMany({ where: { type: "submission_grade", entityId: submissionId, status: { in: ["queued", "running"] } }, data: { status: "canceled", completedAt: new Date() } });
-    await tx.submission.update({ where: { id: submissionId, status: "graded", deletedAt: null }, data: { status: "submitted", score: null, maxScore: null, gradedAt: null, releasedAt: null, releaseSuppressedAt: new Date() } });
+    await tx.submission.update({ where: { id: submissionId, status: "graded", deletedAt: null }, data: { status: "submitted", score: null, maxScore: null, gradedAt: null, releasedAt: null } });
     await invalidateSubmissionInsights(tx, existing);
   });
 
