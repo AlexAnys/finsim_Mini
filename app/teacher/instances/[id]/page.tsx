@@ -1155,7 +1155,7 @@ export default function InstanceDetailPage() {
             <AlertDialogAction
               onClick={handleCloseConfirmed}
               disabled={actionLoading}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {actionLoading ? (
                 <>
@@ -1186,7 +1186,7 @@ export default function InstanceDetailPage() {
             <AlertDialogAction
               onClick={handleDeleteConfirmed}
               disabled={actionLoading}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {actionLoading ? (
                 <>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gradePayload, gradingForm, lateSaveNote, type GradeEvaluation } from "@/components/instance-detail/grading-form";
+import { gradePayload, gradingForm, hasUnsavedGrade, lateSaveNote, type GradeEvaluation } from "@/components/instance-detail/grading-form";
 import { mergeManualEvaluation } from "@/lib/services/manual-grade";
 
 const criteria = [{ id: "logic", name: "逻辑", maxPoints: 60 }, { id: "style", name: "表达", maxPoints: 40 }];
@@ -159,6 +159,14 @@ describe("批改抽屉：老师给的分以合计为准", () => {
     const payload = gradePayload(gradingForm(before), { scores: { logic: 50, style: 35 }, total: 85, scoreTouched: true, feedback: "很好" });
     const after = essay({ score: 85, evaluation: mergeManualEvaluation(before.subjectiveSubmission.evaluation as never, payload) as GradeEvaluation });
     expect(gradingForm(after)).toMatchObject({ scores: { logic: 50, style: 35 }, feedback: "很好", saved: { score: 85 }, evaluation: { gradedByTeacher: true } });
+  });
+
+  it("改过分数或评语才算没保存；没动过、只多了空格的不算", () => {
+    const form = gradingForm(essay({ evaluation: { totalScore: 70, maxScore: 100, feedback: "不错", rubricBreakdown: dims(40, 30) } }));
+    expect(hasUnsavedGrade(form, { scoreTouched: false, feedback: "不错" })).toBe(false);
+    expect(hasUnsavedGrade(form, { scoreTouched: false, feedback: "不错 \n" })).toBe(false);
+    expect(hasUnsavedGrade(form, { scoreTouched: true, feedback: "不错" })).toBe(true);
+    expect(hasUnsavedGrade(form, { scoreTouched: false, feedback: "" })).toBe(true); // 清空评语也是改
   });
 
   it("附件读不出字的，告诉老师打开附件手动评分，不再叫他重试", () => {
