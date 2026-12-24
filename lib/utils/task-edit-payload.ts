@@ -1,4 +1,4 @@
-/** 任务编辑页保存、复制时用的小工具 */
+/** 任务编辑页保存时用的小工具 */
 
 const SECTION_TITLES = ["核心人设", "对话风格", "禁止行为"] as const;
 
@@ -23,16 +23,4 @@ export function parsePromptSections(systemPrompt: string | null | undefined): Pr
  */
 export function clearedSystemPrompt(previous: string | null | undefined): null | undefined {
   return Object.values(parsePromptSections(previous)).some(Boolean) ? null : undefined;
-}
-
-/** 复制成新任务：以原设置为底，盖上编辑页里的改动；null 是清空，undefined 是没改。创建接口不收 null，一律去掉 */
-export function mergeForCopy(
-  original: object | null | undefined,
-  edited: object | null | undefined,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...(original ?? {}) };
-  for (const [key, value] of Object.entries(edited ?? {})) {
-    if (value !== undefined) merged[key] = value;
-  }
-  return Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== null && value !== undefined));
 }

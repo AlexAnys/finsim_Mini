@@ -63,7 +63,7 @@ import {
   questionForEdit,
   retypeQuestion,
 } from "@/lib/utils/quiz-question-payload";
-import { clearedSystemPrompt, mergeForCopy, parsePromptSections } from "@/lib/utils/task-edit-payload";
+import { clearedSystemPrompt, parsePromptSections } from "@/lib/utils/task-edit-payload";
 import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
@@ -106,7 +106,6 @@ interface TaskInstance {
   status: string;
   dueAt: string;
   class: { id: string; name: string };
-  _count?: { submissions: number };
 }
 
 interface TaskDetail {
@@ -114,7 +113,6 @@ interface TaskDetail {
   taskName: string;
   taskType: string;
   requirements: string | null;
-  practiceEnabled: boolean;
   createdAt: string;
   simulationConfig?: {
     scenario: string;
@@ -138,6 +136,8 @@ interface TaskDetail {
   allocationSections: AllocationSection[];
   quizQuestions: QuizQuestion[];
   taskInstances: TaskInstance[];
+  /** 发布过几次（草稿不算） */
+  _count: { taskInstances: number };
 }
 
 const taskTypeLabels: Record<string, string> = {
@@ -180,11 +180,6 @@ export default function TaskDetailPage() {
   const taskId = params.id as string;
 
   const [task, setTask] = useState<TaskDetail | null>(null);
-  // Unit 4: 高危改动拦截 dialog state
-  const [highRiskOpen, setHighRiskOpen] = useState(false);
-  const [highRiskGradedCount, setHighRiskGradedCount] = useState(0);
-  const [pendingPatchBody, setPendingPatchBody] = useState<Record<string, unknown> | null>(null);
-  const [copying, setCopying] = useState(false);
   // Unit 5a: 删除任务 confirm dialog
   const [deleteTaskOpen, setDeleteTaskOpen] = useState(false);
   const [deletingTask, setDeletingTask] = useState(false);
@@ -260,6 +255,7 @@ export default function TaskDetailPage() {
           : [],
       } as TaskDetail;
       setTask(taskData);
+      if (taskData._count.taskInstances > 0) setEditing(false);
       resetEditForm(taskData);
     } catch {
       setError("网络错误，请稍后重试");
@@ -352,7 +348,9 @@ export default function TaskDetailPage() {
     return body;
   }
 
-  async function performPatch(body: Record<string, unknown>) {
+  async function handleSave() {
+    const body = buildPatchBody();
+    if (!body) return;
     setSaving(true);
     try {
       const res = await fetch(`/api/tasks/${taskId}`, {
@@ -361,18 +359,6 @@ export default function TaskDetailPage() {
         body: JSON.stringify(body),
       });
       const json = await res.json();
-      // Unit 4 高危拦截：服务端返回 TASK_HAS_GRADED_SUBMISSIONS → 弹 dialog
-      if (!json.success && json.error?.code === "TASK_HAS_GRADED_SUBMISSIONS") {
-        // 拉一次最新的 graded 计数（服务端 details 没透传，简单查 task instances 列表估算）
-        const count = task?.taskInstances.reduce(
-          (acc, ti) => acc + (ti._count?.submissions ?? 0),
-          0,
-        ) ?? 0;
-        setHighRiskGradedCount(count);
-        setPendingPatchBody(body);
-        setHighRiskOpen(true);
-        return;
-      }
       if (!json.success) {
         toast.error(json.error?.message || "保存失败");
         return;
@@ -381,69 +367,10 @@ export default function TaskDetailPage() {
       setEditing(false);
       setLoading(true);
       fetchTask();
-      // Unit-FB1: 闭环 — 若来自 instance 页（returnTo 参数），保存后自动回去
-      const returnTo = searchParams.get("returnTo");
-      if (returnTo && returnTo.startsWith("/teacher/")) {
-        router.push(returnTo);
-      }
     } catch {
       toast.error("网络错误，请稍后重试");
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleSave() {
-    const body = buildPatchBody();
-    if (!body) return;
-    await performPatch(body);
-  }
-
-  async function handleForceSave() {
-    if (!pendingPatchBody) return;
-    setHighRiskOpen(false);
-    await performPatch({ ...pendingPatchBody, force: true });
-    setPendingPatchBody(null);
-  }
-
-  async function handleCopyAsNew() {
-    if (!task) return;
-    const edited = buildPatchBody();
-    if (!edited) return;
-    setCopying(true);
-    setHighRiskOpen(false);
-    try {
-      // 复制任务：原任务的全部设置 + 编辑页里还没保存的改动，改名为 "{原名} (副本)"。creatorId 由后端从 session 推断。
-      const body = mergeForCopy({ taskType: task.taskType, practiceEnabled: task.practiceEnabled }, edited);
-      body.taskName = `${editName.trim()} (副本)`;
-      if (task.simulationConfig && edited.simulationConfig) {
-        body.simulationConfig = mergeForCopy(task.simulationConfig, edited.simulationConfig);
-      }
-      if (task.quizConfig && edited.quizConfig) {
-        body.quizConfig = mergeForCopy(task.quizConfig, edited.quizConfig);
-        body.quizQuestions = editedQuestions(editQuestions, task.quizQuestions).payload.map((q) => mergeForCopy(null, q));
-      }
-      if (task.subjectiveConfig && edited.subjectiveConfig) {
-        body.subjectiveConfig = mergeForCopy(task.subjectiveConfig, edited.subjectiveConfig);
-      }
-
-      const res = await fetch(`/api/tasks`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message || "复制失败");
-        return;
-      }
-      toast.success("已复制为新任务");
-      router.push(`/teacher/tasks/${json.data.id}?edit=true`);
-    } catch {
-      toast.error("网络错误，请稍后重试");
-    } finally {
-      setCopying(false);
-      setPendingPatchBody(null);
     }
   }
 
@@ -542,6 +469,7 @@ export default function TaskDetailPage() {
   if (!task) return null;
 
   const Icon = taskTypeIcons[task.taskType] || FileText;
+  const published = task._count.taskInstances > 0;
 
   return (
     <div className="space-y-6">
@@ -587,12 +515,6 @@ export default function TaskDetailPage() {
                 variant="outline"
                 onClick={() => {
                   setEditing(false);
-                  // Unit-FB1: 闭环 — 取消编辑时若来自 instance 页自动回去
-                  const returnTo = searchParams.get("returnTo");
-                  if (returnTo && returnTo.startsWith("/teacher/")) {
-                    router.push(returnTo);
-                    return;
-                  }
                   resetEditForm(task);
                 }}
               >
@@ -610,10 +532,12 @@ export default function TaskDetailPage() {
             </>
           ) : (
             <>
-              <Button variant="outline" onClick={() => setEditing(true)}>
-                <Pencil className="size-4 mr-1" />
-                编辑
-              </Button>
+              {!published && (
+                <Button variant="outline" onClick={() => setEditing(true)}>
+                  <Pencil className="size-4 mr-1" />
+                  编辑
+                </Button>
+              )}
               {task.taskInstances.length === 0 ? (
                 <Button
                   variant="outline"
@@ -646,6 +570,12 @@ export default function TaskDetailPage() {
           )}
         </div>
       </div>
+
+      {published && (
+        <p className="rounded-md bg-paper-alt p-3 text-sm text-ink-3">
+          这个任务已经发布，原件不能再改。要改班级里的设置，点下面那个班级的「查看」，再按「编辑配置」；要换题目，请在课程里新建一个任务。
+        </p>
+      )}
 
       {/* Description / Requirements */}
       {(task.requirements || editing) && (
@@ -711,7 +641,7 @@ export default function TaskDetailPage() {
 
             <Separator />
             <p className="text-xs text-muted-foreground">
-              以下提示词控制 AI 客户的行为方式。{!editing && "点击「编辑」可修改。"}
+              以下提示词控制 AI 客户的行为方式。{!editing && !published && "点击「编辑」可修改。"}
             </p>
 
             <div className="space-y-1">
@@ -1205,26 +1135,30 @@ export default function TaskDetailPage() {
                     添加题目
                   </Button>
                 )}
-                <input
-                  ref={importFileRef}
-                  type="file"
-                  className="hidden"
-                  accept=".pdf"
-                  onChange={handleImportPDF}
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => importFileRef.current?.click()}
-                  disabled={importing}
-                >
-                  {importing ? (
-                    <Loader2 className="size-3 mr-1 animate-spin" />
-                  ) : (
-                    <Upload className="size-3 mr-1" />
-                  )}
-                  从 PDF 导入题目
-                </Button>
+                {!published && (
+                  <>
+                    <input
+                      ref={importFileRef}
+                      type="file"
+                      className="hidden"
+                      accept=".pdf"
+                      onChange={handleImportPDF}
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => importFileRef.current?.click()}
+                      disabled={importing}
+                    >
+                      {importing ? (
+                        <Loader2 className="size-3 mr-1 animate-spin" />
+                      ) : (
+                        <Upload className="size-3 mr-1" />
+                      )}
+                      从 PDF 导入题目
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
           </CardHeader>
@@ -1514,58 +1448,6 @@ export default function TaskDetailPage() {
                 </>
               ) : (
                 "确认删除"
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Unit 4: 高危改动拦截 dialog */}
-      <AlertDialog
-        open={highRiskOpen}
-        onOpenChange={(open) => {
-          if (!open) {
-            setHighRiskOpen(false);
-            setPendingPatchBody(null);
-          }
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              该任务已有 {highRiskGradedCount} 条已批改提交
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              直接修改可能影响这些学生的分数解读。<span className="font-medium">推荐复制为新任务再修改</span>。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={saving || copying}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleCopyAsNew}
-              disabled={saving || copying}
-            >
-              {copying ? (
-                <>
-                  <Loader2 className="size-4 mr-2 animate-spin" />
-                  复制中...
-                </>
-              ) : (
-                "复制为新任务"
-              )}
-            </AlertDialogAction>
-            <AlertDialogAction
-              onClick={handleForceSave}
-              disabled={saving || copying}
-              variant="destructive"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="size-4 mr-2 animate-spin" />
-                  保存中...
-                </>
-              ) : (
-                "直接保存"
               )}
             </AlertDialogAction>
           </AlertDialogFooter>

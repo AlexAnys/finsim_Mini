@@ -32,8 +32,8 @@ import {
   retypeQuestion,
   type EditedQuizQuestion,
 } from "@/lib/utils/quiz-question-payload";
-import { clearedSystemPrompt, mergeForCopy, parsePromptSections } from "@/lib/utils/task-edit-payload";
-import { createTaskSchema, updateTaskInstanceSnapshotSchema, updateTaskSchema } from "@/lib/validators/task.schema";
+import { clearedSystemPrompt, parsePromptSections } from "@/lib/utils/task-edit-payload";
+import { updateTaskInstanceSnapshotSchema, updateTaskSchema } from "@/lib/validators/task.schema";
 
 const fn = (value: unknown) => value as ReturnType<typeof vi.fn>;
 
@@ -191,21 +191,6 @@ describe("改已建好的任务", () => {
     expect(parsePromptSections(prompt)).toEqual({ persona: "老王", dialogueStyle: "", constraints: "不许骂人" });
     expect(clearedSystemPrompt(prompt)).toBeNull();
     expect(clearedSystemPrompt("你是一位谨慎的客户")).toBeUndefined();
-  });
-
-  it("复制成新任务：带上原来的全部设置和没保存的改动，且能通过创建校验", () => {
-    const quizConfig = mergeForCopy(
-      { id: "x", taskId: "t", mode: "adaptive", timeLimitMinutes: 30, showCorrectAnswer: true, maxQuestions: 6, startDifficulty: null },
-      { mode: "adaptive", timeLimitMinutes: null, showCorrectAnswer: false },
-    );
-    expect(quizConfig).toMatchObject({ maxQuestions: 6, showCorrectAnswer: false });
-    expect(quizConfig).not.toHaveProperty("timeLimitMinutes");
-    const parsed = createTaskSchema.safeParse({
-      taskType: "quiz", taskName: "测验 (副本)", quizConfig,
-      quizQuestions: [mergeForCopy(null, buildEditedQuestionPayload(question, 0))],
-    });
-    expect(parsed.success).toBe(true);
-    expect(parsed.data?.quizConfig?.maxQuestions).toBe(6);
   });
 });
 

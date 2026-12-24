@@ -92,7 +92,13 @@ test("fixed quiz hides answers, grades its displayed snapshot, and replays one r
   }
   const qid = full.taskSnapshot.quizQuestions[0].id;
   expect((await pilot.student.request.post(`/api/lms/quiz-questions/${qid}/check`, { data: { taskInstanceId: instance.id, selectedOptionIds: [] } })).ok()).toBe(false);
-  await api(pilot.teacher.request, "patch", `/api/tasks/${full.taskId}`, { quizQuestions: [objectiveQuestion("新的模板题，不应该出现在旧实例")] });
+  // 老师改原件被拒，学生看到的不变；任务页也不给「编辑」「导入题目」
+  const edited = await pilot.teacher.request.patch(`/api/tasks/${full.taskId}`, { data: { quizQuestions: [objectiveQuestion("发布以后改的题，不应该存进去")] } });
+  expect(edited.status()).toBe(400); expect((await edited.json()).error.code).toBe("TASK_ALREADY_PUBLISHED");
+  expect((await pilot.db.quizQuestion.findMany({ where: { taskId: full.taskId } })).map(q => q.prompt)).toEqual([question.prompt]);
+  await pilot.teacher.goto(`/teacher/tasks/${full.taskId}?edit=true`);
+  await expect(pilot.teacher.getByText(/这个任务已经发布，原件不能再改/)).toBeVisible();
+  await expect(pilot.teacher.getByRole("button", { name: /编辑|保存|导入题目/ })).toHaveCount(0);
   await pilot.student.goto(`/tasks/${instance.id}`);
   await expect(pilot.student.getByText(question.prompt, { exact: true })).toBeVisible();
   await pilot.student.getByRole("radio", { name: /分散风险/ }).check();
