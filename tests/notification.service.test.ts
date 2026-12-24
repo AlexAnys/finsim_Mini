@@ -96,6 +96,19 @@ describe("notification.service", () => {
     expect(Date.now() - where.createdAt.gte.getTime()).toBeLessThanOrEqual(10 * 60_000 + 1000);
   });
 
+  it("remind: within the 10 minutes, a moved deadline is sent again and an unchanged one is not", async () => {
+    m(prisma.submission.findMany).mockResolvedValue([]);
+    const sent: { userId: string; body: string }[] = [];
+    m(prisma.notification.createMany).mockImplementation(async ({ data }: { data: typeof sent }) => ({ count: sent.push(...data) && data.length }));
+    m(prisma.notification.findMany).mockImplementation(async ({ where }: { where: { body: string } }) => sent.filter((n) => n.body === where.body));
+    const remind = () => remindMissingStudents("ti-1", { id: "t1", role: "teacher" });
+    expect((await remind()).reminded).toBe(3);
+    expect((await remind()).reminded).toBe(0);
+    m(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, dueAt: new Date(instance.dueAt.getTime() - 86400_000) });
+    expect((await remind()).reminded).toBe(3);
+    expect(new Set(sent.slice(3).map((n) => n.body))).not.toContain(sent[0].body);
+  });
+
   it("remind: refused when not allowed, and only for tasks still open", async () => {
     m(assertTaskInstanceWritable).mockRejectedValueOnce(new Error("FORBIDDEN"));
     await expect(remindMissingStudents("ti-1", { id: "t2", role: "teacher" })).rejects.toThrow("FORBIDDEN");
