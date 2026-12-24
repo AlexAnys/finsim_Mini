@@ -197,7 +197,6 @@ export function SnapshotEditSheet({
             <AlertDialogTitle>这个任务已有批改记录</AlertDialogTitle>
             <AlertDialogDescription>
               已批改 {gradedCount} 份将不受影响，但学生后续看到的配置会立即更新。
-              如需保留旧成绩的同时让新一轮学生从头开始，建议改用「复制为新任务」。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -392,7 +391,7 @@ function SimulationForm({
       />
       {state.allocationCount > 0 && (
         <p className="rounded-md bg-paper-alt p-3 text-xs text-ink-4">
-          资产分组共 {state.allocationCount} 段（本 Sheet 暂不支持编辑，如需调整请使用「复制为新任务」）
+          资产分组共 {state.allocationCount} 段（这里不能改资产分组）
         </p>
       )}
     </div>
@@ -483,7 +482,7 @@ function QuizForm({
         </div>
       )}
       <p className="rounded-md bg-paper-alt p-3 text-xs text-ink-4">
-        题库共 {state.questionCount} 题（本 Sheet 暂不支持单题编辑，如需调整题目内容请使用「复制为新任务」）
+        题库共 {state.questionCount} 题（这里不能改题目）
       </p>
     </div>
   );
