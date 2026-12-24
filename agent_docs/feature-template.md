@@ -31,7 +31,7 @@ node scripts/dev/new-feature.mjs <key> <中文名> [--area teacher|student] [--f
 只新建文件，不动已有文件；最后打印要贴进功能目录的条目（带 `--flag` 时还提醒去 `lib/features/registry.ts` 加试做开关）。然后：
 
 1. 把条目贴进 `lib/features/catalog.ts`，写好 `summary`、`usedWhen`、地址或 `hostPages`、要记的动作（服务端成功后记的同时写进 `serverActions`）。
-2. 老师提的需求一般带 `--flag`：默认关，只开给提出的老师（见 [feature-flags.md](feature-flags.md)），用熟、反馈好再开给所有人。
+2. 老师提的需求一般带 `--flag`：默认关，负责人本人开口后只开给提出的老师（见 [feature-flags.md](feature-flags.md)），用熟、反馈好再开给所有人。
 3. 要入口就在目录条目加 `entries`（侧边栏、课程标签、顶栏，见 [feature-catalog.md](feature-catalog.md)），开关没打开时入口自动隐藏。
 4. 先把 `tests/features/<key>.test.ts` 的 todo 写成真测试，再实现；成绩相关的数字从 `lib/metrics/scores.ts` 取（见 [metrics.md](metrics.md)）。
 5. `README.md` 的「改动记录」每次改动加一行，功能评审时看它。
