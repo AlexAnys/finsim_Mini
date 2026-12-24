@@ -54,7 +54,7 @@ git commit -m "feat/fix/refactor/chore/docs(<scope>): <what>"
 git push -u origin <branch>
 
 # 4. 开 PR 前先审先测：没写它的 agent 看全部改动（git diff origin/main...HEAD），
-#    应用变更还要在跑起来的这一版上走一遍改到的地方；问题改完再开 PR
+#    应用变更照 .claude/skills/verify/SKILL.md 走一遍改到的地方，走完专门找一遍边界情况；问题改完再开 PR
 #    本机起不来的写明原因，把要走的流程写成浏览器测试放进 PR（tests/e2e/pilot/），由 CI 走，走通前不合并
 
 # 5. 开 PR，正文写谁审的、审的哪一版、走过什么
@@ -98,7 +98,7 @@ git push --force-with-lease     # 你自己的 feature 分支安全 force-push
 
 ## 七、想亲眼看页面
 
-试用站没有网址，也没有人登录它。每次跑完，各身份看到的每个页面都有截图，在那次运行的 artifact `staging-pages-<PR 号>` 里；失败时还有录屏和操作记录，都只有演示数据；应用日志加密后打在运行日志里（应用用的是真的 AI 钥匙）。有的云端会话下载不了 artifact，那就看运行日志。要自己点，用本地预览槽位（`agent_docs/preview-slots.md`）；本机起不来，就把流程写成浏览器测试让 CI 走。
+试用站没有网址，也没有人登录它。每次跑完，各身份看到的每个页面都有截图，在那次运行的 artifact `staging-pages-<PR 号>` 里；失败时还有录屏和操作记录，都只有演示数据；应用日志加密后打在运行日志里（应用用的是真的 AI 钥匙）。有的云端会话下载不了 artifact，那就看运行日志。要自己点，照「三」第 4 步。
 
 ## 八、commit 消息和 PR 标题
 
