@@ -39,7 +39,7 @@ interface ApiResult {
   aggregateByFeature: AggregateRow[];
 }
 
-const FEATURE_LABEL: Record<string, string> = {
+export const FEATURE_LABEL: Record<string, string> = {
   weeklyInsight: "本周洞察",
   scopeInsights: "数据洞察",
   scopeTeachingAdvice: "教学建议",
@@ -53,6 +53,13 @@ const FEATURE_LABEL: Record<string, string> = {
   examCheck: "考题校验",
   questionAnalysis: "题目分析",
   ideologyMining: "思政挖掘",
+  quizGrade: "测验批改",
+  subjectiveGrade: "主观题批改",
+  studyBuddyReply: "学习伙伴回复",
+  studyBuddySummary: "学习伙伴汇总",
+  taskDraft: "任务草稿",
+  quizDraft: "测验草稿",
+  subjectiveDraft: "主观题草稿",
 };
 
 // 老师只需要知道失败的大致原因；原始报错和发给 AI 的原文不在这里展示（体检 3-6）。
@@ -66,7 +73,7 @@ export function briefAiError(raw: string): string {
   return "调用没有成功";
 }
 
-const STATUS_LABEL: Record<string, string> = {
+export const STATUS_LABEL: Record<string, string> = {
   running: "进行中",
   succeeded: "成功",
   failed: "失败",

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
-import { BookOpen, Loader2, AlertCircle, Plus, Trash2, RotateCcw, Archive } from "lucide-react";
+import { BookOpen, Loader2, Plus, Trash2, RotateCcw, Archive } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +48,7 @@ import {
   buildTeacherCourseSummary,
   buildTeacherList,
 } from "@/lib/utils/teacher-courses-transforms";
+import { LoadError } from "@/components/states/load-error";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface CourseApiItem extends Record<string, any> {
@@ -505,10 +506,7 @@ export default function TeacherCoursesPage() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-20">
-        <AlertCircle className="size-8 text-danger" />
-        <p className="text-sm text-danger">{error}</p>
-      </div>
+      <LoadError message={error} />
     );
   }
 
