@@ -19,6 +19,7 @@ import { SHORT_ANSWER_MAX } from "@/lib/utils/task-answer-limits";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
 import { QuizMasteryReport, type MasteryReport } from "./quiz-mastery-report";
 import { quizOptions, trueFalseOptions } from "@/lib/utils/task-quiz-options";
+import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
 
@@ -373,7 +374,7 @@ export function QuizAdaptiveRunner({
       setSubmitted(true);
       toast.success("提交成功，等待成绩公布");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "提交失败");
+      toast.error(errorText(err, "提交失败"));
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
