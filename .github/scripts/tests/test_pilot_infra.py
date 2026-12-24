@@ -23,7 +23,6 @@ state=load('task_state','.harness/scripts/task_state.py')
 release=load('prepare_release','scripts/ops/prepare-release.py')
 env=load('sync_env','scripts/ops/sync-env.py')
 cron=load('pilot_cron','scripts/ops/cron.py')
-probe=load('deepseek_probe','scripts/ops/probe-deepseek.py')
 
 class TaskEvidenceTests(unittest.TestCase):
     def setUp(self):
@@ -138,89 +137,24 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'unsafe'):release.prepare(self.root,self.tar('bad.tgz',{'../escape':b'x'}),'a'*40)
         release.prepare(self.root,self.tar('one.tgz',{'app.ts':b'1'}),'a'*40)
         with self.assertRaisesRegex(ValueError,'differs'):release.prepare(self.root,self.tar('two.tgz',{'app.ts':b'2'}),'a'*40)
-    def test_env_migrates_text_preserves_media_and_quotes_secret_dollars(self):
+    def test_env_drops_retired_model_choices_and_keeps_everything_else(self):
         source=self.root/'old.env';target=self.root/'new.env'
-        source.write_text('AI_PROVIDER=mimo\nAI_SIMULATION_MODEL=mimo-current\nAUTH_SECRET=existing\nMIMO_API_KEY=media-existing\nOCR_PROVIDER=qwen\n')
-        with patch.dict(os.environ,{'CRON_TOKEN':'token$literal','AI_QUIZ_GRADE_PROVIDER':'qwen','AI_QUIZ_GRADE_MODEL':'qwen-custom','MIMO_API_KEY':'must-not-replace-media'},clear=True):
+        kept=['AUTH_SECRET=existing','MIMO_API_KEY=media-existing','OCR_PROVIDER=qwen','QWEN_OCR_MODEL=qwen-vl-ocr','MIMO_STT_MODEL=asr','AI_RATE_LIMIT_ENABLED=true','DEEPSEEK_BASE_URL=https://api.deepseek.com/v1']
+        source.write_text('\n'.join(kept+["AI_PROVIDER='deepseek'",'AI_FALLBACK_PROVIDER=deepseek',"AI_EVALUATION_MODEL='deepseek-v4-pro'",'AI_SUBJECTIVE_GRADE_FALLBACK_MODEL=deepseek-flash','DEEPSEEK_MODEL=','MIMO_MODEL=mimo-v2.5-pro'])+'\n')
+        with patch.dict(os.environ,{'CRON_TOKEN':'token$literal','AI_EVALUATION_MODEL':'deepseek-v4-pro','MIMO_API_KEY':'must-not-replace-media'},clear=True):
             env.sync(source,target,self.root,'a'*40,'staging')
-        result=target.read_text();self.assertIn("AI_PROVIDER='deepseek'",result)
-        self.assertIn("AI_SIMULATION_MODEL='deepseek-flash'",result);self.assertIn('MIMO_API_KEY=media-existing',result);self.assertIn('OCR_PROVIDER=qwen',result);self.assertIn("AI_QUIZ_GRADE_PROVIDER='qwen'",result);self.assertIn("CRON_TOKEN='token$literal'",result)
+        lines=target.read_text().splitlines()
+        self.assertEqual(lines[:len(kept)],kept)
+        self.assertEqual(lines[len(kept):-1],["CRON_TOKEN='token$literal'","APP_GIT_SHA='"+'a'*40+"'","APP_ENV='staging'"])
         self.assertEqual(target.stat().st_mode & 0o777,0o600)
     def test_cron_distinguishes_business_failure_from_http_success(self):
         self.assertFalse(cron.business_ok({'success':True,'data':{'failed':1,'markedFailed':2}}))
         self.assertFalse(cron.business_ok({'success':True,'data':{'results':[{'ok':False}]}}))
         self.assertTrue(cron.business_ok({'success':True,'data':{'failed':0,'results':[{'ok':True,'skipped':True}]}}))
-    def test_explicit_model_keeps_its_previously_inherited_non_mimo_provider(self):
-        source=self.root/'old.env';target=self.root/'new.env'
-        source.write_text('AI_PROVIDER=openai\nAI_QUIZ_GRADE_MODEL=gpt-custom\nCRON_TOKEN=fixture\n')
-        with patch.dict(os.environ,{},clear=True):env.sync(source,target,self.root,'a'*40,'staging')
-        result=target.read_text();self.assertIn("AI_PROVIDER='deepseek'",result)
-        self.assertIn("AI_QUIZ_GRADE_PROVIDER='openai'",result);self.assertIn('AI_QUIZ_GRADE_MODEL=gpt-custom',result)
-    def test_retired_model_name_is_swapped_for_the_same_model_not_the_default(self):
-        source=self.root/'old.env';target=self.root/'new.env'
-        # 批改默认用 Pro；有人把它配成 Flash 的，换名后还得是 Flash
-        source.write_text("AI_PROVIDER='deepseek'\nAI_EVALUATION_PROVIDER='deepseek'\nAI_EVALUATION_MODEL='deepseek-v4-flash'\nAI_EVALUATION_FALLBACK_PROVIDER='deepseek'\nAI_EVALUATION_FALLBACK_MODEL='deepseek-v4-flash'\nAI_SUBJECTIVE_GRADE_PROVIDER='deepseek'\nAI_SUBJECTIVE_GRADE_MODEL='deepseek-v4-pro'\nCRON_TOKEN=fixture\n")
-        with patch.dict(os.environ,{'AI_IMPORT_PROVIDER':'deepseek','AI_IMPORT_MODEL':'deepseek-v4-flash'},clear=True):env.sync(source,target,self.root,'a'*40,'staging')
-        result=target.read_text();self.assertNotIn('deepseek-v4-flash',result)
-        for line in ["AI_EVALUATION_MODEL='deepseek-flash'","AI_EVALUATION_FALLBACK_MODEL='deepseek-flash'","AI_IMPORT_MODEL='deepseek-flash'","AI_SUBJECTIVE_GRADE_MODEL='deepseek-v4-pro'"]:self.assertIn(line,result)
     def test_missing_cron_token_fails_before_runtime_mutation(self):
-        source=self.root/'old.env';target=self.root/'new.env';source.write_text('AUTH_SECRET=existing\n')
+        source=self.root/'old.env';target=self.root/'new.env';source.write_text('AUTH_SECRET=existing\nCRON_TOKEN=""\n')
         with patch.dict(os.environ,{},clear=True):
             with self.assertRaisesRegex(ValueError,'CRON_TOKEN'):env.sync(source,target,self.root,'a'*40,'staging')
-        self.assertFalse(target.exists());self.assertEqual(source.read_text(),'AUTH_SECRET=existing\n')
-
-class DeepSeekProbeTests(unittest.TestCase):
-    def test_documented_models_and_cached_proof_are_accepted(self):
-        class Response(io.StringIO):
-            def getcode(self):return 200
-        class Client:
-            def open(self,request,timeout):
-                actual=json.loads(request.data)['model']
-                return Response(json.dumps({'model':actual,'choices':[{'message':{'content':'123'}}]}))
-        values={'DEEPSEEK_API_KEY':'fixture','APP_GIT_SHA':'a'*40}
-        result=probe.probe(values,Client())
-        self.assertTrue(result['ok']);self.assertTrue(probe.fresh(result,values,300))
-        self.assertEqual(result['probes'][0]['actualModel'],'deepseek-flash')
-        result['probes'][0]['actualModel']='deepseek-flash-unknown'
-        self.assertFalse(probe.fresh(result,values,300))
-        result['probes']=[None, {}]
-        self.assertFalse(probe.fresh(result,values,300))
-    def test_cross_model_empty_and_unpublished_suffixes_are_rejected(self):
-        for requested,actual in [('deepseek-flash','deepseek-v4-pro'),('deepseek-v4-pro','deepseek-flash'),
-                                 ('deepseek-flash','deepseek-flash-unknown'),('deepseek-v4-pro','deepseek-v4-pro-unknown'),
-                                 ('deepseek-v4-flash','deepseek-v4-flash'),('deepseek-flash',''),('deepseek-flash',None)]:
-            with self.subTest(requested=requested,actual=actual):self.assertFalse(probe.matches_model(requested,actual))
-    def test_real_generation_contract_requires_both_models_and_binds_key(self):
-        class Response(io.StringIO):
-            def getcode(self):return 200
-        class Client:
-            def __init__(self):self.calls=[]
-            def open(self,request,timeout):
-                body=json.loads(request.data);self.calls.append(body)
-                return Response(json.dumps({'model':body['model'],'choices':[{'message':{'content':'123'}}],'usage':{'completion_tokens':1}}))
-        client=Client();values={'DEEPSEEK_API_KEY':'fixture-secret','APP_GIT_SHA':'a'*40}
-        result=probe.probe(values,client)
-        self.assertTrue(result['ok']);self.assertEqual(len(client.calls),2)
-        self.assertEqual(set(result['models']),{'deepseek-flash','deepseek-v4-pro'})
-        self.assertTrue(probe.fresh(result,values,300))
-        self.assertFalse(probe.fresh(result,{**values,'DEEPSEEK_API_KEY':'different'},300))
-        self.assertNotIn('fixture-secret',json.dumps(result))
-    def test_probe_write_replaces_corrupt_content_privately(self):
-        with tempfile.TemporaryDirectory() as directory:
-            target=Path(directory)/'proof.json';target.write_text('corrupt')
-            probe.save_private(target,{'ok':True})
-            self.assertEqual(json.loads(target.read_text()),{'ok':True})
-            self.assertEqual(target.stat().st_mode & 0o777,0o600)
-            self.assertEqual(list(Path(directory).iterdir()),[target])
-    def test_mock_or_gateway_cannot_satisfy_deployment_gate(self):
-        with self.assertRaisesRegex(ValueError,'official HTTPS'):
-            probe.probe({'DEEPSEEK_API_KEY':'fixture','DEEPSEEK_BASE_URL':'http://127.0.0.1:3189/v1'})
-    def test_provider_failure_is_not_retried_or_marked_success(self):
-        from urllib.error import HTTPError
-        class Client:
-            def open(self,*args,**kwargs):raise HTTPError('https://api.deepseek.com',401,'private',{},None)
-        result=probe.probe({'DEEPSEEK_API_KEY':'fixture'},Client())
-        self.assertFalse(result['ok']);self.assertEqual(len(result['probes']),1)
-        self.assertEqual(result['probes'][0]['httpStatus'],401)
+        self.assertFalse(target.exists());self.assertEqual(source.read_text(),'AUTH_SECRET=existing\nCRON_TOKEN=""\n')
 
 if __name__=='__main__':unittest.main()

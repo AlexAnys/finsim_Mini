@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { requireRole } from "@/lib/auth/guards";
 import { assertTaskQuestionsWritable } from "@/lib/auth/resource-access";
 import { createImportJob } from "@/lib/services/import-job.service";
+import { assertTaskNotPublished } from "@/lib/services/task.service";
 import { getStorage, validateFile } from "@/lib/services/storage.service";
 import { created, validationError, validationErrorWithCode, handleServiceError } from "@/lib/api-utils";
 
@@ -31,6 +32,7 @@ export async function POST(request: NextRequest) {
     // 先确认是自己的测验，再存文件、建导入任务：导入的题目会直接写进这个任务
     const { user } = result.session;
     await assertTaskQuestionsWritable(taskId, { id: user.id, role: user.role });
+    await assertTaskNotPublished(taskId);
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const storage = getStorage();

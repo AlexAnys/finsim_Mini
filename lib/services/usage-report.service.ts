@@ -9,7 +9,8 @@ import {
 } from "@/lib/features/catalog";
 import type { AIFeature } from "@/lib/types";
 import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
-import { currentModelName, defaultTemperatureFor, getProviderForFeature, type EvidenceCounts } from "@/lib/services/ai.service";
+import { TEXT_MODEL } from "@/lib/ai/text-model";
+import { defaultTemperatureFor, textProvider, type EvidenceCounts } from "@/lib/services/ai.service";
 import { NOT_USAGE_ACTIONS } from "@/lib/services/server-failure-log";
 import { resolveGradingTask } from "@/lib/services/task-version";
 import { beijingDate } from "@/lib/utils/beijing-date";
@@ -172,7 +173,7 @@ export function summarizeGradingRuns(
     evidenceRetries: graded.filter((r) => flag(r.metadata, "evidenceRetry")).length,
     teachingReviews: graded.filter((r) => flag(r.metadata, "teachingReview")).length,
     seconds: latencies.length ? { median: rank(0.5), p90: rank(0.9), max: rank(1) } : null,
-    byModel: countBy(graded.map((r) => currentModelName(r.model || "unknown")))
+    byModel: countBy(graded.map((r) => r.model || "unknown"))
       .map(([model, runs]) => ({ model, runs })),
   };
 }
@@ -231,23 +232,24 @@ export interface GradingSettingsSummary {
   /** 正式站没被老师改过时，模拟对话批改用的设置（按服务器上的配置现算）；服务没配置时为 null */
   defaults: { provider: string; model: string; temperature: number; thinking: "disabled"; timeoutSeconds: number } | null;
   /** 老师在「AI 工具设置」里改过模拟对话批改的：按设置组合数人数，不带老师是谁、不带补充要求原文 */
-  teacherOverrides: Array<{ provider: string | null; model: string | null; thinking: string; temperature: number | null; extraPrompt: boolean; teachers: number }>;
+  teacherOverrides: Array<{ thinking: string; temperature: number | null; extraPrompt: boolean; teachers: number }>;
 }
 
 export function summarizeGradingSettings(
-  rows: ReadonlyArray<{ provider: string | null; model: string | null; thinking: string; temperature: number | null; systemPromptSuffix: string | null }>,
+  rows: ReadonlyArray<{ thinking: string; temperature: number | null; systemPromptSuffix: string | null }>,
 ): GradingSettingsSummary {
   let defaults: GradingSettingsSummary["defaults"] = null;
   try {
-    const { provider, model } = getProviderForFeature("evaluation", null);
+    const provider = textProvider();
     // 批改默认不开深度思考（getProviderOptions：没有老师设置时为 disabled），一份批改最多 90 秒（grading.service）
-    defaults = { provider: provider.name, model, temperature: defaultTemperatureFor("evaluation"), thinking: "disabled", timeoutSeconds: 90 };
+    defaults = { provider: provider.name, model: TEXT_MODEL, temperature: defaultTemperatureFor("evaluation"), thinking: "disabled", timeoutSeconds: 90 };
   } catch {
     defaults = null;
   }
   const groups = new Map<string, GradingSettingsSummary["teacherOverrides"][number]>();
   for (const row of rows) {
-    const entry = { provider: row.provider, model: row.model && currentModelName(row.model), thinking: row.thinking, temperature: row.temperature, extraPrompt: !!row.systemPromptSuffix?.trim() };
+    const entry = { thinking: row.thinking, temperature: row.temperature, extraPrompt: !!row.systemPromptSuffix?.trim() };
+    if (entry.thinking !== "enabled" && entry.temperature === null && !entry.extraPrompt) continue; // 存过，但和默认一样
     const key = JSON.stringify(entry);
     const group = groups.get(key) ?? { ...entry, teachers: 0 };
     group.teachers++;

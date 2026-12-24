@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { test, expect, api, answerDocx, createPublished, gradeRow, login, mockControl, mockURL, objectiveQuestion, submitSimulation } from "./fixtures";
 
 test("teacher UI publishes an attachment task; student upload reaches grading, then release/retract/restore", async ({ pilot }) => {
@@ -92,7 +93,13 @@ test("fixed quiz hides answers, grades its displayed snapshot, and replays one r
   }
   const qid = full.taskSnapshot.quizQuestions[0].id;
   expect((await pilot.student.request.post(`/api/lms/quiz-questions/${qid}/check`, { data: { taskInstanceId: instance.id, selectedOptionIds: [] } })).ok()).toBe(false);
-  await api(pilot.teacher.request, "patch", `/api/tasks/${full.taskId}`, { quizQuestions: [objectiveQuestion("新的模板题，不应该出现在旧实例")] });
+  // 发布以后，建任务时的那一份改不了；任务页改的是班级正在用的，也不能再导题
+  const edited = await pilot.teacher.request.patch(`/api/tasks/${full.taskId}`, { data: { quizQuestions: [objectiveQuestion("发布以后改的题，不应该存进去")] } });
+  expect(edited.status()).toBe(400); expect((await edited.json()).error.code).toBe("TASK_ALREADY_PUBLISHED");
+  expect((await pilot.db.quizQuestion.findMany({ where: { taskId: full.taskId } })).map(q => q.prompt)).toEqual([question.prompt]);
+  await pilot.teacher.goto(`/teacher/tasks/${full.taskId}`);
+  await expect(pilot.teacher.getByText(/这里看到的、改的，都是「.+」正在用的内容/)).toBeVisible();
+  await expect(pilot.teacher.getByRole("button", { name: /导入题目/ })).toHaveCount(0);
   await pilot.student.goto(`/tasks/${instance.id}`);
   await expect(pilot.student.getByText(question.prompt, { exact: true })).toBeVisible();
   await pilot.student.getByRole("radio", { name: /分散风险/ }).check();
@@ -105,6 +112,26 @@ test("fixed quiz hides answers, grades its displayed snapshot, and replays one r
   const replay = await api(pilot.student.request, "post", "/api/submissions", requestPayload);
   expect(replay.id).toBe(row.id);
   expect(await pilot.db.submission.count({ where: { taskInstanceId: instance.id } })).toBe(1);
+
+  // 很早以前发布的班级没有自己那一份：打开是建任务时的内容，第一次保存就存下来
+  await pilot.db.taskInstance.update({ where: { id: instance.id }, data: { taskSnapshot: Prisma.DbNull } });
+  await pilot.teacher.goto(`/teacher/instances/${instance.id}`);
+  await pilot.teacher.getByRole("link", { name: "编辑任务", exact: true }).click();
+  await pilot.teacher.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(pilot.teacher.getByPlaceholder("第 1 题题干")).toHaveValue(question.prompt);
+  await pilot.teacher.getByPlaceholder("任务描述...").fill("老班级补的要求");
+  await pilot.teacher.getByRole("button", { name: "保存", exact: true }).click();
+  await pilot.teacher.getByRole("alertdialog").getByRole("button", { name: "保存", exact: true }).click();
+  // 「编辑」又出来才算存完：输入框里的字也算「看得到」，只等文字会抢在保存前面
+  await expect(pilot.teacher.getByRole("button", { name: "编辑", exact: true })).toBeVisible();
+  await expect(pilot.teacher.getByText("老班级补的要求", { exact: true })).toBeVisible();
+  expect((await pilot.db.taskInstance.findUniqueOrThrow({ where: { id: instance.id } })).taskSnapshot).toMatchObject({ requirements: "老班级补的要求", quizQuestions: [{ id: qid, prompt: question.prompt }] });
+
+  // 9 月 9 日以前交的没有存自己那份题：这个班的内容不能再改，页面说清为什么
+  await pilot.db.submission.updateMany({ where: { taskInstanceId: instance.id }, data: { taskSnapshot: Prisma.DbNull } });
+  await pilot.teacher.reload();
+  await expect(pilot.teacher.getByText(/这个班有 9 月 9 日以前交的作业.+要改请新建一个任务/)).toBeVisible();
+  await expect(pilot.teacher.getByRole("button", { name: "编辑", exact: true })).toHaveCount(0);
 });
 
 test("adaptive student UI stops at two issued questions and receives 4/4 from a five-question bank", async ({ pilot }) => {
