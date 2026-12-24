@@ -173,7 +173,9 @@ jobs:
         run: npx vitest run --passWithNoTests
 
       - name: Install Chromium for isolated pilot E2E
-        run: npx playwright install --with-deps chromium
+        # Under a minute as a rule; on 2026-12-24 a stalled download took 20. So after 5 minutes it starts over, once.
+        timeout-minutes: 15
+        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
 
       - name: Isolated pilot UI and database flows (controlled AI transport)
         run: bash scripts/ops/pilot-ci.sh
