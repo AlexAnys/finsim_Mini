@@ -12,6 +12,9 @@ vi.mock("@/lib/db/prisma", () => ({
     courseTeacher: {
       findUnique: vi.fn(),
     },
+    course: {
+      findUnique: vi.fn(),
+    },
     $transaction: vi.fn(),
     auditLog: {
       create: vi.fn(),
@@ -95,6 +98,29 @@ describe("Slice 4 · updateTaskInstanceSnapshot admin auth", () => {
         "teacher",
       ),
     ).rejects.toThrow("FORBIDDEN");
+  });
+
+  it("课程负责人能改协作老师在这门课里发布的任务", async () => {
+    mFind().mockResolvedValue({
+      id: "i5",
+      createdBy: "collab-teacher",
+      courseId: "course-1",
+      taskType: "quiz",
+      status: "draft",
+      taskSnapshot: { id: "t5", taskType: "quiz" },
+    });
+    mCollab().mockResolvedValue(null);
+    vi.mocked(prisma.course.findUnique).mockResolvedValue({ createdBy: "course-owner" } as never);
+    mTx().mockImplementation(async () => [{ id: "i5" }, 0]);
+
+    await expect(
+      updateTaskInstanceSnapshot(
+        "i5",
+        "course-owner",
+        { taskType: "quiz", quizConfig: { mode: "fixed" } },
+        "teacher",
+      ),
+    ).resolves.toBeDefined();
   });
 
   it("teacher 是 createdBy 仍通过（保持现有行为）", async () => {
