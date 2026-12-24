@@ -25,6 +25,10 @@ describe("pilot score and evidence contract", () => {
     expect(JSON.stringify(output)).not.toContain("correctOptionIds");
     expect(output.taskSnapshot.quizQuestions[0].prompt).toBe("题面");
   });
+  it("「对话要求」是给 AI 客户的考点，学生拿到的任务里没有", () => {
+    const config = { scenario: "场景", dialogueRequirements: "问清还款能力", teachingPlan: null };
+    expect(studentTaskView({ taskSnapshot: { simulationConfig: config } }).taskSnapshot.simulationConfig).toEqual({ scenario: "场景", teachingPlan: null });
+  });
   it("grades using the submission's version after live template IDs change", async () => {
     vi.mocked(prisma.submission.findUnique).mockResolvedValue({ ...submission(["new-q1"]), taskSnapshot: task(["q1"]) } as never);
     await gradeSubmission("sub");

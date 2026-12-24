@@ -1,3 +1,4 @@
+import { stripLegacyMoodBlock } from "@/lib/simulation/client-persona";
 import { prisma } from "@/lib/db/prisma";
 import { clampTake } from "@/lib/pagination";
 import { logAuditEvent } from "@/lib/services/audit.service";
@@ -13,45 +14,6 @@ import { sameQuestionContent } from "@/lib/utils/quiz-question-payload";
 // ============================================
 // PR-FIX-4 D1: 兼容旧 5 档 [MOOD:] 模板
 // ============================================
-
-/**
- * 剥除 systemPrompt 中残留的旧 5 档 [MOOD:] 指令块
- * （PR-7B 已切到 8 档 JSON 协议，运行时由 ai.service.chatReply 注入）。
- *
- * 匹配模式：
- * - 整段 `\n\n【情绪标签】\n在每条回复末尾附加：[MOOD: ...]\n- HAPPY: ... - ANGRY: ...`
- * - 落单的 `[MOOD: HAPPY|NEUTRAL|...]` 列表残片
- *
- * 不动 transcript 里的 [MOOD:] tag（那是 evaluation 阶段的 legacy data，
- * lib/services/ai.service.ts evaluation prompt 仍兼容处理）。
- */
-export function stripLegacyMoodBlock(prompt: string | null | undefined): string | undefined {
-  if (!prompt) return undefined;
-  let cleaned = prompt;
-  // 1) 整段【情绪标签】块：从【情绪标签】开始，吃到下一个【块】之前，或字符串末尾。
-  //    这样 5 档 [MOOD:] 列表 + 5 行 - HAPPY/.../- ANGRY 全清。
-  cleaned = cleaned.replace(
-    /\s*【情绪标签】[\s\S]*?(?=\n\s*【|$)/g,
-    "",
-  );
-  // 2) 兜底：落单的 [MOOD: HAPPY|NEUTRAL|... ] 列表残片（无【情绪标签】块）
-  cleaned = cleaned.replace(
-    /\s*\[MOOD:\s*HAPPY\s*\|[^\]]*\]\s*/g,
-    " ",
-  );
-  // 3) 末尾"在每条回复末尾附加"残句
-  cleaned = cleaned.replace(
-    /\s*在每条回复末尾附加[：:][^\n]*\n?/g,
-    "",
-  );
-  // 4) "- HAPPY:" / "- NEUTRAL:" / "- CONFUSED:" / "- SKEPTICAL:" / "- ANGRY:" 5 档残行（如果【情绪标签】块没把它们包含进来的兜底）
-  cleaned = cleaned.replace(
-    /\n\s*-\s*(?:HAPPY|NEUTRAL|CONFUSED|SKEPTICAL|ANGRY)[：:][^\n]*/g,
-    "",
-  );
-  cleaned = cleaned.trim();
-  return cleaned === "" ? undefined : cleaned;
-}
 
 /**
  * 对 simulationConfig 输入做 D1 兼容处理：仅 strip systemPrompt 字段，

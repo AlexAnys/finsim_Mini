@@ -12,6 +12,8 @@ export function studentTaskView<T>(value: T): T {
   if (!value || typeof value !== "object" || value instanceof Date) return value;
   // Preserve Prisma Decimal and other scalar serializers.
   if ("toJSON" in value && typeof value.toJSON === "function") return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !TEACHER_FIELDS.has(key))
+  // 「对话要求」是给 AI 客户的考点，学生看不到；新教学模式把它当题目要求显示给学生，照旧
+  const hidesRequirements = "dialogueRequirements" in value && !("teachingPlan" in value && value.teachingPlan);
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !TEACHER_FIELDS.has(key) && !(hidesRequirements && key === "dialogueRequirements"))
     .map(([key, child]) => [key, studentTaskView(child)])) as T;
 }

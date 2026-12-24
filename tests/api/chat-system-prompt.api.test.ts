@@ -40,11 +40,11 @@ beforeEach(() => {
 });
 
 describe("客户的人设从哪来", () => {
-  it("学生带的不算：用发布时存下的；发布时没写，用任务里的", async () => {
+  it("学生带的不算：用发布时存下的；发布时没写就是没写，不拿原件后来写的", async () => {
     frozen("发布时写的");
     expect(await chat({ taskId: TASK, taskInstanceId: INSTANCE })).toBe("发布时写的");
     frozen(null);
-    expect(await chat({ taskId: TASK, taskInstanceId: INSTANCE })).toBe("老师现在写的");
+    expect(await chat({ taskId: TASK, taskInstanceId: INSTANCE })).toBeUndefined();
   });
 
   it("老师在向导里预览：用正在试的这份；没带就用任务里的", async () => {
