@@ -21,10 +21,10 @@ RISKY = [
     # ALTER TABLE ... DROP "col" without the COLUMN keyword; dropping a constraint, default or index is not data loss.
     (r"\bDROP\s+(IF\s+EXISTS\s+)?(?!(CONSTRAINT|DEFAULT|NOT|INDEX|IDENTITY|EXPRESSION)\b)X\b", "删除表、列或类型"),
     (r"\bRENAME\b", "改名"),
-    (r"\bALTER\s+COLUMN\b.*\b(SET\s+DATA\s+)?TYPE\b", "改列的类型"),
-    (r"\bALTER\s+COLUMN\b.*\bSET\s+NOT\s+NULL\b", "把列改成必填"),
+    (r"\bALTER\s+(COLUMN|X)\b.*\b(SET\s+DATA\s+)?TYPE\b", "改列的类型"),
+    (r"\bALTER\s+(COLUMN|X)\b.*\bSET\s+NOT\s+NULL\b", "把列改成必填"),
     (r"\bALTER\s+COLUMN\b.*\bDROP\s+NOT\s+NULL\b", "把必填列改成可空（退回后旧版本可能读到空值）"),
-    (r"\b(TRUNCATE|DELETE\s+FROM)\b|\bUPDATE\s+(ONLY\s+)?\S+(\s+(AS\s+)?\w+)?\s+SET\b|\bDO\s+UPDATE\b",
+    (r"\b(TRUNCATE|DELETE\s+FROM|MERGE\s+INTO)\b|\bUPDATE\s+(ONLY\s+)?\S+(\s+(AS\s+)?\w+)?\s+SET\b|\bDO\s+UPDATE\b",
      "批量改写或删除已有数据"),
 ]
 
