@@ -19,7 +19,7 @@ const COPY = {
   resource: {
     urlLabel: "资源地址",
     urlPlaceholder: "https://.../xxx.pdf",
-    urlHelp: "可以是 PDF / 视频 / 课件 URL；学生端会作为链接展示。",
+    urlHelp: "可以是 PDF / 视频 / 课件 URL；学生端会作为链接展示，下面的描述学生也看得到。",
     titleLabel: "资源标题",
     titlePlaceholder: "例如：第 3 章课件",
     confirmDelete: "确认删除此资源块？",
