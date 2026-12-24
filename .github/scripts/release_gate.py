@@ -107,13 +107,13 @@ def merged_pr(repo, sha):
 
 
 def evidence(repo, sha):
-    """(PR head, reasons it does not prove that sha passed)."""
-    pr = merged_pr(repo, sha)
-    head = pr and pr["head"]["sha"]
+    """(merged PR or {}, reasons it does not prove that sha passed)."""
+    pr = merged_pr(repo, sha) or {}
+    head = pr.get("head", {}).get("sha")
     merged_tree = subprocess.run(["git", "rev-parse", f"{sha}^{{tree}}"], capture_output=True, text=True).stdout.strip()
     head_tree = gh(f"repos/{repo}/git/commits/{head}", {}).get("tree", {}).get("sha") if head else None
     runs = gh(f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100", {}).get("check_runs", []) if head else []
-    return head, reuse_decision(merged_tree, head_tree, runs)[1]
+    return pr, reuse_decision(merged_tree, head_tree, runs)[1]
 
 
 def deploys(path, key):
@@ -125,11 +125,12 @@ def deploys(path, key):
 
 
 def catch_up(repo, sha, deployed):
+    """(state, detail, number of the PR production misses or "")."""
     # Asked of GitHub: actions/checkout points origin/main back at this run's own commit when main has moved on.
     if gh(f"repos/{repo}/commits/main", {}).get("sha") != sha:  # merged meanwhile, or an old run started again
-        return "wait", f"{sha} 不是 main 上最新的提交，或查不到，这次不判断"
+        return "wait", f"{sha} 不是 main 上最新的提交，或查不到，这次不判断", ""
     if not deployed or not git_is_ancestor(deployed, sha):
-        return "wait", f"正式站当前是 {deployed or '未知'}，不是 {sha} 之前的版本，这次不判断"
+        return "wait", f"正式站当前是 {deployed or '未知'}，不是 {sha} 之前的版本，这次不判断", ""
     ahead = subprocess.run(["git", "log", "--first-parent", "--format=%H %ct", f"{deployed}..{sha}"],
                            check=True, capture_output=True, text=True).stdout.splitlines()
     running, tried = [], []
@@ -146,11 +147,11 @@ def catch_up(repo, sha, deployed):
                   or (ships and run["event"] == "push")]
         if not ships:
             continue  # stays off the server: the evidence of the change below it covers this commit too
-        reasons = evidence(repo, commit)[1]
+        pr, reasons = evidence(repo, commit)
         if UNAVAILABLE:
-            return "wait", f"GitHub 没答全 {commit} 的记录，下次再看"
-        return catch_up_decision(commit, time.time() - int(merged_at), running, tried, reasons)
-    return "current", "main 上会上线的改动，正式站都有了"
+            return "wait", f"GitHub 没答全 {commit} 的记录，下次再看", ""
+        return *catch_up_decision(commit, time.time() - int(merged_at), running, tried, reasons), pr.get("number", "")
+    return "current", "main 上会上线的改动，正式站都有了", ""
 
 
 def emit(path, summary, **values):
@@ -170,12 +171,12 @@ def main():
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args()
     if args.mode == "reuse":
-        head, reasons = evidence(args.repo, args.sha)
+        pr, reasons = evidence(args.repo, args.sha)
         detail = "；".join(reasons) or "已通过 PR 上的 quality 与 staging-deploy"
-        emit(args.github_output, f"PR head {head}: {detail}", verified=not reasons, detail=detail)
+        emit(args.github_output, f"PR head {pr.get('head', {}).get('sha')}: {detail}", verified=not reasons, detail=detail)
     elif args.mode == "catch-up":
-        state, detail = catch_up(args.repo, args.sha, deployed_sha(args.url))
-        emit(args.github_output, detail, state=state, detail=detail)
+        state, detail, pr = catch_up(args.repo, args.sha, deployed_sha(args.url))
+        emit(args.github_output, detail, state=state, detail=detail, pr=pr)
     else:
         deployed = deployed_sha(args.url)
         backwards = moves_backwards(args.sha, deployed, git_is_ancestor)

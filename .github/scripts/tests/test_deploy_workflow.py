@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -147,6 +149,7 @@ class DeployWorkflowTests(unittest.TestCase):
         self.assertIn("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", look_back)
         self.assertIn("catch_up: ${{ steps.behind.outputs.state }}\n", changes)
         self.assertIn("catch_up_detail: ${{ steps.behind.outputs.detail }}\n", changes)
+        self.assertIn("catch_up_pr: ${{ steps.behind.outputs.pr }}\n", changes)
         self.assertIn("actions: read\n", changes)
         self.assertIn("issues: write\n", job("deploy.yml", "behind"))
 
@@ -154,28 +157,43 @@ class DeployWorkflowTests(unittest.TestCase):
         # release_gate.py asks for check runs called "deploy"; under another name a failed version would be repeated.
         self.assertNotRegex(job("deploy.yml", "deploy"), r"(?m)^    name:")
 
-    def test_one_issue_while_production_is_behind(self):
+    def test_who_is_told_while_production_is_behind(self):
         block = job("deploy.yml", "behind")
         script = "\n".join(line.removeprefix(" " * 10) for line in block.split("        run: |\n")[1].splitlines())
-        create, listed = "issue create --label deploy-behind", "api repos/o/r/issues?labels=deploy-behind&state=open"
-        for state, already_open, expected in [("stuck", "", [listed, "label create deploy-behind", create]), ("stuck", "7 @o 旧的。", [listed, "api -X PATCH repos/o/r/issues/7", "issue comment 7"]),
-                                              ("stuck", "7 @o 原因。", [listed]), ("current", "7 @o 原因。", [listed, "issue close 7"]), ("current", "", [listed])]:
-            with self.subTest(state=state, already_open=already_open), tempfile.TemporaryDirectory() as directory:
-                fake = Path(directory) / "gh"
-                fake.write_text(f'#!/bin/bash\necho "${{*//$\'\\n\'/ }}" >> "$CALLS"\nif [ "$1" = api ]; then echo "{already_open}"; fi\n')
+        listed, comments = "api repos/o/r/issues?labels=deploy-behind&state=open", "api repos/o/r/issues/7/comments"
+        opened, on_pr, on_issue = "issue create --label deploy-behind", "issue comment 118", "issue comment 7"
+        new, late = (datetime.now(timezone.utc) - timedelta(hours=hours) for hours in (23, 25))
+        issue = lambda reason, when: [{"number": 7, "created_at": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "body": reason + "。\n\n说明"}]
+        for state, issues, said, expected in [
+                ("go", [], [], [on_pr]),
+                ("stuck", [], [], [listed, "label create deploy-behind", opened, on_pr]),
+                ("stuck", issue("旧的", late), [], [listed, "api -X PATCH repos/o/r/issues/7", on_pr]),
+                ("stuck", issue("原因", new), [], [listed]),
+                ("stuck", issue("原因", late), ["在看"], [listed, comments, on_issue]),
+                ("stuck", issue("原因", late), ["@o 有一份"], [listed, comments]),
+                ("current", issue("原因", late), [], [listed, "issue close 7"]),
+                ("current", [], [], [listed])]:
+            with self.subTest(state=state, issues=issues, said=said), tempfile.TemporaryDirectory() as directory:
+                fake, calls = Path(directory) / "gh", Path(directory) / "calls"
+                (Path(directory) / "issues").write_text(json.dumps(issues))
+                (Path(directory) / "comments").write_text(json.dumps([{"body": body} for body in said]))
+                fake.write_text(f"""#!/bin/bash
+echo "${{*//$'\\n'/ }}" >> {calls}
+case "$2" in *labels=*) jq -r "$4" {directory}/issues ;; */comments) jq -r "$4" {directory}/comments ;; esac
+""")
                 fake.chmod(0o755)
-                calls = Path(directory) / "calls"
-                env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "CALLS": str(calls), "STATE": state, "DETAIL": "原因",
+                env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "STATE": state, "DETAIL": "原因", "PR": "118",
                        "RUN_URL": "y", "GH_REPO": "o/r", "GITHUB_REPOSITORY_OWNER": "o"}
                 subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
                 made = calls.read_text().splitlines()
                 self.assertEqual([call[:len(start)] for call, start in zip(made, expected, strict=True)], expected)
+                # The owner is called once, after a day, and nowhere else.
+                self.assertEqual([call for call in made if "@o" in call], [call for call in made if call.startswith(on_issue)])
                 for call in made:
-                    if call.startswith(("issue create", "api -X PATCH", "issue comment")):
+                    if state == "stuck" and call.startswith((opened, "api -X PATCH", on_pr)):
                         self.assertIn("原因", call)
-                        self.assertIn("@o ", call)
-        self.assertEqual([self.runs("behind", "schedule", catch_up=state) for state in ["stuck", "current", "go", "wait", ""]],
-                         [True, True, False, False, False])
+        self.assertEqual([self.runs("behind", "schedule", catch_up=state) for state in ["go", "stuck", "current", "wait", ""]],
+                         [True, True, True, False, False])
 
 
 if __name__ == "__main__":

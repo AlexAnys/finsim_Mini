@@ -14,7 +14,7 @@
 |----------|---------|------|
 | `ci.yml` | PR opened/synchronize/reopened 或手动dispatch | 先分类；纯文档轻量检查，其余类型检查 + lint + 测试；核心改动打标签 |
 | `deploy-staging.yml` | PR 每次推送（草稿也跑） | 纯文档，以及只改测试、CI、Agent 工具的，直接报告成功；其余在这次运行自己的 GitHub 机器上按上线步骤装一遍，再跑 Playwright smoke，见下面「Staging」 |
-| `deploy.yml` | push 到 main（PR merge 触发） | 纯文档只检查文档；只改测试/CI/Agent 工具也不部署；其余 tarball→scp→build→docker compose up→prod SHA + schema-ready smoke |
+| `deploy.yml` | push 到 main（PR merge 触发）、每天几次定时 | 纯文档，和只改测试/CI/Agent 工具的，自己不部署，只补上漏掉的（见下）；其余 tarball→scp→build→docker compose up→prod SHA + schema-ready smoke |
 | `usage-report.yml` | 合并到 main；每日定时（12-16 起有触发，常晚 5 小时以上） | 在服务器上生成功能使用汇总，加密后才输出 |
 | `production-watch.yml` | 每 10 分钟定时（实际常晚数小时）、手动 | 正式站先救再报；核心功能连续失败时开或更新问题单，见 `agent_docs/feature-watch.md` |
 | `server-diagnose.yml` | 手动 | 只读诊断：明文只有状态字段，日志和响应头加密后输出 |
@@ -30,7 +30,7 @@
 
 缺这份证据时（管理员合并、分支落后、直接推送、试用站被跳过或后来失败），正式站保持上一版，`held` job 失败并写明原因。补救有两条：下一个经过试用站的 PR 合并时会把这次改动一起上线；或由负责人在 Actions → Deploy → Run workflow 勾选 `confirm_unverified`，先跑与 `ci.yml#quality` 相同的检查（含 pilot，`test_deploy_workflow.py` 保证两边一致）再上线当前 main。Agent 不得在没有负责人明确同意时发起这个手动上线。部署前还会读正式站当前版本，正式站已是更新的提交时放弃这次切换，旧运行被重跑也不会盖掉新版。
 
-合并了却没启动上线的，会自动补上：自己不上线的推送（只改测试、文档），和每天几次的定时运行，都会拿正式站在跑的版本和 main 比（`release_gate.py catch-up`）。最近一份会上线的改动，合并满 15 分钟还没启动过上线、又有 PR 上的证据，就把当前 main 部署上去；更早的改动跟着一起上，被退回又还没撤掉的也一样，和平常合并相同，所以退回后要尽快撤掉。最近这一份启动过上线的不重来（可能已自动退回，或有人取消了），缺证据的不上：这两种开一张 `deploy-behind` 问题单写明原因，跟上以后自动关。正式站打不开、GitHub 没答全、这份正在上线时不判断，下次再看。来历：2026-12-24 #118 合并时 GitHub 报 502，没启动上线；接着只改测试的 #140 也没把它带上去，没人收到提醒。
+合并了却没启动上线的，会自动补上：自己不上线的推送（只改测试、文档），和每天几次的定时运行，都会拿正式站在跑的版本和 main 比（`release_gate.py catch-up`）。最近一份会上线的改动，合并满 15 分钟还没启动过上线、又有 PR 上的证据，就把当前 main 部署上去；更早的改动跟着一起上，被退回又还没撤掉的也一样，和平常合并相同，所以退回后要尽快撤掉。最近这一份启动过上线的不重来（可能已自动退回，或有人取消了），缺证据的不上：这两种开一张 `deploy-behind` 问题单写明原因，跟上以后自动关。补上了或补不上，都在那份 PR 下留一句给合并它的 agent；单子过一天还开着才 @负责人。正式站打不开、GitHub 没答全、main 又有了更新的提交、这份正在上线时不判断，下次再看。来历：2026-12-24 #118 合并时 GitHub 报 502，没启动上线；接着只改测试的 #140 也没把它带上去，没人收到提醒。
 
 ## 干净版本发布与运行身份
 

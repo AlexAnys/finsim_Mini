@@ -180,10 +180,11 @@ class CatchUpTests(unittest.TestCase):
         try:
             with mock.patch.object(release_gate, "gh", gh), mock.patch.object(release_gate, "UNAVAILABLE", []), \
                     mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "99"}):
-                state, detail = release_gate.catch_up("o/r", sha, live)
+                state, detail, pr = release_gate.catch_up("o/r", sha, live)
         finally:
             os.chdir(cwd)
         self.assertIn(self.missed if state in ("go", "stuck") else "", detail)
+        self.pr = pr
         return state
 
     def test_from_the_command_line(self):
@@ -198,7 +199,8 @@ class CatchUpTests(unittest.TestCase):
             server = serve({"data": {"gitSha": self.live}})
             args = ["catch-up", "--sha", self.tests_only, "--repo", "o/r", "--url", f"http://127.0.0.1:{server.server_port}"]
             try:
-                self.assertEqual(command_line(*args, env=env, cwd=self.repo)["state"], "go")
+                answer = command_line(*args, env=env, cwd=self.repo)
+                self.assertEqual((answer["state"], answer["pr"]), ("go", "118"))
                 (Path(bin_dir) / "git_commits_head118").unlink()
                 fake.write_text(fake.read_text() + "[ $? = 0 ] || { echo 'gh: Bad Gateway (HTTP 502)' >&2; exit 1; }\n")
                 self.assertEqual(command_line(*args, env=env, cwd=self.repo)["state"], "wait")
@@ -209,7 +211,7 @@ class CatchUpTests(unittest.TestCase):
                 server.server_close()
 
     def test_the_next_merge_brings_along_a_change_that_never_deployed(self):
-        self.assertEqual(self.state(self.live, self.tests_only), "go")
+        self.assertEqual((self.state(self.live, self.tests_only), self.pr), ("go", 118))  # not the PR of the run itself
 
     def test_the_schedule_brings_it_along_without_another_merge(self):
         self.deploys(self.missed, None, event="schedule", status="in_progress", run_id=99)  # this very run
@@ -262,8 +264,10 @@ class CatchUpTests(unittest.TestCase):
                 self.assertEqual(self.state(self.live, self.tests_only), "stuck")
 
     def test_a_catch_up_somebody_cancelled_stays_cancelled(self):
-        self.deploys(self.tests_only, None, event="schedule", conclusion="cancelled")
-        self.assertEqual(self.state(self.live, self.tests_only), "stuck")
+        for event in ["schedule", "push"]:
+            with self.subTest(event=event):
+                self.deploys(self.tests_only, None, event=event, conclusion="cancelled")
+                self.assertEqual(self.state(self.live, self.tests_only), "stuck")
 
     def test_only_the_tip_of_main_is_judged(self):
         # An old run started again must not bring back a version from before a newer one that was rolled back.
