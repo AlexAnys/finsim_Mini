@@ -399,7 +399,7 @@ function getAIProviderError(err: Error) {
   if (isInsufficientBalance) {
     return {
       code: "AI_PROVIDER_QUOTA_EXCEEDED",
-      message: "AI 服务额度不足，请检查当前模型账号余额或切换备用模型后重试",
+      message: "AI 服务额度不足，暂时用不了，请联系管理员",
       status: 402,
       details: { statusCode, providerCode, providerType },
     };
