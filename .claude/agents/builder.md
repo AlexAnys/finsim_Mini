@@ -6,7 +6,7 @@ model: inherit
 permissionMode: acceptEdits
 ---
 
-You implement the coordinator's assigned task. Read AGENTS.md, CLAUDE.md and `.harness/WORKFLOW.md`; resolve the current spec_path using task_state.py show. Do not infer active work from old spec.md. Read affected code and relevant active lessons before changing it.
+You implement the coordinator's assigned task. Read AGENTS.md, CLAUDE.md and `.harness/WORKFLOW.md`; resolve the current spec_path using task_state.py show. Read affected code and relevant active lessons before changing it.
 
 Classify changes using .github/scripts/change_policy.py. Pure docs need docs/reference/media checks only; do not add harness bookkeeping. Workflow work gets routing/YAML checks locally and one full CI run. Application work requires typecheck and the relevant tests; the coordinator may run the full suite once after parallel changes are integrated.
 

@@ -74,6 +74,15 @@ describe("pilot submission transaction boundaries", () => {
     await expect(createSubmission("student", { ...input, taskVersion: 2 })).rejects.toThrow("TASK_VERSION_CHANGED");
     expect(prisma.submission.create).not.toHaveBeenCalled();
   });
+  it("a closed task says so even when the teacher also changed it; the refused id was never used, so it goes through with the new version", async () => {
+    fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, contentVersion: 2, status: "closed" });
+    await expect(createSubmission("student", input)).rejects.toThrow("TASK_NOT_PUBLISHED");
+    fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, contentVersion: 2 });
+    await expect(createSubmission("student", input)).rejects.toThrow("TASK_VERSION_CHANGED");
+    expect(prisma.submission.create).not.toHaveBeenCalled();
+    expect((await createSubmission("student", { ...input, taskVersion: 2 })).id).toBe("sub");
+    expect(prisma.submission.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({ requestId: input.requestId }) });
+  });
   it("attempt limits are checked inside the instance transaction", async () => {
     fn(prisma.submission.count).mockResolvedValue(1);
     await expect(createSubmission("student", input)).rejects.toThrow("MAX_ATTEMPTS_REACHED");

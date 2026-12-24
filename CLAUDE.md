@@ -14,7 +14,7 @@ FinSim is a financial education platform for finance courses at Chinese vocation
 
 ## Harness
 
-要分工并行的大任务才用 coordinator / builder / qa 三角色（`.claude/agents/`，见 AGENTS.md「九」），唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口时不启动旧 spec.md 的计划。
+要分工并行的大任务才用 coordinator / builder / qa 三角色（`.claude/agents/`，见 AGENTS.md「九」），唯一入口是本 worktree 的 `.harness/current-task.json`，由 `.harness/scripts/task_state.py` 管理；独立 spec、代码指纹、实际运行 SHA、环境与 QA 证据绑定。没有入口就是没有进行中的任务。
 
 流程与命令见 `.harness/WORKFLOW.md`。Stop 只做确定性的证据有效性检查，不调用模型，不在讨论/等待用户时阻断，不替代独立 QA。写入报告不会使源码 QA 失效，修改源码会。历史 progress.tsv 保留只读；做完的旧报告、计划、交接、截图已移出工作区（`git show faa487f:<路径>` 可查），截图不入库。新结果使用带锁 JSONL ledger；归档默认预览且不删除原件。
 
@@ -85,11 +85,7 @@ const { user } = result.session;
 
 ### AI Provider System
 
-Configured via env vars. Default provider + per-feature overrides:
-- `AI_PROVIDER` / `AI_FALLBACK_PROVIDER` — default providers
-- `AI_SIMULATION_PROVIDER`, `AI_EVALUATION_PROVIDER`, etc. — feature-specific overrides
-- Providers: `deepseek` (default), `mimo`, `qwen`, `gemini`, `openai` (all OpenAI-compatible via Vercel AI SDK); per-feature models live in `lib/ai/text-model-policy.json`
-- See `.env.example` for full list
+All text AI uses DeepSeek with one model, set only in `lib/ai/text-model.ts` (no env vars, no teacher setting). `.env` holds keys and URLs only; speech and OCR have their own settings (MiMo / Qwen). See `.env.example`.
 
 ### Feature Catalog
 
@@ -160,21 +156,21 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 ## CI/CD & Deployment
 
 - 仓库：GitHub `AlexAnys/finsim_Mini`（公开）
-- 分支、PR、检查、staging、撞车、哪些要先问负责人、谁能合并：一律按仓库根目录 `AGENTS.md`，所有 agent（Claude / Codex / 其他）都要遵守。绝不直 push main，不关闭或绕过保护
+- 分支、PR、检查、staging、撞车、谁点头、谁能合并：一律按仓库根目录 `AGENTS.md`，所有 agent（Claude / Codex / 其他）都要遵守。绝不直 push main，不关闭或绕过保护
 - 部署细节：`agent_docs/deployment.md`
 
 ## 内部反馈任务（finsim-feedback → PR）
 
 > 老师反馈经飞书机器人整理成私有仓库 `AlexAnys/finsim-feedback` 的 issue，云端任务据此在本仓库改代码、开 PR。
 
-**档位**按 AGENTS.md「十二」定，再和 issue 上 Hermes 初判的 `hermes-tier:N` 比，取更高的。门禁读不到私有 issue，所以要落到本仓库 PR 的标签上：第二档加 `tier-2`，第三档加 `tier-3`；碰评分、权限的修补类先走独立审查，不手加 `tier-2`（加了就锁在第二档）。哪一档都先改、先提 PR，要负责人定的只是合并，并在反馈 issue 打 `needs:yangsen`。issue 记明是负责人本人提的，按 AGENTS.md「十」：成绩、评分先核实方向再动手；做完由审查的那个 agent 合并并管到底，不打 `needs:yangsen`，合不了的照样打并写明卡在哪。要改合并规则的不在这条线做，在 issue 写明并打 `needs:yangsen`。新功能和学生看得到的改动放在功能开关后面，合并后先只对提需求的人打开。
+修 bug 直接改；新功能和优化先让产品负责人定做不做、怎么做最省。改完提 PR（负责人本人提的除外，都加 `teacher-feedback`），照 AGENTS.md「十」审查，要同意的交它，由审查的那个 agent 合并并管到底。新功能（拿不准算不算的也算）放在功能开关后面，合并后先关着；开给谁（提需求的人也算）都要负责人本人开口。
 
-- 写代码的 agent 不批准、不合并自己的 PR，不改 merge-gate 和分支规则，不碰生产数据，不对外发信息。
-- 非代码事项（改某个学生的线上数据、联系人）只在 issue 评论「需要 Yangsen 处理」并打 `needs:yangsen`。
+- 写代码的 agent 不合并自己的 PR，不碰生产数据，不对外发信息；要改合并规则的不在这条线做。
+- 要负责人本人开口的（如改某个学生的线上数据、联系人）、产品负责人拿不准的和合不了的，在 issue 写明卡在哪并打 `needs:yangsen`。
 
 **公开仓库隐私**：本仓库公开。PR 标题、描述、提交信息、代码注释、测试数据里不写任何学生信息（代号以外的姓名、学号、班级成员信息都不写），不抄老师原话；只写功能改动，并链回私有 issue：「来自内部反馈 finsim-feedback#<号>」。需求原文只留在 finsim-feedback。
 
-**流程**：从最新 `origin/main` 切 `feedback/<issue号>` 分支；开工给 issue 打 `claude:working`，结束时去掉，并在 issue 写 PR 链接、档位和理由。有疑问仍按最合理的理解先做，同时在 issue 评论写问题并打 `question:open`。其余照 AGENTS.md 标准任务流和「十」「十一」「十二」。
+**流程**：从最新 `origin/main` 切 `feedback/<issue号>` 分支；开工给 issue 打 `claude:working`，结束时去掉，并在 issue 写 PR 链接和理由。有疑问仍按最合理的理解先做，同时在 issue 评论写问题并打 `question:open`。
 
 ## CLAUDE.md 维护原则
 

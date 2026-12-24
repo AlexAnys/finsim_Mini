@@ -92,7 +92,7 @@ Route Handler **不允许**含业务逻辑；Service **不允许**直接返回 N
 
 所有 AI 调用走 `lib/services/ai.service.ts`：
 
-- 文本默认走 DeepSeek，各功能用哪个模型集中在 `lib/ai/text-model-policy.json`；语音识别和 OCR 走独立配置（MiMo / Qwen-VL）
+- 文本默认走 DeepSeek，全站用同一个模型，写在 `lib/ai/text-model.ts`；语音识别和 OCR 走独立配置（MiMo / Qwen-VL）
 - **Prompt registry**：`lib/ai/prompts/` 集中各功能的 builder 文件（simulation-chat / evaluate / quiz-grade / study-buddy / weekly-insight 等），每个 export `{ buildSystemPrompt, buildUserPrompt, version }`。教师 UI `/teacher/ai-settings` preview 从 builder **派生单源**，避免文案与运行时漂移
 - `aiGenerateJSON` 的 retry loop：第二轮失败时自动追加「请只输出严格 JSON」提示；JSON-required feature 强制关闭 reasoning mode
 - `extractJSON` 用平衡括号扫描，避开 thinking 模型 reasoning 文本污染
@@ -175,7 +175,7 @@ GitHub Actions 并行：
   · ci.yml#core-change-label 触摸 auth/grading/schema/deploy 时打红色 label
   · deploy-staging.yml       在 GitHub 的一台临时机器上按上线步骤装一遍 + 核心主线 Playwright smoke
   ↓
-按 AGENTS.md 第十节判断是否先问负责人 → Squash and merge
+按 AGENTS.md 第十节办齐 → Squash and merge
   ↓
 deploy.yml 触发 → 生产构建、等空闲、备份、在备份副本上试跑迁移、体检、切换、观察
 ```
@@ -231,7 +231,7 @@ gh pr checks                 # 看 CI 状态
 | [`AGENTS.md`](AGENTS.md) | 你是 agent / 多人协作开发 / 想 push 代码 |
 | [`agent_docs/deployment.md`](agent_docs/deployment.md) | 服务器、Docker、Caddy、CI/CD 细节 |
 | [`CLAUDE.md`](CLAUDE.md) | Claude Code 在本仓库的工作守则（架构 + Prisma 规则 + 反退化条款） |
-| `agent_docs/*.md` | 专题文档：功能目录、功能开关、指标口径、本地预览槽位、申报材料 |
+| `agent_docs/*.md` | 专题文档：功能目录、功能开关、指标口径、本地预览槽位 |
 
 ## 贡献
 

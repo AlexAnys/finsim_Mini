@@ -9,7 +9,7 @@ python3 .harness/scripts/task_state.py init --id <任务id> --spec .harness/spec
 python3 .harness/scripts/task_state.py show
 ```
 
-`current-task.json` 和 `records.jsonl` 是本 worktree 的本地状态，已忽略 Git。状态不存在时，不从旧 `spec.md` 推断当前任务。历史 `progress.tsv` 保留供查证，不再追加自由格式行；做完的旧报告、计划、交接、归档和截图已移出工作区，需要时用 `git show faa487f:<路径>` 查看（例如 `.harness/reports/<文件>`、`.harness/HANDOFF.md`）。截图只留本地（已忽略 Git），报告写清截图路径即可。初始化会拒绝覆盖未完成任务；讨论/等用户时用 `status awaiting_user`，恢复用 `status active`，不改变用户授权范围。
+`current-task.json` 和 `records.jsonl` 是本 worktree 的本地状态，已忽略 Git。状态不存在就是没有进行中的任务。历史 `progress.tsv` 保留供查证，不再追加自由格式行；做完的旧报告、计划、交接、归档和截图已移出工作区，需要时用 `git show faa487f:<路径>` 查看（例如 `.harness/reports/<文件>`、`.harness/HANDOFF.md`）。截图只留本地（已忽略 Git），报告写清截图路径即可。初始化会拒绝覆盖未完成任务；讨论/等用户时用 `status awaiting_user`，恢复用 `status active`，不改变用户授权范围。
 
 Builder 在独立 feature 分支实现，提供改动/检查/不确定项。Coordinator 统一冻结候选提交和服务环境后交给独立 QA。不同任务可并行，但同一候选的 QA 期间不修改源文件；发现问题退回 builder。
 

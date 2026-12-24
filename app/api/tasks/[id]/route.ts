@@ -19,7 +19,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       role: user.role,
       classId: user.classId,
     });
-    const task = user.role === "student" ? await getTaskForStudent(id, user) : await getTaskById(id);
+    const task = user.role === "student" ? await getTaskForStudent(id, user) : await getTaskById(id, user.role === "teacher" ? user.id : undefined);
     if (!task) return notFound("任务不存在");
     return success(user.role === "student" ? studentTaskView(task) : task);
   } catch (err) {
