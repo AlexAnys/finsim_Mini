@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository. The rules every agent follows (branches, checks, tiers, consent) are in AGENTS.md, imported here:
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository. The rules every agent follows (branches, checks, consent) are in AGENTS.md, imported here:
 
 @AGENTS.md
 

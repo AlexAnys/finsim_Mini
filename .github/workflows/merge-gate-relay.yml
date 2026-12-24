@@ -2,12 +2,8 @@ name: Merge Gate Relay
 
 # PR 一有变化（推送、改标题或正文、加减标签、转草稿或转可审、打开自动合并），请 main 上的 merge-gate
 # 重新判定这个 PR。判定本身由 merge-gate.yml 以 main 的版本完成；这里不 checkout、不运行 PR 的代码。
-# - 本仓库分支的 PR：发一个 repository_dispatch。
-# - 来自 fork 的 PR：它的令牌只读、发不了 dispatch，这个 job 什么都不做；merge-gate.yml 在本工作流
-#   跑完后经 workflow_run 自己找到 PR 再判（名字「Merge Gate Relay」不要改，那边按名字接）。
-# 这个文件在 PR 自己的版本里运行，所以改了它（或其他门禁文件）的 PR 是第三档、而且从不自动合并：
-# 门禁每次判定都关掉它的自动合并，负责人同意后由 Agent 发 dispatch 重判再手动合并（AGENTS.md「十一」「十二」）。
-# 撤回同意时 Agent 也发 dispatch 重判，不依赖这里转发标签变化。
+# 来自 fork 的 PR 令牌只读、发不了 dispatch，要合时由 Agent 发。这个文件在 PR 自己的版本里运行，所以改了它、或撤回
+# 同意时，Agent 也发 dispatch 重判，不靠这里转发。
 on:
   pull_request:
     types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review, converted_to_draft, auto_merge_enabled]
@@ -27,7 +23,3 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: gh api -X POST "repos/$REPO/dispatches" -f event_type=merge-gate -F "client_payload[pr]=$PR"
-
-      - name: Fork PR, judged by merge-gate.yml via workflow_run
-        if: github.event.pull_request.head.repo.full_name != github.repository
-        run: echo "来自 fork 的 PR，merge-gate 会在本工作流结束后经 workflow_run 重新判定。"
