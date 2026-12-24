@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Upload,
   Trash2,
+  Send,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +57,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { PublishToClassDialog, type FromClass } from "@/components/task-edit/publish-to-class-dialog";
 import { ImportProgressDialog } from "@/components/task-edit/import-progress-dialog";
 import {
   editedQuestions,
@@ -142,7 +144,7 @@ interface TaskDetail {
   /** 发布过几次（草稿不算） */
   _count: { taskInstances: number };
   /** 现在看的、改的是这个班正在用的那一份；没有就是任务本身（从没发布过） */
-  classCopy?: TaskInstance & { contentVersion?: number; contentLocked?: boolean };
+  classCopy?: TaskInstance & FromClass & { contentVersion: number; contentLocked: boolean };
 }
 
 const taskTypeLabels: Record<string, string> = {
@@ -225,6 +227,8 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
   const [importFileName, setImportFileName] = useState<string | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
 
+  const [sendOpen, setSendOpen] = useState(false);
+
   // Edit form state
   const [editName, setEditName] = useState("");
   const [editRequirements, setEditRequirements] = useState("");
@@ -284,25 +288,26 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
       }
       const { taskInstances, _count } = json.data as TaskDetail;
       let content = json.data;
-      let classCopy = classToEdit(taskInstances, wantedClass, _count.taskInstances > 0);
-      let ofClass: Pick<NonNullable<TaskDetail["classCopy"]>, "contentVersion" | "contentLocked"> = {};
-      if (classCopy) {
-        const own = await (await fetch(`/api/lms/task-instances/${classCopy.id}`)).json();
+      const shown = classToEdit(taskInstances, wantedClass, _count.taskInstances > 0);
+      let classCopy: TaskDetail["classCopy"];
+      if (shown) {
+        const own = await (await fetch(`/api/lms/task-instances/${shown.id}`)).json();
         if (!own.success) {
           setError(own.error?.message || "加载失败");
           return;
         }
         // 很早发布的班级没有自己的一份：按任务本身填好，第一次保存就存下来
-        if (own.data.taskSnapshot || _count.taskInstances > 0) content = own.data.taskSnapshot ?? own.data.task;
-        else classCopy = undefined;
-        ofClass = { contentVersion: own.data.contentVersion, contentLocked: own.data.contentLocked };
+        if (own.data.taskSnapshot || _count.taskInstances > 0) {
+          content = own.data.taskSnapshot ?? own.data.task;
+          classCopy = own.data;
+        }
       }
       const taskData = {
         ...content,
         taskName: json.data.taskName,
         taskInstances,
         _count,
-        classCopy: classCopy && { ...classCopy, ...ofClass },
+        classCopy,
         scoringCriteria: content.scoringCriteria ?? [],
         allocationSections: content.allocationSections ?? [],
         quizQuestions: (content.quizQuestions ?? []).map((q: QuizQuestion) => ({
@@ -630,6 +635,12 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
                   编辑
                 </Button>
               )}
+              {classCopy && published && (
+                <Button variant="outline" onClick={() => setSendOpen(true)}>
+                  <Send className="size-4 mr-1" />
+                  再发给一个班
+                </Button>
+              )}
               {task.taskInstances.length === 0 && !published ? (
                 <Button
                   variant="outline"
@@ -685,7 +696,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
             {canEdit && task.taskType === "quiz" && "模式和「显示答案」发布以后不能改，也不能从 PDF 导入题目；可以手动加题、删题。"}
             {canEdit && task.simulationConfig &&
               `${["资产配置", task.simulationConfig.studentCard && "学生作答卡", task.simulationConfig.teachingPlan && "新教学模式"].filter(Boolean).join("、")}发布以后不能改。`}
-            学生看到的标题在
+            学生看到的标题和截止时间在
             <Link href={`/teacher/instances/${classCopy.id}`} className="text-brand underline">班级页</Link>
             改。
           </p>
@@ -1519,6 +1530,18 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
           )}
         </CardContent>
       </Card>
+
+      {sendOpen && classCopy && (
+        <PublishToClassDialog
+          taskId={taskId}
+          taskType={task.taskType}
+          from={classCopy}
+          fromLabel={classLabel(classCopy)}
+          sentTo={task.taskInstances.map((ti) => ti.class.id)}
+          onClose={() => setSendOpen(false)}
+          onSent={(id) => router.push(`/teacher/tasks/${taskId}?instance=${id}`)}
+        />
+      )}
 
       {/* PDF 导入进度对话框 */}
       <ImportProgressDialog

@@ -11,7 +11,6 @@ const prismaMock = {
   feedback: { findMany: vi.fn() },
   user: { groupBy: vi.fn() },
   submission: { findMany: vi.fn() },
-  quizSubmission: { findMany: vi.fn() },
   auditLog: { findMany: vi.fn() },
   aiToolSetting: { findMany: vi.fn() },
 };
@@ -28,7 +27,6 @@ beforeEach(() => {
   prismaMock.feedback.findMany.mockResolvedValue([]);
   prismaMock.user.groupBy.mockResolvedValue([]);
   prismaMock.submission.findMany.mockResolvedValue([]);
-  prismaMock.quizSubmission.findMany.mockResolvedValue([]);
   prismaMock.auditLog.findMany.mockResolvedValue([]);
   prismaMock.aiRun.findMany.mockResolvedValue([]);
   prismaMock.taskInstance.findMany.mockResolvedValue([]);
@@ -364,84 +362,5 @@ describe("getUsageReport", () => {
   it("批改服务没配置时，默认设置写 null，不让整份汇总失败", async () => {
     const report = await getUsageReport({ days: 14, now: new Date("2026-12-07T00:00:00Z") });
     expect(report.gradingSettings).toEqual({ defaults: null, teacherOverrides: [] });
-  });
-
-  describe("以前选对却记 0 分的判断题", () => {
-    const AB = [{ id: "A", text: "正确" }, { id: "B", text: "错误" }];
-    const question = (id: string, key: string, options: unknown = AB, type = "true_false") => ({ id, type, options, correctOptionIds: [key], points: 2 });
-    const frozen = (...quizQuestions: ReturnType<typeof question>[]) => ({ taskName: "测验", taskType: "quiz", quizQuestions });
-    type More = { correct?: string[]; released?: boolean; own?: unknown; published?: unknown; score?: number; maxScore?: number; evaluation?: object };
-    let n = 0;
-    /** 一份旧答卷：picks 里没在 correct 里的都记 0 分 */
-    const hand = (studentId: string, taskId: string, live: ReturnType<typeof question>[], picks: Record<string, string>, more: More = {}) => {
-      const ids = Object.keys(picks);
-      const right = (id: string) => !!more.correct?.includes(id);
-      return {
-        id: `quiz-row-${String(++n).padStart(4, "0")}`,
-        answers: ids.map((questionId) => ({ questionId, selectedOptionIds: [picks[questionId]] })),
-        evaluation: { quizBreakdown: ids.map((questionId) => ({ questionId, score: right(questionId) ? 2 : 0, maxScore: 2, correct: right(questionId) })), ...more.evaluation },
-        submission: {
-          taskId, studentId, releasedAt: more.released ? new Date("2026-12-01T00:00:00Z") : null,
-          score: more.score ?? ids.filter(right).length * 2, maxScore: more.maxScore ?? ids.length * 2,
-          taskSnapshot: more.own ?? null, taskInstance: { taskSnapshot: more.published ?? null }, task: frozen(...live),
-        },
-      };
-    };
-    const count = async (...rows: ReturnType<typeof hand>[]) => {
-      prismaMock.quizSubmission.findMany.mockResolvedValueOnce(rows);
-      return (await getUsageReport({ days: 14, now: new Date("2026-12-24T00:00:00Z") })).misjudgedTrueFalse;
-    };
-    const [yes, no] = [question("q-yes", "A"), question("q-no", "B")];
-
-    it("按份、题、人、任务数；选错的、当时判对的、不是判断题的都不算；只出数字", async () => {
-      prismaMock.quizSubmission.findMany.mockResolvedValueOnce([
-        hand("stu-1", "task-1", [yes, no], { "q-yes": "true", "q-no": "false" }, { released: true }),
-        hand("stu-1", "task-2", [question("q-tf", "T", [{ label: "T", content: "对" }, { label: "F", content: "不对" }])], { "q-tf": "true" }),
-        hand("stu-3", "task-1", [yes, no], { "q-yes": "false", "q-no": "true" }),
-        hand("stu-4", "task-3", [question("q-old", "true", null)], { "q-old": "true" }, { correct: ["q-old"] }),
-        hand("stu-5", "task-4", [question("q-single", "true", [{ id: "true", text: "甲" }, { id: "x", text: "乙" }], "single_choice")], { "q-single": "true" }),
-      ]);
-      const report = await getUsageReport({ days: 14, now: new Date("2026-12-24T00:00:00Z") });
-      expect(report.misjudgedTrueFalse).toEqual({
-        checked: 5, unmatched: 0, submissions: 2, questions: 3, students: 1, tasks: 2, released: 1, changedByTeacher: 0, missingPoints: 6,
-      });
-      expect(JSON.stringify(report)).not.toMatch(/stu-|task-\d|q-|quiz-row/);
-    });
-
-    it("只在库里挑答案是 true 或 false、已批改、没删的；一批读满就接着读下一批", async () => {
-      const row = () => hand("stu-1", "task-1", [yes], { "q-yes": "true" });
-      const first = Array.from({ length: 100 }, row);
-      prismaMock.quizSubmission.findMany.mockResolvedValueOnce(first).mockResolvedValueOnce([row()]);
-      const report = await getUsageReport({ days: 14, now: new Date("2026-12-24T00:00:00Z") });
-      expect(report.misjudgedTrueFalse).toMatchObject({ checked: 101, submissions: 101, students: 1 });
-      const calls = prismaMock.quizSubmission.findMany.mock.calls.map(([query]) => query.where);
-      expect(calls).toHaveLength(2);
-      expect(calls[0]).toEqual({
-        OR: [{ answers: { array_contains: [{ selectedOptionIds: ["true"] }] } }, { answers: { array_contains: [{ selectedOptionIds: ["false"] }] } }],
-        submission: { status: "graded", deletedAt: null },
-      });
-      expect(calls[1].id).toEqual({ gt: first[99].id });
-    });
-
-    it("题目后来改过：先用这份提交自己的那一版，再用发布时的；题号对不上就看现行的，都对不上单独数", async () => {
-      const flipped = question("q-yes", "B");
-      const rebuilt = question("q-new", "A");
-      expect(await count(hand("s", "t", [flipped], { "q-yes": "true" }, { own: frozen(yes), published: frozen(flipped) }))).toMatchObject({ submissions: 1 });
-      expect(await count(hand("s", "t", [yes], { "q-yes": "true" }, { own: frozen(flipped), published: frozen(yes) }))).toMatchObject({ submissions: 0 });
-      expect(await count(hand("s", "t", [flipped], { "q-yes": "true" }, { published: frozen(yes) }))).toMatchObject({ submissions: 1 });
-      expect(await count(hand("s", "t", [rebuilt], { "q-new": "true" }, { published: frozen(yes) }))).toMatchObject({ submissions: 1, unmatched: 0 });
-      expect(await count(hand("s", "t", [rebuilt], { "q-yes": "true" }))).toMatchObject({ checked: 1, unmatched: 1, submissions: 0 });
-    });
-
-    it("老师可能补过分的单独数：以前手动改分不留标记，看总分和批改明细对不对得上；迟交扣分不算改过", async () => {
-      const wrong = (more: More) => count(hand("s", "t", [yes, no], { "q-yes": "true", "q-no": "false" }, more));
-      expect(await wrong({})).toMatchObject({ submissions: 1, changedByTeacher: 0 });
-      expect(await wrong({ score: 4 })).toMatchObject({ submissions: 1, changedByTeacher: 1 });
-      expect(await wrong({ score: 0, maxScore: 100 })).toMatchObject({ changedByTeacher: 1 });
-      expect(await wrong({ evaluation: { gradedByTeacher: true } })).toMatchObject({ changedByTeacher: 1 });
-      const late = { correct: ["q-no"], evaluation: { latePenalty: { originalScore: 2, adjustedScore: 1.6 } } };
-      expect(await wrong({ ...late, score: 1.6 })).toMatchObject({ submissions: 1, changedByTeacher: 0 });
-      expect(await wrong({ ...late, score: 2 })).toMatchObject({ submissions: 1, changedByTeacher: 1 });
-    });
   });
 });

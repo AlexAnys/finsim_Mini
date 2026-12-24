@@ -30,13 +30,11 @@ export function unansweredMessage<T extends DraftMessage>(messages: T[]): T | nu
 }
 
 /**
- * 输入框里现在的话，是不是在重发没得到回复的那句（可能改了几个字）。
- * 是就换掉那一句；学生清空后另写了一句，就两句都留着，不能悄悄删掉他说过的话。
+ * 输入框里现在的话，是不是在重发没得到回复的那句：原样重发，或者前后再加几句。
+ * 是就换掉那一句；改过字的就两句都留着：差两个字也可能是另一个问题，不能悄悄删掉他说过的话。
  */
 export function isResendOf(original: string, text: string): boolean {
-  const old = original.trim();
-  const now = text.trim();
-  return now.includes(old) || old.includes(now) || sharedLength(old, now) / Math.max(old.length, 1) >= 0.7;
+  return text.trim().includes(original.trim());
 }
 
 /**
@@ -46,15 +44,4 @@ export function isResendOf(original: string, text: string): boolean {
 export function historyBeforeSending<T extends DraftMessage>(messages: T[], unansweredId: string | null, text: string): T[] {
   const waiting = messages.at(-1);
   return waiting && waiting.id === unansweredId && isResendOf(waiting.text, text) ? messages.slice(0, -1) : messages;
-}
-
-/** 两句话按顺序对得上的字数（最长公共子序列）。只看开头几个字的话，「我建议您可以…」开头的两句会被当成同一句 */
-function sharedLength(a: string, b: string): number {
-  let row = new Array<number>(b.length + 1).fill(0);
-  for (const ch of a) {
-    const next = [0];
-    for (let j = 1; j <= b.length; j++) next[j] = ch === b[j - 1] ? row[j - 1] + 1 : Math.max(row[j], next[j - 1]);
-    row = next;
-  }
-  return row[b.length];
 }

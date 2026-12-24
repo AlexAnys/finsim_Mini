@@ -42,6 +42,19 @@ test("a quiz changed while the student is answering switches in place, keeps the
   expect(await db.submission.count({ where: { taskInstanceId: instance.id } })).toBe(1);
 });
 
+test("a question whose type changed while the page was closed counts as unanswered when the student comes back", async ({ pilot }) => {
+  const { student } = pilot;
+  const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "fixed" }, quizQuestions: [essay("分散投资能降低风险，对吗？")] });
+  const [id] = await questionIds(pilot, instance.id);
+  await student.goto(`/tasks/${instance.id}`);
+  await student.getByPlaceholder("请输入你的答案...").fill("正确");
+  await student.goto("/dashboard");
+  await change(pilot, instance.id, { taskType: "quiz", quizQuestions: [{ id, type: "true_false", prompt: "分散投资能降低风险", options: [{ id: "A", text: "正确" }, { id: "B", text: "错误" }], correctOptionIds: ["A"], points: 2, order: 0 }] });
+  await student.goto(`/tasks/${instance.id}`);
+  await expect(student.getByRole("radio")).toHaveCount(2);
+  await expect(student.getByRole("radio", { checked: true })).toHaveCount(0);
+});
+
 test("a timed quiz changed while the student is answering is still handed in by itself when the time runs out", async ({ pilot }) => {
   const { db, student, studentId } = pilot;
   const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "fixed", timeLimitMinutes: 10 }, quizQuestions: [objectiveQuestion("分散头资的作用？")] });

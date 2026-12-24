@@ -6,6 +6,7 @@ vi.mock("@/lib/services/ai.service", () => ({ aiGenerateJSON: vi.fn(), getLastAi
 vi.mock("@/lib/services/document-ingestion.service", () => ({ extractDocumentText: vi.fn() }));
 vi.mock("@/lib/services/storage.service", () => ({ readStoredFile: vi.fn(async () => Buffer.from("document")) }));
 import { prisma } from "@/lib/db/prisma";
+import { logAuditEvent } from "@/lib/services/audit.service";
 import { updateSubmissionGrade } from "@/lib/services/submission.service";
 import { aiGenerateJSON } from "@/lib/services/ai.service";
 import { extractDocumentText } from "@/lib/services/document-ingestion.service";
@@ -54,6 +55,8 @@ describe("pilot score and evidence contract", () => {
     await expect(gradeSubmission("sub")).rejects.toThrow("QUIZ_GRADING_INCOMPLETE");
     expect(records().some(r => r.status === "graded")).toBe(false);
     expect(records().find(r => r.status === "failed")).toBeDefined();
+    // 用量报告按这里写的归类：要写里面那层真正的原因，不能都记成「其他」
+    expect(vi.mocked(logAuditEvent).mock.lastCall![0]).toMatchObject({ action: "ai_grading.failed", metadata: { error: "AI_TIMEOUT" } });
   });
   it("a failed adaptive quiz keeps the mastery report that a later regrade needs", async () => {
     const report = { weakestTopics: ["久期"] };

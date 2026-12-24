@@ -14,6 +14,7 @@ vi.mock("@/lib/services/audit.service", () => ({ logAuditEvent: vi.fn() }));
 import { requireAuth, requireRole } from "@/lib/auth/guards";
 import { prisma as realPrisma } from "@/lib/db/prisma";
 import { GET as getInstance } from "@/app/api/lms/task-instances/[id]/route";
+import { POST as createInstance } from "@/app/api/lms/task-instances/route";
 import { PATCH as saveCopy } from "@/app/api/lms/task-instances/[id]/snapshot/route";
 import { GET as getSubmission } from "@/app/api/submissions/[id]/route";
 import { GET as getTask } from "@/app/api/tasks/[id]/route";
@@ -134,5 +135,48 @@ describe("谁能改", () => {
     as(fixtureUsers.admin);
     expect((await openTask()).status).toBe(200);
     expect(classes()).toBeUndefined();
+  });
+});
+
+describe("再发给一个班", () => {
+  const uuid = (n: number) => `${n}0000000-0000-4000-8000-000000000000`;
+  const [TASK, COURSE, CLASS, FROM] = [1, 2, 3, 4].map(uuid);
+  const send = async (extra: Record<string, unknown> = { fromInstanceId: FROM }) =>
+    read(await createInstance(buildJsonRequest("/api/lms/task-instances", "POST", { title: "周测", taskId: TASK, taskType: "quiz", courseId: COURSE, classId: CLASS, dueAt: "2027-01-01T00:00:00Z", ...extra })));
+  const written = () => prisma.taskInstance.create.mock.lastCall?.[0].data.taskSnapshot;
+
+  beforeEach(() => {
+    instances[FROM] = { ...instances.a, id: FROM, taskId: TASK, taskSnapshot: { ...paper(), requirements: "这个班改过的要求" } };
+    prisma.task.findUnique.mockResolvedValue({ id: TASK, creatorId: owner.id });
+    prisma.course.findUnique.mockResolvedValue({ id: COURSE, createdBy: owner.id, deletedAt: null, classId: CLASS, classes: [] });
+    prisma.taskInstance.create.mockResolvedValue({ id: "new" });
+  });
+
+  it("抄的是那个班正在用的一份，不是建任务时的；没说从哪个班抄就照旧", async () => {
+    expect((await send()).status).toBe(201);
+    expect(written()).toEqual({ ...paper(), requirements: "这个班改过的要求" });
+    expect((await send({})).status).toBe(201);
+    expect(written()).toBeUndefined();
+  });
+
+  it("很早发布、没存过自己那一份的班：抄建任务时的；以前用过的开场白不带过去", async () => {
+    instances[FROM].taskSnapshot = null;
+    expect((await send()).status).toBe(201);
+    expect(written()).toEqual(paper());
+    instances[FROM].taskSnapshot = { ...paper(), simulationConfig: { openingLine: "新的", previousOpeningLines: ["旧的"] } } as never;
+    expect((await send()).status).toBe(201);
+    expect(written()).toEqual({ ...paper(), simulationConfig: { openingLine: "新的" } });
+  });
+
+  it("管不到那个班、或那个班不是这个任务的：不收，什么都没建", async () => {
+    instances[FROM].taskId = uuid(9);
+    expect((await send()).status).toBe(404);
+    // 自己建的任务、自己的课，但要抄的是别人课里的班
+    instances[FROM].taskId = TASK;
+    instances[FROM].createdBy = other.id;
+    instances[FROM].courseId = "别人的课";
+    prisma.course.findUnique.mockImplementation(async ({ where }) => ({ id: where.id, createdBy: where.id === COURSE ? owner.id : other.id, deletedAt: null, classId: CLASS, classes: [] }));
+    expect((await send()).status).toBe(403);
+    expect(prisma.taskInstance.create).not.toHaveBeenCalled();
   });
 });

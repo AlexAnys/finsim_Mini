@@ -14,7 +14,7 @@ const post = (taskInstanceId: string | null) =>
 
 beforeEach(() => vi.clearAllMocks());
 
-describe("老师删学生提问：发到班里的，建任务的老师还得管这个班", () => {
+describe("老师删学生提问：发到班里的，看管不管这个班", () => {
   it("自己发的班能删；任务是自己建的、但班是别的老师课里的，不能删", async () => {
     post("i1");
     prisma.taskInstance.findUnique.mockResolvedValue({ id: "i1", createdBy: author.id, courseId: "c1" });
@@ -25,6 +25,15 @@ describe("老师删学生提问：发到班里的，建任务的老师还得管�
     prisma.course.findUnique.mockResolvedValue({ id: "c1", createdBy: "other" });
     prisma.courseTeacher.findUnique.mockResolvedValue(null);
     await expect(hideStudyBuddyPost("p1", author)).rejects.toThrow("FORBIDDEN");
+    expect(prisma.studyBuddyPost.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("任务是别的老师建的，管这个班的协作老师也能删", async () => {
+    post("i1");
+    prisma.taskInstance.findUnique.mockResolvedValue({ id: "i1", createdBy: "other", courseId: "c1" });
+    prisma.course.findUnique.mockResolvedValue({ id: "c1", createdBy: "other" });
+    prisma.courseTeacher.findUnique.mockResolvedValue({ id: "ct1" });
+    await hideStudyBuddyPost("p1", { id: "helper", role: "teacher" });
     expect(prisma.studyBuddyPost.update).toHaveBeenCalledTimes(1);
   });
 
