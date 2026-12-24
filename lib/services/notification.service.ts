@@ -16,7 +16,7 @@ export interface NewNotification {
   href?: string | null;
 }
 
-/** 同一任务 10 分钟内重复催交不再给同一个学生发 */
+/** 同一任务、同一个截止时间，10 分钟内重复催交不再给同一个学生发 */
 const REMIND_COOLDOWN_MS = 10 * 60 * 1000;
 
 async function insertNotifications(rows: NewNotification[]): Promise<number> {
@@ -167,10 +167,12 @@ export async function remindMissingStudents(instanceId: string, user: { id: stri
   const missing = assigned.filter((id) => !done.has(id));
 
   const href = studentTaskHref(instance);
+  const body = `截止 ${formatDue(instance.dueAt)}`;
   const recent = await prisma.notification.findMany({
     where: {
       type: "remind",
       href,
+      body, // 截止时间刚改过的，要再发一条新的
       userId: { in: missing },
       createdAt: { gte: new Date(Date.now() - REMIND_COOLDOWN_MS) },
     },
@@ -185,7 +187,7 @@ export async function remindMissingStudents(instanceId: string, user: { id: stri
       userId,
       type: "remind",
       title: `老师提醒你完成：${instance.title}`,
-      body: `截止 ${formatDue(instance.dueAt)}`,
+      body,
       href,
     })),
   );

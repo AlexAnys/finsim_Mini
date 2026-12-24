@@ -67,7 +67,7 @@ const FAILED_ATTACHMENT_HINT = "AI 没批成这一份：学生附件里的字读
 const sum = (values: Array<number | undefined>) => values.reduce<number>((total, value) => total + (value || 0), 0);
 
 /** 评估里的总分就是扣过迟交的分时，返回扣分明细；AI 没批成的、老师改过分的都没有 */
-function latePenaltyOf(evaluation: GradeEvaluation | null): LatePenaltyDisplay | null {
+export function latePenaltyOf(evaluation: Pick<GradeEvaluation, "totalScore" | "latePenalty"> | null): LatePenaltyDisplay | null {
   const late = buildLatePenaltyDisplay(evaluation);
   return late && evaluation?.totalScore === late.adjustedScore ? late : null;
 }
