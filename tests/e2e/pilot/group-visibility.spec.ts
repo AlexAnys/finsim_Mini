@@ -180,30 +180,26 @@ test("reopened after time ran out: handed in by itself before the due date; afte
 
 // 手机锁屏：页面还留着，时间过去了，页面自己的计时器却没走。只拨快页面看的钟，计时器照旧等原来剩下的时间
 for (const [where, maxQuestions] of [["a question", 2], ["the report", 1]] as const) {
-  test(`phone locked on ${where} until time ran out: handed in by itself before the due date; after it, the student is told about the 20% first`, async ({ pilot }) => {
+  test(`phone locked on ${where} until time ran out: handed in by itself on waking, and the student is told about the 20% only when it is late`, async ({ pilot }) => {
     const { student, db } = pilot;
-    const lockAndWake = async (name: string, dueIn: number) => {
+    for (const [name, dueIn, late] of [["没截止", 60, false], ["已截止", 7, true]] as const) {
       const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "adaptive", maxQuestions, startDifficulty: 1, difficultyStep: 1, timeLimitMinutes: 5 }, quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(`${name}第${i + 1}题：分散投资的作用？`, i)) });
+      const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+      await db.taskInstance.update({ where: { id: instance.id }, data: { dueAt: minutesFromNow(dueIn) } });
       await student.goto(`/tasks/${instance.id}`);
       await student.getByRole("radio", { name: /分散风险/ }).check();
       await student.getByRole("button", { name: "提交本题", exact: true }).click();
       await expect(student.getByText(maxQuestions === 1 ? /到时间会自动交/ : /第 2 题/)).toBeVisible();
-      await db.quizAttempt.updateMany({ where: { taskInstanceId: instance.id }, data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
-      await db.taskInstance.update({ where: { id: instance.id }, data: { dueAt: new Date(Date.now() + dueIn) } });
+      // 锁屏 10 分钟再亮：服务器上的开始时间和截止时间一起往前挪，等于过去了 10 分钟
+      await db.quizAttempt.updateMany({ where: { taskInstanceId: instance.id }, data: { createdAt: minutesFromNow(-10) } });
+      await db.taskInstance.update({ where: { id: instance.id }, data: { dueAt: minutesFromNow(dueIn - 10) } });
       await student.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 10 * 60_000; });
-      return instance.id as string;
-    };
-    await lockAndWake("没截止", 60 * 60_000);
-    await expect(student.getByText("测验已提交")).toBeVisible();
-
-    const late = await lockAndWake("已截止", -60_000);
-    await expect(student.getByText("现在交按迟交算，会扣 20%", { exact: false })).toBeVisible();
-    // 等一会儿也不会自己交上去；点了才交
-    await student.waitForTimeout(3_000);
-    await expect(student.getByText("测验已提交")).toBeHidden();
-    expect(await db.submission.count({ where: { taskInstanceId: late } })).toBe(0);
-    await student.getByRole("button", { name: "提交答卷", exact: true }).click();
-    await expect(student.getByText("测验已提交")).toBeVisible();
+      // 提示只出现一次；没截止的不提扣分
+      await expect(student.getByText(/时间到了，正在自动交卷/)).toHaveText(late ? "时间到了，正在自动交卷。作业已经截止，按迟交扣 20%" : "时间到了，正在自动交卷");
+      await expect(student.getByText("测验已提交")).toBeVisible();
+      await gradeRow(pilot, instance.id);
+      expect((await db.quizSubmission.findFirstOrThrow({ where: { submission: { taskInstanceId: instance.id } } })).evaluation).toMatchObject({ latePenalty: { applied: late } });
+    }
   });
 }
 

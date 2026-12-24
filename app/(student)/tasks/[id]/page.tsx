@@ -152,6 +152,7 @@ function renderRunner(
           userId={userId}
           taskName={instance.title || task.taskName}
           taskSubtitle="测验 · 自适应"
+          dueAt={instance.dueAt}
           isPreview={isPreview}
         />
       );

@@ -49,6 +49,7 @@ interface AdaptiveRunnerProps {
   taskName: string;
   userId: string;
   taskSubtitle?: string;
+  dueAt: string;
   isPreview?: boolean;
 }
 
@@ -70,10 +71,6 @@ function normalizeOptions(raw: unknown): QuizOption[] | null {
 
 /** setTimeout 最长只能等约 24.8 天，再长会立刻触发 */
 const MAX_TIMER_MS = 2 ** 31 - 1;
-/** 每秒走一次的钟隔了这么久才又走：手机锁屏或电脑睡了，刚醒。浏览器给后台标签页最慢一分钟走一次，所以要比一分钟长 */
-const ASLEEP_MS = 65_000;
-/** 到点一分钟以后才亮屏的，才当成离开以后又回来；刚到点的那半分钟页面写着「之后自动交卷」，照旧自动交 */
-const BACK_LATE_MS = 60_000;
 /** 到点后服务器多收 30 秒；到第 26 秒把手上写的送出去，万一断网还来得及再试一次 */
 const LATE_SEND_MS = 26_000;
 
@@ -101,6 +98,7 @@ export function QuizAdaptiveRunner({
   taskName,
   userId,
   taskSubtitle,
+  dueAt,
   isPreview,
 }: AdaptiveRunnerProps) {
   const router = useRouter();
@@ -119,8 +117,8 @@ export function QuizAdaptiveRunner({
   const [submitted, setSubmitted] = useState(false);
   // 因为到时间才结束的（包括离开以后过了时间再打开）
   const [timedOut, setTimedOut] = useState(false);
-  // 学生回到页面时（再打开，或锁屏后亮屏），测验时间过了、作业也截止了：现在交会扣分，先告诉学生，由学生自己点
-  const [backLate, setBackLate] = useState(false);
+  // 打开页面时，测验时间过了、作业也截止了：现在交会扣分，先告诉学生，由学生自己点
+  const [reopenedLate, setReopenedLate] = useState(false);
   // 以前交过一份：这次不自动交，免得没做完的盖掉原来的成绩，由学生自己决定
   const [handedInBefore, setHandedInBefore] = useState(false);
   const [nothingAnswered, setNothingAnswered] = useState(false);
@@ -131,17 +129,9 @@ export function QuizAdaptiveRunner({
   const [now, setNow] = useState(() => Date.now());
   const timeLeft = deadline === null ? null : Math.ceil((deadline - now) / 1000);
   const pastDeadline = () => deadline !== null && Date.now() >= deadline;
-  // 上次看钟的时刻、上次睡醒的时刻、上次向服务器问到状态的时刻
-  const clockRef = useRef({ seen: Date.now(), woke: 0, asked: 0 });
-  // 睡醒后重排一遍计时器：有的浏览器睡着时计时器也停，醒来还要接着等原来剩下的时间
-  const [woke, setWoke] = useState(0);
-  const wokeAt = useCallback(() => {
-    const clock = clockRef.current;
-    const time = Date.now();
-    if (time - clock.seen > ASLEEP_MS) clock.woke = time;
-    clock.seen = time;
-    return clock.woke;
-  }, []);
+  // 手机锁屏时有的浏览器连计时器也停，亮屏后还要接着等原来剩下的时间。每秒看钟，到点、宽限过了各重排一次
+  const timeIsUp = timeLeft !== null && timeLeft <= 0;
+  const graceOver = timeLeft !== null && timeLeft <= -31;
   // 报告页也有倒计时，每秒重画一次页面；报告没变就不跟着重画，不然图表一直在闪
   const reportView = useMemo(() => masteryReport && <QuizMasteryReport report={masteryReport} />, [masteryReport]);
   const attemptKey = `finsim_quiz_attempt_${userId}_${taskInstanceId}`;
@@ -175,10 +165,8 @@ export function QuizAdaptiveRunner({
           return;
         }
         setHandedInBefore(data.data.handedInBefore === true);
-        const end = typeof data.data.secondsLeft === "number" ? Date.now() + data.data.secondsLeft * 1000 : null;
         setNow(Date.now());
-        setDeadline(end);
-        clockRef.current.asked = Date.now();
+        setDeadline(typeof data.data.secondsLeft === "number" ? Date.now() + data.data.secondsLeft * 1000 : null);
         if (data.data.done) {
           if (data.data.handedIn) {
             // 这一次其实已经交上了（回执丢了，或另一台设备先交了）：和交卷成功一样收尾
@@ -187,8 +175,7 @@ export function QuizAdaptiveRunner({
             setSubmitted(true);
           }
           setTimedOut(data.data.timedOut === true);
-          const cameBack = (currentHistory.length === 0 && !timeUp) || (end !== null && wokeAt() > end + BACK_LATE_MS);
-          setBackLate(cameBack && data.data.timedOut === true && data.data.pastDue === true);
+          setReopenedLate(currentHistory.length === 0 && !timeUp && data.data.timedOut === true && data.data.pastDue === true);
           setNothingAnswered(data.data.answered === 0);
           setMasteryReport(data.data.masteryReport as MasteryReport);
           return;
@@ -214,7 +201,7 @@ export function QuizAdaptiveRunner({
         setLoading(false);
       }
     },
-    [taskId, taskInstanceId, attemptKey, userId, wokeAt],
+    [taskId, taskInstanceId, attemptKey, userId],
   );
 
   useEffect(() => {
@@ -223,12 +210,9 @@ export function QuizAdaptiveRunner({
 
   useEffect(() => {
     if (deadline === null || submitted) return;
-    const timer = setInterval(() => {
-      setNow(Date.now());
-      setWoke(wokeAt());
-    }, 1000);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [deadline, submitted, wokeAt]);
+  }, [deadline, submitted]);
 
   /**
    * 答完一题：先调 /next 服务端判定 correct（其实服务端没判，本端先 fake 一个 placeholder：用题型推断）
@@ -332,28 +316,25 @@ export function QuizAdaptiveRunner({
       clearTimeout(end);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deadline, currentQuestion, currentAnswer, checking, woke]);
+  }, [deadline, currentQuestion, currentAnswer, checking, timeIsUp, graceOver]);
 
   // 时间到了就直接交卷：学生可能已经走开了（包括提前答完、停在报告页没点交卷的），不能等他再点一次。
-  // 一题没答的、以前交过一份的、老师预览的、过了截止才回到页面的不自动交
-  const autoHandIn = !!masteryReport && !submitted && !isPreview && !handedInBefore && !nothingAnswered && !backLate;
+  // 一题没答的、以前交过一份的、老师预览的、过了截止才再打开的不自动交
+  const autoHandIn = !!masteryReport && !submitted && !isPreview && !handedInBefore && !nothingAnswered && !reopenedLate;
+  const autoSentRef = useRef(false);
   useEffect(() => {
     if (!autoHandIn || deadline === null) return;
     const left = Math.max(0, deadline - Date.now());
     if (left > MAX_TIMER_MS) return;
     const timer = setTimeout(() => {
-      if (submittingRef.current) return;
-      if (wokeAt() > Math.max(deadline, clockRef.current.asked)) {
-        // 到点以后才睡醒：作业可能已经截止，先问一遍服务器，没截止的照旧自动交
-        void fetchNext([], true);
-        return;
-      }
-      toast.info("时间到了，正在自动交卷");
+      if (autoSentRef.current) return;
+      autoSentRef.current = true;
+      toast.info(`时间到了，正在自动交卷${Date.now() > new Date(dueAt).getTime() ? "。作业已经截止，按迟交扣 20%" : ""}`);
       void finalSubmit();
     }, left);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoHandIn, deadline, masteryReport, woke]);
+  }, [autoHandIn, deadline, timeIsUp]);
 
   /** 完成测验时提交全部答案到 /api/submissions（兼容原 quiz 评分流程） */
   async function finalSubmit() {
@@ -485,7 +466,7 @@ export function QuizAdaptiveRunner({
                 `时间到了，这次一题也没答，不会交上去，${handedInBefore ? "原来交的那份不受影响。" : "可以重新开始。"}`
               ) : handedInBefore ? (
                 `${timedOut ? "时间到了。" : ""}你之前交过一份。这份还没交：点「提交答卷」就以这份的成绩为准，不交就还是原来那份。`
-              ) : backLate ? (
+              ) : reopenedLate ? (
                 "这次的时间已经过了，作业也截止了，答过的都在。现在交按迟交算，会扣 20%。"
               ) : (
                 <>查看上方诊断报告后，点击&ldquo;提交答卷&rdquo;完成本次测验。{autoHandIn && countdown && "没点的话，到时间会自动交。"}</>
@@ -497,7 +478,7 @@ export function QuizAdaptiveRunner({
                 重新开始
               </Button>
             ) : (
-              <Button onClick={finalSubmit} disabled={isSubmitting || loading}>
+              <Button onClick={finalSubmit} disabled={isSubmitting}>
                 {isSubmitting ? "提交中..." : "提交答卷"}
               </Button>
             )}
@@ -541,7 +522,7 @@ export function QuizAdaptiveRunner({
         metaSlots={timeLeft !== null && <RunnerMetaTimer seconds={Math.max(0, timeLeft)} />}
         mobileMeta={timeLeft !== null && <RunnerMetaTimer seconds={Math.max(0, timeLeft)} />}
       />
-      {timeLeft !== null && timeLeft <= 0 && (
+      {timeIsUp && (
         <p role="alert" className="text-sm font-medium text-warn">
           {checking ? "时间到了，正在送出这一题，现在不能再改。" : "时间到了。这一题再留半分钟，写了的会自动送上去。"}{!isPreview && (handedInBefore ? "你之前交过一份，这份不会自动交。" : "之后自动交卷，一题都没答就不交。")}
         </p>
