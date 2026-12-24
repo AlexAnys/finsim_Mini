@@ -69,7 +69,7 @@ describe("改完这个班", () => {
   it("再打开还是改后的，学生打开就是新的；另一个班一个字没变", async () => {
     const before = structuredClone(instances.b);
     expect((await save("a", edited)).status).toBe(200);
-    expect(await shown("a")).toMatchObject({ requirements: "新要求", taskName: "测验", quizQuestions: [{ id: "q1", prompt: "新题面", correctOptionIds: ["B"], explanation: null, difficulty: 3, knowledgeTagIds: ["风险"] }] });
+    expect(await shown("a")).toMatchObject({ requirements: "新要求", taskName: "测验", quizQuestions: [{ id: "q1", prompt: "新题面", correctOptionIds: ["B"], explanation: null, difficulty: 3, knowledgeTagIds: [] }] });
     expect(await shown("a")).toMatchObject({ quizConfig: paper().quizConfig });
     expect(instances.b).toEqual(before);
     as(student);
@@ -81,7 +81,7 @@ describe("改完这个班", () => {
     expect(await shown("old")).toEqual(paper());
     expect((await save("old", edited)).status).toBe(200);
     const [question] = paper().quizQuestions;
-    expect(instances.old.taskSnapshot).toEqual({ ...paper(), requirements: "新要求", quizQuestions: [{ ...question, ...edited.quizQuestions[0] }] });
+    expect(instances.old.taskSnapshot).toEqual({ ...paper(), requirements: "新要求", quizQuestions: [{ ...question, ...edited.quizQuestions[0], knowledgeTagIds: [] }] });
     expect(instances.old.task).toEqual(paper());
   });
 

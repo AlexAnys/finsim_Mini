@@ -185,10 +185,6 @@ def slot_env(wt, n, rt, ai, ai_limit):
                 key = line.split('=', 1)[0].strip()
                 if '=' in line and key and not key.startswith('#'):
                     env[key] = ''
-    policy = Path(wt) / 'scripts/ops/text_policy.py'
-    if policy.exists():
-        out = run([sys.executable, str(policy), str(Path(wt) / 'lib/ai/text-model-policy.json')]).stdout
-        env.update(line.split('=', 1) for line in out.splitlines() if '=' in line)
     env.update(DATABASE_URL=rt['databaseUrl'], AUTH_SECRET=rt['authSecret'], NEXTAUTH_SECRET=rt['authSecret'],
                AUTH_TRUST_HOST='true', ADMIN_KEY=rt['adminKey'], CRON_TOKEN=rt['cronToken'], APP_ENV='local',
                APP_GIT_SHA=rt['gitSha'], FILE_STORAGE_TYPE='local', FILE_STORAGE_PATH=str(sdir(n) / 'uploads'),

@@ -134,7 +134,6 @@ export const API_OWNERS: Readonly<Record<string, RouteOwner>> = {
   "/api/async-jobs/[id]": "ai_prep_tools",
   "/api/async-jobs/[id]/retry": "ai_prep_tools",
   "/api/ai/tool-settings": "ai_workbench",
-  "/api/ai/tool-settings/test-connection": "ai_workbench",
 
   // 所有人和管理员
   "/api/notifications": "notifications",

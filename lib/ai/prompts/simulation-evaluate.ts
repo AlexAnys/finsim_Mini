@@ -15,7 +15,7 @@ export interface SimulationEvaluateOpts {
   snapshotsBlock: string;
 }
 
-export const SIMULATION_EVALUATE_PROMPT_VERSION = "v2";
+export const SIMULATION_EVALUATE_PROMPT_VERSION = "v3";
 
 export const buildSimulationEvaluatePrompt: PromptBuilder<SimulationEvaluateOpts> = (opts) => {
   const systemPrompt = `${opts.evaluatorPersona || "你是一位资深的金融教育评估专家。"}
@@ -34,7 +34,7 @@ ${opts.requirements ? `要求: ${opts.requirements}` : ""}
 
 重要评估原则：
 1. totalScore 必须等于 rubricBreakdown 中所有 score 之和，不得凭空修改。
-2. 评语要具体，引用对话中的原文作为依据。
+2. 评语要具体，用理财经理（学生）说过的话作为依据。
 3. 每项 rubric 必须返回 evidence 数组（1-3 条），格式 {studentText, comment}：
    - studentText 必须是 transcript 中"理财经理"（即学生）角色的**精确原句**（逐字引用，不得改写、不得跨行拼接、不得加引号/省略号）。
    - comment 解释这句话如何对应该 rubric 评分。

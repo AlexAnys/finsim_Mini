@@ -11,7 +11,7 @@ import { createHash } from "crypto";
 import { createRubricEvaluationSchema } from "./ai-grade-validation";
 import { getAiDeadline } from "./ai-deadline-context";
 import { aiRunBusinessMetadata, captureAiRunStarted, captureAiRunFinished } from "./ai-run-context";
-import textModelPolicy from "@/lib/ai/text-model-policy.json";
+import { TEXT_MODEL } from "@/lib/ai/text-model";
 import {
   buildSimulationChatPrompt,
   buildSimulationChatPersona,
@@ -37,12 +37,9 @@ export interface ProviderConfig {
   name: "mimo" | "qwen" | "deepseek" | "openai" | "gemini";
   apiKey: string;
   baseURL: string;
-  defaultModel: string;
 }
 
 export interface AiRuntimeSetting {
-  provider?: string | null;
-  model?: string | null;
   thinking?: "disabled" | "enabled" | null;
   temperature?: number | null;
   systemPromptSuffix?: string | null;
@@ -58,11 +55,8 @@ export interface AiCallOptions {
   /** Absolute action deadline, shared by retries and additional hint/evidence calls. */
   deadlineAt?: number;
   timeoutMs?: number;
-  /** One-off diagnostic settings; never persisted. */
-  runtimeSetting?: AiRuntimeSetting;
-  allowFallback?: boolean;
-  /** 同一次操作里换备用模型：主模型那次已经算过次数，不再占用户的额度 */
-  alreadyCounted?: boolean;
+  /** 这一次本身就是「再试一次」：不再多试，也不再占用户的额度 */
+  isSecondTry?: boolean;
   /** 本次调用的默认温度；老师在工作台设了温度时仍以设置为准。 */
   temperature?: number;
   onResolved?: (value: { provider: string; model: string; runId: string | null }) => void;
@@ -76,28 +70,24 @@ export function getProviderConfig(name: string): ProviderConfig | null {
         name: "mimo",
         apiKey: mimoApiKey,
         baseURL: resolveMimoBaseUrl(mimoApiKey),
-        defaultModel: process.env.MIMO_MODEL || "mimo-v2.5-pro",
       };
     case "qwen":
       return {
         name: "qwen",
         apiKey: process.env.QWEN_API_KEY || "",
         baseURL: process.env.QWEN_BASE_URL || "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        defaultModel: process.env.QWEN_MODEL || "qwen3-max",
       };
     case "deepseek":
       return {
         name: "deepseek",
         apiKey: process.env.DEEPSEEK_API_KEY || "",
         baseURL: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
-        defaultModel: currentModelName(process.env.DEEPSEEK_MODEL || "deepseek-flash"),
       };
     case "openai":
       return {
         name: "openai",
         apiKey: process.env.OPENAI_API_KEY || "",
         baseURL: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
-        defaultModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
       };
     case "gemini":
       // Gemini 走 OpenAI-compatible adapter（@ai-sdk/google 与 createOpenAI 不兼容签名；
@@ -109,7 +99,6 @@ export function getProviderConfig(name: string): ProviderConfig | null {
         baseURL:
           process.env.GEMINI_PROXY_URL || process.env.GEMINI_BASE_URL ||
           "https://generativelanguage.googleapis.com/v1beta/openai/",
-        defaultModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
       };
     default:
       return null;
@@ -149,27 +138,7 @@ export function defaultTemperatureFor(feature: AIFeature): number {
   return FEATURE_TEMPERATURES[feature];
 }
 
-// Feature -> 环境变量前缀
-export const FEATURE_ENV_MAP: Record<AIFeature, string> = {
-  simulation: "AI_SIMULATION",
-  evaluation: "AI_EVALUATION",
-  studyBuddyReply: "AI_STUDY_BUDDY",
-  studyBuddySummary: "AI_STUDY_BUDDY",
-  quizGrade: "AI_QUIZ_GRADE",
-  subjectiveGrade: "AI_SUBJECTIVE_GRADE",
-  taskDraft: "AI_TASK_DRAFT",
-  quizDraft: "AI_QUIZ_DRAFT",
-  subjectiveDraft: "AI_SUBJECTIVE_DRAFT",
-  importParse: "AI_IMPORT",
-  insights: "AI_INSIGHTS",
-  weeklyInsight: "AI_WEEKLY_INSIGHT",
-  lessonPolish: "AI_LESSON_POLISH",
-  ideologyMining: "AI_IDEOLOGY_MINING",
-  questionAnalysis: "AI_QUESTION_ANALYSIS",
-  examCheck: "AI_EXAM_CHECK",
-};
-
-export const FEATURE_TOOL_KEYS: Record<AIFeature, string> = {
+const FEATURE_TOOL_KEYS: Record<AIFeature, string> = {
   simulation: "simulationChat",
   evaluation: "simulationGrading",
   studyBuddyReply: "studyBuddy",
@@ -192,87 +161,11 @@ const LEGACY_FEATURE_TOOL_KEYS: Partial<Record<AIFeature, string>> = {
   simulation: "simulation",
 };
 
-export function getProviderForFeature(
-  feature: AIFeature,
-  setting?: AiRuntimeSetting | null,
-): { provider: ProviderConfig; model: string } {
-  const envPrefix = FEATURE_ENV_MAP[feature];
-  const requestedProviderName =
-    setting?.provider ||
-    process.env[`${envPrefix}_PROVIDER`] ||
-    process.env.AI_PROVIDER ||
-    textModelPolicy.provider;
-  // Fix 4 (review fixes batch 1): 不再把所有 provider 强制改写成 mimo。
-  // 历史这里硬 lock 到 MiMo 是因为部署阶段 qwen/deepseek/gemini/openai 配置
-  // 不完整，老师在 UI 选了其它 provider 但实际仍走 mimo（"幽灵设置"，对用户
-  // 撒谎）。现在 ai-tool-settings.service AI_PROVIDER_OPTIONS 扩到 5 个，
-  // .env.example 5 个 key/base_url 都齐备，让 setting 真生效；缺 key 时
-  // 走下面的 fallback 链（仍 throw AI_PROVIDER_NOT_CONFIGURED + provider 名）。
-  const providerName = requestedProviderName;
-  const requestedModel = setting?.model || process.env[`${envPrefix}_MODEL`] || "";
-
-  const provider = getProviderConfig(providerName);
-  if (!provider || !provider.apiKey) {
-    // Fix 4 (review fixes batch 1): 
-    //  - 老师从 UI 选了某 provider 但 .env 缺 key → 走 fallback 链；fallback 也缺 → throw
-    //  - 历史"silent 返回 keyless provider"被删（PR 之前这条路径会让 createOpenAI 拿到 apiKey:""
-    //    后续在网络层 401，错误信息含糊；现在显式失败，handleServiceError 映射成中文
-    //    "AI 服务未配置"。
-    const requestedFallbackName =
-      process.env[`${envPrefix}_FALLBACK_PROVIDER`] ||
-      process.env.AI_FALLBACK_PROVIDER ||
-      textModelPolicy.fallbackProvider;
-    // Fix 4: 同样不强制改写 fallback；让 AI_FALLBACK_PROVIDER / AI_<feature>_FALLBACK_PROVIDER 真生效
-    const fallbackName = requestedFallbackName;
-    const fallback = getProviderConfig(fallbackName);
-    if (!fallback || !fallback.apiKey) {
-      throw new Error(`AI_PROVIDER_NOT_CONFIGURED: ${providerName}`);
-    }
-    return {
-      provider: fallback,
-      model: resolveFeatureModel(feature, fallback, requestedModel),
-    };
-  }
-
-  return { provider, model: resolveFeatureModel(feature, provider, requestedModel) };
-}
-
-/**
- * 官方停用了的模型名，一律按现在的名字请求（旧名现在转到的就是同一个模型，见 text-model-policy.json 的 renamedModels）。
- * 老师在「AI 设置」里存过的、服务器环境变量里的旧名都会走到这里，不用改数据库。
- */
-export function currentModelName(model: string): string {
-  return (textModelPolicy.renamedModels as Partial<Record<string, string>>)[model] ?? model;
-}
-
-export function resolveFeatureModel(feature: AIFeature, provider: ProviderConfig, requestedModel: string): string {
-  if (requestedModel && isModelCompatible(provider, requestedModel)) return currentModelName(requestedModel);
-  if (provider.name === "deepseek") {
-    return currentModelName(process.env.DEEPSEEK_MODEL || "") || textModelPolicy.tools[FEATURE_TOOL_KEYS[feature] as keyof typeof textModelPolicy.tools];
-  }
-  return provider.defaultModel;
-}
-
-export function resolveModelForProvider(provider: ProviderConfig, requestedModel: string): string {
-  if (!requestedModel) return provider.defaultModel;
-  return isModelCompatible(provider, requestedModel)
-    ? currentModelName(requestedModel)
-    : provider.defaultModel;
-}
-
-export function isModelCompatible(provider: ProviderConfig, model: string): boolean {
-  switch (provider.name) {
-    case "mimo":
-      return model.startsWith("mimo-");
-    case "qwen":
-      return model.startsWith("qwen");
-    case "deepseek":
-      return model.startsWith("deepseek");
-    case "gemini":
-      return model.startsWith("gemini-");
-    case "openai":
-      return /^(gpt-|chatgpt-|o[1-9](?:-|$))/.test(model);
-  }
+/** 文字 AI 只有 DeepSeek 一家；用哪个模型见 lib/ai/text-model.ts */
+export function textProvider(): ProviderConfig {
+  const provider = getProviderConfig("deepseek")!;
+  if (!provider.apiKey) throw new Error("AI_PROVIDER_NOT_CONFIGURED: deepseek");
+  return provider;
 }
 
 function createProvider(config: ProviderConfig) {
@@ -432,8 +325,6 @@ export function getProviderOptions(
 export async function getRuntimeSetting(userId: string, feature: AIFeature): Promise<AiRuntimeSetting | null> {
   try {
     const select = {
-      provider: true,
-      model: true,
       thinking: true,
       temperature: true,
       systemPromptSuffix: true,
@@ -898,19 +789,6 @@ export function aiActionDeadline(feature: AIFeature, options: AiCallOptions = {}
   return Math.min(options.deadlineAt ?? Date.now() + (options.timeoutMs ?? defaultMs), getAiDeadline() ?? Infinity);
 }
 
-function requestFallback(feature: AIFeature, primary: ProviderConfig, primaryModel: string) {
-  const prefix = FEATURE_ENV_MAP[feature];
-  const name = process.env[`${prefix}_FALLBACK_PROVIDER`] || process.env.AI_FALLBACK_PROVIDER || textModelPolicy.fallbackProvider;
-  const provider = getProviderConfig(name);
-  if (!provider?.apiKey) return null;
-  const requestedModel = process.env[`${prefix}_FALLBACK_MODEL`] || process.env.AI_FALLBACK_MODEL || (provider.name === "deepseek" ? textModelPolicy.fallbackModel : "");
-  const model = resolveModelForProvider(provider, requestedModel);
-  if (provider.name !== primary.name || model !== primaryModel) return { provider, model };
-  // 主用和备用配成了同一个模型，等于没有备用。策略里另给了模型的功能（目前只有模拟对话）就换那个。
-  const other = (textModelPolicy.fallbackWhenSameModel as Partial<Record<string, string>>)[FEATURE_TOOL_KEYS[feature]];
-  return other && other !== primaryModel && isModelCompatible(provider, other) ? { provider, model: other } : null;
-}
-
 /** A timer bounds even a misbehaving adapter; abort also stops the HTTP request. */
 async function boundedGenerate(
   args: Parameters<typeof generateText>[0], deadlineAt: number,
@@ -935,25 +813,22 @@ async function executeAi<T>(
   feature: AIFeature, userId: string, systemPrompt: string, userPrompt: string,
   parse: (text: string) => T, maxRetries: number, options: AiCallOptions,
 ): Promise<T> {
-  if (!options.alreadyCounted && !checkRateLimit(userId, feature)) throw new Error("RATE_LIMIT_EXCEEDED");
+  if (!options.isSecondTry && !checkRateLimit(userId, feature)) throw new Error("RATE_LIMIT_EXCEEDED");
   const deadlineAt = aiActionDeadline(feature, options);
   const settingsUserId = options.settingsUserId || userId;
-  const setting = options.runtimeSetting ?? await getRuntimeSetting(settingsUserId, feature);
-  // Diagnostics must fail for the exact requested configuration, without fallback or model substitution.
-  const primary = getProviderForFeature(feature, setting);
-  if (options.runtimeSetting && (
-    primary.provider.name !== setting?.provider || (setting?.model && primary.model !== currentModelName(setting.model))
-  )) throw new Error("AI_PROVIDER_MODEL_MISMATCH");
-  const fallback = options.allowFallback === false ? null : requestFallback(feature, primary.provider, primary.model);
-  const candidates = fallback ? [primary, fallback] : [primary];
+  const setting = await getRuntimeSetting(settingsUserId, feature);
+  const provider = textProvider();
+  const model = TEXT_MODEL;
+  const openai = createProvider(provider);
   const mergedSystemPrompt = mergeSystemPrompt(systemPrompt, setting);
   let lastError: unknown;
-  for (const [candidateIndex, { provider, model }] of candidates.entries()) {
-    const openai = createProvider(provider);
+  // 网络断了或对方报错，用同一个模型再试一次
+  const firstTry = options.isSecondTry ? 1 : 0;
+  for (let tryIndex = firstTry; tryIndex < 2; tryIndex++) {
     const startedAt = Date.now();
     const run = await createAiRun({ feature, userId, settingsUserId, provider, model,
       systemPrompt: mergedSystemPrompt, userPrompt, promptVersion: options.promptVersion,
-      metadata: { ...options.metadata, fallback: candidateIndex > 0 },
+      metadata: { ...options.metadata, fallback: tryIndex > 0 }, // 记录里沿用旧名：true 表示是第二次
     });
     const totals: { inputTokens?: number; outputTokens?: number } = {};
     const missingUsage = { inputTokens: false, outputTokens: false };
@@ -962,8 +837,8 @@ async function executeAi<T>(
       let receivedResponse = false;
       try {
         const repair = attempt > 0 ? "\n上次输出未通过校验，请完整返回所有要求的字段和评分项，不要省略或重复。" : "";
-        // Leave time for an explicitly configured fallback when the primary stalls.
-        const attemptDeadline = candidateIndex === 0 && fallback
+        // 模拟对话的客户只说几句，过了 65% 的时间还没回应就是卡住了，把剩下的时间留给第二次；别的功能可能只是写得长，不掐断。
+        const attemptDeadline = tryIndex === 0 && feature === "simulation"
           ? Math.min(deadlineAt, Date.now() + Math.max(1, (deadlineAt - Date.now()) * 0.65)) : deadlineAt;
         const response = await boundedGenerate({ model: openai.chat(model), system: mergedSystemPrompt,
           prompt: userPrompt + repair, temperature: setting?.temperature ?? options.temperature ?? FEATURE_TEMPERATURES[feature],
@@ -988,7 +863,7 @@ async function executeAi<T>(
           delete totals.outputTokens;
         }
         lastError = error;
-        // JSON/contract repairs stay with the selected model. Network failures use the next provider once.
+        // 内容不合格在这一轮里带提示重问；网络断了、对方报错才算一次没成。
         if (!isJsonShapeError(error instanceof Error ? error : new Error(String(error))) || Date.now() >= deadlineAt) break;
       }
     }
@@ -1307,7 +1182,7 @@ export const CHAT_STREAM_TIMEOUT_MS = 30_000;
 /** Fix 3 · 流式 chat 返回值。
  *  - `replyStream`: 逐 chunk 解出来的 reply 文本流（剥离 JSON 包装），前端 SSE 边收边渲染。
  *  - `meta()`: 等 stream 跑完后返回 mood / hint / studentPerf。有客户的话、只是 JSON 不合格时回退 NEUTRAL/0.5/degraded=true。
- *  - AI 服务报错、超时、什么都没返回，而且备用模型也没答上：两者都抛错，调用方提示重试，不编客户的话。
+ *  - AI 服务报错、超时、什么都没返回，再试一次也没答上：两者都抛错，调用方提示重试，不编客户的话。
  */
 export interface ChatReplyStreamResult {
   replyStream: AsyncIterable<string>;
@@ -1329,7 +1204,7 @@ export interface ChatReplyStreamResult {
  * - 用 `streamText` 拉 raw text 流，本质是模型输出的 JSON。
  * - 边读边用 `parsePartialJson` 取 reply 增量，吐给调用方做 SSE 渲染。
  * - 流结束后用 chatReplySchema 严格校验，校验失败 → 走 chatReply 同款 NEUTRAL 兜底。
- * - 上游报错 / 超时 / 空内容：客户还没开口就换备用模型，换不了就抛错让学生重试。
+ * - 上游报错 / 超时 / 空内容：客户还没开口就再试一次，还不行就抛错让学生重试。
  *
  * 不破坏 chatReply 任何契约：调用方（chat route）若 stream 渠道不可用可继续走 chatReply。
  */
@@ -1346,8 +1221,9 @@ export async function chatReplyStream(
   }
 
   const settingsUserId = options.settingsUserId || userId;
-  const setting = options.runtimeSetting ?? await getRuntimeSetting(settingsUserId, "simulation");
-  const { provider, model } = getProviderForFeature("simulation", setting);
+  const setting = await getRuntimeSetting(settingsUserId, "simulation");
+  const provider = textProvider();
+  const model = TEXT_MODEL;
   const openai = createProvider(provider);
   const temperature = setting?.temperature ?? (data.teaching ? options.temperature ?? TEACHING_CHAT_TEMPERATURE : FEATURE_TEMPERATURES["simulation"]);
   const mergedSystemPrompt = `${mergeSystemPrompt(systemPrompt, setting)}\n\n请严格返回 JSON 格式，不要包含其他文字。`;
@@ -1366,16 +1242,14 @@ export async function chatReplyStream(
 
   // Fix 3 · 30s AbortController 上限。模型卡死时主动断流，前端走中文超时分支。
   const abortController = new AbortController();
-  const streamFallback = options.allowFallback === false ? null : requestFallback("simulation", provider, model);
   const remainingMs = Math.max(1, options.deadlineAt! - Date.now());
   const timeoutHandle = setTimeout(() => abortController.abort(), remainingMs);
-  // 有备用模型时，主模型过了 65% 的时间还没让客户开口就断开，把剩下的时间留给备用；已经开口就让它说完。
-  const handoverHandle = streamFallback
-    ? setTimeout(() => { if (!lastReplyEmitted) abortController.abort(); }, Math.max(1, remainingMs * 0.65)) : undefined;
+  // 过了 65% 的时间还没让客户开口就断开，把剩下的时间留给第二次；已经开口就让它说完。
+  const handoverHandle = setTimeout(() => { if (!lastReplyEmitted) abortController.abort(); }, Math.max(1, remainingMs * 0.65));
   const clearTimers = () => { clearTimeout(timeoutHandle); clearTimeout(handoverHandle); };
 
   // 流式调用时上游报错不会从 textStream 抛出来，只会让内容提前结束；要从 onError 留住它，
-  // 否则既不会换备用模型，AiRun 里记的也是「JSON 读不出来」，看不出是限流还是欠费。
+  // 否则既不会再试一次，AiRun 里记的也是「JSON 读不出来」，看不出是限流还是欠费。
   let upstreamError: unknown = null;
   let result: ReturnType<typeof streamText>;
   try {
@@ -1451,13 +1325,11 @@ export async function chatReplyStream(
       if (await wholeReply(rawAccum)) return;
       streamError = err;
       await finishAiRun(aiRun?.id, { status: "failed", startedAt, error: err, model });
-      // A fallback is safe only before any customer reply has been shown.
-      if (!lastReplyEmitted && streamFallback && Date.now() < options.deadlineAt!) {
+      // 客户还没开口才能重来，不然学生会看到两种说法。
+      if (!lastReplyEmitted && Date.now() < options.deadlineAt!) {
         recoveredReply = await chatReply(userId, data, {
           ...options,
-          runtimeSetting: { ...setting, provider: streamFallback.provider.name, model: streamFallback.model },
-          allowFallback: false,
-          alreadyCounted: true,
+          isSecondTry: true,
           metadata: { ...options.metadata, fallback: true, streamingFallback: true },
         });
         yield recoveredReply.reply;

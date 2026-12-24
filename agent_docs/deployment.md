@@ -19,7 +19,7 @@
 | `production-watch.yml` | 每 10 分钟定时（实际常晚数小时）、手动 | 正式站先救再报；核心功能连续失败时开或更新问题单，见 `agent_docs/feature-watch.md` |
 | `server-diagnose.yml` | 手动 | 只读诊断：明文只有状态字段，日志和响应头加密后输出 |
 | `feedback-inbox.yml` | repository_dispatch `feedback-inbox` | 只取获准老师的网页反馈，在服务器上加密后才输出 |
-| `merge-gate.yml` | Codex 摘要更新、repository_dispatch `merge-gate`（PR 变化经 `merge-gate-relay.yml` 转来）、fork PR 的转发器跑完（workflow_run） | 第一档自动合并试行：判定档位和 Codex 是否审到最终内容，写 `merge-gate` 状态，见 AGENTS.md「十二」 |
+| `merge-gate.yml` | Codex 摘要更新、repository_dispatch `merge-gate`（PR 变化经 `merge-gate-relay.yml` 转来）、fork PR 的转发器跑完（workflow_run） | 第一档自动合并试行：判定档位和 Codex 是否审到最终内容，写 `merge-gate` 状态，见 AGENTS.md「十一」 |
 | `merge-gate-relay.yml` | PR 推送、改标题、加减标签、转可审、开自动合并 | 本仓库分支的 PR 发 repository_dispatch 请 main 上的 merge-gate 重判；fork 的 PR 什么都不做，由 merge-gate 经 workflow_run 接手；不运行 PR 代码 |
 
 仓库、Actions 日志和 artifact 都是公开的。会打出日志、展开后的配置或查询结果的命令，只能放在 `# >>> encrypted` / `# <<< encrypted` 之间，并紧接着用 `openssl cms -encrypt` 加密。staging 只有演示数据：每个页面的截图、失败时的视频和 trace 直接上传；应用日志照样加密后才打出，因为应用用的是真的 AI 钥匙。`.github/scripts/tests/test_public_outputs.py` 检查这些规则。解密私钥不在仓库里。
@@ -34,17 +34,17 @@
 
 完整路径由 `scripts/ops/deploy-release.sh` 统一执行：tarball 解到全新的 `releases/<完整SHA>/`，构建 `finsim-app:<SHA>`（staging为 `finsim-staging-app:<SHA>`），等待 PostgreSQL ready → 生产先等一个空闲时刻（最近 10 分钟没有 AI 调用、答题或提交，最多等 90 分钟，查不到就不等；切换会让站点中断约 10 秒并打断进行中的 AI 回复）→ 私有备份 → 把备份还原成临时库 `finsim_rehearsal`，在它上面试跑迁移，过了就删掉、不过就停，正式库不动 → migrate → 新镜像先在旁路端口（生产 3002、staging 3003）启动，`live-check.py candidate` 确认就绪、SHA、`/login` 及其静态资源，不通过就不切换 → 切换 current/根 compose → 启动 → 校验 `/api/health/ready` 中实际 SHA 与必要数据库列/表 → 观察期（生产 5 分钟、staging 1 分钟，每 10 秒一次）连续 3 次失败自动退回上一版本 → 安装定时任务 → 写 last-deployed。同一台机器上同一时间只构建一个镜像（`/run/lock/finsim-build.lock`）；构建最多 40 分钟，超时即取消、本次部署失败，不再长时间占着锁。不会覆盖解包旧源码，不 reseed、不删卷、不自动回滚数据库迁移。
 
-因为退回只恢复代码，迁移必须让上一版仍能运行：只加表、加可空或带默认值的列、加索引。删除/改名/改类型/改必填/批量改写数据的迁移，以及对已上线迁移的任何修改，会被 `.github/scripts/migration_guard.py` 在 quality、staging 和生产的变更分类里拦下，直到产品负责人同意并把迁移目录名写进 `.github/migration-approvals.txt`。
+因为退回只恢复代码，迁移必须让上一版仍能运行：只加表、加可空或带默认值的列、加索引。删除/改名/改类型/改必填/批量改写数据的迁移，以及对已上线迁移的任何修改，会被 `.github/scripts/migration_guard.py` 在 quality、staging 和生产的变更分类里拦下，直到负责人本人同意并把迁移目录名写进 `.github/migration-approvals.txt`。
 
 根 `.env` 保留原位置。Compose 顶层 name 固定；根 compose 指向 current 中同名文件，`.env` 的 FINSIM_BUILD_CONTEXT 指向 current，兼容既有 health-guard 的 `/opt/finsim/docker-compose.yml` 入口。运维命令仍应显式传 `--project-directory /opt/finsim --env-file /opt/finsim/.env -f /opt/finsim/docker-compose.yml -p finsim`，staging替换对应目录/项目名。
 
-应用返回 `/api/version`（app、gitSha、environment、非密钥模型路由配置的configHash）和 `/api/health/ready`（数据库及必要schema契约可读才200）。本地未冻结代码标记development；正式QA使用实际候选commit的APP_GIT_SHA。Playwright CI在整套测试前后检查PLAYWRIGHT_EXPECTED_SHA。共享URL的人工作测也要先后看version，不能把旧PR评论当永久版本地址。
+应用返回 `/api/version`（app、gitSha、environment、非密钥 AI 服务地址的configHash）和 `/api/health/ready`（数据库及必要schema契约可读才200）。本地未冻结代码标记development；正式QA使用实际候选commit的APP_GIT_SHA。Playwright CI在整套测试前后检查PLAYWRIGHT_EXPECTED_SHA。共享URL的人工作测也要先后看version，不能把旧PR评论当永久版本地址。
 
 运行依赖全部来自package-lock，Prisma CLI来自同一个production依赖树，不再在runner中无锁npm install。Next固定16.4.6、React/ReactDOM19.2.8；Next关闭agentRules自动改写AGENTS，也关闭agentUpgrade（有新安全通告时它会打断agent的一次构建；通告由每周健康检查跑`npm audit`来看）。安全依据：2026-12-22 `npm audit`对16.3.4报严重漏洞，对16.4.6不再报。Node镜像/CI使用22 LTS。
 
 ## 业务调度、备份与恢复边界
 
-- 部署要求CRON_TOKEN。GitHub Secrets注入CRON_TOKEN及已配置的provider密钥；GitHub Variables（只对生产生效）可显式配置AI_PROVIDER/AI_FALLBACK_PROVIDER及各AI_*_PROVIDER/MODEL。空值保留服务器现值，部署不再强改mimo或擅自切deepseek。Compose显式传入全部已声明feature配置。
+- 部署要求CRON_TOKEN。GitHub Secrets注入CRON_TOKEN及已配置的provider密钥；文字 AI 用哪个模型只写在 `lib/ai/text-model.ts`，不走环境变量；服务器 `.env` 里以前写的 AI_*_PROVIDER/MODEL 每次部署时由 sync-env 去掉。
 - Host `/etc/cron.d/finsim-production` 每2分钟运行公布扫描、job/AI-run补偿；每周一03:30生成周报。时点采用服务器本地时区。Python ops兼容当前服务器3.6，依赖现有cron、flock、Docker Compose；没有新增云防火墙规则。
 - 每次迁移前及每天03:15，`backup.sh`保存DB custom dump、uploads压缩包、runtime.env、SHA256校验到`ROOT/backups/<UTC时间>/`；目录700/文件600，不在public/uploads或Web目录。先验证pg_restore目录和gzip结构再标成功；每次上线都会把当次的数据库备份真的还原一遍（uploads不会）。DB和文件分步快照不等价于跨存储事务快照，需实际恢复演练。
 - `ROOT/deployment-history/<时间>/`留前一env/compose与本次backup路径。部署失败恢复旧应用配置，保留已做的迁移和所有数据；不执行破坏性数据库回滚。新schema变更应保持旧版本至少可读，不能用应用回滚代替schema恢复计划。
@@ -184,12 +184,12 @@ gh pr view <revert-pr-number>
 
 CI不再同时监听push与pull_request，避免同一候选重复跑完整E2E；strict protection仍要求追平最新base，update-branch生成新head并触发synchronize。手动workflow_dispatch明确走完整路径。标题/正文修改不触发重验。
 
-## DeepSeek文本迁移（用户已授权，已完成）
+## 文字 AI 的模型
 
-文字交互与常规任务默认 `deepseek-flash`，复杂评价/主观批改/生成/洞察用 `deepseek-v4-pro`，单源为lib/ai/text-model-policy.json。本次迁移MiMo/空文本默认，不改语音/OCR端点或媒体密钥，其他明确自定义provider/model保留。DEEPSEEK_MODEL默认留空，避免遮盖feature策略。
+全站只用一个：`lib/ai/text-model.ts` 里的 `deepseek-flash`，DeepSeek 自动把它指到最新一版 Flash。2026-12-24 起，环境变量、老师的「AI 设置」和数据库里以前存过的选择都不起作用（数据库的列留着，不再读写）。
 
-迁移已于 2026-09 完成。2026-12-05 起部署不再真调 DeepSeek 做前置探测，也不再迁移 DB 设置：探测曾因接口抖动挡住部署，而每次重跑迁移会把 AI 设置里手动选的 MiMo 改回 DeepSeek。`scripts/ops/probe-deepseek.py`（对官方 Flash/Pro 各做一次真实 generation）与 `scripts/ops/migrate-text-ai-settings.mjs`（迁移前备份映射、事务内写 receipt）保留，需要时手动运行。
+- 换模型：改这一处，按 `tests/grading-samples/README.md` 重批固定样本，把新的平均分写回同一个 PR。
+- AI 服务报错或断线，用同一个模型再试一次。没有别的模型可以顶上：DeepSeek 整个停了，AI 功能就停。
+- 官方出了新版 Flash，评分可能跟着变：每周健康检查看到新版，就把固定样本重批一次。
+- CI 走同一条 DeepSeek 调用路径，对面是本机的假服务；真的模型答得好不好，看试用站。
 
-旧请求名 `deepseek-v4-flash` [2026-09-10 起停用](https://api-docs.deepseek.com/updates)，官方暂时把它转到 V4.1 Flash，也就是 `deepseek-flash` 现在用的模型，没说转到哪天。新旧名对照写在 text-model-policy.json 的 `renamedModels`：应用把老师存过的、环境变量里的旧名都按新名请求，部署时 `sync-env.py` 把服务器 `.env` 里的旧名也换掉；只换名字，不会把 Flash 换成 Pro。以后再有模型改名，在 `renamedModels` 加一行，并把策略里的旧名换掉。探测脚本只接受 `deepseek-flash` 和 `deepseek-v4-pro` 各自返回原名，跨模型、未知后缀仍拒绝。
-
-CI使用同DeepSeek调用路径、loopback协议fixture，正式业务的真实模型验证单独记录。协议E2E不能替代官方模型/密钥成功及教学效果评估。

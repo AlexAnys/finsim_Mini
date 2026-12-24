@@ -30,8 +30,6 @@ export APP_GIT_SHA="$(git rev-parse HEAD)" APP_ENV=test PLAYWRIGHT_EXPECTED_SHA=
 export PILOT_BASE_URL=http://127.0.0.1:3107 FILE_STORAGE_PATH="$ROOT/.harness/state/pilot-ci/uploads"
 export CRON_TOKEN="$(openssl rand -hex 20)" DEEPSEEK_API_KEY=pilot-fixture DEEPSEEK_BASE_URL=http://127.0.0.1:3189/v1
 export AI_RATE_LIMIT_ENABLED=false
-# Exercise the real DeepSeek app path using its policy, with transport only on loopback.
-while IFS='=' read -r key value; do export "$key=$value"; done < <(python3 scripts/ops/text_policy.py lib/ai/text-model-policy.json)
 DB_ID="$(docker create --name "finsim-pilot-ci-${GITHUB_RUN_ID:-local}-$$" -p 127.0.0.1:55439:5432 -e POSTGRES_DB=finsim_pilot -e POSTGRES_USER=finsim -e POSTGRES_PASSWORD="$DB_PASSWORD" postgres:16-alpine)"
 docker start "$DB_ID" >/dev/null
 for attempt in {1..30}; do
