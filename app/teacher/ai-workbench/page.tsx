@@ -47,7 +47,7 @@ function AiWorkbenchContent() {
       <div>
         <h1 className="text-[26px] font-bold tracking-tight text-ink">AI 用量与设置</h1>
         <p className="mt-1 text-[13px] text-ink-4">
-          一个入口管理 AI 用量与平台 AI 设置；切换 Tab 不影响后台调用。
+          在这里看 AI 用了多少、改 AI 的设置。
         </p>
       </div>
 

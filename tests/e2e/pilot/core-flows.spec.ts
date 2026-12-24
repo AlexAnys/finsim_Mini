@@ -20,6 +20,12 @@ test("teacher UI publishes an attachment task; student upload reaches grading, t
   await dialog.getByRole("button", { name: /主观题/ }).click();
   await dialog.getByRole("button", { name: "下一步", exact: true }).click();
   await dialog.getByLabel("任务名称").fill(pilot.prefix + "-附件作业");
+  // 填了一半误按 Esc：先问一句，继续编辑时内容还在
+  await teacher.keyboard.press("Escape");
+  const unsaved = teacher.getByRole("alertdialog");
+  await expect(unsaved.getByText("填的内容还没保存")).toBeVisible();
+  await unsaved.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await expect(dialog.getByLabel("任务名称")).toHaveValue(pilot.prefix + "-附件作业");
   await dialog.getByRole("button", { name: "下一步", exact: true }).click();
   await dialog.getByLabel("题目内容").fill("说明分散投资与风险的关系，完整论证可放在附件。");
   await dialog.getByRole("button", { name: "开启", exact: true }).click();

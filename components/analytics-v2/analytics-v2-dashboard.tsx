@@ -39,6 +39,8 @@ import type {
   ScopeTeachingAdvice as ScopeTeachingAdviceShape,
 } from "@/lib/services/scope-insights.service";
 import { cn } from "@/lib/utils";
+import { errorText } from "@/lib/utils/error-text";
+import { LoadError } from "@/components/states/load-error";
 
 const ScoreDistributionChart = dynamic(
   () => import("@/components/analytics-v2/score-distribution-chart"),
@@ -227,6 +229,8 @@ export function AnalyticsV2Dashboard() {
 
   const [courses, setCourses] = useState<CourseOption[]>([]);
   const [coursesLoading, setCoursesLoading] = useState(true);
+  // 课程没读出来和「还没有课程」是两回事，不能让老师以为课没了
+  const [coursesError, setCoursesError] = useState<string | null>(null);
   const [diagnosis, setDiagnosis] = useState<AnalyticsV2Diagnosis | null>(null);
   const [diagnosisLoading, setDiagnosisLoading] = useState(false);
   const [recomputeJob, setRecomputeJob] = useState<AsyncJobSnapshot | null>(null);
@@ -263,10 +267,10 @@ export function AnalyticsV2Dashboard() {
         const json = await res.json();
         if (!cancelled) {
           if (json.success) setCourses(json.data ?? []);
-          else setError(json.error?.message ?? "加载课程失败");
+          else setCoursesError(json.error?.message ?? "加载课程失败");
         }
-      } catch {
-        if (!cancelled) setError("加载课程失败");
+      } catch (err) {
+        if (!cancelled) setCoursesError(errorText(err, "加载课程失败"));
       } finally {
         if (!cancelled) setCoursesLoading(false);
       }
@@ -642,14 +646,16 @@ export function AnalyticsV2Dashboard() {
         </div>
       </div>
 
-      {!courseId ? (
+      {coursesError && !courseId ? (
+        <LoadError message={coursesError} />
+      ) : !courseId ? (
         <CenteredState
           icon={Target}
           title={courses.length === 0 ? "暂无可分析课程" : "请选择课程"}
           description={courses.length === 0 ? "创建课程并发布任务后，可在这里查看数据洞察。" : "课程是数据洞察的必选范围。"}
         />
       ) : error ? (
-        <CenteredState icon={AlertCircle} title={error} />
+        <LoadError message={error} />
       ) : diagnosisLoading && !diagnosis ? (
         <InsightsSkeleton />
       ) : diagnosis ? (

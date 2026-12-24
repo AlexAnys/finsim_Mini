@@ -32,8 +32,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Loader2, AlertCircle, Plus, Trash2, CalendarDays } from "lucide-react";
+import { Loader2, Plus, Trash2, CalendarDays } from "lucide-react";
 import { courseClassLabel } from "@/lib/utils/teacher-courses-transforms";
+import { LoadError } from "@/components/states/load-error";
 
 interface Course {
   id: string;
@@ -92,6 +93,14 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
   const [deleteSlot, setDeleteSlot] = useState<ScheduleSlot | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // 只重新读这一块，不刷新整页（刷新会跳回第一个标签）
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => {
+    setError(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  };
+
   useEffect(() => {
     async function fetchCourses() {
       if (!isTeacher) {
@@ -113,7 +122,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
       }
     }
     fetchCourses();
-  }, [isTeacher]);
+  }, [isTeacher, attempt]);
 
   const fetchSlots = useCallback(async () => {
     setSlotsLoading(true);
@@ -132,9 +141,10 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
     }
   }, []);
 
+  // 点重试时格子也要重新读，不然课程有了、课表是空的
   useEffect(() => {
     fetchSlots();
-  }, [fetchSlots]);
+  }, [fetchSlots, attempt]);
 
   function getSlotsForCell(dayOfWeek: number, slotIndex: number): ScheduleSlot[] {
     return slots.filter((s) => s.dayOfWeek === dayOfWeek && s.slotIndex === slotIndex);
@@ -238,10 +248,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 gap-2">
-        <AlertCircle className="size-8 text-destructive" />
-        <p className="text-destructive">{error}</p>
-      </div>
+      <LoadError message={error} onRetry={retry} />
     );
   }
 
