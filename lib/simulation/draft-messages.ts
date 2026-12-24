@@ -12,11 +12,13 @@ export function draftableMessages<T extends DraftMessage>(messages: T[], streami
 /**
  * 打开草稿时去掉没说完的回复。以前的版本会把半句话、甚至一条空回复存进草稿，留着交卷就出不了分。
  * 说完的回复一定带着情绪分或系统凭证；第一条是开场白，本来就都没有，不动。
+ * 只打开看过、还没开始说话的，开场白换成老师现在写的那句。
  */
-export function restoredMessages<T extends SavedMessage>(saved: unknown): T[] {
+export function restoredMessages<T extends SavedMessage>(saved: unknown, openingLine?: string): T[] {
   if (!Array.isArray(saved)) return [];
   const messages = (saved as T[]).filter((m) => typeof m?.text === "string" && m.text.trim());
   const last = messages.at(-1);
+  if (messages.length === 1 && last?.role === "ai" && openingLine) return [{ ...last, text: openingLine }];
   const unfinished = messages.length > 1 && last?.role === "ai" && !last.receipt && last.moodScore === undefined;
   return unfinished ? messages.slice(0, -1) : messages;
 }

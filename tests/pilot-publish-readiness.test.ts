@@ -40,7 +40,7 @@ describe("publication requires executable scoring, while drafts remain editable"
     expect(prisma.taskInstance.create).not.toHaveBeenCalled();
   });
   it("publish rejects empty rubric and accepts the corrected task", async () => {
-    mk(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, task: { ...task, scoringCriteria: [] } });
+    mk(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, taskSnapshot: null, task: { ...task, scoringCriteria: [] } });
     await expect(publishTaskInstance("instance", "teacher")).rejects.toThrow("TASK_RUBRIC_REQUIRED");
     expect(prisma.taskInstance.update).not.toHaveBeenCalled();
     expect(recordUsage).not.toHaveBeenCalled();
@@ -49,6 +49,17 @@ describe("publication requires executable scoring, while drafts remain editable"
     expect(prisma.taskInstance.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "published" }) }));
     // 功能目录：发布成功后记一次「发布任务」
     expect(recordUsage).toHaveBeenCalledWith({ feature: "publish_task", action: "publish", userId: "teacher", role: undefined });
+  });
+  it.each([
+    ["publish", () => publishTaskInstance("instance", "teacher")],
+    ["status PATCH", () => updateTaskInstance("instance", "teacher", { status: "published" })],
+  ])("a draft class publishes what its teacher edited, not the task as first written (%s)", async (_name, publish) => {
+    const edited = { ...task, subjectiveConfig: { prompt: "老师改过的题面" } };
+    for (const [taskSnapshot, prompt] of [[edited, "老师改过的题面"], [null, "说明你的分析"]] as const) {
+      mk(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, taskSnapshot });
+      await publish();
+      expect(mk(prisma.taskInstance.update).mock.lastCall![0].data.taskSnapshot.subjectiveConfig.prompt).toBe(prompt);
+    }
   });
   it("a published snapshot cannot remove its rubric or overwrite the valid original", async () => {
     mk(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, status: "published" });

@@ -11,7 +11,7 @@ import { fixtureUsers, mockAuthError, mockAuthResult } from "../_fixtures/users"
 const { save } = vi.hoisted(() => ({ save: vi.fn() }));
 
 vi.mock("@/lib/auth/guards", () => ({ requireAuth: vi.fn(), requireRole: vi.fn() }));
-vi.mock("@/lib/db/prisma", () => ({ prisma: { task: { findUnique: vi.fn() } } }));
+vi.mock("@/lib/db/prisma", () => ({ prisma: { task: { findUnique: vi.fn() }, taskInstance: { count: vi.fn(async () => 0) } } }));
 vi.mock("@/lib/services/import-job.service", () => ({ createImportJob: vi.fn() }));
 vi.mock("@/lib/services/storage.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/services/storage.service")>()),

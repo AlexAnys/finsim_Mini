@@ -11,7 +11,7 @@ vi.mock("@/lib/db/prisma", () => ({
   prisma: {
     task: { findUnique: vi.fn() },
     taskInstance: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
-    submission: { findFirst: vi.fn(), findMany: vi.fn(async () => []) },
+    submission: { count: vi.fn(async () => 0), findFirst: vi.fn(), findMany: vi.fn(async () => []) },
     studentGroupMember: { findFirst: vi.fn() },
     studyBuddyPost: { create: vi.fn(), findUnique: vi.fn(async () => null), update: vi.fn() },
     course: { findUnique: vi.fn(), findFirst: vi.fn() },
@@ -141,7 +141,7 @@ describe("学习伙伴：只带任务编号提问", () => {
 });
 
 describe("GET /api/tasks/:id（学生）", () => {
-  const live = { id: TASK, taskName: "改后的名字", taskType: "quiz", quizQuestions: [{ id: "q-new", prompt: "还没发布的新题", correctAnswer: "x" }], taskInstances: [{ id: "i-b" }], creator: { email: "t@example.com" } };
+  const live = { id: TASK, taskName: "改后的名字", taskType: "quiz", quizQuestions: [{ id: "q-new", prompt: "还没发布的新题", correctAnswer: "x" }], taskInstances: [{ id: "i-b" }], _count: { taskInstances: 3 }, creator: { email: "t@example.com" } };
   const frozen = { id: TASK, taskName: "发布时的名字", taskType: "quiz", quizQuestions: [{ id: "q-old", prompt: "发布时的题", correctAnswer: "y" }] };
   const get = () => taskGET(buildGetRequest(`/api/tasks/${TASK}`), makeRouteContext({ id: TASK }));
 
@@ -177,6 +177,7 @@ describe("GET /api/tasks/:id（学生）", () => {
     expect(body.data.quizQuestions[0]).not.toHaveProperty("correctAnswer");
     // 别班的发布情况、老师的邮箱不给学生
     expect(body.data).not.toHaveProperty("taskInstances");
+    expect(body.data).not.toHaveProperty("_count");
     expect(JSON.stringify(body)).not.toContain("t@example.com");
   });
 
@@ -217,7 +218,7 @@ describe("GET /api/lms/task-instances/:id（学生）", () => {
     mk(requireRole).mockResolvedValue(mockAuthResult({ ...fixtureUsers.teacher1, id: "t1" }));
     mk(prisma.taskInstance.findUnique).mockResolvedValue(row(frozen));
     const body = await readJson<{ data: unknown }>(await get());
-    expect(body.data).toEqual(row(frozen));
+    expect(body.data).toEqual({ ...row(frozen), contentLocked: false });
   });
 
   it("401 / 403 照旧", async () => {

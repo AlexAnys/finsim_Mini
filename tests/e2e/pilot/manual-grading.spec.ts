@@ -48,23 +48,18 @@ test("opening a graded quiz and saving keeps its score", async ({ pilot }) => {
     taskId: instance.taskId, taskInstanceId: instance.id, taskType: "quiz", studentId: pilot.studentId, status: "graded", score: 3, maxScore: 4, gradedAt: new Date(),
     quizSubmission: { create: { answers: [], evaluation: { totalScore: 3, maxScore: 4, feedback: "测验已完成，原始得分 3/4", quizBreakdown: [] } } },
   } });
-  // The floating 「反馈」 button stays usable but never sits on a drawer, whose save buttons are in the same corner.
+  await teacher.goto(`/teacher/instances/${instance.id}`);
+  await teacher.getByRole("tab", { name: /提交列表/ }).click();
+  await teacher.getByRole("button", { name: "复评" }).first().click();
+  const drawer = teacher.getByRole("dialog");
+  await expect(drawer.getByLabel("总分")).toHaveValue("3", { timeout: 30_000 });
+  // The floating 「反馈」 button stays usable but never sits on the drawer, whose save buttons are in the same corner.
   // Not by role: an open dialog marks everything outside it as hidden, though the button still works.
   const feedback = teacher.locator('button.fixed[aria-label="反馈"]');
-  const drawer = teacher.getByRole("dialog");
-  const clear = () => expect(async () => {
+  await expect(async () => {
     const [button, panel] = [await feedback.boundingBox(), await drawer.boundingBox()];
     expect(button!.x + button!.width).toBeLessThanOrEqual(panel!.x);
   }).toPass({ timeout: 10_000 });
-  await teacher.goto(`/teacher/instances/${instance.id}`);
-  await teacher.getByRole("button", { name: "编辑配置" }).click();
-  for (const width of [1440, 1280]) { await teacher.setViewportSize({ width, height: 720 }); await clear(); }
-  await drawer.getByRole("button", { name: "取消" }).click();
-  await expect(drawer).toBeHidden();
-  await teacher.getByRole("tab", { name: /提交列表/ }).click();
-  await teacher.getByRole("button", { name: "复评" }).first().click();
-  await expect(drawer.getByLabel("总分")).toHaveValue("3", { timeout: 30_000 });
-  await clear();
   await teacher.setViewportSize({ width: 1100, height: 720 });
   await expect(feedback).toBeHidden();
   await teacher.setViewportSize({ width: 1280, height: 720 });

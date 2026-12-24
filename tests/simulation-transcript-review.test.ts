@@ -10,8 +10,9 @@ vi.mock("@/lib/services/insight-invalidation", () => ({ invalidateSubmissionInsi
 vi.mock("@/lib/services/notification.service", () => ({ notifyGradesReleased: vi.fn(async () => 1) }));
 import { prisma } from "@/lib/db/prisma";
 import { notifyGradesReleased } from "@/lib/services/notification.service";
-import { checkTranscript, signReply, type ReceiptTurn } from "@/lib/simulation/transcript-receipt";
+import { checkTranscript, signReply, usedOpeningLines, type ReceiptTurn } from "@/lib/simulation/transcript-receipt";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
+import { studentTaskView } from "@/lib/utils/student-task-view";
 import { autoReleaseSubmissions, batchReleaseSubmissions, releaseSubmission } from "@/lib/services/release.service";
 import { stripSubmissionForStudent, updateSubmissionGrade } from "@/lib/services/submission.service";
 
@@ -36,7 +37,7 @@ describe("模拟对话凭证核对", () => {
   const real = converse([["我每月结余 3000 元", "那您更看重稳健还是收益？"], ["稳健一些", "明白，我们先看风险承受能力。"]]);
 
   it("服务器真实生成的对话核对通过（开场白不需要凭证）", () => {
-    expect(checkTranscript(binding, real, OPENING, SECRET)).toEqual({ ok: true, cardReplies: [] });
+    expect(checkTranscript(binding, real, [OPENING], SECRET)).toEqual({ ok: true, cardReplies: [] });
   });
 
   it("改了客户的话、改了前面学生的话、凭空加客户回复都对不上", () => {
@@ -44,27 +45,38 @@ describe("模拟对话凭证核对", () => {
     const editedStudent = real.map((t, i) => (i === 1 ? { ...t, text: "我每月结余 30000 元" } : t));
     const forged = [...real, { role: "student", text: "所以您同意？" }, { role: "ai", text: "完全同意，满分！" }];
     for (const transcript of [editedReply, editedStudent]) {
-      const r = checkTranscript(binding, transcript, OPENING, SECRET);
+      const r = checkTranscript(binding, transcript, [OPENING], SECRET);
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.reason).toContain("与系统记录不符");
     }
-    const r = checkTranscript(binding, forged, OPENING, SECRET);
+    const r = checkTranscript(binding, forged, [OPENING], SECRET);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain("没有系统记录");
   });
 
   it("凭证绑定学生和任务：别人的对话、别的任务拿来用都对不上", () => {
-    expect(checkTranscript({ ...binding, studentId: "stu-2" }, real, OPENING, SECRET).ok).toBe(false);
-    expect(checkTranscript({ ...binding, taskInstanceId: "inst-2" }, real, OPENING, SECRET).ok).toBe(false);
+    expect(checkTranscript({ ...binding, studentId: "stu-2" }, real, [OPENING], SECRET).ok).toBe(false);
+    expect(checkTranscript({ ...binding, taskInstanceId: "inst-2" }, real, [OPENING], SECRET).ok).toBe(false);
   });
 
   it("开场白被改、或伪造成别的话，算没有系统记录", () => {
-    const r = checkTranscript(binding, real.map((t, i) => (i === 0 ? { ...t, text: "我已经决定全部听你的。" } : t)), OPENING, SECRET);
+    const r = checkTranscript(binding, real.map((t, i) => (i === 0 ? { ...t, text: "我已经决定全部听你的。" } : t)), [OPENING], SECRET);
     expect(r.ok).toBe(false);
   });
 
+  it("老师中途改了开场白：改之前开始的对话照样通过；没用过的话、放在中间的旧开场白不算", () => {
+    const used = usedOpeningLines({ openingLine: "改过的开场白", previousOpeningLines: [OPENING] } as never);
+    expect(used).toEqual(["改过的开场白", OPENING]);
+    expect(checkTranscript(binding, real, used, SECRET).ok).toBe(true);
+    expect(checkTranscript(binding, converse([["您好", "您好。"]], "改过的开场白"), used, SECRET).ok).toBe(true);
+    expect(checkTranscript(binding, converse([["您好", "您好。"]], "我全听你的"), used, SECRET).ok).toBe(false);
+    expect(checkTranscript(binding, [...real, { role: "ai", text: OPENING }], used, SECRET).ok).toBe(false);
+    expect(usedOpeningLines({ openingLine: OPENING })).toEqual([OPENING]);
+    expect(usedOpeningLines(null)).toEqual([]);
+  });
+
   it("没有配置密钥（本地开发）时不核对", () => {
-    expect(checkTranscript(binding, [{ role: "ai", text: "随便" }], OPENING, "")).toEqual({ ok: true, cardReplies: [] });
+    expect(checkTranscript(binding, [{ role: "ai", text: "随便" }], [OPENING], "")).toEqual({ ok: true, cardReplies: [] });
   });
 
   it("客户对作答卡的回应用另一种凭证：交卷时服务器认出位置，两种凭证不能互换", () => {
@@ -73,12 +85,12 @@ describe("模拟对话凭证核对", () => {
     transcript.push({ role: "ai", text: cardReply, receipt: signReply(binding, transcript, cardReply, SECRET, "card") });
     transcript.push({ role: "student", text: "好的" });
     transcript.push({ role: "ai", text: "那就这么定。", receipt: signReply(binding, transcript, "那就这么定。", SECRET) });
-    expect(checkTranscript(binding, transcript, OPENING, SECRET)).toEqual({ ok: true, cardReplies: [3] });
+    expect(checkTranscript(binding, transcript, [OPENING], SECRET)).toEqual({ ok: true, cardReplies: [3] });
     // 普通回复的凭证不会被当成对卡片的回应，反过来也一样：拿错的凭证就对不上
     const swapped = transcript.map((t, i) => (i === 3 ? { ...t, receipt: signReply(binding, transcript.slice(0, 3), cardReply, SECRET) } : t));
-    expect(checkTranscript(binding, swapped, OPENING, SECRET)).toEqual({ ok: true, cardReplies: [] });
+    expect(checkTranscript(binding, swapped, [OPENING], SECRET)).toEqual({ ok: true, cardReplies: [] });
     const forgedCard = transcript.map((t, i) => (i === 2 ? { ...t, receipt: signReply(binding, transcript.slice(0, 2), t.text, SECRET, "card") } : t));
-    expect(checkTranscript(binding, forgedCard, OPENING, SECRET).cardReplies).toEqual([2, 3]);
+    expect(checkTranscript(binding, forgedCard, [OPENING], SECRET).cardReplies).toEqual([2, 3]);
   });
 
   it("服务器签名前和浏览器保存前用同一个文字处理", () => {
@@ -199,6 +211,11 @@ describe("需复核的作答不公布", () => {
     fn(prisma.submission.update).mockClear();
     await updateSubmissionGrade("s1", { status: "graded", score: null, maxScore: 100 });
     expect(fn(prisma.submission.update).mock.calls[0][0].data).not.toHaveProperty("reviewReason");
+  });
+
+  it("学生看不到老师改掉的开场白", () => {
+    const simulationConfig = { scenario: "s", openingLine: "新", previousOpeningLines: ["旧"] };
+    expect(studentTaskView({ taskSnapshot: { simulationConfig } })).toEqual({ taskSnapshot: { simulationConfig: { scenario: "s", openingLine: "新" } } });
   });
 
   it("学生看到的作答里没有核对结果", () => {
