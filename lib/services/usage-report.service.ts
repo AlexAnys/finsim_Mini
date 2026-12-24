@@ -9,7 +9,8 @@ import {
 } from "@/lib/features/catalog";
 import type { AIFeature } from "@/lib/types";
 import { averagePercent, isLowPercent, latestGradedPerStudent, scorePercent, type NumericLike } from "@/lib/metrics/scores";
-import { defaultTemperatureFor, getProviderForFeature, type EvidenceCounts } from "@/lib/services/ai.service";
+import { TEXT_MODEL } from "@/lib/ai/text-model";
+import { defaultTemperatureFor, textProvider, type EvidenceCounts } from "@/lib/services/ai.service";
 import { NOT_USAGE_ACTIONS } from "@/lib/services/server-failure-log";
 import { resolveGradingTask } from "@/lib/services/task-version";
 import { beijingDate } from "@/lib/utils/beijing-date";
@@ -239,9 +240,9 @@ export function summarizeGradingSettings(
 ): GradingSettingsSummary {
   let defaults: GradingSettingsSummary["defaults"] = null;
   try {
-    const { provider, model } = getProviderForFeature("evaluation");
+    const provider = textProvider();
     // 批改默认不开深度思考（getProviderOptions：没有老师设置时为 disabled），一份批改最多 90 秒（grading.service）
-    defaults = { provider: provider.name, model, temperature: defaultTemperatureFor("evaluation"), thinking: "disabled", timeoutSeconds: 90 };
+    defaults = { provider: provider.name, model: TEXT_MODEL, temperature: defaultTemperatureFor("evaluation"), thinking: "disabled", timeoutSeconds: 90 };
   } catch {
     defaults = null;
   }

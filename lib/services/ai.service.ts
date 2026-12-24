@@ -11,7 +11,7 @@ import { createHash } from "crypto";
 import { createRubricEvaluationSchema } from "./ai-grade-validation";
 import { getAiDeadline } from "./ai-deadline-context";
 import { aiRunBusinessMetadata, captureAiRunStarted, captureAiRunFinished } from "./ai-run-context";
-import { modelFor } from "@/lib/ai/text-model";
+import { TEXT_MODEL } from "@/lib/ai/text-model";
 import {
   buildSimulationChatPrompt,
   buildSimulationChatPersona,
@@ -161,11 +161,11 @@ const LEGACY_FEATURE_TOOL_KEYS: Partial<Record<AIFeature, string>> = {
   simulation: "simulation",
 };
 
-/** 这个功能现在用的服务和模型。只有 DeepSeek 一家，模型见 lib/ai/text-model.ts */
-export function getProviderForFeature(feature: AIFeature): { provider: ProviderConfig; model: string } {
+/** 文字 AI 只有 DeepSeek 一家；用哪个模型见 lib/ai/text-model.ts */
+export function textProvider(): ProviderConfig {
   const provider = getProviderConfig("deepseek")!;
   if (!provider.apiKey) throw new Error("AI_PROVIDER_NOT_CONFIGURED: deepseek");
-  return { provider, model: modelFor(feature) };
+  return provider;
 }
 
 function createProvider(config: ProviderConfig) {
@@ -820,7 +820,8 @@ async function executeAi<T>(
   const deadlineAt = aiActionDeadline(feature, options);
   const settingsUserId = options.settingsUserId || userId;
   const setting = await getRuntimeSetting(settingsUserId, feature);
-  const { provider, model } = getProviderForFeature(feature);
+  const provider = textProvider();
+  const model = TEXT_MODEL;
   const openai = createProvider(provider);
   const mergedSystemPrompt = mergeSystemPrompt(systemPrompt, setting);
   let lastError: unknown;
@@ -1224,7 +1225,8 @@ export async function chatReplyStream(
 
   const settingsUserId = options.settingsUserId || userId;
   const setting = await getRuntimeSetting(settingsUserId, "simulation");
-  const { provider, model } = getProviderForFeature("simulation");
+  const provider = textProvider();
+  const model = TEXT_MODEL;
   const openai = createProvider(provider);
   const temperature = setting?.temperature ?? (data.teaching ? options.temperature ?? TEACHING_CHAT_TEMPERATURE : FEATURE_TEMPERATURES["simulation"]);
   const mergedSystemPrompt = `${mergeSystemPrompt(systemPrompt, setting)}\n\n请严格返回 JSON 格式，不要包含其他文字。`;

@@ -56,10 +56,9 @@ HELPERS = {
     'prepare-release.py': r'''import os, sys
 root, sha = sys.argv[1], sys.argv[3]
 release = os.path.join(root, 'releases', sha)
-os.makedirs(os.path.join(release, 'lib/ai'), exist_ok=True)
+os.makedirs(release, exist_ok=True)
 for name in ('docker-compose.yml', 'docker-compose.staging.yml'):
     open(os.path.join(release, name), 'w').write('services: {}\n')
-open(os.path.join(release, 'lib/ai/text-model-policy.json'), 'w').write('{}')
 open(os.environ['CALLS'], 'a').write('prepare-release\n')
 print(release)
 ''',

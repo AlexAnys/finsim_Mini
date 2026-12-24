@@ -92,7 +92,7 @@ Route Handler **不允许**含业务逻辑；Service **不允许**直接返回 N
 
 所有 AI 调用走 `lib/services/ai.service.ts`：
 
-- 文本默认走 DeepSeek，各功能用哪个模型集中在 `lib/ai/text-model-policy.json`；语音识别和 OCR 走独立配置（MiMo / Qwen-VL）
+- 文本默认走 DeepSeek，全站用同一个模型，写在 `lib/ai/text-model.ts`；语音识别和 OCR 走独立配置（MiMo / Qwen-VL）
 - **Prompt registry**：`lib/ai/prompts/` 集中各功能的 builder 文件（simulation-chat / evaluate / quiz-grade / study-buddy / weekly-insight 等），每个 export `{ buildSystemPrompt, buildUserPrompt, version }`。教师 UI `/teacher/ai-settings` preview 从 builder **派生单源**，避免文案与运行时漂移
 - `aiGenerateJSON` 的 retry loop：第二轮失败时自动追加「请只输出严格 JSON」提示；JSON-required feature 强制关闭 reasoning mode
 - `extractJSON` 用平衡括号扫描，避开 thinking 模型 reasoning 文本污染

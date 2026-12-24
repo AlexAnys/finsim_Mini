@@ -117,7 +117,6 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
       return error(err.message, message, status);
     }
     if (err.message === "AI_EVIDENCE_INVALID") return error("AI_EVIDENCE_INVALID", "AI 返回的评分证据不完整，请重试或人工批改", 502);
-    if (err.message === "AI_PROVIDER_MODEL_MISMATCH") return error("AI_PROVIDER_MODEL_MISMATCH", "所选模型与服务商不匹配", 400);
     const inputErrors: Record<string, string> = {
       TASK_VERSION_CHANGED: "题目已更新，请刷新任务后重新作答；原草稿仍保留",
       SUBMISSION_REQUEST_CONFLICT: "上次交的那份已被老师删除，请刷新页面后重新提交",
@@ -324,8 +323,6 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
         return error("AI_FEATURE_COOLDOWN", "请稍后再试（60 秒内仅可重新生成 1 次）", 429);
       case "AI_PROVIDER_NOT_CONFIGURED":
         return error("AI_NOT_CONFIGURED", "AI 服务未配置", 500);
-      case "AI_PROVIDER_NOT_FOUND":
-        return error("AI_PROVIDER_NOT_FOUND", "AI 服务商未配置", 404);
       case "KNOWLEDGE_SOURCE_NOT_FOUND":
         return notFound("课程素材不存在");
       case "KNOWLEDGE_SOURCE_NOT_RETRYABLE":

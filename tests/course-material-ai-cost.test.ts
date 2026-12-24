@@ -36,16 +36,11 @@ import { generateText } from "ai";
 import { extractDocumentText } from "@/lib/services/document-ingestion.service";
 import { estimateCostUSD } from "@/lib/services/ai.service";
 import { processCourseKnowledgeSource } from "@/lib/services/course-knowledge-source.service";
-import policy from "@/lib/ai/text-model-policy.json";
+import { TEXT_MODEL } from "@/lib/ai/text-model";
 
 const mk = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 
-// 正式站 deploy.yml 只给了 DeepSeek 和 MiMo 的钥匙，AI_*_PROVIDER / AI_*_MODEL 都是空的。
-const AI_ENV = [
-  "AI_PROVIDER", "AI_FALLBACK_PROVIDER", "AI_TASK_DRAFT_PROVIDER", "AI_TASK_DRAFT_MODEL",
-  "AI_TASK_DRAFT_FALLBACK_PROVIDER", "AI_TASK_DRAFT_FALLBACK_MODEL", "AI_FALLBACK_MODEL",
-  "DEEPSEEK_API_KEY", "DEEPSEEK_MODEL", "DEEPSEEK_BASE_URL",
-] as const;
+const AI_ENV = ["DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"] as const;
 const savedEnv: Partial<Record<(typeof AI_ENV)[number], string | undefined>> = {};
 
 beforeEach(() => {
@@ -99,7 +94,7 @@ describe("课程素材出题（taskDraft）按实际用的模型记费用", () =
     const result = await processCourseKnowledgeSource("src-1", "teacher-1");
     expect(result).toMatchObject({ status: "ready", error: null });
 
-    const expectedModel = policy.tools.taskDraft;
+    const expectedModel = TEXT_MODEL;
     const creates = mk(prisma.aiRun.create).mock.calls.map(([arg]) => arg.data);
     expect(creates).toHaveLength(2);
     for (const run of creates) {
