@@ -16,7 +16,8 @@ export function createRubricEvaluationSchema(
       comment: z.string().min(1),
       evidence: options.requireEvidence ? evidence.min(1) : evidence.default([]),
     })).length(rubric.length),
-    conceptTags: z.array(z.string()).max(5).optional(),
+    // 只留前 5 个：标签给多了不是批改出错，不能让整份重批
+    conceptTags: z.array(z.string()).transform((tags) => tags.slice(0, 5)).optional(),
   }).superRefine((result, ctx) => {
     const seen = new Set<string>();
     for (const [index, item] of result.rubricBreakdown.entries()) {
