@@ -14,6 +14,7 @@ import {
 
 export interface MasteryReportPoint {
   tag: string;
+  /** 掌握度 0-1：雷达图、百分比和右边的「掌握 / 一般 / 薄弱」都用这一个数（算法见 quiz-adaptive.service 的 masteryOf） */
   ability: number;
   confidence: number;
   questionsAnswered: number;
@@ -122,8 +123,9 @@ export function QuizMasteryReport({ report }: Props) {
                     {kp.tag}
                   </div>
                   <div className="text-[10.5px] text-ink-5">
-                    答 {kp.questionsAnswered} 题 · 置信度{" "}
-                    {Math.round(kp.confidence * 100)}%
+                    答 {kp.questionsAnswered} 题 · 掌握度{" "}
+                    {Math.round(kp.ability * 100)}%
+                    {kp.questionsAnswered < 3 && " · 题少，仅供参考"}
                   </div>
                 </div>
                 <Badge
