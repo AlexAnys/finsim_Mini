@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { draftableMessages, isResendOf, restoredMessages, unansweredMessage } from "@/lib/simulation/draft-messages";
+import { draftableMessages, historyBeforeSending, isResendOf, restoredMessages, unansweredMessage } from "@/lib/simulation/draft-messages";
 import { MAX_GRADED_CHARS, MAX_MESSAGE_CHARS, MAX_TRANSCRIPT_MESSAGES, transcriptFull } from "@/lib/simulation/limits";
 import { checkTranscript, signReply } from "@/lib/simulation/transcript-receipt";
 import { isSendKey } from "@/lib/utils/send-key";
@@ -86,6 +86,18 @@ describe("对话长度", () => {
       const text = [...chat(n, 300), { text: "字".repeat(300) }, { text: "字".repeat(1000) }].map((m) => `理财经理: ${m.text}`).join("\n");
       expect(text.length).toBeLessThanOrEqual(MAX_GRADED_CHARS);
     }
+  });
+
+  it("快到上限时，没得到回复的那句能重发，不会算两遍；另写一句才说到上限了", () => {
+    const talk = chat(27, 1000).map((m, i) => ({ ...m, id: `${i}`, role: i % 2 ? "student" : "ai" }));
+    const text = "信".repeat(1000);
+    expect(transcriptFull(talk, text.length)).toBe(false); // 第一次发得出去
+    const failed = [...talk, { id: "waiting", role: "student", text }]; // 客户没回，那句留在对话里
+    expect(historyBeforeSending(failed, "waiting", text)).toEqual(talk);
+    expect(transcriptFull(historyBeforeSending(failed, "waiting", text), text.length)).toBe(false);
+    const another = "另".repeat(1000);
+    expect(transcriptFull(historyBeforeSending(failed, "waiting", another), another.length)).toBe(true);
+    expect(historyBeforeSending(failed, null, text)).toBe(failed); // 已经得到回复的不换掉
   });
 
   it("输入框放得下的话，交卷也收得下", () => {

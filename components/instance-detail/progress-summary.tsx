@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { AlertTriangle, BellRing, ChevronDown, ChevronRight, ChevronUp, ClipboardCheck, PenLine, RotateCcw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { describeOpenWork, type ProgressGroupKey, type ProgressSummary } from "./progress-groups";
+import { HELD_BACK_REASON, describeOpenWork, heldBackNote, type ProgressGroupKey, type ProgressSummary } from "./progress-groups";
 import type { ReleaseMode } from "./release-config-card";
 
 const MAX_NAMES = 6;
@@ -117,6 +117,13 @@ export function ProgressSummaryPanel({
                   <CountLink k="releasable" label="可公布" n={counts.releasable} onViewGroup={onViewGroup} />
                   <span>·</span>
                   <CountLink k="released" label="已公布" n={counts.released} onViewGroup={onViewGroup} />
+                </p>
+              )}
+              {summary.heldBack > 0 && (
+                <p className="mt-1 text-[12px] text-warn" data-testid="progress-held-back">
+                  <button type="button" onClick={() => onViewGroup("releasable")} title={HELD_BACK_REASON} className="rounded text-left hover:underline">
+                    「可公布」里有 {heldBackNote(summary.heldBack)}，学生现在看不到成绩。点这里去看
+                  </button>
                 </p>
               )}
               <p className="sr-only" data-testid="progress-open-text">
