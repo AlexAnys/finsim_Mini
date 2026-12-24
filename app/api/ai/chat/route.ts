@@ -8,11 +8,12 @@ import { assertTaskInstanceReadable, assertTaskReadable } from "@/lib/auth/resou
 import { z } from "zod";
 import { parseSpendingCardConfig, renderCardForClient, spendingCardAnswerSchema, spendingRangeIssue } from "@/lib/student-card/spending";
 import { isFeaturePaused } from "@/lib/services/feature-flag.service";
+import { loadClientBrief } from "@/lib/simulation/client-brief";
 import { recordUsage } from "@/lib/services/usage.service";
 import { recordServerFailure } from "@/lib/services/server-failure-log";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { signReply } from "@/lib/simulation/transcript-receipt";
-import { MAX_MESSAGE_CHARS, MAX_TRANSCRIPT_MESSAGES } from "@/lib/simulation/limits";
+import { MAX_GRADED_CHARS, MAX_MESSAGE_CHARS, MAX_TRANSCRIPT_MESSAGES, transcriptChars } from "@/lib/simulation/limits";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { teachingContextFor } from "@/lib/learning/chat";
 
@@ -24,8 +25,6 @@ const MAX_TRANSCRIPT_TEXT_CHARS = 4000;
 const MAX_SCENARIO_CHARS = 4000;
 const MAX_SYSTEM_PROMPT_CHARS = 4000;
 const MAX_OPENING_CHARS = 2000;
-// PR-FIX-1 A9: 服务端最终只保留最近 N 轮（防被绕过）
-const SERVER_TRIM_RECENT_TURNS = 30;
 // PR-SIM-3 D3: 资产配置提交结构上限（防 token 浪费）
 const MAX_ALLOCATION_SECTIONS = 10;
 const MAX_ALLOCATION_ITEMS_PER_SECTION = 30;
@@ -44,9 +43,15 @@ const chatSchema = z.object({
         text: z.string().max(MAX_TRANSCRIPT_TEXT_CHARS, "单条消息超长"),
         // PR-FIX-2 B1: 服务端从 transcript 推导 lastHintTurn，需要可选 hint 字段
         hint: z.string().max(MAX_TRANSCRIPT_TEXT_CHARS).optional(),
+        // 客户说完这句就收尾了；改它只会让客户早点不再提问，不影响评分
+        end: z.boolean().optional(),
+        // 这句是客户看了学生交来的配置或卡片之后说的，和 end 一样只影响客户接着怎么聊
+        handIn: z.boolean().optional(),
       }).refine((m) => m.role !== "student" || m.text.length <= MAX_MESSAGE_CHARS, "单条消息超长")
     )
-    .max(MAX_TRANSCRIPT_ENTRIES, "对话历史超长"),
+    .max(MAX_TRANSCRIPT_ENTRIES, "对话历史超长")
+    // 整段都发给 AI，总字数和页面、评分用同一个上限；页面会先请学生交卷，走到这里的是绕过页面的
+    .refine((turns) => transcriptChars(turns) <= MAX_GRADED_CHARS, "对话历史超长"),
   scenario: z.string().max(MAX_SCENARIO_CHARS, "场景描述超长"),
   openingLine: z.string().max(MAX_OPENING_CHARS).optional(),
   systemPrompt: z
@@ -121,11 +126,6 @@ export async function POST(request: NextRequest) {
     //     真实攻击路径）光靠结构校验拦不住：每条客户回复都带服务端签的凭证
     //     （lib/simulation/transcript-receipt.ts），交卷时核对，对不上的转老师复核。
 
-    // PR-FIX-1 A9: 服务端最终只保留最近 N 轮（即使客户端绕过 max 限制 也能兜底）
-    const trimmedTranscript = parsed.data.transcript.slice(
-      -SERVER_TRIM_RECENT_TURNS
-    );
-
     const settingsUserId = await resolveSettingsUserId({
       user: result.session.user,
       taskId: parsed.data.taskId,
@@ -162,14 +162,15 @@ export async function POST(request: NextRequest) {
         targetType: "TaskInstance", targetId: parsed.data.taskInstanceId,
       });
     }
+    // 客户围着老师要看的几条聊；老师预览时用同一份，遇到的客户和学生一样
+    const brief = frozenTask && !teaching ? await loadClientBrief(parsed.data.taskInstanceId!, frozenTask) : undefined;
     const { card: _card, ...chatData } = parsed.data;
     void _card;
     const chatInput = {
       ...chatData,
       cardText,
       teaching,
-      transcript: trimmedTranscript,
-      earlierStudentTurns: parsed.data.transcript.slice(0, -SERVER_TRIM_RECENT_TURNS).filter((m) => m.role === "student").length,
+      brief,
       systemPrompt,
       ...(frozenConfig && { scenario: frozenConfig.scenario, openingLine: frozenConfig.openingLine, objectives: frozenTask!.scoringCriteria.map(c => c.name) }),
     };
@@ -210,6 +211,7 @@ export async function POST(request: NextRequest) {
       studentPerf: out.studentPerf,
       deviatedDimensions: out.deviatedDimensions,
       cardVerdict: out.cardVerdict,
+      end: out.end,
     });
   } catch (err) {
     return handleServiceError(err);
@@ -254,6 +256,7 @@ function streamChatResponse(
           studentPerf: metadata.studentPerf,
           deviatedDimensions: metadata.deviatedDimensions,
           cardVerdict: metadata.cardVerdict,
+          end: metadata.end,
           degraded: metadata.degraded,
         });
         send("done", {});
