@@ -175,3 +175,77 @@ test("saving a held late submission untouched keeps the late deduction; changing
   expect(changed).toMatchObject({ score: 87, evaluation: { totalScore: 87, feedback: "思路清楚", rubricBreakdown: [{ score: 52 }, { score: 35 }] } });
   expect(changed.evaluation).not.toHaveProperty("latePenalty");
 });
+
+test("typed grades are not thrown away: closing, skipping and leaving the page ask first, 反馈 keeps the drawer", async ({ pilot }) => {
+  const { db, teacher } = pilot;
+  const instance = await createPublished(pilot, {
+    taskType: "quiz", quizConfig: { mode: "fixed" },
+    quizQuestions: [{ type: "short_answer", prompt: "说明分散投资的作用", correctAnswer: "降低非系统性风险", correctOptionIds: [], points: 3, order: 0 }],
+  });
+  const quiz = await db.submission.create({ data: {
+    taskId: instance.taskId, taskInstanceId: instance.id, taskType: "quiz", studentId: pilot.studentId, status: "graded", score: 2, maxScore: 3, gradedAt: new Date(),
+    quizSubmission: { create: { answers: [], evaluation: { totalScore: 2, maxScore: 3, feedback: "原来的评语", quizBreakdown: [] } } },
+  } });
+  await teacher.goto(`/teacher/instances/${instance.id}`);
+  await teacher.getByRole("tab", { name: /提交列表/ }).click();
+  const drawer = teacher.locator("[data-grading-drawer]"), ask = teacher.getByRole("alertdialog");
+  const total = drawer.getByLabel("总分"), comment = drawer.getByPlaceholder(/评语/);
+  const open = async () => {
+    await teacher.getByRole("button", { name: "复评" }).first().click();
+    await expect(total).toHaveValue("2", { timeout: 30_000 });
+  };
+
+  // Nothing typed: closes at once, no question.
+  await open();
+  await teacher.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(ask).toHaveCount(0);
+
+  await open();
+  await total.fill("1");
+  await comment.fill("新写的评语");
+  const stillThere = async () => {
+    await expect(ask).toHaveCount(0);
+    await expect(total).toHaveValue("1");
+    await expect(comment).toHaveValue("新写的评语");
+  };
+  for (const close of [
+    () => teacher.keyboard.press("Escape"),
+    () => drawer.getByRole("button", { name: "Close" }).click(),
+    () => teacher.mouse.click(120, 300), // the dimmed page beside the drawer
+    () => drawer.getByRole("button", { name: "跳过", exact: true }).click(),
+  ]) {
+    await close();
+    await expect(ask).toContainText("填的内容还没保存");
+    await ask.getByRole("button", { name: "继续批改", exact: true }).click();
+    await stillThere();
+  }
+
+  // 反馈 opens on top of the drawer; 点选元素 and closing it leave the drawer as it was.
+  await teacher.locator('button.fixed[aria-label="反馈"]').click();
+  const feedback = teacher.getByRole("dialog").filter({ hasText: "反馈一下" });
+  await expect(feedback).toBeVisible();
+  await feedback.getByRole("button", { name: "点选元素" }).click();
+  await expect(teacher.getByText("点选你想反馈的页面元素")).toBeVisible();
+  await total.click();
+  await expect(feedback).toBeVisible();
+  await teacher.keyboard.press("Escape");
+  await expect(feedback).toBeHidden();
+  await stillThere();
+
+  // Closing the browser tab: the browser asks.
+  const asked = teacher.waitForEvent("dialog");
+  await teacher.close({ runBeforeUnload: true });
+  const leaving = await asked;
+  expect(leaving.type()).toBe("beforeunload");
+  await leaving.dismiss();
+  await stillThere();
+
+  // Leaving on purpose drops what was typed and saves nothing.
+  await teacher.keyboard.press("Escape");
+  await ask.getByRole("button", { name: "不保存，关掉", exact: true }).click();
+  await expect(drawer).toBeHidden();
+  expect(Number((await db.submission.findUniqueOrThrow({ where: { id: quiz.id } })).score)).toBe(2);
+  await open();
+  await expect(comment).toHaveValue("原来的评语");
+});

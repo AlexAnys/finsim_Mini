@@ -108,8 +108,8 @@ export function FeedbackButton() {
   const [submitting, setSubmitting] = useState(false);
   const [opening, setOpening] = useState(false);
   const [shotReason, setShotReason] = useState<ShotReason | null>(null);
-  // AC8：在「点反馈钮的那一刻、打开反馈弹窗之前」就抓好截图 + 上下文 —— 因为反馈弹窗(radix
-  // modal)一打开会卸载底层 modal/向导，导致截图丢向导、detectOpenDialog 只剩"反馈一下"自指。
+  // AC8：在「点反馈钮的那一刻、打开反馈弹窗之前」就抓好截图 + 上下文 —— 反馈弹窗一打开就盖在底层弹窗上，
+  // 那时再抓，截图里是反馈弹窗自己、detectOpenDialog 只剩"反馈一下"自指。底层弹窗不会关（见 keep-dialog-open.ts）。
   // 故在 handleOpen() 先抓存，提交时直接用（无点选元素时）。
   const [capturedShot, setCapturedShot] = useState<ShotResult | null>(null);
   const [capturedCtx, setCapturedCtx] = useState<FeedbackContext | null>(null);
@@ -270,6 +270,7 @@ export function FeedbackButton() {
           onClick={() => void handleOpen()}
           disabled={opening}
           aria-label="反馈"
+          data-feedback-button=""
           title="反馈：报告问题或提建议"
           className={cn(
             // AC8: pointer-events-auto 覆盖 radix Dialog 打开时 body 上的 pointer-events:none
@@ -288,7 +289,7 @@ export function FeedbackButton() {
 
       {/* AC11：点选模式提示条（浮于最上层） */}
       {picking && (
-        <div className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-3 bg-ink/90 px-4 py-2.5 text-sm text-white shadow-lg">
+        <div data-feedback-picking="" className="pointer-events-auto fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-3 bg-ink/90 px-4 py-2.5 text-sm text-white shadow-lg">
           <MousePointerClick className="size-4" />
           点选你想反馈的页面元素（按 Esc 取消）
           <button

@@ -42,7 +42,7 @@ import { reportUsage } from "@/lib/hooks/use-feature";
 import { ObjectiveBehaviorCard } from "@/components/instance-detail/objective-behavior-card";
 import { QuizAnswers, quizAnswerRows, type StoredQuizAnswer, type StoredQuizQuestion } from "@/components/instance-detail/quiz-answers";
 import { describeUngradeEffect } from "@/components/instance-detail/progress-groups";
-import { gradePayload, gradingForm, lateSaveNote, type GradeEvaluation, type ScoringCriterion } from "@/components/instance-detail/grading-form";
+import { gradePayload, gradingForm, hasUnsavedGrade, lateSaveNote, type GradeEvaluation, type ScoringCriterion } from "@/components/instance-detail/grading-form";
 
 interface SubmissionDetail {
   id: string;
@@ -128,6 +128,8 @@ export function GradingDrawer({
   // 保存前发现这份的处理状态变了（比如 AI 刚批完）：重新载入再让老师确认
   const [reloadKey, setReloadKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  // 填了没保存就要离开：先问一句，记着他本来要关掉还是跳过
+  const [leaving, setLeaving] = useState<"close" | "skip" | null>(null);
 
   useEffect(() => {
     setShowAi(showAiSuggestion);
@@ -177,6 +179,7 @@ export function GradingDrawer({
   // 换一份时清掉上一份的提示
   useEffect(() => {
     setNotice(null);
+    setLeaving(null);
   }, [submissionId]);
 
   // AI 正在后台批改：不让人工分数插进去，可以先跳过（只防在途重复处理）
@@ -220,6 +223,26 @@ export function GradingDrawer({
     setPlainScore(form.plainScore);
     setScoreTouched(false);
   };
+
+  const unsaved = open && !!form && hasUnsavedGrade(form, { scoreTouched, feedback });
+  const leave = (how: "close" | "skip") => {
+    setLeaving(null);
+    if (how === "skip" && detail) onNext?.(detail.id);
+    else onOpenChange(false);
+  };
+  const askToLeave = (how: "close" | "skip") => {
+    if (saving) return;
+    if (unsaved) setLeaving(how);
+    else leave(how);
+  };
+
+  // 刷新、关掉浏览器标签页：由浏览器自己问，文字改不了
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
 
   const handleUngrade = async () => {
     if (!detail) return;
@@ -288,7 +311,7 @@ export function GradingDrawer({
 
   return (
     <>
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={(next) => (next ? onOpenChange(true) : askToLeave("close"))}>
       <SheetContent
         side="right"
         data-grading-drawer=""
@@ -623,7 +646,7 @@ export function GradingDrawer({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => onNext(detail.id)}
+                    onClick={() => askToLeave("skip")}
                     disabled={saving}
                   >
                     <SkipForward className="size-3" />
@@ -663,6 +686,26 @@ export function GradingDrawer({
         )}
       </SheetContent>
     </Sheet>
+
+    <AlertDialog open={!!leaving} onOpenChange={(next) => !next && setLeaving(null)}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>填的内容还没保存</AlertDialogTitle>
+          <AlertDialogDescription>
+            {leaving === "skip" ? "现在跳过" : "现在关掉"}，这份改过的分数和评语会丢。
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>继续批改</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => leaving && leave(leaving)}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          >
+            {leaving === "skip" ? "不保存，跳过" : "不保存，关掉"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
 
     {/* Unit 5b: 撤销批改 confirm dialog */}
     <AlertDialog
