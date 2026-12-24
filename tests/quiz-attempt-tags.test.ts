@@ -129,7 +129,7 @@ describe("学生新开一次自适应测验", () => {
     const questions = seen.filter((s) => !(s as { done: boolean }).done);
     expect(questions).toHaveLength(8);
     for (const s of questions) {
-      expect(Object.keys((s as { nextQuestion: object }).nextQuestion).sort()).toEqual(["id", "options", "points", "prompt", "type"]);
+      expect(Object.keys((s as { nextQuestion: object }).nextQuestion).sort()).toEqual(["id", "options", "points", "prompt", "savedAnswer", "type"]);
       for (const leaked of [...TAGS, "knowledgeTagIds", "correctOptionIds"]) expect(JSON.stringify(s)).not.toContain(leaked);
     }
   });

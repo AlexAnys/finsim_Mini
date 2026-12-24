@@ -25,6 +25,7 @@ import { NotFoundState, ForbiddenState } from "@/components/states";
 import { MAX_ATTACHMENTS } from "@/lib/utils/task-attachment-types";
 import { useFeatureOpen } from "@/lib/usage/track-client";
 import { HandedInNotice, type HandIns } from "@/components/student/handed-in-notice";
+import { ClosedTaskQuestions } from "@/components/student/closed-task-questions";
 import { shouldShowHandedIn } from "@/lib/utils/student-task-action";
 import { forgetAcceptedSubmission } from "@/lib/utils/submission-request";
 import { LoadError } from "@/components/states/load-error";
@@ -151,6 +152,7 @@ function renderRunner(
           userId={userId}
           taskName={instance.title || task.taskName}
           taskSubtitle="测验 · 自适应"
+          dueAt={instance.dueAt}
           isPreview={isPreview}
         />
       );
@@ -312,11 +314,11 @@ export default function StudentTaskPage() {
         />
       );
     }
-    if (error.code === "TASK_INSTANCE_CLOSED_NO_SUBMISSION") {
+    if (error.code?.startsWith("TASK_INSTANCE_CLOSED")) {
       return (
         <ForbiddenState
-          title="任务已结束"
-          description="这个任务已经关闭，且你之前没有提交过作答。"
+          title="这个任务已经结束了"
+          description="老师已经关闭了这个任务，你之前没有提交过作答。"
           primaryAction={{ label: "返回作业列表", href: "/tasks" }}
           secondaryAction={{ label: "查看课程", href: "/courses" }}
           fullPage={false}
@@ -358,7 +360,10 @@ export default function StudentTaskPage() {
 
   if (handedIn) {
     return (
-      <HandedInNotice instance={instance} taskName={instance.title || instance.task.taskName} taskType={instance.task.taskType} handIns={handedIn} />
+      <div className="space-y-4">
+        <HandedInNotice instance={instance} taskName={instance.title || instance.task.taskName} taskType={instance.task.taskType} handIns={handedIn} />
+        {instance.status === "closed" && <ClosedTaskQuestions task={resolvedTask} />}
+      </div>
     );
   }
 
@@ -375,20 +380,6 @@ export default function StudentTaskPage() {
         <ChevronRight className="size-4" />
         <span className="text-foreground">{instance.title || resolvedTask.taskName}</span>
       </div>
-
-      {/* Unit 3: 已关闭实例 - 只读提示横幅 */}
-      {instance.status === "closed" && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          <div className="font-medium">任务已结束 · 只读模式</div>
-          <div className="mt-1 text-amber-700">
-            这个任务已关闭，不能再提交新的作答。你可以在此回看题目，或前往
-            <Link href="/grades" className="ml-1 font-medium underline hover:text-amber-900">
-              「我的成绩」
-            </Link>
-            查看你之前的提交与评分。
-          </div>
-        </div>
-      )}
 
       {/* Task Header */}
       <Card>
@@ -410,7 +401,7 @@ export default function StudentTaskPage() {
                   截止: {new Date(instance.dueAt).toLocaleString("zh-CN")}
                 </span>
                 {isOverdue && (
-                  <Badge variant="destructive">已过期</Badge>
+                  <Badge variant="destructive">{instance.status === "closed" ? "已过期" : "已过期 · 迟交扣 20%"}</Badge>
                 )}
                 {instance.attemptsAllowed && (
                   <span className="text-sm text-muted-foreground">
