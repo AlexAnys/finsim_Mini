@@ -554,7 +554,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
     });
   }
 
-  if (balance) functions.push(balance); // 放最后：单子的标题写的是第一个功能的原因
+  if (balance) functions.push(balance);
   return { generatedAt: now.toISOString(), windowHours: WINDOW_HOURS, gitSha: deploymentIdentity().gitSha, functions };
 }
 
@@ -563,8 +563,8 @@ function onlyOneStudentBrowser({ failures }: Incident): boolean {
   return failures.every((f) => f.studentBrowser) && new Set(failures.map((f) => f.who)).size < 2;
 }
 
-/** 低于这个数就提醒充值：大约是两周的用量（正式站加试用站，2026-12 估的）。DeepSeek 用哪种货币记账就看哪个 */
-const LOW_BALANCE: Record<string, number> = { CNY: 100, USD: 15 };
+/** 低于这个数就提醒充值：大约是两周的用量（正式站加试用站、都用 Flash，2026-12 估的）。DeepSeek 用哪种货币记账就看哪个 */
+const LOW_BALANCE: Record<string, number> = { CNY: 50, USD: 7 };
 
 /** AI 账号还剩的钱够不够，等到批改失败才知道就晚了。只说够不够，不带数目；问不到就跳过，不算出事。 */
 async function balanceCheck(now: Date): Promise<FunctionHealth | null> {

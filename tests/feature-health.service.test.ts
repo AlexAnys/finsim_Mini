@@ -449,15 +449,15 @@ describe("AI 账号余额", () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
   it.each<[string, Parameters<typeof balance>]>([
-    ["人民币不够两周", [true, ["CNY", "87.65"]]],
-    ["美元不够两周", [true, ["USD", "8.76"]]],
-    ["两种都不够", [true, ["CNY", "87.65"], ["USD", "0.00"]]],
+    ["人民币不够两周", [true, ["CNY", "43.21"]]],
+    ["美元不够两周", [true, ["USD", "4.32"]]],
+    ["两种都不够", [true, ["CNY", "43.21"], ["USD", "0.00"]]],
     ["对方说不够用了", [false, ["CNY", "876.50"]]],
   ])("%s：开单说余额不够，不带数目", async (_, args) => {
     balance(...args);
     const found = await find("balance");
     expect(found).toMatchObject({ lastSuccessAt: null, incident: { recoveredAt: null, reasons: [{ reason: "quota", signature: "" }] } });
-    expect(JSON.stringify(found)).not.toMatch(/87|8\.76|CNY|USD/);
+    expect(JSON.stringify(found)).not.toMatch(/43|4\.32|876|CNY|USD/);
     expect(fetch).toHaveBeenCalledWith(new URL("https://api.deepseek.com/user/balance"), expect.objectContaining({ headers: { Authorization: "Bearer sk-test" } }));
   });
 

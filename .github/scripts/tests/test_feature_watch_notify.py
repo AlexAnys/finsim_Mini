@@ -131,15 +131,12 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn('的代码：', issue['body'])
         later = NOW + dt.timedelta(hours=3)
         self.assertEqual(self.board.check(low(0, later), now=later), [('edit', 1)])   # still low: no second call
-        # Chat now fails over the same thing: the same issue, and it says so.
-        self.assertEqual(self.board.check(low(0, later), function(reason='quota', now=later), now=later), [('edit', 1), ('comment', 1)])
-        # Something else goes wrong meanwhile: topping up is not the answer to that.
-        text = watch.verdict([function(start=40), low(0)], iso(60))
-        self.assertTrue(text.startswith('上一次上线后 20 分钟开始失败，先看那次改动。') and text.endswith('要充值。'), text)
+        # Chat breaks over our own code meanwhile: its own issue, still one to repair, not one that waits for money.
+        self.assertEqual(self.board.check(low(0, later), function(reason='code', now=later), now=later), [('create', None)])
+        self.assertEqual([watch.read_marker(i)['triage'] for i in self.board.issues], ['account', 'broken'])
         topped_up = later + dt.timedelta(hours=3)
-        enough = {**quiet('balance', 'AI 账号余额'), 'lastSuccessAt': iso(0, topped_up)}
-        self.board.check(enough, {**quiet(), 'lastSuccessAt': iso(5, topped_up)}, now=topped_up)
-        self.assertEqual(issue['state'], 'closed')
+        self.board.check({**quiet('balance', 'AI 账号余额'), 'lastSuccessAt': iso(0, topped_up)}, now=topped_up)
+        self.assertEqual([i['state'] for i in self.board.issues], ['closed', 'open'])
         self.assertIn('现在够用了。', self.board.comments[-1][1])
 
     def test_different_problems_get_their_own_issue(self):

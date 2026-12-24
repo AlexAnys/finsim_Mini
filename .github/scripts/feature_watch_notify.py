@@ -192,9 +192,6 @@ def triage(functions, markers, now):
 
 def verdict(functions, deployed_at, nature='broken', times=0):
     """What to do next. Deployment time is the one clue about our own code that is always available."""
-    others = [f for f in functions if f['key'] != 'balance']
-    if others and others != functions and not any(top_reason(f) in NEEDS_OWNER for f in others):
-        return verdict(others, deployed_at, nature, times) + 'AI 账号的余额也不够两周了，要充值。'
     reasons = [top_reason(f) for f in functions]
     for reason in reasons:
         if reason in NEEDS_OWNER:
@@ -320,7 +317,9 @@ def plan(health, issues, now, deployed_at='', run_url=''):
         if not f['incident']:
             continue
         home = next((m['key'] for _, m in open_issues if m['functions'].get(f['key'], {'over': 'before'}).get('over') != 'before'), None)
-        groups.setdefault(home or SHARED.get(top_reason(f), f['key']), []).append(f)
+        # A low balance has its own issue: next to a broken feature it would turn that repair into "wait for the owner".
+        cause = f['key'] if f['key'] == 'balance' else SHARED.get(top_reason(f), f['key'])
+        groups.setdefault(home or cause, []).append(f)
 
     def judged(shown, tracked):
         markers = [m for _, m in known] + [tracked]
