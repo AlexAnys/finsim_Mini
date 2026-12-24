@@ -169,7 +169,7 @@ export const CATALOG = [
     ai: ["lessonPolish", "ideologyMining", "questionAnalysis", "examCheck"],
     entries: [{ place: "sidebar", label: "AI 备课工具", order: 70 }, { place: "topbar", label: "AI 备课工具", order: 10 }] },
   { key: "ai_workbench", name: "AI 用量与设置", area: "teacher", tier: "standard", roles: T,
-    summary: "看 AI 用量，调整各个 AI 用途的模型设置。",
+    summary: "看 AI 用量，给各个 AI 用途补充提示词。",
     usedWhen: "打开这个页面。", routes: ["/teacher/ai-workbench"],
     entries: [{ place: "sidebar", label: "AI 用量与设置", order: 80 }] },
 

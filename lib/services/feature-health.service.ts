@@ -132,7 +132,7 @@ const API_WITHIN_MS = 60 * MINUTE;
 const BROWSER_SAME_PERSON_MS = 10 * MINUTE;
 /** 一次最多取这么多条：一个接口整天报错能攒下上万条，看最近的就够判断 */
 export const MAX_FAILURE_ROWS = 5_000;
-/** 主模型失败后换备用模型，是同一次操作 */
+/** 第一次没成、马上再试一次，是同一次操作 */
 const FALLBACK_PAIR_MS = 3 * MINUTE;
 /** 读一份素材会连着调几次 AI（摘要、目录、精简重试），也是同一次操作，以最后一次为准 */
 const SOURCE_PAIR_MS = 10 * MINUTE;
@@ -389,7 +389,7 @@ export function outcomesOfRuns(runs: readonly RunRow[]) {
       const primary = list.findLastIndex((o) => !o.ok && (o.who === outcome.who || o.who?.startsWith(`${run.userId}|`))
         && run.createdAt.getTime() - o.at.getTime() <= FALLBACK_PAIR_MS);
       if (primary >= 0) {
-        // 备用模型答上了，这次操作就是成功；也没答上，算一次失败，原因看主模型
+        // 第二次答上了，这次操作就是成功；也没答上，算一次失败，原因看第一次
         if (ok) list[primary] = { ...outcome, at: list[primary].at };
         continue;
       }

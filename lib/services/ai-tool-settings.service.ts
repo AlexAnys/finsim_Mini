@@ -1,6 +1,4 @@
 import { prisma } from "@/lib/db/prisma";
-import { getProviderConfig, isModelCompatible, resolveFeatureModel, FEATURE_ENV_MAP, FEATURE_TOOL_KEYS } from "./ai.service";
-import textModelPolicy from "@/lib/ai/text-model-policy.json";
 import { getToolPromptPreview } from "@/lib/ai/prompts/preview";
 
 /**
@@ -17,7 +15,6 @@ interface AiToolDefinitionStatic {
 }
 
 interface AiToolDefinition extends AiToolDefinitionStatic {
-  defaultModel: string;
   /** 运行时派生自 builder.systemPrompt，与真 prompt 单源 */
   basePromptPreview: string;
 }
@@ -116,41 +113,11 @@ const AI_TOOL_DEFINITIONS_STATIC: AiToolDefinitionStatic[] = [
 export const AI_TOOL_DEFINITIONS: AiToolDefinition[] = AI_TOOL_DEFINITIONS_STATIC.map(
   (definition) => ({
     ...definition,
-    defaultModel: textModelPolicy.tools[definition.key as keyof typeof textModelPolicy.tools],
     basePromptPreview: getToolPromptPreview(definition.key),
   }),
 );
 
-export const AI_MODEL_OPTIONS = [
-  { provider: "mimo", value: "mimo-v2.5-pro", label: "高质量", description: "复杂生成" },
-  { provider: "mimo", value: "mimo-v2.5", label: "均衡", description: "常规生成" },
-  { provider: "mimo", value: "mimo-v2-flash", label: "快速", description: "快速草稿" },
-  { provider: "qwen", value: "qwen3-max", label: "通义", description: "常规生成" },
-  { provider: "qwen", value: "qwen3.5-plus", label: "通义 Plus", description: "常规生成" },
-  { provider: "deepseek", value: "deepseek-flash", label: "DeepSeek Flash", description: "常规生成" },
-  { provider: "deepseek", value: "deepseek-v4-pro", label: "DeepSeek Pro", description: "复杂生成" },
-  { provider: "gemini", value: "gemini-2.5-flash", label: "Gemini Flash", description: "常规生成" },
-  { provider: "openai", value: "gpt-4o-mini", label: "GPT-4o mini", description: "常规生成" },
-  { provider: "openai", value: "gpt-4o", label: "GPT-4o", description: "复杂生成" },
-] as const;
-
-export function supportsThinking(toolKey: string, provider: string) {
-  return ["mimo", "qwen", "deepseek"].includes(provider) &&
-    ["simulationGrading", "quizGrade", "subjectiveGrade", "lessonPolish", "ideologyMining"].includes(toolKey);
-}
-
-export const AI_PROVIDER_OPTIONS = [
-  { value: "mimo", label: "小米 MiMo", description: "兼容选项；语音与部分 OCR 仍使用此服务" },
-  { value: "qwen", label: "阿里通义千问", description: "DashScope OpenAI 兼容；中文金融语义稳定" },
-  { value: "deepseek", label: "DeepSeek", description: "文本与批改默认；Flash 常规交互，Pro 复杂生成与评分" },
-  { value: "gemini", label: "Google Gemini", description: "需 GEMINI_API_KEY；境外网络" },
-  { value: "openai", label: "OpenAI", description: "GPT-4o 系列；境外网络 + 付费" },
-] as const;
-
-// Fix 4 (review fixes batch 1): provider 真实开放给老师选择。曾经 enum 只放 mimo
-// + ai.service 把所有 provider 重写成 mimo（"幽灵设置"），现在恢复真生效。
-// 切换 provider 但 .env 缺 key 时，ai.service 走 fallback 链；仍缺 → AI_PROVIDER_NOT_CONFIGURED。
-const AI_PROVIDER_VALUES = new Set<string>(AI_PROVIDER_OPTIONS.map((provider) => provider.value));
+const THINKING_TOOLS = ["simulationGrading", "quizGrade", "subjectiveGrade", "lessonPolish", "ideologyMining"];
 
 const LEGACY_TOOL_KEY_FALLBACKS: Record<string, string> = {
   simulationChat: "simulation",
@@ -165,20 +132,11 @@ export async function listAiToolSettings(teacherId: string) {
 
   return AI_TOOL_DEFINITIONS.map((definition) => {
     const row = map.get(definition.key) ?? map.get(LEGACY_TOOL_KEY_FALLBACKS[definition.key] ?? "");
-    // 显式教师设置优先；未保存的工具读取环境变量和单源 DeepSeek 文本策略。
-    const feature = (Object.keys(FEATURE_TOOL_KEYS) as Array<keyof typeof FEATURE_TOOL_KEYS>).find((key) => FEATURE_TOOL_KEYS[key] === definition.key)!;
-    const prefix = FEATURE_ENV_MAP[feature];
-    const requestedProvider = row?.provider || process.env[`${prefix}_PROVIDER`] || process.env.AI_PROVIDER || textModelPolicy.provider;
-    const provider = AI_PROVIDER_VALUES.has(requestedProvider) ? requestedProvider : textModelPolicy.provider;
-    const config = getProviderConfig(provider)!;
-    const model = resolveFeatureModel(feature, config, row?.model || process.env[`${prefix}_MODEL`] || "");
+    const thinkingSupported = THINKING_TOOLS.includes(definition.key);
     return {
       ...definition,
-      provider,
-      model,
-      thinking: supportsThinking(definition.key, provider) ? (row?.thinking || "disabled") : "disabled",
-      thinkingSupported: supportsThinking(definition.key, provider),
-      providerConfigured: Boolean(config.apiKey),
+      thinking: thinkingSupported ? (row?.thinking || "disabled") : "disabled",
+      thinkingSupported,
       temperature: row?.temperature ?? null,
       systemPromptSuffix: row?.systemPromptSuffix || "",
       enableSearch: false,
@@ -193,8 +151,6 @@ export async function upsertAiToolSetting(
   teacherId: string,
   data: {
     toolKey: string;
-    provider?: string | null;
-    model?: string | null;
     thinking?: "disabled" | "enabled";
     temperature?: number | null;
     systemPromptSuffix?: string | null;
@@ -206,17 +162,9 @@ export async function upsertAiToolSetting(
   if (!AI_TOOL_DEFINITIONS.some((tool) => tool.key === data.toolKey)) {
     throw new Error("AI_TOOL_NOT_FOUND");
   }
-  if (data.provider && !AI_PROVIDER_VALUES.has(data.provider as (typeof AI_PROVIDER_OPTIONS)[number]["value"])) {
-    throw new Error("AI_PROVIDER_NOT_FOUND");
-  }
-
-  if (data.provider && data.model) {
-    const provider = getProviderConfig(data.provider)!;
-    if (!isModelCompatible(provider, data.model)) throw new Error("AI_PROVIDER_MODEL_MISMATCH");
-  }
-  // These legacy fields are retained in storage for migration compatibility, but have no live controls.
+  // These legacy fields are retained in storage for migration compatibility, but have no live controls (as are provider and model: lib/ai/text-model.ts decides).
   data.enableSearch = false;
-  if (!supportsThinking(data.toolKey, data.provider || process.env.AI_PROVIDER || textModelPolicy.provider)) data.thinking = "disabled";
+  if (!THINKING_TOOLS.includes(data.toolKey)) data.thinking = "disabled";
 
   return prisma.aiToolSetting.upsert({
     where: {
@@ -228,8 +176,6 @@ export async function upsertAiToolSetting(
     create: {
       teacherId,
       toolKey: data.toolKey,
-      provider: data.provider || null,
-      model: data.model || null,
       thinking: data.thinking || "disabled",
       temperature: data.temperature ?? null,
       systemPromptSuffix: data.systemPromptSuffix || null,
@@ -238,8 +184,6 @@ export async function upsertAiToolSetting(
       outputStyle: data.outputStyle || null,
     },
     update: {
-      provider: data.provider || null,
-      model: data.model || null,
       thinking: data.thinking || "disabled",
       temperature: data.temperature ?? null,
       systemPromptSuffix: data.systemPromptSuffix || null,

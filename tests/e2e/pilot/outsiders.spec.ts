@@ -61,7 +61,6 @@ const CALLS = (o: Owner): Record<string, Row> => ({
   "POST /api/ai/task-draft/quiz": { own: "只按填写的课程名、章节名出题，不接收编号", staff: ["/api/ai/task-draft/quiz", {}] },
   "GET /api/ai/tool-settings": { own: "只读自己的设置", staff: ["/api/ai/tool-settings"] },
   "PATCH /api/ai/tool-settings": { own: "只改自己的设置", staff: ["/api/ai/tool-settings", {}] },
-  "POST /api/ai/tool-settings/test-connection": { own: "只试一下模型连不连得上，不接收编号", staff: ["/api/ai/tool-settings/test-connection", {}] },
   "POST /api/ai/work-assistant": { own: "只处理自己上传的内容，不接收编号", staff: ["/api/ai/work-assistant", {}] },
   "GET /api/async-jobs/[id]": { refused: [`/api/async-jobs/${o.job}`] },
   "POST /api/async-jobs/[id]/retry": { refused: [`/api/async-jobs/${o.job}/retry`, {}] },
