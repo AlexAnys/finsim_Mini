@@ -27,10 +27,9 @@ PRODUCT, OWNER_HIMSELF = 1, 2       # whose consent a PR needs; the owner's own 
 ASKING_LABELS = {"needs-owner": "有人标了 needs-owner", "teacher-feedback": "老师网页反馈触发的改动"}
 WAITS_LABEL = "needs-consent"       # the gate's own mark, for feature_fix_call.py and for people
 # "合并许可：2026-12-24 05:20 UTC 在 Claude Duet 由产品负责人同意，版本 <sha>", without 由产品负责人 when it is the owner himself.
-CHANNELS = ("Claude Code", "Claude Duet", "飞书")
-FEISHU_REF = re.compile(r"^finsim-feedback#\d+$")   # 飞书 consent is first recorded on that private issue
 CONSENT_LINE = re.compile(r"^[ \t]*合并许可：\s*(?P<day>\d{4}-\d{2}-\d{2})[ T](?P<time>\d{2}:\d{2})(?::\d{2})?\s*(?:UTC|Z)\s*在\s*"
-                          r"(?P<channel>[^，,\n]+?)\s*(?P<product>由产品负责人)?\s*同意(?:[，,]\s*见\s*(?P<ref>[^，,\s]+))?"
+                          r"(?P<channel>Claude Code 权限确认|Claude Duet|飞书)\s*(?P<product>由产品负责人)?\s*同意"
+                          r"(?:[，,]\s*见\s*(?P<ref>finsim-feedback#\d+))?"
                           r"[，,]\s*版本\s*(?P<sha>[0-9a-f]{40})\s*$", re.M)
 LARGE_PR = 100
 APPROVALS = ".github/migration-approvals.txt"
@@ -115,10 +114,10 @@ REVIEW_LINE = re.compile(r"^[ \t]*独立审查[:：]\s*(?P<who>[^，,\n<>]{2,40}
 # here, not shared with change_policy.py: a PR that edits that file must not change how the gate judges.
 ONLY_WORDS_OR_TESTS = re.compile(r"^(?!(.*/)?(AGENTS|CLAUDE|SKILL)\.md$|agent_docs/(deployment|validation-routing)\.md$)"
                                  r"(README\.md$|(docs|agent_docs)/.*\.md$|tests/|.*\.(test|spec)\.[jt]sx?$)")
-# An exact revert needs no consent, except where putting the old text back loosens a rule or an account check, opens a
-# trial feature or leaves the database behind.
-REVERT_ASKS = {"改了合并规则", "改了 Agent 规则或部署说明", "改了数据库或数据迁移", "碰到登录、账号或权限", "改了功能入口或开关",
-               "把功能打开给所有人", "改了数据库改动的审批清单"}
+# An exact revert needs no consent, except where putting the old text back loosens a rule, a permission or an account
+# check, opens a trial feature or leaves the database behind.
+REVERT_ASKS = {"改了合并规则", "改了 Agent 规则或部署说明", "改了数据库或数据迁移", "碰到登录、账号或权限", "改了权限检查",
+               "碰到权限或数据范围", "改了功能入口或开关", "把功能打开给所有人", "改了数据库改动的审批清单"}
 
 TEST_FILE = re.compile(r"^tests/|\.(test|spec)\.(t|j)sx?$|^\.github/scripts/tests/")
 TEST_CASE = re.compile(r"(^|[^\w.])(it|test)(\.each\([^)]*\))?\(")
@@ -225,14 +224,13 @@ def statements(comments):
 
 
 def consents(body):
-    """[(PRODUCT or OWNER_HIMSELF, when, sha)] of the well-formed CONSENT_LINEs. The channel must be one of CHANNELS, with
-    nothing about 产品负责人 in it (a slip would pass for the owner's own); 飞书 consent must point at its finsim-feedback
-    issue; a time still to come (Beijing time written as UTC) does not count."""
+    """[(PRODUCT or OWNER_HIMSELF, when, sha)] of the CONSENT_LINEs. One word more or less and it is none: 在 Claude Duet 不同意
+    would pass for the owner's own. 飞书 consent must point at the private issue where it was first recorded; a time still
+    to come (Beijing time written as UTC) does not count."""
     found, now = [], datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M")
     for match in CONSENT_LINE.finditer(body or ""):
-        channel, ref, when = match.group("channel"), match.group("ref"), f"{match.group('day')}T{match.group('time')}"
-        if channel.startswith(CHANNELS) and "产品" not in channel and when <= now and (
-                FEISHU_REF.match(ref) if ref else not channel.startswith("飞书")):
+        when = f"{match.group('day')}T{match.group('time')}"
+        if when <= now and (match.group("ref") or match.group("channel") != "飞书"):
             found.append((PRODUCT if match.group("product") else OWNER_HIMSELF, when, match.group("sha")))
     return found
 

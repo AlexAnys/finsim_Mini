@@ -406,14 +406,15 @@ class ConsentLineTests(unittest.TestCase):
         when = '2026-12-24T05:20'
         self.assertEqual(gate.consents(f'说明\n\n{PRODUCT_LINE}\n{OWNER_LINE}\n\n🤖'),
                          [(gate.PRODUCT, when, HEAD), (gate.OWNER_HIMSELF, when, HEAD)])
-        for text in [line('Claude Code 权限确认'), line('Claude Duet 核实方向时'), line(when='2026-12-24T05:20:00Z'),
+        for text in [line('Claude Code 权限确认'), line(when='2026-12-24T05:20:00Z'),
                      f'合并许可：2026-12-24 05:20 UTC 在飞书同意，见 finsim-feedback#12，版本 {HEAD}']:
             with self.subTest(text=text):
                 self.assertEqual(gate.consents(text), [(gate.OWNER_HIMSELF, when, HEAD)])
 
     def test_malformed_lines_do_not_count(self):
-        # A slip in the product owner's line must not pass for the owner's own; Beijing time as UTC lies in the future.
-        for text in ['', line(by='产品负责人'), line(by='经产品负责人'), line('Claude Duet 里由产品负责人看过后'), line(when='2999-12-24 05:20 UTC'), '合并许可：还没有，2026-12-22 已问', '合并许可：负责人 2026-12-22 同意', line(sha=HEAD[:7]), line('微信'), line('SkyDive '),
+        # Whatever else stands between the channel and 同意 may turn it round, or may be somebody else's word.
+        for text in ['', line(by='不'), line(by='还没有'), line(by='由协调方'), line(by='产品负责人'), line(by='经产品负责人'),
+                     line('Claude Duet 核实方向时'), line('Claude Code'), line(when='2999-12-24 05:20 UTC'), '合并许可：还没有，2026-12-22 已问', '合并许可：负责人 2026-12-22 同意', line(sha=HEAD[:7]), line('微信'), line('SkyDive '),
                      line('GitHub'), line(when='12-18 15:20'), f'合并许可：2026-12-24 05:20 UTC 在飞书同意，版本 {HEAD}',
                      f'合并许可：2026-12-24 05:20 UTC 在飞书同意，见 other-repo#3，版本 {HEAD}', '> ' + OWNER_LINE]:
             with self.subTest(text=text):
@@ -553,11 +554,15 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.run_main(self.says('要产品负责人同意'), **undo, revert=True)[0], 'pending')
         # Not exact: held, whatever file it touches.
         self.assertEqual(self.run_main(clearance(HEAD), title='Revert "style: x (#90)"', files=[code('components/a.tsx', 'x')])[0], 'pending')
-        for name in ['prisma/migrations/20261224_x/migration.sql', 'lib/auth/guards.ts', 'AGENTS.md', '.github/scripts/merge_gate.py']:
+        for name in ['prisma/migrations/20261224_x/migration.sql', 'lib/auth/guards.ts', 'AGENTS.md', '.github/scripts/merge_gate.py',
+                     'lib/services/course-access.ts']:
             with self.subTest(path=name):
                 undo = dict(title='Revert "fix: x (#90)"', files=[code(name, 'x')])
                 self.assertNotEqual(self.run_main(clearance(HEAD), **undo, revert=True)[0], 'success')
-        self.assertLessEqual(gate.REVERT_ASKS, {reason for _, reason, _ in gate.RED_PATHS} | {'把功能打开给所有人'})
+        guard = dict(title='Revert "fix(api): x (#90)"', files=[code('app/api/tasks/route.ts', removed=['const r = await requireRole(["teacher"]);'])])
+        self.assertEqual(self.run_main(clearance(HEAD), **guard, revert=True)[0], 'pending')
+        known = {reason for _, reason, _ in gate.RED_PATHS} | {reason for _, reason in gate.RED_LINES}
+        self.assertLessEqual(gate.REVERT_ASKS, known | {'把功能打开给所有人'})
 
 
 class ExactRevertTests(unittest.TestCase):
