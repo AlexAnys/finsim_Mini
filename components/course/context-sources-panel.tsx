@@ -381,7 +381,7 @@ export function ContextSourcesPanel({
                 }
                 setConfirmOwnerSourceId(null);
               }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               确认删除
             </AlertDialogAction>

@@ -451,7 +451,7 @@ export function CourseInstancesTab({
                 }
               }}
               disabled={!!actionLoading}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {actionLoading ? (
                 <>
