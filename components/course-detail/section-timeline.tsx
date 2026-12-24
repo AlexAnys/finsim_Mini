@@ -22,6 +22,8 @@ export interface SectionContentBlock {
   title: string;
   meta?: string | null;
   href?: string;
+  /** 讲义正文或资源说明 */
+  body?: string | null;
 }
 
 export interface SectionTimelineTask extends SectionTaskRowData {
@@ -134,6 +136,7 @@ export function SectionTimeline({ data }: SectionTimelineProps) {
                       title={b.title}
                       meta={b.meta}
                       href={b.href}
+                      body={b.body}
                     />
                   ))}
                   {slotTasks.map((t) => (

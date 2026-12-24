@@ -85,7 +85,15 @@ free_gb() { df -Pk /var/lib/docker | awk 'NR==2{print int($4/1048576)}'; }
 if (( $(free_gb) < MIN_FREE_GB )); then
   echo "only $(free_gb)GB free; clearing old build cache before building"
   flock -u 8
-  CACHE_ONLY=1 CACHE_MAX_AGE=6h timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true
+  # Deleting cache grows the engine, so a cleanup stops at its memory limit after about a minute with little freed
+  # (12-24: disk 90% -> 89%, 91% -> 91%). Once the memory was back 9 minutes later (1215 -> 953 MB), so up to three
+  # goes; one that finds the engine still too big skips itself. The site keeps running all along.
+  for round in 1 2 3; do
+    CACHE_ONLY=1 CACHE_MAX_AGE=6h timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true
+    if (( $(free_gb) >= MIN_FREE_GB || round == 3 )); then break; fi
+    echo "still $(free_gb)GB free after cleanup $round; waiting 5 minutes for the engine, then once more"
+    sleep 300
+  done
   flock -w 3600 8
   if (( $(free_gb) < MIN_FREE_GB )); then
     echo "磁盘空余只有 $(free_gb)GB，少于 ${MIN_FREE_GB}GB。为保护正式站数据库，这次不编译；空间清出来后重新运行即可。" >&2
@@ -188,6 +196,11 @@ if [[ "$ENVIRONMENT" == production ]]; then
     echo "old shared staging: $name $state"
   done
 fi
-# Old images and build cache filled the disk by 2026-12-07; trim them (never fails the deploy).
+# Old images and build cache filled the disk by 2026-12-07; trim them (never fails the deploy). Age is by last use, so
+# the layers this build was built on stay; 48h was too slow: 47% to 91% in 34 hours, staging builds included (12-24).
 flock -u 7
-timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true
+CACHE_MAX_AGE=6h timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true
+# Nothing deletes these two (deployment.md「业务调度、备份与恢复边界」); the log shows how fast they grow.
+for kept in backups releases; do
+  echo "$kept: $(ls "$ROOT/$kept" | wc -l), $(timeout 60 du -sh "$ROOT/$kept" | cut -f1)"
+done || true

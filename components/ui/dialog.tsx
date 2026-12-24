@@ -5,6 +5,7 @@ import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { ignoreFeedback } from "@/lib/feedback/keep-dialog-open"
 import { Button } from "@/components/ui/button"
 
 function Dialog({
@@ -51,6 +52,8 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onInteractOutside,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -65,6 +68,8 @@ function DialogContent({
           className
         )}
         {...props}
+        onInteractOutside={ignoreFeedback(onInteractOutside)}
+        onEscapeKeyDown={ignoreFeedback(onEscapeKeyDown)}
       >
         {children}
         {showCloseButton && (

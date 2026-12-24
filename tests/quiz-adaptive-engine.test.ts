@@ -211,7 +211,7 @@ describe("买力诊断完整路径：3 KP × 8 题（spec 字面要求）", () =
     expect(state.answeredIds.size).toBeLessThanOrEqual(8);
   });
 
-  it("掌握报告：只看每个知识点答了几题、对了几题，百分比和结论用同一个数", () => {
+  it("掌握报告：只看每个知识点答了几题、对了几题", () => {
     const bank = [
       q("A1", "single_choice", 5, ["KP-储蓄"]), q("A2", "true_false", 1, ["KP-储蓄"]),
       q("B1", "single_choice", 5, ["KP-投资"]), q("B2", "short_answer", 5, ["KP-投资"]),
@@ -225,10 +225,10 @@ describe("买力诊断完整路径：3 KP × 8 题（spec 字面要求）", () =
     const report = buildMasteryReport(buildAdaptiveState(history, bank, config), history);
 
     // 最弱的排前面
-    expect(report.knowledgePoints.map((p) => [p.tag, p.ability, p.classification, p.questionsAnswered])).toEqual([
-      ["KP-储蓄", 0.25, "薄弱", 2],
-      ["KP-投资", 0.5, "一般", 2],
-      ["KP-保险", 0.75, "掌握", 2],
+    expect(report.knowledgePoints.map((p) => [p.tag, p.ability, p.classification, p.questionsAnswered, p.correctAnswered])).toEqual([
+      ["KP-储蓄", 0.25, "薄弱", 2, 0],
+      ["KP-投资", 0.5, "一般", 2, 1],
+      ["KP-保险", 0.75, "掌握", 2, 2],
     ]);
     expect(report.weakestTopics).toEqual(["KP-储蓄"]);
     expect(report.recommendation).toContain("KP-储蓄");

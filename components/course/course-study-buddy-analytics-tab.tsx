@@ -647,7 +647,7 @@ function PendingQuestionsList({ courseId }: { courseId: string }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={!!deletingId}>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={!!deletingId}>
+            <AlertDialogAction variant="destructive" onClick={handleDelete} disabled={!!deletingId}>
               {deletingId ? (
                 <>
                   <Loader2 className="mr-2 size-4 animate-spin" />
