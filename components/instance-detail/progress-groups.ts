@@ -7,7 +7,7 @@ import type { NormalizedSubmission } from "./submissions-utils";
 export type ProgressGroupKey = "unscored" | "review" | "releasable" | "released";
 
 export const PROGRESS_GROUPS: Array<{ key: ProgressGroupKey; label: string; hint: string }> = [
-  { key: "unscored", label: "未出分", hint: "AI 还在批改、排队或批改失败，出分后自动移到右边" },
+  { key: "unscored", label: "未出分", hint: "AI 还在批改、排队、批改失败，或你撤销了批改；出分后自动移到右边" },
   { key: "review", label: "需复核", hint: "AI 先不给分，你复核评分后才能公布" },
   { key: "releasable", label: "可公布", hint: "已出分，学生还看不到" },
   { key: "released", label: "已公布", hint: "学生已能看到分数和评语" },
@@ -86,7 +86,7 @@ export function buildReleasePlan(rows: readonly NormalizedSubmission[]): Release
 export interface ProgressSummary {
   counts: Record<ProgressGroupKey, number>;
   /** 未出分里各是什么情况 */
-  unscored: { queued: number; grading: number; failed: number };
+  unscored: { queued: number; withdrawn: number; grading: number; failed: number };
   /** 需复核的原因（去重，按出现次数从多到少） */
   reviewReasons: Array<{ reason: string; count: number }>;
   /** 需复核的学生（去重，按姓名排序） */
@@ -112,10 +112,11 @@ export function summarizeProgress(
     releasable: groups.releasable.length,
     released: groups.released.length,
   };
-  const unscored = { queued: 0, grading: 0, failed: 0 };
+  const unscored = { queued: 0, withdrawn: 0, grading: 0, failed: 0 };
   for (const r of groups.unscored) {
     if (r.status === "grading") unscored.grading++;
     else if (r.status === "failed") unscored.failed++;
+    else if (r.gradeWithdrawn) unscored.withdrawn++;
     else unscored.queued++;
   }
   const reasonCount = new Map<string, number>();
@@ -183,6 +184,7 @@ export function describeOpenWork(summary: ProgressSummary): string {
   if (counts.unscored > 0) {
     const why: string[] = [];
     if (unscored.queued > 0) why.push(`${unscored.queued} 份排队等批改`);
+    if (unscored.withdrawn > 0) why.push(`${unscored.withdrawn} 份撤销了批改，等你重新评分`);
     if (unscored.grading > 0) why.push(`${unscored.grading} 份 AI 正在批改`);
     if (unscored.failed > 0) why.push(`${unscored.failed} 份批改失败，需要你重试或手动批改`);
     parts.push(`${counts.unscored} 份还没出分（${why.join("，")}）`);

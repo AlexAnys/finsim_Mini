@@ -171,6 +171,12 @@ async function writeGradingFailureFeedback(
   }
 }
 
+/** 记录里写真正的原因：测验简答题没批成时，外面包着一层 QUIZ_GRADING_INCOMPLETE，只记它就都归成「其他」 */
+function failureCause(error: unknown): string {
+  const cause = error instanceof Error && error.message === "QUIZ_GRADING_INCOMPLETE" ? error.cause : error;
+  return cause instanceof Error ? cause.message : "unknown";
+}
+
 /**
  * finalAttempt=false：后台还会自动重批（async-job 最多 3 次），这次出错不把提交标成失败、
  * 保持「批改中」；只有最后一次仍失败才标失败交给老师（负责人 2026-12-18 卡片「自动重批并放宽核对」）。
@@ -277,7 +283,7 @@ async function performGrading(submissionId: string, finalAttempt: boolean) {
       metadata: {
         taskType: submission.taskType,
         durationMs: Date.now() - gradingStartedAt.getTime(),
-        error: error instanceof Error ? error.message : "unknown",
+        error: failureCause(error),
         willRetry: !finalAttempt,
       },
     });
