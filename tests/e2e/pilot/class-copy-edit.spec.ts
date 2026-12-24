@@ -122,3 +122,50 @@ test("two classes: each keeps its own content, and a class edited before publish
   expect(denied.status()).toBe(403);
   await other.context().close();
 });
+
+test("sending the task to another class copies what this class is using now, and the two then change separately", async ({ pilot, browser }) => {
+  const { teacher, db } = pilot;
+  const first = await createPublished(pilot, { taskType: "quiz", ...kinds.quiz.task });
+  const other = await login(browser, "student5@finsim.edu.cn");
+  const { classId } = await api(other.request, "get", "/api/users/me");
+  const { name } = await db.class.findUniqueOrThrow({ where: { id: classId } });
+  await db.courseClass.create({ data: { courseId: pilot.courseId, classId } });
+  const { taskSnapshot } = await api(teacher.request, "get", `/api/lms/task-instances/${first.id}`);
+  const change = (id: string, prompt: string) =>
+    api(teacher.request, "patch", `/api/lms/task-instances/${id}/snapshot`, { taskType: "quiz", quizQuestions: [{ ...taskSnapshot.quizQuestions[0], prompt }] });
+  await change(first.id, "第一个班改过错字的题");
+  await db.taskInstance.update({ where: { id: first.id }, data: { releaseMode: "auto", autoReleaseAt: new Date(Date.now() + 3 * 86400_000) } });
+
+  await teacher.goto(`/teacher/tasks/${first.taskId}`);
+  await teacher.getByRole("button", { name: "再发给一个班" }).click();
+  const send = teacher.getByRole("dialog");
+  const publish = send.getByRole("button", { name: "发布", exact: true });
+  // 课程和章节默认跟这个班一样；手机宽度也放得下
+  await expect(send.getByLabel("章节")).toHaveText("第一章 / 第一节");
+  await teacher.setViewportSize({ width: 375, height: 720 });
+  expect(await send.evaluate((box) => box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  await expect(publish).toBeDisabled();
+  await send.getByLabel("班级").click();
+  await teacher.getByRole("option", { name, exact: true }).click();
+  // 过去的截止时间发不出去
+  const due = send.getByLabel("截止时间");
+  const twoWeeks = await due.inputValue();
+  await due.fill("2026-01-01T08:00");
+  await expect(publish).toBeDisabled();
+  await due.fill(twoWeeks);
+  await publish.click();
+  // 发完就到新班那一份，学生马上看得到
+  await expect(teacher).toHaveURL(new RegExp(`/teacher/tasks/${first.taskId}\\?instance=`));
+  await expect(teacher.getByText(`「${name}」`)).toBeVisible();
+  const second = await db.taskInstance.findFirstOrThrow({ where: { taskId: first.taskId, classId } });
+  expect(second).toMatchObject({ status: "published", releaseMode: "manual", sectionId: pilot.sectionId, chapterId: pilot.chapterId });
+  await other.goto(`/tasks/${second.id}`);
+  await expect(other.getByText("第一个班改过错字的题")).toBeVisible();
+
+  await change(second.id, "第二个班自己的题");
+  await other.reload();
+  await expect(other.getByText("第二个班自己的题")).toBeVisible();
+  const mine = await api(pilot.student.request, "get", `/api/lms/task-instances/${first.id}`);
+  expect(mine.task.quizQuestions[0].prompt).toBe("第一个班改过错字的题");
+  await other.context().close();
+});

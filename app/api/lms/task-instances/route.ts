@@ -5,6 +5,7 @@ import { createTaskInstance, getTaskInstances } from "@/lib/services/task-instan
 import { assertKnowledgeSourceScope } from "@/lib/services/course-knowledge-source.service";
 import { createTaskInstanceSchema } from "@/lib/validators/task.schema";
 import {
+  assertTaskInstanceWritable,
   assertTaskReadable,
 } from "@/lib/auth/resource-access";
 import { assertCourseAccessForStudent, assertCourseAccess, assertCourseNotArchived } from "@/lib/auth/course-access";
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest) {
       role: user.role,
       classId: user.classId,
     });
+    if (data.fromInstanceId) await assertTaskInstanceWritable(data.fromInstanceId, user);
     await assertCourseAccess(data.courseId, user.id, user.role);
     // F4：向已归档课程新建实例应被拒（先恢复）
     await assertCourseNotArchived(data.courseId);
