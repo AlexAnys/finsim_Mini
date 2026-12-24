@@ -294,6 +294,8 @@ export interface FunctionHealth {
   lastFailureAt: string | null;
   /** 只有批改有：两周里自动重批都失败、现在还没有成绩的份数，这次没出事也算 */
   ungraded?: number;
+  /** 只有批改有：最近 24 小时里最后一次成功记的是哪个模型，没出事也写进值守日志，换了模型看得出真的批改用上没有 */
+  model?: string | null;
   incident: {
     startedAt: string;
     lastFailureAt: string;
@@ -320,6 +322,9 @@ export interface FeatureHealthReport {
   functions: FunctionHealth[];
 }
 
+/** 以前的记录里模型名是老师自己填的，只放行像模型名的 */
+const MODEL_NAME = /^[A-Za-z0-9][\w.:/-]{0,60}$/;
+
 function describe(incident: Incident, unit: string, withoutScore: number | null): FunctionHealth["incident"] {
   const reasons = new Map<string, { reason: FailureReason; signature: string; count: number }>();
   for (const { error = "" } of incident.failures) {
@@ -339,8 +344,7 @@ function describe(incident: Incident, unit: string, withoutScore: number | null)
     unit,
     withoutScore,
     reasons: [...reasons.values()].sort((a, b) => b.count - a.count).slice(0, 5),
-    // 模型名老师可以自己填，只留像模型名的
-    models: [...new Set(incident.failures.flatMap((f) => (f.model && /^[A-Za-z0-9][\w.:/-]{0,60}$/.test(f.model) ? [f.model] : [])))].slice(0, 5),
+    models: [...new Set(incident.failures.flatMap((f) => (f.model && MODEL_NAME.test(f.model) ? [f.model] : [])))].slice(0, 5),
     routes: [...new Set(incident.failures.flatMap((f) => (f.route && f.route !== "unknown" ? [f.route] : [])))].slice(0, 5),
     places: [...new Set(incident.failures.flatMap((f) => (f.place ?? "").split(" ").filter((p) => PLACE.test(p))))].slice(0, 6),
   };
@@ -503,10 +507,16 @@ export function ownerRule(feature: string): { openAfter?: number; withinMs?: num
   return feature === "stats" ? { openAfter: 1 } : { withinMs: API_WITHIN_MS };
 }
 
+async function lastGradingModel(since: Date) {
+  const run = await prisma.aiRun.findFirst({ where: { feature: { in: GRADING_FEATURES }, status: "succeeded", createdAt: { gte: since } }, select: { model: true }, orderBy: { createdAt: "desc" } });
+  return run && MODEL_NAME.test(run.model) ? run.model : null;
+}
+
 export async function getFeatureHealth(options: { now?: Date } = {}): Promise<FeatureHealthReport> {
   const now = options.now ?? new Date();
   const statsCheck = await statsCheckResult(now);
-  const [{ byFunction, byJob, byOwner }, balance] = await Promise.all([loadOutcomes(new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE)), balanceCheck(now)]);
+  const since = new Date(now.getTime() - WINDOW_HOURS * 60 * MINUTE);
+  const [{ byFunction, byJob, byOwner }, balance] = await Promise.all([loadOutcomes(since), balanceCheck(now)]);
 
   const functions: FunctionHealth[] = [];
   for (const watched of WATCHED_FUNCTIONS) {
@@ -531,7 +541,7 @@ export async function getFeatureHealth(options: { now?: Date } = {}): Promise<Fe
       // 批改以外的后台任务会接住 AI 的失败、照样标成功，所以任务成功证明不了 AI 好了
       lastSuccessAt: latest((watched.key === "grading" ? byJob : byFunction).get(watched.key) ?? [], true),
       lastFailureAt: latest(lines.flat(), false),
-      ...(watched.key === "grading" ? { ungraded: await countUngraded(now) } : {}),
+      ...(watched.key === "grading" ? { ungraded: await countUngraded(now), model: await lastGradingModel(since) } : {}),
       incident: incident ? describe(incident, watched.unit, withoutScore) : null,
     });
   }

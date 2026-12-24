@@ -570,9 +570,16 @@ class CommandLineTests(unittest.TestCase):
             command = [sys.executable, str(SCRIPTS / 'feature_watch_notify.py'), '--health', str(root / 'health.json'), '--run-url', 'u']
             outputs = [subprocess.run(command, capture_output=True, text=True, timeout=30, env=env) for _ in range(2)]
         self.assertEqual([o.returncode for o in outputs], [0, 0], outputs[0].stderr)
-        self.assertEqual([o.stdout for o in outputs], ['opened issue #1\n', 'nothing new to report\n'])
+        self.assertEqual([o.stdout.splitlines() for o in outputs], [[done, '作业批改，最近 24 小时：没有记录'] for done in ('opened issue #1', 'nothing new to report')])
         self.assertEqual({q['labels'][0] for q in server.queries}, {'feature-failure'})
         self.assertEqual([q['state'][0] for q in server.queries[:2]], ['open', 'closed'])
+
+    def test_the_log_says_how_grading_went_also_when_nothing_failed(self):
+        done = {**quiet('grading', '作业批改'), 'model': 'deepseek-flash'}
+        self.assertEqual(watch.grading_line([quiet(), done]), '作业批改，最近 24 小时：有批成的，没有失败的，最后一次成功记的模型是 deepseek-flash')
+        failed = {**done, 'lastSuccessAt': None, 'lastFailureAt': iso(5), 'model': None}
+        self.assertEqual(watch.grading_line([failed]), '作业批改，最近 24 小时：没有批成的，有失败的，最后一次成功记的模型是 （没有记录）')
+        self.assertEqual(watch.grading_line([quiet()]), '作业批改，最近 24 小时：没有记录')
 
     def test_an_open_issue_is_never_lost_among_many(self):
         asked = []

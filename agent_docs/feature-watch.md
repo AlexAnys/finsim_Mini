@@ -14,6 +14,8 @@
 1. 经 ssh 在正式站跑 `scripts/ops/feature-health.py`，它带 `CRON_TOKEN` 读 `/api/cron/feature-health`（`lib/services/feature-health.service.ts`）。
 2. `.github/scripts/feature_watch_notify.py` 对照已有的 `feature-failure` 单子，决定开单、补充、关单还是重开。
 
+每次还在运行日志里写一行批改的情况：最近 24 小时有没有批成的、有没有失败的，最后一次成功记的是哪个模型（没人交就写没有记录）。日志是公开的，不写份数和时间。
+
 只读正式站，不改数据、不调 AI。取不到数据（网站没开、正在更新）时只留一行提醒，不开单；网站打不开由值守上报。
 
 ## 盯什么，几次算出事

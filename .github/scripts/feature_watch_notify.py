@@ -412,6 +412,16 @@ def apply(github, actions):
         print('nothing new to report')
 
 
+def grading_line(functions):
+    """For the run's log, also when nothing failed: the weekly check reads it to see that real work is being graded.
+    The log is public and how much the site is used is not, so no counts or times."""
+    grading = next((f for f in functions if f['key'] == 'grading'), None)
+    if not grading:
+        return '作业批改，最近 24 小时：没有记录'
+    ok, failed = ('有' if grading.get(key) else '没有' for key in ('lastSuccessAt', 'lastFailureAt'))
+    return f"作业批改，最近 24 小时：{ok}批成的，{failed}失败的，最后一次成功记的模型是 {grading.get('model') or '（没有记录）'}"
+
+
 def tracked_issues(github):
     """Every open issue, however old, and the closed ones that may be reopened or were just told about."""
     issues, page = [], 1
@@ -435,6 +445,7 @@ def main():
     now = dt.datetime.now(dt.timezone.utc)
     github = GitHub(os.environ['GITHUB_REPOSITORY'], os.environ['GH_TOKEN'], os.environ.get('GITHUB_API_URL'))
     apply(github, plan(data['health'], tracked_issues(github), now, data.get('deployedAt') or '', args.run_url))
+    print(grading_line(data['health']['functions']))
 
 
 if __name__ == '__main__':
