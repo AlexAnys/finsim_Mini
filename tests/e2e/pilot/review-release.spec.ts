@@ -111,7 +111,8 @@ test("after 撤销批改 the new grade follows the task's release setting; pulle
   expect(again.releasedAt).not.toBeNull();
   expect(again.releaseSuppressedAt).toBeNull();
   expect(Number((await api(student.request, "get", `/api/submissions/${first.id}`)).score)).toBe(Number(again.score));
-  expect(await notices(pilot.studentId)).toBe(noticesBefore + 1);
+  // The notice is written right after the grade is released, not in the same step.
+  await expect.poll(() => notices(pilot.studentId), { timeout: 15_000 }).toBe(noticesBefore + 1);
 
   // 撤销批改 on the pulled-back one: the dialog says it stays held; after the teacher grades it again it is still held.
   await teacher.reload();
@@ -144,6 +145,7 @@ test("after 撤销批改 the new grade follows the task's release setting; pulle
   await expect(teacher.getByTestId("progress-held-back")).toContainText("2 份不会自动公布", { timeout: 30_000 });
   await col("releasable").locator(`[data-submission-id="${stuck.id}"]`).getByRole("button", { name: "公布", exact: true }).click();
   await expect.poll(async () => (await db.submission.findUniqueOrThrow({ where: { id: stuck.id } })).releasedAt, { timeout: 15_000 }).not.toBeNull();
-  expect(await notices(others[1].id)).toBe(heldNotices[1] + 1);
+  await expect.poll(() => notices(others[1].id), { timeout: 15_000 }).toBe(heldNotices[1] + 1);
   await expect(teacher.getByTestId("progress-held-back")).toContainText("1 份不会自动公布", { timeout: 15_000 });
+  expect(await notices(pilot.studentId)).toBe(noticesBefore + 1);
 });
