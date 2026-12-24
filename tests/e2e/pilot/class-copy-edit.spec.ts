@@ -138,12 +138,21 @@ test("sending the task to another class copies what this class is using now, and
   await teacher.goto(`/teacher/tasks/${first.taskId}`);
   await teacher.getByRole("button", { name: "再发给一个班" }).click();
   const send = teacher.getByRole("dialog");
-  await expect(send.getByRole("button", { name: "发布", exact: true })).toBeDisabled();
+  const publish = send.getByRole("button", { name: "发布", exact: true });
+  // 课程和章节默认跟这个班一样；手机宽度也放得下
+  await expect(send.getByLabel("章节")).toHaveText("第一章 / 第一节");
+  await teacher.setViewportSize({ width: 375, height: 720 });
+  expect(await send.evaluate((box) => box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  await expect(publish).toBeDisabled();
   await send.getByLabel("班级").click();
   await teacher.getByRole("option", { name, exact: true }).click();
-  await send.getByLabel("章节").click();
-  await teacher.getByRole("option", { name: "第一章 / 第一节" }).click();
-  await send.getByRole("button", { name: "发布", exact: true }).click();
+  // 过去的截止时间发不出去
+  const due = send.getByLabel("截止时间");
+  const twoWeeks = await due.inputValue();
+  await due.fill("2026-01-01T08:00");
+  await expect(publish).toBeDisabled();
+  await due.fill(twoWeeks);
+  await publish.click();
   // 发完就到新班那一份，学生马上看得到
   await expect(teacher).toHaveURL(new RegExp(`/teacher/tasks/${first.taskId}\\?instance=`));
   await expect(teacher.getByText(`「${name}」`)).toBeVisible();

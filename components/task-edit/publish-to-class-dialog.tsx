@@ -10,16 +10,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { isoToLocalInput } from "@/lib/utils/local-datetime";
 
-type ClassRow = { id: string; name: string };
-type Course = { id: string; courseTitle: string; class: ClassRow; classes: Array<{ class: ClassRow }> };
+type Course = { id: string; courseTitle: string; classes: Array<{ class: { id: string; name: string } }> };
 type Chapter = { id: string; title: string; sections: Array<{ id: string; title: string }> };
-type Source = { title: string; description: string | null; courseId: string | null; slot: string | null; attemptsAllowed: number | null };
+/** 正在看的这个班：发过去时照抄它的标题、说明和作答次数，章节默认也放在同一处 */
+export type FromClass = { id: string; title: string; description: string | null; courseId: string | null; sectionId: string | null; slot: string | null; attemptsAllowed: number | null };
 
 const NO_SECTION = "none";
 const TWO_WEEKS = 14 * 86_400_000;
-
-const classesOf = (course?: Course) =>
-  course ? [...new Map([course.class, ...course.classes.map((row) => row.class)].map((row) => [row.id, row])).values()] : [];
 
 async function call(url: string, body?: Record<string, unknown>) {
   const res = await fetch(url, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -27,20 +24,21 @@ async function call(url: string, body?: Record<string, unknown>) {
   if (!json?.success) throw new Error(json?.error?.message || "操作失败，请稍后重试");
   return json.data;
 }
+const isFuture = (time: string) => new Date(time).getTime() > Date.now();
 const reason = (err: unknown) => (err instanceof TypeError ? "网络错误，请稍后重试" : (err as Error).message);
 
 /** 把正在看的这个班用的那一份，再发给另一个班。新班有自己的一份，之后各改各的 */
-export function PublishToClassDialog({ taskId, taskType, from, sentTo, onClose, onSent }: {
+export function PublishToClassDialog({ taskId, taskType, from, fromLabel, sentTo, onClose, onSent }: {
   taskId: string;
   taskType: string;
-  from: { id: string; label: string };
+  from: FromClass;
+  fromLabel: string;
   /** 已经有这个任务的班 */
   sentTo: string[];
   onClose: () => void;
   onSent: (instanceId: string) => void;
 }) {
-  const [source, setSource] = useState<Source | null>(null);
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [courses, setCourses] = useState<Course[] | null>(null);
   const [courseId, setCourseId] = useState("");
   const [classId, setClassId] = useState("");
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -50,14 +48,16 @@ export function PublishToClassDialog({ taskId, taskType, from, sentTo, onClose, 
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([call(`/api/lms/task-instances/${from.id}`), call("/api/lms/courses?take=200")])
-      .then(([instance, rows]: [Source, Course[]]) => {
-        setSource(instance);
+    call("/api/lms/courses?take=200")
+      .then((rows: Course[]) => {
         setCourses(rows);
-        setCourseId(rows.find((course) => course.id === instance.courseId)?.id ?? "");
+        if (rows.length === 0) setError("这里只列你教的课，你名下还没有课。");
+        if (!rows.some((course) => course.id === from.courseId)) return;
+        setCourseId(from.courseId!);
+        setSectionId(from.sectionId ?? NO_SECTION);
       })
       .catch((err) => setError(reason(err)));
-  }, [from.id]);
+  }, [from.courseId, from.sectionId]);
 
   useEffect(() => {
     if (!courseId) return;
@@ -77,17 +77,16 @@ export function PublishToClassDialog({ taskId, taskType, from, sentTo, onClose, 
   }
 
   async function send() {
-    if (!source) return;
     setSending(true);
     setError(null);
     try {
       const chapter = chapters.find((row) => row.sections.some((section) => section.id === sectionId));
       const created = await call("/api/lms/task-instances", {
         fromInstanceId: from.id, taskId, taskType, courseId, classId,
-        title: source.title,
-        description: source.description ?? undefined,
-        attemptsAllowed: source.attemptsAllowed ?? undefined,
-        ...(chapter && { chapterId: chapter.id, sectionId, slot: source.slot ?? "post" }),
+        title: from.title,
+        description: from.description ?? undefined,
+        attemptsAllowed: from.attemptsAllowed ?? undefined,
+        ...(chapter && { chapterId: chapter.id, sectionId, slot: from.slot ?? "post" }),
         dueAt: new Date(dueAt).toISOString(),
       });
       try {
@@ -103,38 +102,38 @@ export function PublishToClassDialog({ taskId, taskType, from, sentTo, onClose, 
     }
   }
 
-  const classes = classesOf(courses.find((course) => course.id === courseId));
+  const classes = courses?.find((course) => course.id === courseId)?.classes ?? [];
   return (
     <Dialog open onOpenChange={(open) => !open && !sending && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>再发给一个班</DialogTitle>
           <DialogDescription>
-            发过去的是「{from.label}」正在用的内容。新的班有自己的一份，之后各改各的，互不影响。
+            发过去的是「{fromLabel}」正在用的内容。新的班有自己的一份，之后各改各的，互不影响。
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
-          <div className="grid gap-1.5">
+        <div className="min-w-0 space-y-4">
+          <div className="space-y-1.5">
             <Label htmlFor="to-course">课程</Label>
-            <Select value={courseId} onValueChange={changeCourse} disabled={!source || sending}>
-              <SelectTrigger id="to-course" className="w-full"><SelectValue placeholder={source || error ? "选一门课" : "加载中…"} /></SelectTrigger>
+            <Select value={courseId} onValueChange={changeCourse} disabled={!courses?.length || sending}>
+              <SelectTrigger id="to-course" className="w-full"><SelectValue placeholder={courses || error ? "选一门课" : "加载中…"} /></SelectTrigger>
               <SelectContent>
-                {courses.map((course) => <SelectItem key={course.id} value={course.id}>{course.courseTitle}</SelectItem>)}
+                {courses?.map((course) => <SelectItem key={course.id} value={course.id}>{course.courseTitle}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="space-y-1.5">
             <Label htmlFor="to-class">班级</Label>
             <Select value={classId} onValueChange={setClassId} disabled={!courseId || sending}>
               <SelectTrigger id="to-class" className="w-full"><SelectValue placeholder="选一个班" /></SelectTrigger>
               <SelectContent>
-                {classes.map((row) => (
+                {classes.map(({ class: row }) => (
                   <SelectItem key={row.id} value={row.id}>{row.name}{sentTo.includes(row.id) && "（已经有这个任务）"}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="space-y-1.5">
             <Label htmlFor="to-section">章节</Label>
             <Select value={sectionId} onValueChange={setSectionId} disabled={!courseId || sending}>
               <SelectTrigger id="to-section" className="w-full"><SelectValue /></SelectTrigger>
@@ -146,7 +145,7 @@ export function PublishToClassDialog({ taskId, taskType, from, sentTo, onClose, 
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="space-y-1.5">
             <Label htmlFor="to-due">截止时间</Label>
             <Input id="to-due" type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} disabled={sending} />
           </div>
@@ -154,7 +153,7 @@ export function PublishToClassDialog({ taskId, taskType, from, sentTo, onClose, 
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={sending}>取消</Button>
-          <Button onClick={send} disabled={sending || !classId || !dueAt}>
+          <Button onClick={send} disabled={sending || !classId || !isFuture(dueAt)}>
             {sending && <Loader2 className="size-4 mr-2 animate-spin" />}
             发布
           </Button>
