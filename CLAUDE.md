@@ -167,7 +167,7 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 
 > 老师反馈经飞书机器人整理成私有仓库 `AlexAnys/finsim-feedback` 的 issue，云端任务据此在本仓库改代码、开 PR。
 
-修 bug 直接改；新功能和优化先让产品负责人定做不做、怎么做最省。改完提 PR（负责人本人提的除外，都加 `teacher-feedback`），照 AGENTS.md「十」审查、交它同意，由审查的那个 agent 合并并管到底。新功能和学生看得到的改动放在功能开关后面，合并后先只对提需求的人打开。
+修 bug 直接改；新功能和优化先让产品负责人定做不做、怎么做最省。改完提 PR（负责人本人提的除外，都加 `teacher-feedback`），照 AGENTS.md「十」审查，要同意的交它，由审查的那个 agent 合并并管到底。新功能和学生看得到的改动放在功能开关后面，合并后先只对提需求的人打开。
 
 - 写代码的 agent 不合并自己的 PR，不碰生产数据，不对外发信息；要改合并规则的不在这条线做。
 - 要负责人本人开口的（如改某个学生的线上数据、联系人）、产品负责人拿不准的和合不了的，在 issue 写明卡在哪并打 `needs:yangsen`。

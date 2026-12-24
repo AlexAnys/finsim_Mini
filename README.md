@@ -175,7 +175,7 @@ GitHub Actions 并行：
   · ci.yml#core-change-label 触摸 auth/grading/schema/deploy 时打红色 label
   · deploy-staging.yml       在 GitHub 的一台临时机器上按上线步骤装一遍 + 核心主线 Playwright smoke
   ↓
-按 AGENTS.md 第十节拿到产品负责人同意 → Squash and merge
+按 AGENTS.md 第十节办齐 → Squash and merge
   ↓
 deploy.yml 触发 → 生产构建、等空闲、备份、在备份副本上试跑迁移、体检、切换、观察
 ```
