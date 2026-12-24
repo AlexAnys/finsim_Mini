@@ -1,4 +1,5 @@
 import type { PromptBuilder } from "./types";
+import { beijingDate } from "@/lib/utils/beijing-date";
 
 export interface WeeklyInsightOpts {
   windowStart: Date;
@@ -79,7 +80,7 @@ export const buildWeeklyInsightPrompt: PromptBuilder<WeeklyInsightOpts> = (opts)
     )
     .join("\n");
 
-  const userPrompt = `时间窗口: ${opts.windowStart.toISOString().slice(0, 10)} ~ ${opts.windowEnd.toISOString().slice(0, 10)}
+  const userPrompt = `时间窗口: ${beijingDate(opts.windowStart)} ~ ${beijingDate(opts.windowEnd)}
 
 【过去 7 天已批改并公布的数据样本 (${sample.length} / ${opts.submissions.length} 条；每名学生每个任务取最新；按课程和班级轮流取样，覆盖 ${groupCount(sample)} / ${groupCount(opts.submissions)} 组)】
 ${submissionLines || "（无）"}

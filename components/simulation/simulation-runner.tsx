@@ -56,6 +56,7 @@ import {
   type SubmitPlan,
 } from "@/lib/simulation/submit-review";
 import { currentTabId, holdTabPresence, openTabIds, withHandInLock } from "@/lib/simulation/tab-presence";
+import { isSendKey } from "@/lib/utils/send-key";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -215,6 +216,20 @@ const DRAFT_KEY_PREFIX = "finsim_sim_draft_";
  *  测试 messages/snapshots/allocations，并可能被学生 submit 提交（错误归因）。 */
 function buildDraftKey(userId: string, isPreview: boolean, taskInstanceId: string): string {
   return `${DRAFT_KEY_PREFIX}${userId}_${isPreview ? "preview" : "live"}_${taskInstanceId}`;
+}
+
+/**
+ * 这台设备上有没有这个学生还没交的对话：说过话、提交过方案，或者上一次交卷还没核对出结果。
+ * 只打开看过一眼也会存一份只有开场白的草稿，那种不算。
+ */
+export function hasSimulationDraft(userId: string, taskInstanceId: string): boolean {
+  if (peekSubmissionRequestId(userId, taskInstanceId) || readSentSubmissions(userId, taskInstanceId).length > 0) return true;
+  try {
+    const saved = JSON.parse(localStorage.getItem(buildDraftKey(userId, false, taskInstanceId)) ?? "{}") as { messages?: Array<{ role?: string }>; snapshots?: unknown[] };
+    return Boolean(saved.messages?.some((m) => m.role === "student") || saved.snapshots?.length);
+  } catch {
+    return false;
+  }
 }
 
 const DONUT_COLORS = [
@@ -2200,7 +2215,7 @@ function SimChat({
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (isSendKey(e)) {
                 e.preventDefault();
                 onSend();
               }

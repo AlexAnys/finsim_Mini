@@ -410,7 +410,8 @@ export async function getStudentDashboard(studentId: string, classId: string) {
   return {
     courses,
     tasks: taskWithStatus,
-    recentSubmissions: mySubmissions.slice(0, 10).map((sub) => {
+    // 已归档课程的不列：成绩页也不显示，点过去会落到别的一份
+    recentSubmissions: visible.slice(0, 10).map((sub) => {
       const s = { ...sub, taskInstance: undefined }; // 只供上面统计用，不下发
       if (s.status === "graded" && s.releasedAt) return s;
       return { ...s, status: "submitted" as const, gradedAt: null, score: null, maxScore: null };

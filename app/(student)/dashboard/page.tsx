@@ -34,6 +34,7 @@ import {
   getCurrentWeekNumber,
   isSlotActiveForWeek,
 } from "@/lib/utils/schedule-dates";
+import { beijingDate } from "@/lib/utils/beijing-date";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 interface DashboardData {
@@ -210,7 +211,7 @@ export default function StudentDashboardPage() {
         const sortKey =
           date.getTime() + (range ? range.start * 60 * 1000 : Number(s.slotIndex || 0));
         candidates.push({
-          id: `${String(s.id)}-${date.toISOString().slice(0, 10)}`,
+          id: `${String(s.id)}-${beijingDate(date)}`,
           courseId: String(s.course?.id ?? s.courseId ?? ""),
           courseTitle: s.course?.courseTitle || "未知课程",
           dateLabel: formatScheduleDate(date, now),
@@ -350,7 +351,8 @@ export default function StudentDashboardPage() {
           score: Number(s.score) || 0,
           maxScore: Number(s.maxScore) || 100,
           status: String(s.status),
-          href: s.taskInstanceId ? `/tasks/${s.taskInstanceId}` : undefined,
+          // 看这一份的反馈；作答页打开的是空白新卷
+          href: `/grades?focus=${s.id}`,
           analysisStatus,
         };
       });

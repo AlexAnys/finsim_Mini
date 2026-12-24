@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Used by both GitHub deploy jobs. Runs on the server, never from the local builder.
+# Releases one commit: production on the server, staging on a throwaway GitHub runner (rehearse-release.sh).
 set -euo pipefail
 umask 077
 ROOT="$(cd "$1" && pwd)"
 ENVIRONMENT="$2"
 ARCHIVE="$3"
 SHA="$4"
-PR_NUMBER="${5:-}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 [[ "$SHA" =~ ^[a-f0-9]{40}$ ]] || { echo 'full commit SHA required' >&2; exit 2; }
 if [[ "$ENVIRONMENT" == production ]]; then
@@ -36,12 +35,24 @@ PROMOTED=false
 SUCCESS=false
 COMPOSE_CMD=(docker compose --project-directory "$ROOT" --env-file "$CANDIDATE" -f "$RELEASE/$COMPOSE" -p "$PROJECT")
 compose() { "${COMPOSE_CMD[@]}" "$@"; }
+# A failing restore or migration quotes the row it failed on, and this log is public: the full text stays in $HISTORY.
+privately() {
+  local log="$HISTORY/$1.log"; shift
+  "$@" > "$log" 2>&1 && return
+  echo "failed; the full text is on this host in $log" >&2
+  grep -E '^(Migration name|Database error code): ' "$log" >&2 || true
+  return 1
+}
+REHEARSING=false
+drop_rehearsal() { compose exec -T "$DB" dropdb -U finsim --if-exists --force finsim_rehearsal; }
 # The new image is checked on a side port before it replaces the live container, then watched after.
 CHECK_NAME="$PROJECT-candidate"
 if [[ "$ENVIRONMENT" == production ]]; then CHECK_PORT=3002; WATCH_SECONDS=300; else CHECK_PORT=3003; WATCH_SECONDS=60; fi
 rollback() {
   result=$?
+  [[ "$SUCCESS" == true ]] || docker logs --tail 200 "$CHECK_NAME" > "$HISTORY/candidate.log" 2>&1 || true
   docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
+  [[ "$REHEARSING" != true ]] || drop_rehearsal || true
   if [[ "$SUCCESS" != true ]]; then
     echo 'Deployment failed; preserving database/uploads and restoring prior app configuration.' >&2
     if [[ "$PROMOTED" == true ]]; then
@@ -81,19 +92,34 @@ if (( $(free_gb) < MIN_FREE_GB )); then
     exit 75
   fi
 fi
-# Shared staging needs memory released during builds; production keeps serving.
-if [[ "$ENVIRONMENT" == staging && -f "$ROOT/$COMPOSE" ]]; then
-  docker compose --project-directory "$ROOT" --env-file "$ROOT/.env" -f "$ROOT/$COMPOSE" -p "$PROJECT" stop "$APP"
-fi
 # A stalled package download once kept a build running for hours after its workflow had given up,
 # holding this lock and the deploy lock (2026-12-10). Past 40 minutes the build is cancelled and the
-# deploy fails; the exit trap starts the app again if staging stopped it above.
+# deploy fails.
 BUILD_TIMEOUT=2400
-FINSIM_BUILD_CONTEXT="$RELEASE" timeout --kill-after=60 "$BUILD_TIMEOUT" "${COMPOSE_CMD[@]}" build "$APP" || {
-  status=$?
+# A dropped download is the network, not the change (4 of the 9 failed staging builds, 2026-12-07 to 12-22): build
+# once more. The layers already built are reused, and both tries together stay inside the limit.
+NETWORK_ERROR='ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|TLS handshake timeout|i/o timeout|connection reset by peer|unexpected EOF'
+# Not a pipe: a pipe would also wait for any helper of docker that outlives it, past the limit.
+build() {
+  FINSIM_BUILD_CONTEXT="$RELEASE" timeout --kill-after=60 "$1" "${COMPOSE_CMD[@]}" build "$APP" > >(exec tee "$HISTORY/build.log") 2>&1
+}
+BUILD_STARTED=$SECONDS
+status=0
+build "$BUILD_TIMEOUT" || status=$?
+[[ $status -eq 0 ]] || sleep 1   # let the last lines reach the log
+if [[ $status -ne 0 && $status -ne 124 && $status -ne 137 ]] && grep -qE "$NETWORK_ERROR" "$HISTORY/build.log"; then
+  left=$((BUILD_TIMEOUT - 15 - (SECONDS - BUILD_STARTED)))
+  if (( left > 300 )); then
+    echo 'a download was cut off during the build; building once more' >&2
+    sleep 15
+    status=0
+    build "$left" || status=$?
+  fi
+fi
+if [[ $status -ne 0 ]]; then
   if [[ $status -eq 124 || $status -eq 137 ]]; then echo "image build ran past ${BUILD_TIMEOUT}s and was stopped" >&2; fi
   exit "$status"
-}
+fi
 flock -u 8
 compose up -d "$DB"
 DB_READY=false
@@ -117,7 +143,17 @@ if [[ "$ENVIRONMENT" == production ]]; then
 fi
 # A verified full backup is required before the new code can apply migrations.
 FINSIM_BACKUP_SOURCE="$RELEASE" bash "$SCRIPT_DIR/backup.sh" "$ROOT" "$ENVIRONMENT" "$CANDIDATE" > "$HISTORY/backup-path"
-compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
+# Staging only holds demo data, and a migration can fail on real rows alone (a duplicate, an empty field). So it runs
+# on a copy restored from the backup just made first; failing there leaves the live database as it was.
+REHEARSING=true
+drop_rehearsal
+compose exec -T "$DB" createdb -U finsim -T template0 finsim_rehearsal
+privately restore compose exec -T "$DB" pg_restore -U finsim -d finsim_rehearsal --no-owner --exit-on-error < "$(cat "$HISTORY/backup-path")/database.dump"
+privately migrate-rehearsal compose run --rm --no-deps --entrypoint sh "$APP" -c \
+  '[ "${DATABASE_URL##*/}" = finsim ] || exit 1; DATABASE_URL="${DATABASE_URL}_rehearsal" exec node_modules/.bin/prisma migrate deploy'
+drop_rehearsal
+REHEARSING=false
+privately migrate compose run --rm --no-deps --entrypoint node_modules/.bin/prisma "$APP" migrate deploy
 # Start the new image beside the live one; if it is not healthy, nothing is switched.
 docker rm -f "$CHECK_NAME" >/dev/null 2>&1 || true
 compose run -d --no-deps --name "$CHECK_NAME" -p "127.0.0.1:$CHECK_PORT:3000" "$APP" >/dev/null
@@ -139,10 +175,19 @@ if [[ "$ENVIRONMENT" == production ]]; then
 fi
 bash "$SCRIPT_DIR/install-schedule.sh" "$ROOT" "$ENVIRONMENT"
 printf '%s\n' "$SHA" > "$ROOT/last-deployed-sha"
-if [[ -n "$PR_NUMBER" ]]; then printf '%s\n' "$PR_NUMBER" > "$ROOT/last-deployed-pr"; fi
 date -u +%Y-%m-%dT%H:%M:%SZ > "$ROOT/last-deployed-at"
 SUCCESS=true
 printf 'Deployed %s at %s; database and uploads retained.\n' "$SHA" "$ENVIRONMENT"
+# Until 2026-12 a shared staging ran beside production. Keep it stopped, with its schedules; its containers and data
+# stay until the owner decides. Remove this block together with that data.
+if [[ "$ENVIRONMENT" == production ]]; then
+  rm -f /etc/cron.d/finsim-staging /etc/logrotate.d/finsim-staging || true
+  for name in finsim-staging-app finsim-staging-postgres; do
+    timeout 90 docker stop -t 30 "$name" >/dev/null 2>&1 || true
+    state="$(timeout 30 docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null)" || state='not there, or docker did not answer'
+    echo "old shared staging: $name $state"
+  done
+fi
 # Old images and build cache filled the disk by 2026-12-07; trim them (never fails the deploy).
 flock -u 7
 timeout 1200 bash "$SCRIPT_DIR/docker-cleanup.sh" finsim-app finsim-staging-app || true
