@@ -36,8 +36,8 @@ export async function getTeacherDashboard(teacherId: string) {
         section: { select: { id: true, title: true } },
         _count: { select: { submissions: { where: { deletedAt: null } } } },
       },
+      // 不设上限：首页和课程卡的任务数、完成率、均分都拿这份列表来算，截掉旧的就会算少
       orderBy: { createdAt: "desc" },
-      take: 50,
     }),
     // 最近提交
     prisma.submission.findMany({
@@ -59,7 +59,7 @@ export async function getTeacherDashboard(teacherId: string) {
     }),
     // 最近公告
     prisma.announcement.findMany({
-      where: { course: teacherCourseFilter(teacherId) },
+      where: { course: teacherCourseFilter(teacherId), status: { not: "archived" } },
       include: { course: { select: { courseTitle: true } } },
       orderBy: { createdAt: "desc" },
       take: 20,

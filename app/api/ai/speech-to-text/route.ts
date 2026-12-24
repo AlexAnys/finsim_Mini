@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
         text: "",
         provider: "mimo",
         canFallback: true,
-        message: "未配置 MIMO_API_KEY，无法使用云端语音识别。",
+        message: "云端语音识别还没开通，可改用浏览器语音或手动输入。",
       });
     }
 
@@ -85,12 +85,12 @@ export async function POST(request: NextRequest) {
       const canFallback = res.status >= 400;
       const userMsg =
         res.status === 401 || res.status === 403
-          ? "云端语音识别鉴权失败：MIMO_API_KEY 无效或过期。"
+          ? "云端语音识别暂不可用，可改用浏览器语音或手动输入。"
           : res.status === 415 || res.status === 400
             ? "云端语音识别暂不可用，可改用浏览器语音或手动输入。"
             : res.status === 429
               ? "云端语音识别已达限流，请稍后再试或手动输入。"
-              : `云端语音识别暂不可用：MiMo 返回 ${res.status}。`;
+              : "云端语音识别暂不可用，可改用浏览器语音或手动输入。";
       return success({
         text: "",
         provider: "mimo",

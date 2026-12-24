@@ -23,7 +23,7 @@ export interface RunnerTopbarProps {
    * Slots between title and action buttons. Runner-specific meta:
    *   - simulation: <MoodPill /> + turns counter
    *   - quiz: progress bar + answered count + timer
-   *   - subjective: "已自动保存" chip + word count
+   *   - subjective: "已保存在这台设备" chip + word count
    * Topbar does not interpret content — it just lays them out.
    */
   metaSlots?: React.ReactNode;

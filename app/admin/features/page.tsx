@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { errorText } from "@/lib/utils/error-text";
 
 type Rollout = "off" | "users" | "all";
 
@@ -62,7 +63,7 @@ export default function AdminFeaturesPage() {
       setRows(data.features as FeatureRow[]);
       setErrMsg(null);
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : "加载失败");
+      setErrMsg(errorText(e, "加载失败"));
     } finally {
       setLoading(false);
     }
@@ -78,7 +79,7 @@ export default function AdminFeaturesPage() {
       await fn();
       await load();
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : "操作失败");
+      setErrMsg(errorText(e, "操作失败"));
     } finally {
       setBusyKey(null);
     }

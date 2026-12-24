@@ -885,7 +885,8 @@ describe("phase 7 KPI extension", () => {
 
   it.each([
     ["上周交、这周才批：算进上周的完成率，不算进均分", {}, [], null],
-    ["AI 上周就批好、老师这周又保存一次：照样算上周的成绩", {}, [{ entityId: "sub" }], 80],
+    ["AI 上周就批好、老师这周又保存一次：照样算上周的成绩", {}, [{ entityId: "sub", result: { score: "8" } }], 80],
+    ["上周判成需复核、这周老师才给分：不算进上周的均分", {}, [{ entityId: "sub", result: { score: null } }], null],
     ["上周已公布、这周又保存一次：照样算上周的成绩", { releasedAt: "2026-01-09T00:00:00Z" }, [], 80],
   ])("较上周：%s", async (_name, more, jobs, average) => {
     mk(prisma.course.findUnique).mockResolvedValue(course);

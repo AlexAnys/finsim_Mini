@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { FeatureOpen } from "@/lib/usage/track-client";
+import { errorText } from "@/lib/utils/error-text";
 
 interface UnreleasedGroup {
   instanceId: string | null;
@@ -95,7 +96,7 @@ export function UnreleasedGradesSheet({
       setReloadKey((k) => k + 1);
       onReleased();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "公布失败");
+      toast.error(errorText(err, "公布失败"));
     } finally {
       setReleasing(false);
     }
