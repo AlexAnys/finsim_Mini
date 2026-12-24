@@ -2,9 +2,9 @@
 
 import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from "@/lib/utils/submission-request";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import { CheckCircle, AlertCircle, BookOpen } from "lucide-react";
+import { CheckCircle, AlertCircle, BookOpen, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
+import { RunnerMetaTimer } from "@/components/runner/runner-meta";
+import { SHORT_ANSWER_MAX } from "@/lib/utils/task-answer-limits";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
 import { QuizMasteryReport, type MasteryReport } from "./quiz-mastery-report";
 import { quizOptions, trueFalseOptions } from "@/lib/utils/task-quiz-options";
@@ -47,6 +49,7 @@ interface AdaptiveRunnerProps {
   taskName: string;
   userId: string;
   taskSubtitle?: string;
+  dueAt: string;
   isPreview?: boolean;
 }
 
@@ -66,6 +69,28 @@ function normalizeOptions(raw: unknown): QuizOption[] | null {
   return Array.isArray(raw) ? quizOptions(raw) : null;
 }
 
+/** setTimeout 最长只能等约 24.8 天，再长会立刻触发 */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+/** 到点后服务器多收 30 秒；到第 26 秒把手上写的送出去，万一断网还来得及再试一次 */
+const LATE_SEND_MS = 26_000;
+
+/** 网络断了或服务器出错时，隔 3 秒再试；keepGoing 返回 false 就不再试 */
+async function postRetrying(url: string, body: unknown, keepGoing: (tried: number) => boolean): Promise<Response> {
+  for (let tried = 1; ; tried++) {
+    try {
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status < 500 || !keepGoing(tried)) return res;
+    } catch (err) {
+      if (!keepGoing(tried)) throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+}
+
+function isBlank(answer: string | string[] | null | undefined): boolean {
+  return Array.isArray(answer) ? answer.length === 0 : !answer?.trim();
+}
+
 export function QuizAdaptiveRunner({
   taskId,
   taskInstanceId,
@@ -73,6 +98,7 @@ export function QuizAdaptiveRunner({
   taskName,
   userId,
   taskSubtitle,
+  dueAt,
   isPreview,
 }: AdaptiveRunnerProps) {
   const router = useRouter();
@@ -86,26 +112,42 @@ export function QuizAdaptiveRunner({
   const [masteryReport, setMasteryReport] = useState<MasteryReport | null>(null);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // 正在判这一题：简答题要等 AI 几秒，期间不能再点，否则一题会算两遍
+  const [checking, setChecking] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  // 因为到时间才结束的（包括离开以后过了时间再打开）
+  const [timedOut, setTimedOut] = useState(false);
+  // 打开页面时，测验时间过了、作业也截止了：现在交会扣分，先告诉学生，由学生自己点
+  const [reopenedLate, setReopenedLate] = useState(false);
+  // 以前交过一份：这次不自动交，免得没做完的盖掉原来的成绩，由学生自己决定
+  const [handedInBefore, setHandedInBefore] = useState(false);
+  const [nothingAnswered, setNothingAnswered] = useState(false);
+  const submittingRef = useRef(false);
   const startTimeRef = useRef(Date.now());
+  // 限时测验的截止时刻（按本机时钟算，由服务器给的剩余秒数换算）；不限时为 null
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const timeLeft = deadline === null ? null : Math.ceil((deadline - now) / 1000);
+  const pastDeadline = () => deadline !== null && Date.now() >= deadline;
+  // 手机锁屏时有的浏览器连计时器也停，亮屏后还要接着等原来剩下的时间。每秒看钟，到点、宽限过了各重排一次
+  const timeIsUp = timeLeft !== null && timeLeft <= 0;
+  const graceOver = timeLeft !== null && timeLeft <= -31;
+  // 报告页也有倒计时，每秒重画一次页面；报告没变就不跟着重画，不然图表一直在闪
+  const reportView = useMemo(() => masteryReport && <QuizMasteryReport report={masteryReport} />, [masteryReport]);
   const attemptKey = `finsim_quiz_attempt_${userId}_${taskInstanceId}`;
   const attemptIdRef = useRef<string | null>(typeof window === "undefined" ? null : localStorage.getItem(attemptKey));
 
-  /** 拉下一题（或终态） */
+  /** 拉下一题（或终态）；currentHistory 是空的、又不是到点，就是刚打开页面 */
   const fetchNext = useCallback(
-    async (currentHistory: typeof history) => {
-      void currentHistory;
+    async (currentHistory: typeof history, timeUp = false) => {
       setLoading(true);
       setErrorMsg(null);
       try {
-        const res = await fetch(
+        // Codex-P1-1: taskInstanceId 必填，服务端校验学生班级 access
+        const res = await postRetrying(
           `/api/lms/tasks/${taskId}/adaptive-quiz/next`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            // Codex-P1-1: taskInstanceId 必填，服务端校验学生班级 access
-            body: JSON.stringify({ taskInstanceId, attemptId: attemptIdRef.current ?? undefined }),
-          },
+          { taskInstanceId, attemptId: attemptIdRef.current ?? undefined, timeUp },
+          (tried) => tried < (timeUp ? 5 : 3),
         );
         const data = await res.json();
         if (!data.success) {
@@ -122,10 +164,23 @@ export function QuizAdaptiveRunner({
           setFallbackReason(data.data.reason);
           return;
         }
+        setHandedInBefore(data.data.handedInBefore === true);
+        setNow(Date.now());
+        setDeadline(typeof data.data.secondsLeft === "number" ? Date.now() + data.data.secondsLeft * 1000 : null);
         if (data.data.done) {
+          if (data.data.handedIn) {
+            // 这一次其实已经交上了（回执丢了，或另一台设备先交了）：和交卷成功一样收尾
+            localStorage.removeItem(attemptKey);
+            finishSubmissionRequest(userId, taskInstanceId);
+            setSubmitted(true);
+          }
+          setTimedOut(data.data.timedOut === true);
+          setReopenedLate(currentHistory.length === 0 && !timeUp && data.data.timedOut === true && data.data.pastDue === true);
+          setNothingAnswered(data.data.answered === 0);
           setMasteryReport(data.data.masteryReport as MasteryReport);
           return;
         }
+        setMasteryReport(null);
         setCurrentQuestion({
           id: data.data.nextQuestion.id,
           type: data.data.nextQuestion.type,
@@ -136,8 +191,9 @@ export function QuizAdaptiveRunner({
           points: data.data.nextQuestion.points,
         });
         setProgress(data.data.progress);
+        // 简答题交过、还没判成就刷新了页面：把上次写的放回去，不用重写
         setCurrentAnswer(
-          data.data.nextQuestion.type === "multiple_choice" ? [] : "",
+          data.data.nextQuestion.type === "multiple_choice" ? [] : (data.data.nextQuestion.savedAnswer ?? ""),
         );
       } catch {
         setErrorMsg("网络错误，请稍后重试");
@@ -151,6 +207,12 @@ export function QuizAdaptiveRunner({
   useEffect(() => {
     void fetchNext([]);
   }, [fetchNext]);
+
+  useEffect(() => {
+    if (deadline === null || submitted) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [deadline, submitted]);
 
   /**
    * 答完一题：先调 /next 服务端判定 correct（其实服务端没判，本端先 fake 一个 placeholder：用题型推断）
@@ -168,18 +230,14 @@ export function QuizAdaptiveRunner({
    * per-answer correctness — use an inline judge endpoint.）
    */
   async function submitAnswer() {
-    if (!currentQuestion) return;
-    const answerEmpty =
-      currentQuestion.type === "multiple_choice"
-        ? !Array.isArray(currentAnswer) || currentAnswer.length === 0
-        : !currentAnswer ||
-          (typeof currentAnswer === "string" && currentAnswer.trim().length === 0);
-    if (answerEmpty) {
+    if (!currentQuestion || checking) return;
+    if (isBlank(currentAnswer)) {
       toast.error("请先作答");
       return;
     }
 
     // 调 /check-answer 拿 correct
+    setChecking(true);
     try {
       // Codex-P1-3 r2: 服务端要求 taskInstanceId 校验班级 access
       const checkBody =
@@ -194,21 +252,19 @@ export function QuizAdaptiveRunner({
                 ? currentAnswer
                 : [currentAnswer as string],
             };
-      const checkRes = await fetch(
+      // 到时间自动送出的那次没人再点，断网时在宽限的 30 秒内接着试；同一题重复送只算一次
+      const checkRes = await postRetrying(
         `/api/lms/quiz-questions/${currentQuestion.id}/check`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(checkBody),
-        },
+        checkBody,
+        () => deadline !== null && pastDeadline() && Date.now() < deadline + 27_000,
       );
       const checkData = await checkRes.json();
       if (!checkData.success) {
         if (checkData.error?.code === "QUIZ_ATTEMPT_COMPLETE") {
-          // 时间到了：这题不再判，直接拉终态（掌握报告），学生可以交卷
-          toast.info("测验时间已到，已为你结束本次测验");
+          // 时间到了，或另一个页面已经结束了这次测验：这题不再判，直接拉终态（掌握报告）
+          toast.info("本次测验已经结束");
           setCurrentQuestion(null);
-          await fetchNext(history);
+          await fetchNext(history, true);
           return;
         }
         toast.error(checkData.error?.message ?? "判定失败");
@@ -234,19 +290,61 @@ export function QuizAdaptiveRunner({
       setHistory(newHistory);
       setAnsweredHistory(newAnswered);
       setCurrentQuestion(null); // 阻止 double-click
-      await fetchNext(newHistory);
+      await fetchNext(newHistory, pastDeadline());
     } catch {
       toast.error("网络错误，请稍后重试");
+    } finally {
+      setChecking(false);
     }
   }
 
+  // 到点时手上这题写了就自动送出。到点后才写或又改了的，等宽限快结束时再送，不在刚打一个字时就送走。
+  // 一直没写的，等宽限（服务器多收 30 秒）过了就结束
+  useEffect(() => {
+    if (deadline === null || !currentQuestion || checking) return;
+    const left = deadline - Date.now();
+    if (left + 31_000 > MAX_TIMER_MS) return;
+    // 过了第 26 秒才写的，停笔 1 秒就送，最晚第 29 秒；送失败了也是隔 1 秒再试
+    const sendIn = left > 0 ? left : Math.max(left + LATE_SEND_MS, Math.min(1000, left + 29_000));
+    const send = sendIn > 0 && !isBlank(currentAnswer) ? setTimeout(() => void submitAnswer(), sendIn) : undefined;
+    const end = setTimeout(() => {
+      setCurrentQuestion(null);
+      void fetchNext([], true);
+    }, Math.max(0, left + 31_000));
+    return () => {
+      clearTimeout(send);
+      clearTimeout(end);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadline, currentQuestion, currentAnswer, checking, timeIsUp, graceOver]);
+
+  // 时间到了就直接交卷：学生可能已经走开了（包括提前答完、停在报告页没点交卷的），不能等他再点一次。
+  // 一题没答的、以前交过一份的、老师预览的、过了截止才再打开的不自动交
+  const autoHandIn = !!masteryReport && !submitted && !isPreview && !handedInBefore && !nothingAnswered && !reopenedLate;
+  const autoSentRef = useRef(false);
+  useEffect(() => {
+    if (!autoHandIn || deadline === null) return;
+    const left = Math.max(0, deadline - Date.now());
+    if (left > MAX_TIMER_MS) return;
+    const timer = setTimeout(() => {
+      if (autoSentRef.current) return;
+      autoSentRef.current = true;
+      toast.info(`时间到了，正在自动交卷${Date.now() > new Date(dueAt).getTime() ? "。作业已经截止，按迟交扣 20%" : ""}`);
+      void finalSubmit();
+    }, left);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoHandIn, deadline, timeIsUp]);
+
   /** 完成测验时提交全部答案到 /api/submissions（兼容原 quiz 评分流程） */
   async function finalSubmit() {
+    if (submittingRef.current) return;
     if (isPreview) {
       setSubmitted(true);
       toast.success("预览完成：未生成学生提交记录");
       return;
     }
+    submittingRef.current = true;
     setIsSubmitting(true);
     const timeSpent = Math.floor((Date.now() - startTimeRef.current) / 1000);
     try {
@@ -273,11 +371,8 @@ export function QuizAdaptiveRunner({
         // Unit 8: 把 masteryReport 透传给后端（grading.service 写入 evaluation.masteryReport）
         masteryReport,
       };
-      const res = await fetch("/api/submissions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      // 到时间自动交的，学生可能已经走开，断网时多试几次；同一个提交编号，不会多算一份
+      const res = await postRetrying("/api/submissions", payload, (tried) => pastDeadline() && tried < 5);
       if (!res.ok) {
         throw submissionRefusal(await res.json().catch(() => null), () => {
           finishSubmissionRequest(userId, taskInstanceId);
@@ -291,6 +386,7 @@ export function QuizAdaptiveRunner({
     } catch (err) {
       toast.error(errorText(err, "提交失败"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -346,26 +442,46 @@ export function QuizAdaptiveRunner({
               />
             </CardContent>
           </Card>
-          <QuizMasteryReport report={masteryReport} />
+          {reportView}
         </div>
       );
     }
+    const blankAtTimeUp = timedOut && nothingAnswered;
+    const countdown = timeLeft !== null && timeLeft > 0 && <RunnerMetaTimer seconds={timeLeft} />;
     return (
       <div className="flex h-full flex-col gap-4">
         <RunnerTopbar
           title={taskName}
           subtitle={taskSubtitle ?? "测验"}
           onBack={() => router.push("/tasks")}
+          sticky={!!countdown}
+          metaSlots={countdown}
+          mobileMeta={countdown}
         />
-        <QuizMasteryReport report={masteryReport} />
+        {reportView}
         <Card>
           <CardContent className="flex items-center justify-between gap-3 py-4">
             <p className="text-sm text-ink-3">
-              查看上方诊断报告后，点击&ldquo;提交答卷&rdquo;完成本次测验。
+              {blankAtTimeUp ? (
+                `时间到了，这次一题也没答，不会交上去，${handedInBefore ? "原来交的那份不受影响。" : "可以重新开始。"}`
+              ) : handedInBefore ? (
+                `${timedOut ? "时间到了。" : ""}你之前交过一份。这份还没交：点「提交答卷」就以这份的成绩为准，不交就还是原来那份。`
+              ) : reopenedLate ? (
+                "这次的时间已经过了，作业也截止了，答过的都在。现在交按迟交算，会扣 20%。"
+              ) : (
+                <>查看上方诊断报告后，点击&ldquo;提交答卷&rdquo;完成本次测验。{autoHandIn && countdown && "没点的话，到时间会自动交。"}</>
+              )}
+              {errorMsg && <span role="alert" className="mt-1 block text-danger">{errorMsg}</span>}
             </p>
-            <Button onClick={finalSubmit} disabled={isSubmitting}>
-              {isSubmitting ? "提交中..." : "提交答卷"}
-            </Button>
+            {blankAtTimeUp ? (
+              <Button variant="outline" onClick={() => void fetchNext([])} disabled={loading}>
+                重新开始
+              </Button>
+            ) : (
+              <Button onClick={finalSubmit} disabled={isSubmitting}>
+                {isSubmitting ? "提交中..." : "提交答卷"}
+              </Button>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -383,8 +499,11 @@ export function QuizAdaptiveRunner({
 
   if (errorMsg) {
     return (
-      <div className="flex h-full items-center justify-center p-8 text-center text-sm text-danger">
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-danger">
         {errorMsg}
+        <Button variant="outline" size="sm" onClick={() => void fetchNext([])}>
+          重试
+        </Button>
       </div>
     );
   }
@@ -399,7 +518,15 @@ export function QuizAdaptiveRunner({
         title={taskName}
         subtitle={taskSubtitle ?? "测验 · 自适应"}
         onBack={() => router.push("/tasks")}
+        sticky
+        metaSlots={timeLeft !== null && <RunnerMetaTimer seconds={Math.max(0, timeLeft)} />}
+        mobileMeta={timeLeft !== null && <RunnerMetaTimer seconds={Math.max(0, timeLeft)} />}
       />
+      {timeIsUp && (
+        <p role="alert" className="text-sm font-medium text-warn">
+          {checking ? "时间到了，正在送出这一题，现在不能再改。" : "时间到了。这一题再留半分钟，写了的会自动送上去。"}{!isPreview && (handedInBefore ? "你之前交过一份，这份不会自动交。" : "之后自动交卷，一题都没答就不交。")}
+        </p>
+      )}
       {progress && (
         <Card className="py-2">
           <CardContent className="flex items-center justify-between py-2 text-[12px] text-ink-4">
@@ -432,6 +559,7 @@ export function QuizAdaptiveRunner({
           {(currentQuestion.type === "single_choice" ||
             currentQuestion.type === "true_false") && currentQuestion.options && (
             <RadioGroup
+              disabled={checking}
               value={typeof currentAnswer === "string" ? currentAnswer : ""}
               onValueChange={(v) => setCurrentAnswer(v)}
             >
@@ -454,6 +582,7 @@ export function QuizAdaptiveRunner({
                   <div key={o.label} className="flex items-center gap-2">
                     <Checkbox
                       id={`mc-${o.label}`}
+                      disabled={checking}
                       checked={checked}
                       onCheckedChange={(c) => {
                         if (c) setCurrentAnswer([...arr, o.label]);
@@ -471,13 +600,23 @@ export function QuizAdaptiveRunner({
           {currentQuestion.type === "short_answer" && (
             <Textarea
               rows={4}
+              readOnly={checking}
+              maxLength={SHORT_ANSWER_MAX}
               value={typeof currentAnswer === "string" ? currentAnswer : ""}
               onChange={(e) => setCurrentAnswer(e.target.value)}
               placeholder="请输入你的答案..."
             />
           )}
+          {currentQuestion.type === "short_answer" && (
+            <p className="text-right text-xs text-ink-5 tabular-nums">
+              {typeof currentAnswer === "string" ? currentAnswer.length : 0}/{SHORT_ANSWER_MAX} 字
+            </p>
+          )}
           <div className="flex justify-end">
-            <Button onClick={submitAnswer}>提交本题</Button>
+            <Button onClick={submitAnswer} disabled={checking}>
+              {checking && <Loader2 className="size-4 animate-spin" />}
+              {checking ? "正在判题…" : "提交本题"}
+            </Button>
           </div>
         </CardContent>
       </Card>

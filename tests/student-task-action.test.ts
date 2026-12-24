@@ -35,10 +35,14 @@ describe("从课表、通知进来，或交完刷新，不会又开一份空白�
   it("再做一次交完以后刷新，地址里还是旧编号，又会停下来", () => {
     expect(shouldShowHandedIn({ ...published, handIns: { latestSubmissionId: "sub2" } }, "sub")).toBe(true);
   });
-  it("没交过、被老师删掉、老师预览、任务已关闭，都不拦", () => {
+  it("任务关闭以后，带着「再做一次」的地址也不打开交不上去的空白卷", () => {
+    expect(shouldShowHandedIn({ ...published, status: "closed" }, null)).toBe(true);
+    expect(shouldShowHandedIn({ ...published, status: "closed" }, "sub")).toBe(true);
+    expect(shouldShowHandedIn({ status: "closed", handIns: { latestSubmissionId: null } }, null)).toBe(false);
+  });
+  it("没交过、被老师删掉、老师预览，都不拦", () => {
     expect(shouldShowHandedIn({ status: "published", handIns: { latestSubmissionId: null } }, null)).toBe(false);
     expect(shouldShowHandedIn({ status: "published" }, null)).toBe(false);
-    expect(shouldShowHandedIn({ ...published, status: "closed" }, null)).toBe(false);
   });
 });
 

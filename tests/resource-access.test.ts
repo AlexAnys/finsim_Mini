@@ -74,7 +74,7 @@ describe("assertTaskInstanceReadable", () => {
     ).rejects.toThrow("TASK_INSTANCE_DRAFT_NOT_VISIBLE");
   });
 
-  it("Unit 3: student on closed instance (no opts) throws FORBIDDEN", async () => {
+  it("学生对已关闭的任务作答或提交：说清楚是老师关闭了，不是没权限", async () => {
     mk(prisma.taskInstance.findUnique).mockResolvedValue({
       classId: "class-A",
       courseId: "c1",
@@ -87,7 +87,7 @@ describe("assertTaskInstanceReadable", () => {
         role: "student",
         classId: "class-A",
       }),
-    ).rejects.toThrow("FORBIDDEN");
+    ).rejects.toThrow("TASK_INSTANCE_CLOSED");
     // 关键：不应该查 submission，因为 opt 未开
     expect(prisma.submission.findFirst).not.toHaveBeenCalled();
   });
