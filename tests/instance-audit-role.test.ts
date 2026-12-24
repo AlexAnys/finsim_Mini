@@ -55,3 +55,16 @@ it.each(actions)("%s：查身份时数据库断了，任务还没动，可以放
   expect(prisma.taskInstance.update).not.toHaveBeenCalled();
   expect(prisma.taskInstance.delete).not.toHaveBeenCalled();
 });
+
+it("任务不属于任何课程：发布的人记成负责人，管理员记成管理员", async () => {
+  fn(prisma.taskInstance.findUnique).mockResolvedValue({ ...instance, courseId: null });
+  await closeTaskInstance("i1", "helper", "teacher");
+  await closeTaskInstance("i1", "boss", "admin");
+  expect(fn(logAuditEvent).mock.calls.map(([event]) => event.actorRole)).toEqual(["owner", "admin"]);
+});
+
+it("已经被移出这门课的老师关自己以前发的任务：照样能关，记录里写不在课里", async () => {
+  fn(prisma.courseTeacher.findUnique).mockResolvedValue(null);
+  await closeTaskInstance("i1", "helper", "teacher");
+  expect(fn(logAuditEvent).mock.calls.map(([event]) => event.actorRole)).toEqual(["none"]);
+});
