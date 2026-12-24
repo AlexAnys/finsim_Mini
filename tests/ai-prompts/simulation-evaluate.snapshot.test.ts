@@ -59,8 +59,8 @@ describe("simulation-evaluate prompt builder (PR-1 E)", () => {
     expect(buildAllocationBlocks({ sections: [{ label: "配置", items }], snapshots: [{ turn: 2, ts: "2026-01-05T02:02:00.000Z", allocations: items }] })).toMatchSnapshot();
   });
 
-  it("version is v1", () => {
-    expect(SIMULATION_EVALUATE_PROMPT_VERSION).toBe("v1");
-    expect(buildSimulationEvaluatePrompt(baseOpts).version).toBe("v1");
+  it("version is v2", () => {
+    expect(SIMULATION_EVALUATE_PROMPT_VERSION).toBe("v2");
+    expect(buildSimulationEvaluatePrompt(baseOpts).version).toBe("v2");
   });
 });

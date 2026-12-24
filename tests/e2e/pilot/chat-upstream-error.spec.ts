@@ -52,3 +52,25 @@ test("an upstream error in the conversation uses the backup model, and a full ou
   expect(transcript.map((m) => m.role)).toEqual(["ai", "student", "ai", "student", "ai"]);
   expect(transcript.filter((m) => m.role === "student").map((m) => m.text)).toEqual([FIRST, SECOND]);
 });
+
+test("starting over after an unanswered message clears the put-back text and its note", async ({ pilot }) => {
+  const { student } = pilot;
+  const instance = await createPublished(pilot, simulation);
+  await student.goto(`/sim/${instance.id}`);
+  const composer = student.getByPlaceholder("继续对话…（Enter 发送，Shift + Enter 换行）");
+  await mockControl({ reset: true, mode: "error", statusCode: 503 });
+  await composer.fill(FIRST);
+  await student.getByRole("button", { name: /^发送/ }).click();
+  await expect(student.getByText("AI 服务暂时不可用，请稍后重试")).toBeVisible();
+  await student.reload();
+  const note = student.getByText("上一句还没得到客户的回复，已放回下面，点发送就是重发。");
+  await expect(note).toBeVisible();
+  await expect(composer).toHaveValue(FIRST);
+
+  await student.getByRole("button", { name: "更多操作" }).click();
+  await student.getByRole("menuitem", { name: /重来/ }).click();
+  await student.getByRole("alertdialog").getByRole("button", { name: "确认重来", exact: true }).click();
+  await expect(note).toHaveCount(0);
+  await expect(composer).toHaveValue("");
+  await expect(student.getByText(FIRST, { exact: true })).toHaveCount(0);
+});
