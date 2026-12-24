@@ -4,6 +4,7 @@ import {
   buildMasteryReport,
   selectNextQuestion,
   shouldStop,
+  withCurrentTags,
   TYPE_COEFFICIENT,
   updateAbility,
   type AdaptiveQuestionBank,
@@ -110,7 +111,7 @@ describe("selectNextQuestion", () => {
     );
     const next = selectNextQuestion(state, bank, config);
     expect(next).not.toBeNull();
-    expect(next!.knowledgeTagIds.some((t) => t !== "KP-A")).toBe(true);
+    expect(next!.knowledgeTagIds!.some((t) => t !== "KP-A")).toBe(true);
   });
 
   it("全覆盖后，倾向选最弱 KP 的题", () => {
@@ -155,76 +156,28 @@ describe("selectNextQuestion", () => {
   });
 });
 
-describe("shouldStop", () => {
+describe("shouldStop：只在答满题数时结束", () => {
   const bank = [
     q("q1", "single_choice", 5, ["A"]),
     q("q2", "single_choice", 5, ["B"]),
     q("q3", "single_choice", 5, ["C"]),
     q("q4", "single_choice", 5, ["A"]),
     q("q5", "single_choice", 5, ["B"]),
+    q("q6", "single_choice", 5, ["C"]),
   ];
+  const all = bank.map((b) => ({ questionId: b.id, correct: false }));
 
-  it("< 4 题永不停", () => {
-    const state = buildAdaptiveState(
-      [
-        { questionId: "q1", correct: true },
-        { questionId: "q2", correct: true },
-        { questionId: "q3", correct: true },
-      ],
-      bank,
-      config,
-    );
+  it("答了 6 题、3 个知识点各考过 2 次，没到题数也不结束（以前到这里就结束了）", () => {
+    const state = buildAdaptiveState(all, bank, config);
+    expect(state.abilities.size).toBe(3);
+    expect(Array.from(state.abilities.values()).every((a) => a.questionsAnswered === 2)).toBe(true);
     expect(shouldStop(state, config)).toBe(false);
   });
 
-  it("4 题但 KP < 3 不停", () => {
-    const state = buildAdaptiveState(
-      [
-        { questionId: "q1", correct: true },
-        { questionId: "q4", correct: true }, // 又是 A
-        { questionId: "q1", correct: true }, // 重复（不会累计 ids）
-        { questionId: "q4", correct: true }, // 重复
-      ],
-      bank,
-      config,
-    );
-    // distinct ids = q1, q4 → 2 题 → 但 KP={A:2 questions}
-    expect(state.abilities.size).toBe(1);
-    expect(shouldStop(state, config)).toBe(false);
-  });
-
-  it("4 题 + 3 KP + 全 confidence ≥ 0.4 → 停（每个 KP 多题）", () => {
-    const state = buildAdaptiveState(
-      [
-        { questionId: "q1", correct: true }, // A: 1q conf 0.25
-        { questionId: "q2", correct: true }, // B: 1q conf 0.25
-        { questionId: "q3", correct: true }, // C: 1q conf 0.25
-        { questionId: "q4", correct: true }, // A: 2q conf 0.5
-        { questionId: "q5", correct: true }, // B: 2q conf 0.5
-        // C 还是 1q，但 spec 写 "all confidence ≥ 0.4"
-      ],
-      bank,
-      config,
-    );
-    // 5 题 / 3 KP — A.conf=0.5, B.conf=0.5, C.conf=0.25 → 应不停
-    expect(shouldStop(state, config)).toBe(false);
-
-    // 再答一题 C → C.conf=0.5
-    state.abilities.set("C", { ability: 0.5, confidence: 0.5, questionsAnswered: 2 });
-    expect(shouldStop(state, config)).toBe(true);
-  });
-
-  it("maxQuestions 强制停", () => {
+  it("答满老师设的题数就结束", () => {
     const cfg = { ...config, maxQuestions: 2 };
-    const state = buildAdaptiveState(
-      [
-        { questionId: "q1", correct: true },
-        { questionId: "q2", correct: true },
-      ],
-      bank,
-      cfg,
-    );
-    expect(shouldStop(state, cfg)).toBe(true);
+    expect(shouldStop(buildAdaptiveState(all.slice(0, 1), bank, cfg), cfg)).toBe(false);
+    expect(shouldStop(buildAdaptiveState(all.slice(0, 2), bank, cfg), cfg)).toBe(true);
   });
 });
 
@@ -258,28 +211,108 @@ describe("买力诊断完整路径：3 KP × 8 题（spec 字面要求）", () =
     expect(state.answeredIds.size).toBeLessThanOrEqual(8);
   });
 
-  it("buildMasteryReport: 至少 3 KP 诊断且 classification 完整", () => {
-    const state: AdaptiveState = { abilities: new Map(), answeredIds: new Set() };
-    state.abilities.set("KP-储蓄", { ability: 0.3, confidence: 0.5, questionsAnswered: 2 });
-    state.abilities.set("KP-投资", { ability: 0.6, confidence: 0.5, questionsAnswered: 2 });
-    state.abilities.set("KP-保险", { ability: 0.85, confidence: 0.5, questionsAnswered: 2 });
+  it("掌握报告：只看每个知识点答了几题、对了几题", () => {
+    const bank = [
+      q("A1", "single_choice", 5, ["KP-储蓄"]), q("A2", "true_false", 1, ["KP-储蓄"]),
+      q("B1", "single_choice", 5, ["KP-投资"]), q("B2", "short_answer", 5, ["KP-投资"]),
+      q("C1", "single_choice", 5, ["KP-保险"]), q("C2", "multiple_choice", 5, ["KP-保险"]),
+    ];
+    const history = [
+      { questionId: "A1", correct: false }, { questionId: "A2", correct: false },
+      { questionId: "B1", correct: true }, { questionId: "B2", correct: false },
+      { questionId: "C1", correct: true }, { questionId: "C2", correct: true },
+    ];
+    const report = buildMasteryReport(buildAdaptiveState(history, bank, config), history);
 
-    const report = buildMasteryReport(state, [
-      { questionId: "Q-A1", correct: true },
-      { questionId: "Q-A2", correct: false },
-      { questionId: "Q-B1", correct: true },
-      { questionId: "Q-B2", correct: true },
-      { questionId: "Q-C1", correct: true },
-      { questionId: "Q-C2", correct: false },
+    // 最弱的排前面
+    expect(report.knowledgePoints.map((p) => [p.tag, p.ability, p.classification, p.questionsAnswered, p.correctAnswered])).toEqual([
+      ["KP-储蓄", 0.25, "薄弱", 2, 0],
+      ["KP-投资", 0.5, "一般", 2, 1],
+      ["KP-保险", 0.75, "掌握", 2, 2],
     ]);
-
-    expect(report.knowledgePoints).toHaveLength(3);
-    // 排序后 weakest 在前
-    expect(report.knowledgePoints[0].classification).toBe("薄弱");
-    expect(report.knowledgePoints[2].classification).toBe("掌握");
-    expect(report.weakestTopics).toContain("KP-储蓄");
+    expect(report.weakestTopics).toEqual(["KP-储蓄"]);
     expect(report.recommendation).toContain("KP-储蓄");
     expect(report.totalQuestions).toBe(6);
-    expect(report.correctCount).toBe(4);
+    expect(report.correctCount).toBe(3);
+  });
+
+  it("只考过一题的知识点：答对也不写「掌握」，答错写「薄弱」", () => {
+    const bank = [q("A1", "short_answer", 5, ["KP-储蓄"]), q("B1", "short_answer", 5, ["KP-投资"])];
+    const history = [{ questionId: "A1", correct: true }, { questionId: "B1", correct: false }];
+    const report = buildMasteryReport(buildAdaptiveState(history, bank, config), history);
+    expect(report.knowledgePoints.map((p) => [p.tag, p.ability, p.classification])).toEqual([
+      ["KP-投资", 0.33, "薄弱"],
+      ["KP-储蓄", 0.67, "一般"],
+    ]);
+  });
+
+  it("没有薄弱、但也没全掌握时，建议里不说「整体掌握良好」", () => {
+    const bank = [q("A1", "single_choice", 5, ["KP-储蓄"]), q("B1", "single_choice", 5, ["KP-投资"]), q("B2", "single_choice", 5, ["KP-投资"])];
+    const history = bank.map((b) => ({ questionId: b.id, correct: true }));
+    const some = buildMasteryReport(buildAdaptiveState(history, bank, config), history);
+    expect(some.recommendation).toContain("KP-储蓄");
+    expect(some.recommendation).not.toContain("整体掌握情况良好");
+    const allMastered = buildMasteryReport(buildAdaptiveState(history.slice(1), bank, config), history.slice(1));
+    expect(allMastered.recommendation).toContain("整体掌握情况良好");
+  });
+
+  it("没标知识点的题不当成一个知识点去建议复习，也不说整体掌握良好", () => {
+    const bank = [q("n1", "single_choice", 5, []), q("n2", "single_choice", 5, []), q("k1", "single_choice", 5, ["储蓄"]), q("k2", "single_choice", 5, ["储蓄"])];
+    const report = (answers: Array<[string, boolean]>) => {
+      const history = answers.map(([questionId, correct]) => ({ questionId, correct }));
+      return buildMasteryReport(buildAdaptiveState(history, bank, config), history);
+    };
+    const allWrong = report([["n1", false], ["n2", false], ["k1", false], ["k2", false]]);
+    expect(allWrong.weakestTopics).toEqual(["储蓄"]);
+    expect(allWrong.recommendation).not.toContain("未分类");
+    const onlyUntaggedWrong = report([["n1", false], ["n2", false], ["k1", true], ["k2", true]]);
+    expect(onlyUntaggedWrong.weakestTopics).toEqual([]);
+    expect(onlyUntaggedWrong.recommendation).toBe("有几题还没有标知识点，这部分看不出薄弱在哪，答错的题建议再看一遍。");
+  });
+});
+
+describe("withCurrentTags：学生开始作答时给卷子补知识点标签", () => {
+  const frozenQ = (id: string, tags: string[], extra: Record<string, unknown> = {}) => ({
+    id, type: "single_choice", prompt: `题${id}`, options: [{ id: "A", text: "对" }, { id: "B", text: "错" }],
+    correctOptionIds: ["A"], correctAnswer: null, points: 2, knowledgeTagIds: tags, ...extra,
+  });
+  const paper = (questions: ReturnType<typeof frozenQ>[]) => ({ taskName: "测验", quizQuestions: questions });
+
+  it("卷子里标签是空的题，从现在的题目按编号补上；别的字段都是卷子原来的", () => {
+    const frozen = paper([frozenQ("q1", [])]);
+    const out = withCurrentTags(frozen, [frozenQ("q1", ["复利"], { points: 99, explanation: "老师后来加的解析" })]);
+    expect(out.quizQuestions[0]).toEqual({ ...frozen.quizQuestions[0], knowledgeTagIds: ["复利"] });
+    expect(frozen.quizQuestions[0].knowledgeTagIds).toEqual([]); // 不改原来那份
+  });
+
+  it("老师改过内容、还没同步给学生的题不补", () => {
+    for (const changed of [{ prompt: "改过的题干" }, { correctOptionIds: ["B"] }, { options: [{ id: "A", text: "对" }, { id: "B", text: "不对" }] }, { type: "multiple_choice" }]) {
+      const out = withCurrentTags(paper([frozenQ("q1", [])]), [frozenQ("q1", ["复利"], changed)]);
+      expect(out.quizQuestions[0].knowledgeTagIds).toEqual([]);
+    }
+  });
+
+  it("卷子里已经有标签的不覆盖", () => {
+    const out = withCurrentTags(paper([frozenQ("q1", ["旧标签"]), frozenQ("q2", [])]), [frozenQ("q1", ["新标签"]), frozenQ("q2", ["风险"])]);
+    expect(out.quizQuestions.map((x) => x.knowledgeTagIds)).toEqual([["旧标签"], ["风险"]]);
+  });
+
+  it("题被删了、标签还没打好、现在一道题都没有：留空，不报错", () => {
+    const frozen = paper([frozenQ("q1", []), frozenQ("q2", [])]);
+    expect(withCurrentTags(frozen, [frozenQ("q2", [])]).quizQuestions.map((x) => x.knowledgeTagIds)).toEqual([[], []]);
+    expect(withCurrentTags(frozen, [])).toBe(frozen);
+    expect(withCurrentTags(frozen, undefined)).toBe(frozen);
+  });
+
+  it("老师保存过任务、题目编号换了新的：内容一模一样的照样补上", () => {
+    const out = withCurrentTags(paper([frozenQ("old-1", []), frozenQ("old-2", [])]), [frozenQ("new-1", ["复利"], { prompt: "题old-1" }), frozenQ("new-2", ["风险"], { prompt: "改过了" })]);
+    expect(out.quizQuestions.map((x) => x.knowledgeTagIds)).toEqual([["复利"], []]);
+  });
+
+  it("旧卷子里没有标签这一项的题也能补", () => {
+    const old = frozenQ("q1", []) as Record<string, unknown>;
+    delete old.knowledgeTagIds;
+    const out = withCurrentTags({ quizQuestions: [old as ReturnType<typeof frozenQ>] }, [frozenQ("q1", ["复利"])]);
+    expect(out.quizQuestions[0].knowledgeTagIds).toEqual(["复利"]);
   });
 });

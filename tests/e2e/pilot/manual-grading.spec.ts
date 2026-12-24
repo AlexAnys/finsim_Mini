@@ -53,6 +53,16 @@ test("opening a graded quiz and saving keeps its score", async ({ pilot }) => {
   await teacher.getByRole("button", { name: "复评" }).first().click();
   const drawer = teacher.getByRole("dialog");
   await expect(drawer.getByLabel("总分")).toHaveValue("3", { timeout: 30_000 });
+  // The floating 「反馈」 button stays usable but never sits on the drawer, whose save buttons are in the same corner.
+  // Not by role: an open dialog marks everything outside it as hidden, though the button still works.
+  const feedback = teacher.locator('button.fixed[aria-label="反馈"]');
+  await expect(async () => {
+    const [button, panel] = [await feedback.boundingBox(), await drawer.boundingBox()];
+    expect(button!.x + button!.width).toBeLessThanOrEqual(panel!.x);
+  }).toPass({ timeout: 10_000 });
+  await teacher.setViewportSize({ width: 1100, height: 720 });
+  await expect(feedback).toBeHidden();
+  await teacher.setViewportSize({ width: 1280, height: 720 });
   await drawer.getByRole("button", { name: "保存", exact: true }).click();
   await expect(drawer).toBeHidden({ timeout: 15_000 });
   const after = await db.submission.findUniqueOrThrow({ where: { id: quiz.id } });

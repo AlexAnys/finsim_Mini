@@ -291,6 +291,7 @@ export function GradingDrawer({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
+        data-grading-drawer=""
         className="w-full max-w-[1000px] sm:max-w-[1000px] p-0 gap-0"
       >
         <SheetHeader className="border-b border-line p-4">
