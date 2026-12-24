@@ -1753,7 +1753,7 @@ export async function evaluateSimulation(
   const evalCallOptions: AiCallOptions = {
     ...options,
     deadlineAt: aiActionDeadline("evaluation", options),
-    promptVersion: options.promptVersion ?? SIMULATION_EVALUATE_PROMPT_VERSION,
+    promptVersion: data.taskName.split("-").pop() || SIMULATION_EVALUATE_PROMPT_VERSION, // 只作测量：记下是哪一段对话、哪套提示词
   };
 
   // 1st pass
