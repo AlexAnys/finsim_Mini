@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { spendingCardConfigSchema } from "@/lib/student-card/spending";
 import { teachingPlanSchema } from "@/lib/learning/plan";
+import { MAX_QUESTION_POINTS } from "@/lib/utils/task-points";
 
 // 任务类型
 export const taskTypeEnum = z.enum(["simulation", "quiz", "subjective"]);
@@ -80,7 +81,7 @@ export const quizQuestionSchema = z.object({
   options: z.array(quizOptionSchema).optional(),
   correctOptionIds: z.array(z.string()).optional(),
   correctAnswer: z.string().optional(),
-  points: z.number().int().min(1).max(3),
+  points: z.number().int().min(1).max(MAX_QUESTION_POINTS),
   difficulty: z.number().int().min(1).max(5).optional(),
   explanation: z.string().optional(),
   order: z.number().int().min(0),

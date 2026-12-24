@@ -67,6 +67,7 @@ import {
 } from "@/lib/utils/quiz-question-payload";
 import { classToEdit, editedSystemPrompt, parsePromptSections } from "@/lib/utils/task-edit-payload";
 import { attachmentExtensions, toggleAttachmentType } from "@/lib/utils/task-attachment-types";
+import { MAX_QUESTION_POINTS } from "@/lib/utils/task-points";
 import { LoadError } from "@/components/states/load-error";
 
 interface ScoringCriterion {
@@ -1310,7 +1311,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
                       <Input
                         type="number"
                         min={1}
-                        max={3}
+                        max={MAX_QUESTION_POINTS}
                         className="w-20"
                         value={q.points}
                         onChange={(e) =>

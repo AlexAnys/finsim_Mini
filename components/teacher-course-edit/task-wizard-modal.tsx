@@ -43,6 +43,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { mergeGeneratedQuestions } from "@/lib/utils/quiz-merge";
+import { draftQuestionPoints } from "@/lib/utils/task-points";
 import {
   buildQuizQuestionPayload,
   isQuizQuestionComplete,
@@ -888,7 +889,7 @@ export function TaskWizardModal({
       options,
       correctOptionIds: question.correctOptionIds || [],
       correctAnswer: question.correctAnswer || "",
-      points: Math.min(3, Math.max(1, Number(question.points || 1))),
+      points: draftQuestionPoints(question.points),
       explanation: question.explanation || "",
     };
   }
