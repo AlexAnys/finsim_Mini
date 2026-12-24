@@ -589,8 +589,8 @@ export async function updateTaskInstanceSnapshot(
     }
   }
 
-  // 9 月 9 日以前交的没有自己的一份，读的是班级这一份：改之前先给它们存下来，不然题和重批的分会跟着变。
-  // 任务本身后来又改过题、编号对不上的，它们看到的本来就不是班级这一份，不动
+  // 9 月 9 日以前交的没有自己的一份，关闭后回看、重批读的都是班级这一份：改之前先给它们存下来，不然会跟着变。
+  // 任务原件后来又改过题、编号对不上的，不知道当时答的是哪一份，不替它们填
   const rowIds = (task: Record<string, unknown> | null) =>
     JSON.stringify(["quizQuestions", "scoringCriteria"].map((field) => ((task?.[field] ?? []) as SnapshotRow[]).map((row) => row.id)));
   const keepsOldPapers = rowIds(currentSnapshot) === rowIds(existing.task);

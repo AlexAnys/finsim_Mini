@@ -151,7 +151,7 @@ export function QuizRunner({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return draftAnswers(parsed.answers, rawQuestions);
+        return draftAnswers(parsed.answers, rawQuestions, parsed.types);
       } catch {
         return {};
       }
@@ -227,9 +227,9 @@ export function QuizRunner({
     if (typeof window === "undefined") return;
     localStorage.setItem(
       buildDraftKey(userId, isPreview, taskInstanceId),
-      JSON.stringify({ answers, timeRemaining, timeLimit })
+      JSON.stringify({ answers, timeRemaining, timeLimit, types: questions.map(({ id, type }) => ({ id, type })) })
     );
-  }, [answers, timeRemaining, timeLimit, taskInstanceId, userId, isPreview]);
+  }, [answers, timeRemaining, timeLimit, questions, taskInstanceId, userId, isPreview]);
 
   useEffect(() => {
     saveDraft();
