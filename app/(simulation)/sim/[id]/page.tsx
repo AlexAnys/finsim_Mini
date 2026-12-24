@@ -126,10 +126,14 @@ export default function SimulationPage() {
 
   // 模拟全屏页无 sidebar，出错时必须给用户中文返回 CTA，否则陷入死路。
   if (error) {
-    if (error.code === "FORBIDDEN") {
+    // 已经结束、还没开放、不是发给你的：重试也没有用，只说清楚为什么
+    const refused = error.code?.startsWith("TASK_INSTANCE_CLOSED")
+      ? "这个模拟已经结束了"
+      : ({ TASK_INSTANCE_DRAFT_NOT_VISIBLE: "这个模拟还没有开放", FORBIDDEN: "你还不能进入这个模拟" })[error.code ?? ""];
+    if (refused) {
       return (
         <ForbiddenState
-          title="你还不能进入这个模拟"
+          title={refused}
           description={error.message || "这个模拟任务可能不属于你所在的班级。"}
           primaryAction={{ label: "退出模拟，返回作业列表", href: "/dashboard" }}
           secondaryAction={{ label: "查看课程", href: "/courses" }}
@@ -143,7 +147,7 @@ export default function SimulationPage() {
     }
     return (
       <NotFoundState
-        title={error.code?.startsWith("TASK_INSTANCE_CLOSED") ? "这个模拟已经结束了" : "模拟任务不存在"}
+        title="模拟任务不存在"
         description={error.message || "你访问的模拟任务不存在或已被删除。"}
         primaryAction={{ label: "退出模拟，返回作业列表", href: "/dashboard" }}
         secondaryAction={{ label: "查看课程", href: "/courses" }}
@@ -169,6 +173,19 @@ export default function SimulationPage() {
       <div className="flex min-h-screen items-center justify-center bg-paper p-4">
         <HandedInNotice instance={instance} taskName={instance.title || instance.task.taskName} taskType="simulation" handIns={handedIn} />
       </div>
+    );
+  }
+
+  // 交过、老师又关闭了的：以前打开是一段能聊、却交不上去的新对话
+  if (!isPreview && instance.status === "closed" && instance.handIns?.latestSubmissionId) {
+    return (
+      <ForbiddenState
+        title="这个模拟已经结束了"
+        description="老师已经关闭了这个任务，不能再作答。你交过的那份还在。"
+        primaryAction={{ label: "看我交的那份", href: `/grades?focus=${instance.handIns.latestSubmissionId}` }}
+        secondaryAction={{ label: "退出模拟，返回作业列表", href: "/dashboard" }}
+        fullPage
+      />
     );
   }
 

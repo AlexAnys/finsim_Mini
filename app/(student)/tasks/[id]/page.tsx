@@ -312,11 +312,11 @@ export default function StudentTaskPage() {
         />
       );
     }
-    if (error.code === "TASK_INSTANCE_CLOSED_NO_SUBMISSION") {
+    if (error.code?.startsWith("TASK_INSTANCE_CLOSED")) {
       return (
         <ForbiddenState
-          title="任务已结束"
-          description="这个任务已经关闭，且你之前没有提交过作答。"
+          title="这个任务已经结束了"
+          description="老师已经关闭了这个任务，你之前没有提交过作答。"
           primaryAction={{ label: "返回作业列表", href: "/tasks" }}
           secondaryAction={{ label: "查看课程", href: "/courses" }}
           fullPage={false}
