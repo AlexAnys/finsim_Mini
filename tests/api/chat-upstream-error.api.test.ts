@@ -37,3 +37,19 @@ it.each([
   expect(body).not.toContain("event: meta");
   expect(meta).not.toHaveBeenCalled();
 });
+
+it("对话很长也能继续聊：条数和交卷的上限一致，学生一句超过 2000 字才拦", async () => {
+  vi.mocked(ai.chatReplyStream).mockResolvedValue({ replyStream: (async function* () { yield "好"; })(), meta: vi.fn(async () => ({})) } as never);
+  const send = (transcript: Array<{ role: string; text: string }>) => {
+    const request = buildJsonRequest("/api/ai/chat", "POST", { taskInstanceId: "22222222-2222-4222-8222-222222222222", scenario: "s", transcript });
+    request.headers.set("accept", "text/event-stream");
+    return POST(request);
+  };
+  const long = Array.from({ length: 119 }, (_, i) => ({ role: i % 2 ? "student" : "ai", text: "好" }));
+  expect((await send(long)).status).toBe(200);
+  // 只把最近 30 条发给 AI，前面学生说过的 44 句照样算进轮数，不然聊久了就不再给提示
+  const sent = vi.mocked(ai.chatReplyStream).mock.lastCall?.[1] as { transcript: unknown[]; earlierStudentTurns: number };
+  expect([sent.transcript.length, sent.earlierStudentTurns]).toEqual([30, 44]);
+  expect((await send([...long, ...long])).status).toBe(400);
+  expect((await send([{ role: "student", text: "字".repeat(2001) }])).status).toBe(400);
+});
