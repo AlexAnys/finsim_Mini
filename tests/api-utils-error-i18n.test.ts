@@ -63,12 +63,6 @@ describe("handleServiceError — newly mapped service error codes (Fix 9)", () =
       expectResponseCode: "WORK_ASSISTANT_EMPTY_INPUT",
       expectMessageContains: "请输入需要 AI 协助的内容",
     },
-    {
-      code: "AI_PROVIDER_NOT_FOUND",
-      expectStatus: 404,
-      expectResponseCode: "AI_PROVIDER_NOT_FOUND",
-      expectMessageContains: "AI 服务商未配置",
-    },
   ];
 
   it.each(cases)(

@@ -17,9 +17,7 @@ const original = { ...process.env };
 beforeEach(() => {
   vi.resetAllMocks();
   for (const key of Object.keys(process.env)) if (/^(AI_|MIMO_|QWEN_|DEEPSEEK_|GEMINI_|OPENAI_)/.test(key)) delete process.env[key];
-  process.env.AI_PROVIDER = "qwen";
-  process.env.QWEN_API_KEY = "local-fixture";
-  process.env.QWEN_MODEL = "qwen-plus";
+  process.env.DEEPSEEK_API_KEY = "local-fixture";
   vi.mocked(prisma.aiToolSetting.findUnique).mockResolvedValue(null);
   let index = 0;
   vi.mocked(prisma.aiRun.create).mockImplementation(() => Promise.resolve({ id: `run-${++index}` }) as never);
