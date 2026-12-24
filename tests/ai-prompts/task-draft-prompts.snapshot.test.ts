@@ -8,10 +8,6 @@ import {
   TASK_DRAFT_QUIZ_PROMPT_VERSION,
 } from "@/lib/ai/prompts/task-draft-quiz";
 import {
-  buildTaskDraftSubjectivePrompt,
-  TASK_DRAFT_SUBJECTIVE_PROMPT_VERSION,
-} from "@/lib/ai/prompts/task-draft-subjective";
-import {
   buildImportParsePrompt,
   IMPORT_PARSE_PROMPT_VERSION,
 } from "@/lib/ai/prompts/import-parse";
@@ -56,13 +52,6 @@ describe("task-draft + import + outline prompt builders (PR-1 E)", () => {
     expect(r.systemPrompt).toMatchSnapshot();
     expect(r.userPrompt).toMatchSnapshot();
     expect(r.version).toBe(TASK_DRAFT_QUIZ_PROMPT_VERSION);
-  });
-
-  it("task-draft-subjective snapshot", () => {
-    const r = buildTaskDraftSubjectivePrompt({ courseName: "理财", chapterName: "复利" });
-    expect(r.systemPrompt).toMatchSnapshot();
-    expect(r.userPrompt).toMatchSnapshot();
-    expect(r.version).toBe(TASK_DRAFT_SUBJECTIVE_PROMPT_VERSION);
   });
 
   it("import-parse snapshot", () => {

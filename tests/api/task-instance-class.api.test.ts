@@ -4,7 +4,7 @@ import { fixtureUsers, mockAuthResult } from "../_fixtures/users";
 import { buildJsonRequest } from "../_fixtures/requests";
 
 vi.mock("@/lib/auth/guards", () => ({ requireAuth: vi.fn(), requireRole: vi.fn() }));
-vi.mock("@/lib/auth/resource-access", () => ({ assertTaskReadable: vi.fn() }));
+vi.mock("@/lib/auth/resource-access", () => ({ assertTaskReadable: vi.fn(), assertTaskInstanceWritable: vi.fn() }));
 vi.mock("@/lib/auth/course-access", () => ({ assertCourseAccess: vi.fn(), assertCourseNotArchived: vi.fn(), assertCourseAccessForStudent: vi.fn() }));
 vi.mock("@/lib/services/task-instance.service", () => ({ createTaskInstance: vi.fn(), getTaskInstances: vi.fn() }));
 vi.mock("@/lib/db/prisma", () => ({ prisma: { course: { findUnique: vi.fn() }, chapter: { findUnique: vi.fn() }, section: { findUnique: vi.fn() } } }));

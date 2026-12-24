@@ -69,26 +69,6 @@ export interface ScopeSimulationInsight {
   notice?: string;
 }
 
-export interface ScopeStudyBuddyQuestion {
-  text: string;
-  count: number;
-  studentSampleIds: string[];
-  studentSampleNames: string[];
-}
-
-export interface ScopeStudyBuddySectionGroup {
-  sectionId: string | null;
-  chapterId: string | null;
-  sectionLabel: string;
-  topQuestions: ScopeStudyBuddyQuestion[];
-}
-
-export interface ScopeStudyBuddySummary {
-  scope: ScopeKey;
-  generatedAt: string;
-  bySection: ScopeStudyBuddySectionGroup[];
-}
-
 export interface AdviceKnowledgeGoal {
   point: string;
   evidence: string;
@@ -226,102 +206,6 @@ export async function getScopeSimulationInsights(
   };
 }
 
-export async function getScopeStudyBuddySummary(scope: ScopeKey): Promise<ScopeStudyBuddySummary> {
-  const generatedAt = new Date().toISOString();
-
-  const instanceWhere = buildInstanceWhere(scope);
-  const instances = await prisma.taskInstance.findMany({
-    where: instanceWhere,
-    select: {
-      taskId: true,
-      chapterId: true,
-      sectionId: true,
-      chapter: { select: { id: true, title: true, order: true } },
-      section: { select: { id: true, title: true, order: true } },
-    },
-  });
-
-  if (instances.length === 0) {
-    return { scope, generatedAt, bySection: [] };
-  }
-
-  const taskIds = Array.from(new Set(instances.map((i) => i.taskId)));
-  const taskToSection = new Map<
-    string,
-    { sectionId: string | null; chapterId: string | null; sectionLabel: string }
-  >();
-  for (const inst of instances) {
-    if (taskToSection.has(inst.taskId)) continue;
-    taskToSection.set(inst.taskId, {
-      sectionId: inst.sectionId,
-      chapterId: inst.chapterId,
-      sectionLabel: buildSectionLabel(inst.chapter, inst.section),
-    });
-  }
-
-  const summaries = await prisma.studyBuddySummary.findMany({
-    where: { taskId: { in: taskIds } },
-    orderBy: { generatedAt: "desc" },
-    select: { taskId: true, topQuestions: true },
-  });
-
-  const dedupByTask = new Map<string, unknown>();
-  for (const row of summaries) {
-    if (!dedupByTask.has(row.taskId)) dedupByTask.set(row.taskId, row.topQuestions);
-  }
-
-  const taskIdsForPosts = Array.from(dedupByTask.keys());
-  const studentLookupTaskIds = taskIdsForPosts.length > 0 ? taskIdsForPosts : taskIds;
-  const samplePosts = studentLookupTaskIds.length > 0
-    ? await prisma.studyBuddyPost.findMany({
-        where: { taskId: { in: studentLookupTaskIds }, taskInstance: instanceWhere, isPreview: false },
-        select: { taskId: true, studentId: true, question: true, student: { select: { name: true } } },
-        take: 600,
-      })
-    : [];
-
-  const sectionGroups = new Map<string, ScopeStudyBuddySectionGroup>();
-  for (const [taskId, topQuestionsRaw] of dedupByTask.entries()) {
-    const sectionInfo = taskToSection.get(taskId);
-    if (!sectionInfo) continue;
-    const sectionKey = sectionInfo.sectionId ?? "__null_section__";
-    if (!sectionGroups.has(sectionKey)) {
-      sectionGroups.set(sectionKey, {
-        sectionId: sectionInfo.sectionId,
-        chapterId: sectionInfo.chapterId,
-        sectionLabel: sectionInfo.sectionLabel,
-        topQuestions: [],
-      });
-    }
-    const group = sectionGroups.get(sectionKey)!;
-    const topQuestions = parseTopQuestions(topQuestionsRaw);
-    for (const q of topQuestions) {
-      const taskPosts = samplePosts.filter((p) => p.taskId === taskId);
-      const matched = taskPosts
-        .filter((p) => p.question.includes(q.text) || q.text.includes(p.question.slice(0, 8)))
-        .slice(0, 5);
-      group.topQuestions.push({
-        text: q.text,
-        count: q.count,
-        studentSampleIds: matched.map((p) => p.studentId),
-        studentSampleNames: Array.from(new Set(matched.map((p) => p.student?.name ?? "匿名学生"))).slice(0, 5),
-      });
-    }
-  }
-
-  const bySection: ScopeStudyBuddySectionGroup[] = Array.from(sectionGroups.values())
-    .map((group) => ({
-      ...group,
-      topQuestions: group.topQuestions
-        .sort((a, b) => b.count - a.count || a.text.localeCompare(b.text, "zh-CN"))
-        .slice(0, 5),
-    }))
-    .filter((group) => group.topQuestions.length > 0)
-    .sort((a, b) => a.sectionLabel.localeCompare(b.sectionLabel, "zh-CN"));
-
-  return { scope, generatedAt, bySection };
-}
-
 function buildInstanceWhere(scope: ScopeKey): Prisma.TaskInstanceWhereInput {
   return {
     courseId: scope.courseId,
@@ -332,28 +216,6 @@ function buildInstanceWhere(scope: ScopeKey): Prisma.TaskInstanceWhereInput {
     ...(scope.taskType && { taskType: scope.taskType }),
     ...(scope.taskInstanceId && { id: scope.taskInstanceId }),
   };
-}
-
-function buildSectionLabel(
-  chapter: { title: string; order: number } | null,
-  section: { title: string; order: number } | null,
-): string {
-  const chapterLabel = chapter ? `第 ${chapter.order + 1} 章 ${chapter.title}` : "未关联章节";
-  const sectionLabel = section ? ` · ${section.order + 1}. ${section.title}` : section === null && chapter ? "" : "";
-  return chapterLabel + sectionLabel;
-}
-
-function parseTopQuestions(raw: unknown): Array<{ text: string; count: number }> {
-  if (!Array.isArray(raw)) return [];
-  const out: Array<{ text: string; count: number }> = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const r = item as Record<string, unknown>;
-    const text = typeof r.question === "string" ? r.question : typeof r.text === "string" ? r.text : null;
-    const count = typeof r.count === "number" ? r.count : 1;
-    if (text) out.push({ text, count });
-  }
-  return out;
 }
 
 async function buildScopeSimulationInsightFresh(
@@ -876,10 +738,7 @@ async function buildScopeTeachingAdviceFresh(
     taskInstanceId: scope.taskInstanceId,
   });
 
-  const [simulation, studyBuddy] = await Promise.all([
-    getScopeSimulationInsights(scope, { teacherId }),
-    getScopeStudyBuddySummary(scope),
-  ]);
+  const simulation = await getScopeSimulationInsights(scope, { teacherId });
 
   const interventionsTop = [...diagnosis.studentInterventions]
     .sort((a, b) => {
@@ -915,10 +774,6 @@ async function buildScopeTeachingAdviceFresh(
       description: issue.description,
       relatedCriterion: issue.relatedCriterion,
       frequency: issue.frequency,
-    })),
-    studyBuddyTopQuestions: studyBuddy.bySection.slice(0, 3).map((sec) => ({
-      section: sec.sectionLabel,
-      questions: sec.topQuestions.slice(0, 3).map((q) => ({ text: q.text, count: q.count })),
     })),
     riskChapters: riskChapters.slice(0, 5).map((chapter) => ({
       title: chapter.title,

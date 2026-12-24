@@ -5,10 +5,6 @@ import {
   DIRECT_MODE_PROMPT,
   STUDY_BUDDY_REPLY_PROMPT_VERSION,
 } from "@/lib/ai/prompts/study-buddy-reply";
-import {
-  buildStudyBuddySummaryPrompt,
-  STUDY_BUDDY_SUMMARY_PROMPT_VERSION,
-} from "@/lib/ai/prompts/study-buddy-summary";
 
 describe("study-buddy prompt builders (PR-1 E)", () => {
   it("reply socratic mode + no material snapshot", () => {
@@ -39,15 +35,5 @@ describe("study-buddy prompt builders (PR-1 E)", () => {
     });
     expect(r.systemPrompt).toMatchSnapshot();
     expect(r.userPrompt).toMatchSnapshot();
-  });
-
-  it("summary snapshot", () => {
-    const r = buildStudyBuddySummaryPrompt({
-      postCount: 3,
-      questionsText: "什么是复利\n---\n如何分散投资\n---\n股票债券区别",
-    });
-    expect(r.systemPrompt).toMatchSnapshot();
-    expect(r.userPrompt).toMatchSnapshot();
-    expect(r.version).toBe(STUDY_BUDDY_SUMMARY_PROMPT_VERSION);
   });
 });

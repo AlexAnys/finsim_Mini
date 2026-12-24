@@ -18,7 +18,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { InsightsFilterBar } from "@/components/analytics-v2/insights-filter-bar";
 import { KpiRow, type KpiKind } from "@/components/analytics-v2/kpi-row";
 import { TaskPerformanceBlock } from "@/components/analytics-v2/task-performance-block";
-import { StudyBuddyBlock } from "@/components/analytics-v2/study-buddy-block";
 import { TeachingAdviceBlock } from "@/components/analytics-v2/teaching-advice-block";
 import {
   EvidenceDrawer,
@@ -35,7 +34,6 @@ import type {
 import { buildScoreDrilldownItems } from "@/components/analytics-v2/score-distribution-drilldown";
 import type {
   ScopeSimulationInsight as ScopeSimulationInsightShape,
-  ScopeStudyBuddySummary as ScopeStudyBuddySummaryShape,
   ScopeTeachingAdvice as ScopeTeachingAdviceShape,
 } from "@/lib/services/scope-insights.service";
 import { cn } from "@/lib/utils";
@@ -238,9 +236,8 @@ export function AnalyticsV2Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [scopeInsights, setScopeInsights] = useState<{
     simulation: ScopeSimulationInsightShape | null;
-    studyBuddy: ScopeStudyBuddySummaryShape | null;
     teachingAdvice: ScopeTeachingAdviceShape | null;
-  }>({ simulation: null, studyBuddy: null, teachingAdvice: null });
+  }>({ simulation: null, teachingAdvice: null });
   const [scopeInsightsLoading, setScopeInsightsLoading] = useState(false);
   const [scopeInsightsRefreshing, setScopeInsightsRefreshing] = useState(false);
   const [riskDrawerOpen, setRiskDrawerOpen] = useState(false);
@@ -369,7 +366,7 @@ export function AnalyticsV2Dashboard() {
 
   useEffect(() => {
     if (!courseId) {
-      setScopeInsights({ simulation: null, studyBuddy: null, teachingAdvice: null });
+      setScopeInsights({ simulation: null, teachingAdvice: null });
       return;
     }
     const controller = new AbortController();
@@ -384,15 +381,14 @@ export function AnalyticsV2Dashboard() {
         if (json.success) {
           setScopeInsights({
             simulation: json.data.simulation ?? null,
-            studyBuddy: json.data.studyBuddy ?? null,
             teachingAdvice: json.data.teachingAdvice ?? null,
           });
         } else {
-          setScopeInsights({ simulation: null, studyBuddy: null, teachingAdvice: null });
+          setScopeInsights({ simulation: null, teachingAdvice: null });
         }
       } catch {
         if (!controller.signal.aborted) {
-          setScopeInsights({ simulation: null, studyBuddy: null, teachingAdvice: null });
+          setScopeInsights({ simulation: null, teachingAdvice: null });
         }
       } finally {
         if (!controller.signal.aborted) setScopeInsightsLoading(false);
@@ -414,7 +410,6 @@ export function AnalyticsV2Dashboard() {
       if (json.success) {
         setScopeInsights({
           simulation: json.data.simulation ?? null,
-          studyBuddy: json.data.studyBuddy ?? null,
           teachingAdvice: json.data.teachingAdvice ?? null,
         });
       } else {
@@ -666,7 +661,7 @@ export function AnalyticsV2Dashboard() {
 
           {/* 主体两行布局：
               row1 = 学生成绩分布 (1/3) + 任务表现 (2/3)
-              row2 = Study Buddy (1/3) + AI 教学建议 (2/3) */}
+              row2 = AI 教学建议（整行） */}
           <div className="grid flex-1 grid-cols-1 gap-3 lg:grid-cols-3 lg:grid-rows-[minmax(350px,1fr)_minmax(350px,1fr)]">
             {/* row 1 */}
             <div className="flex min-h-[350px] flex-col lg:col-span-1 lg:row-start-1">
@@ -690,14 +685,7 @@ export function AnalyticsV2Dashboard() {
             </div>
 
             {/* row 2 */}
-            <div className="flex min-h-[300px] flex-col lg:col-span-1 lg:row-start-2">
-              <StudyBuddyBlock
-                data={scopeInsights.studyBuddy}
-                loading={scopeInsightsLoading && !scopeInsights.studyBuddy}
-                onOpenEvidence={openEvidence}
-              />
-            </div>
-            <div className="flex min-h-[350px] flex-col lg:col-span-2 lg:row-start-2">
+            <div className="flex min-h-[350px] flex-col lg:col-span-3 lg:row-start-2">
               <TeachingAdviceBlock
                 data={scopeInsights.teachingAdvice}
                 loading={scopeInsightsLoading && !scopeInsights.teachingAdvice}

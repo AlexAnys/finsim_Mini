@@ -342,8 +342,6 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
         return error("NO_GRADED_SUBMISSIONS", "暂无已批改的提交，无法生成洞察", 400);
       case "NO_CONCEPT_TAGS":
         return error("NO_CONCEPT_TAGS", "已批改的提交均未生成概念标签，请等待新批改完成", 400);
-      case "NO_POSTS_TO_SUMMARIZE":
-        return error("NO_POSTS_TO_SUMMARIZE", "暂无可总结的讨论帖，先发布一些再试", 400);
       case "WORK_ASSISTANT_EMPTY_INPUT":
         return error("WORK_ASSISTANT_EMPTY_INPUT", "请输入需要 AI 协助的内容", 400);
       case "CLASS_COURSE_MISMATCH":

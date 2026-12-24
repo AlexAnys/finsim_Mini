@@ -5,7 +5,6 @@ import { assertCourseAccess } from "@/lib/auth/course-access";
 import { success, validationError, handleServiceError, error as errorResponse } from "@/lib/api-utils";
 import {
   getScopeSimulationInsights,
-  getScopeStudyBuddySummary,
   getScopeTeachingAdvice,
   type ScopeKey,
 } from "@/lib/services/scope-insights.service";
@@ -52,13 +51,12 @@ export async function GET(request: NextRequest) {
     const { user } = auth.session;
     await assertCourseAccess(scope.courseId, user.id, user.role);
 
-    const [simulation, studyBuddy, teachingAdvice] = await Promise.all([
+    const [simulation, teachingAdvice] = await Promise.all([
       getScopeSimulationInsights(scope, { teacherId: user.id }),
-      getScopeStudyBuddySummary(scope),
       getScopeTeachingAdvice(scope, { teacherId: user.id }),
     ]);
 
-    return success({ simulation, studyBuddy, teachingAdvice });
+    return success({ simulation, teachingAdvice });
   } catch (err) {
     return handleServiceError(err);
   }
@@ -85,11 +83,8 @@ export async function POST(request: NextRequest) {
         teacherId: user.id,
         forceFresh: true,
       });
-      const [studyBuddy, teachingAdvice] = await Promise.all([
-        getScopeStudyBuddySummary(scope),
-        getScopeTeachingAdvice(scope, { teacherId: user.id, forceFresh: true }),
-      ]);
-      return { simulation, studyBuddy, teachingAdvice };
+      const teachingAdvice = await getScopeTeachingAdvice(scope, { teacherId: user.id, forceFresh: true });
+      return { simulation, teachingAdvice };
     })();
 
     const result = await Promise.race([work, timeout]);

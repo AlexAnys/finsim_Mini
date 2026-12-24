@@ -2,7 +2,6 @@ import { isFeaturePaused } from "@/lib/services/feature-flag.service";
 import { readPlan, TEACHING_FEATURE } from "@/lib/learning/plan";
 import { prisma } from "@/lib/db/prisma";
 import * as aiService from "./ai.service";
-import { z } from "zod";
 import {
   assertTaskInstanceReadable,
   assertTaskInstanceWritable,
@@ -17,10 +16,6 @@ import {
   DIRECT_MODE_PROMPT,
   STUDY_BUDDY_REPLY_PROMPT_VERSION,
 } from "@/lib/ai/prompts/study-buddy-reply";
-import {
-  buildStudyBuddySummaryPrompt,
-  STUDY_BUDDY_SUMMARY_PROMPT_VERSION,
-} from "@/lib/ai/prompts/study-buddy-summary";
 
 /** 新教学模式的考核任务：作答期间不开学习伙伴（紧急停用新教学模式时照常开放）。 */
 async function assertNotAssessment(snapshot: unknown) {
@@ -348,7 +343,7 @@ export async function listStudyBuddyPosts(
 /**
  * Unit 5b: 软删 Study Buddy post（隐藏）
  * - 学生：仅能 hide 自己的 post
- * - 老师：仅能 hide 自己创建的 task 下的 post（Unit 5c 协作上扬不含 SB hide）；发到班里的，还得管这个班
+ * - 老师：发到班里的，管这个班的都能 hide；没有班级的，仅能 hide 自己创建的 task 下的
  * - admin：任意
  * 已 hidden 的 post 重复调用是 idempotent（不写第二条 audit）
  */
@@ -370,11 +365,9 @@ export async function hideStudyBuddyPost(postId: string, user: UserLike) {
   if (user.role === "student") {
     if (post.studentId !== user.id) throw new Error("FORBIDDEN");
   } else if (user.role === "teacher") {
-    // Unit 6: 自由问 (post.task null) 仅 admin 可 hide；非自由问按 task.creatorId 判断
-    if (!post.task || post.task.creatorId !== user.id) {
-      throw new Error("FORBIDDEN");
-    }
+    // Unit 6: 自由问 (post.task null) 仅 admin 可 hide
     if (post.taskInstanceId) await assertTaskInstanceWritable(post.taskInstanceId, user);
+    else if (post.task?.creatorId !== user.id) throw new Error("FORBIDDEN");
   } // admin: pass through
 
   await prisma.studyBuddyPost.update({
@@ -390,58 +383,6 @@ export async function hideStudyBuddyPost(postId: string, user: UserLike) {
     metadata: {
       studentId: post.studentId,
       byOwner: user.id === post.studentId,
-    },
-  });
-}
-
-export async function generateSummary(taskId: string, user: UserLike) {
-  await assertTaskReadable(taskId, user);
-
-  const posts = await prisma.studyBuddyPost.findMany({
-    where: { taskId, status: "answered", isPreview: false },
-    select: { question: true, aiReply: true, messages: true },
-    take: 100,
-  });
-
-  if (posts.length === 0) {
-    throw new Error("NO_POSTS_TO_SUMMARIZE");
-  }
-
-  const summarySchema = z.object({
-    topQuestions: z.array(z.object({
-      question: z.string(),
-      count: z.number(),
-      examples: z.array(z.string()),
-    })),
-    knowledgeGaps: z.array(z.object({
-      topic: z.string(),
-      description: z.string(),
-      frequency: z.number(),
-    })),
-  });
-
-  const questionsText = posts.map((p) => p.question).join("\n---\n");
-
-  const builtSummary = buildStudyBuddySummaryPrompt({
-    postCount: posts.length,
-    questionsText,
-  });
-  const result = await aiService.aiGenerateJSON(
-    "studyBuddySummary",
-    user.id,
-    builtSummary.systemPrompt,
-    builtSummary.userPrompt,
-    summarySchema,
-    2,
-    { promptVersion: STUDY_BUDDY_SUMMARY_PROMPT_VERSION },
-  );
-
-  return prisma.studyBuddySummary.create({
-    data: {
-      taskId,
-      generatedAt: new Date(),
-      topQuestions: result.topQuestions,
-      knowledgeGaps: result.knowledgeGaps,
     },
   });
 }

@@ -141,6 +141,8 @@ export const createTaskInstanceSchema = z.object({
   dueAt: z.string().datetime(),
   publishAt: z.string().datetime().optional(),
   attemptsAllowed: z.number().int().min(1).optional(),
+  /** 再发给一个班：抄这个班正在用的那一份，不抄建任务时的 */
+  fromInstanceId: z.string().uuid().optional(),
 });
 
 export const createPublishedTaskWithInstanceSchema = z.object({
@@ -148,6 +150,7 @@ export const createPublishedTaskWithInstanceSchema = z.object({
   instance: createTaskInstanceSchema.omit({
     taskId: true,
     taskType: true,
+    fromInstanceId: true,
   }),
   // PR-15 bug 1: 关联 TaskBuildDraft；带此字段时 draft.status 必须为 draft/ready/approved 之一，发布后 draft 原子 flip 为 published
   taskBuildDraftId: z.string().uuid().optional(),
