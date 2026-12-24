@@ -1,5 +1,5 @@
 import { isStudentInInstanceGroups } from "@/lib/auth/instance-groups";
-import { checkTranscript } from "@/lib/simulation/transcript-receipt";
+import { checkTranscript, usedOpeningLines } from "@/lib/simulation/transcript-receipt";
 import { invalidateSubmissionInsights } from "./insight-invalidation";
 import { mergeManualEvaluation, studentEvaluation } from "./manual-grade";
 import { buildAdaptiveState, buildMasteryReport } from "./quiz-adaptive.service";
@@ -230,7 +230,7 @@ export async function createSubmission(studentId: string, input: CreateSubmissio
     }
     // 模拟对话：核对每条客户回复的系统凭证，对不上的不自动出分、转老师复核
     const transcriptCheck = input.taskType === "simulation"
-      ? checkTranscript({ taskInstanceId: instance.id, studentId }, input.transcript, task.simulationConfig?.openingLine)
+      ? checkTranscript({ taskInstanceId: instance.id, studentId }, input.transcript, usedOpeningLines(task.simulationConfig))
       : null;
     const submission = await tx.submission.create({ data: {
       studentId, taskId: input.taskId, taskType: input.taskType, taskInstanceId: instance.id,

@@ -6,6 +6,8 @@ const TEACHER_FIELDS = new Set([
   "reviewReason", "reviewReasons", "evidenceCheck",
   // 新教学模式：角色掌握的事实和账本最低预算只给老师和 AI 看
   "privateFacts", "minimum",
+  // 老师改掉的开场白，只在交卷核对时用
+  "previousOpeningLines",
 ]);
 export function studentTaskView<T>(value: T): T {
   if (Array.isArray(value)) return value.map(studentTaskView) as T;

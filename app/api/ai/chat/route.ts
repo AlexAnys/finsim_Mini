@@ -126,21 +126,6 @@ export async function POST(request: NextRequest) {
     //     真实攻击路径）光靠结构校验拦不住：每条客户回复都带服务端签的凭证
     //     （lib/simulation/transcript-receipt.ts），交卷时核对，对不上的转老师复核。
 
-    // 学生身份的 systemPrompt 处理：原 PR-FIX-1 UX4 在学生传 systemPrompt 时返回 403，
-    // 但 SimulationRunner 始终透传从 task config 读到的 systemPrompt（见 sim/[id]/page.tsx
-    // 的 systemPrompt={simConfig.systemPrompt || undefined}），导致教师只要在
-    // SimulationConfig 设了自定义 systemPrompt，所有学生发送对话都立即 403、整个
-    // simulation 任务对学生不可用。
-    //
-    // 修复：服务端从 task config 读权威 systemPrompt，**忽略学生客户端传入值**
-    // （仍然防 prompt-injection），教师/admin 在 preview 时仍允许传客户端值
-    // （任务向导预览自定义 prompt 的功能保留）。
-    const trustedSystemPrompt = await resolveSystemPrompt({
-      user: result.session.user,
-      clientValue: parsed.data.systemPrompt,
-      taskId: parsed.data.taskId,
-    });
-
     const settingsUserId = await resolveSettingsUserId({
       user: result.session.user,
       taskId: parsed.data.taskId,
@@ -149,6 +134,11 @@ export async function POST(request: NextRequest) {
 
     const frozenTask = parsed.data.taskInstanceId ? await loadInstanceGradingTask(parsed.data.taskInstanceId) : null;
     const frozenConfig = frozenTask?.simulationConfig;
+    // 发到班里的：人设只认班里那一份，页面传上来的一律不看（学生可以自己改请求）；老师清空了就是没有，不回头用原件的。
+    // 从没存过自己那一份的老班级，这里拿到的就是原件
+    const systemPrompt = frozenTask
+      ? frozenConfig?.systemPrompt ?? undefined
+      : await resolveSystemPrompt({ user: result.session.user, clientValue: parsed.data.systemPrompt, taskId: parsed.data.taskId });
     // 学生作答卡：卡片设置以任务（发布时快照）为准，前端只传学生填的内容
     let cardText: string | undefined;
     if (parsed.data.messageType === "card_submission") {
@@ -181,8 +171,7 @@ export async function POST(request: NextRequest) {
       cardText,
       teaching,
       brief,
-      // 发布的任务只认发布的那一版：没写人设就用系统默认，不拿原件后来写的
-      systemPrompt: frozenConfig ? (frozenConfig.systemPrompt ?? undefined) : trustedSystemPrompt,
+      systemPrompt,
       ...(frozenConfig && { scenario: frozenConfig.scenario, openingLine: frozenConfig.openingLine, objectives: frozenTask!.scoringCriteria.map(c => c.name) }),
     };
     // 学生在任务里对话：给这条客户回复签凭证，绑定之前的整段对话（未截断）；
@@ -304,7 +293,7 @@ function streamChatResponse(
 }
 
 /**
- * 不是从发布的任务进来时，用哪个 systemPrompt：
+ * 不是从班里进来的对话用哪个 systemPrompt：
  * - 学生：忽略客户端传入值，从 SimulationConfig 拉服务端权威值（防 prompt-injection）
  * - 教师/admin：客户端值优先（用于任务向导 preview 测试新 prompt），无客户端值时
  *   也回落到服务端值（保持行为一致）

@@ -34,6 +34,13 @@ describe("pilot score and evidence contract", () => {
     await gradeSubmission("sub");
     expect(records().find(r => r.status === "graded")).toMatchObject({ score: 1, maxScore: 1 });
   });
+  it("交了还没批，老师改了班里的答案和分值：还是按他交的时候的批", async () => {
+    const row = submission(["q1"]);
+    const edited = { ...task(["q1"]), quizQuestions: [{ ...q("q1"), correctOptionIds: ["B"], points: 3 }] };
+    vi.mocked(prisma.submission.findUnique).mockResolvedValue({ ...row, taskSnapshot: task(["q1"]), taskInstance: { ...row.taskInstance, taskSnapshot: edited } } as never);
+    await gradeSubmission("sub");
+    expect(records().find(r => r.status === "graded")).toMatchObject({ score: 1, maxScore: 1 });
+  });
   it("adaptive final grade uses the server-frozen issued set, not the full bank", async () => {
     const row = submission(["q1", "q2", "q3", "q4", "q5"]);
     vi.mocked(prisma.submission.findUnique).mockResolvedValue({ ...row, taskSnapshot: task(["q1", "q2"]), quizSubmission: { answers: ["q1", "q2"].map(questionId => ({ questionId, selectedOptionIds: ["A"] })) } } as never);
