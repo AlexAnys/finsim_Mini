@@ -47,9 +47,10 @@ it("对话很长也能继续聊：条数和交卷的上限一致，学生一句�
   };
   const long = Array.from({ length: 119 }, (_, i) => ({ role: i % 2 ? "student" : "ai", text: "好" }));
   expect((await send(long)).status).toBe(200);
-  // 只把最近 30 条发给 AI，前面学生说过的 44 句照样算进轮数，不然聊久了就不再给提示
-  const sent = vi.mocked(ai.chatReplyStream).mock.lastCall?.[1] as { transcript: unknown[]; earlierStudentTurns: number };
-  expect([sent.transcript.length, sent.earlierStudentTurns]).toEqual([30, 44]);
+  // 整段都给 AI 客户看：看不到前面，它会重复问、前后说法对不上
+  expect(vi.mocked(ai.chatReplyStream).mock.lastCall?.[1].transcript).toHaveLength(119);
   expect((await send([...long, ...long])).status).toBe(400);
+  // 总字数和评分读得到的一样多：绕过页面塞一大段，不会整段发给 AI
+  expect((await send(Array.from({ length: 20 }, () => ({ role: "ai", text: "字".repeat(1600) })))).status).toBe(400);
   expect((await send([{ role: "student", text: "字".repeat(2001) }])).status).toBe(400);
 });

@@ -163,7 +163,7 @@ export function WizardStepSim(props: SimStepProps) {
 
         <Separator />
         <p className="text-xs text-ink-4">
-          以下提示词控制 AI 客户的行为方式，已预填默认值，可根据需要自定义。
+          下面三栏是你对 AI 客户的特别要求，不填就用系统默认的客户。
         </p>
 
         <div className="flex flex-col gap-1.5">
@@ -173,6 +173,7 @@ export function WizardStepSim(props: SimStepProps) {
           <Textarea
             id="simPersona"
             value={simPersona}
+            placeholder="不填就用系统默认的客户"
             onChange={(e) => onSimPersona(e.target.value)}
             rows={4}
           />
@@ -188,6 +189,7 @@ export function WizardStepSim(props: SimStepProps) {
           <Textarea
             id="simDialogueStyle"
             value={simDialogueStyle}
+            placeholder="不填就用系统默认的客户"
             onChange={(e) => onSimDialogueStyle(e.target.value)}
             rows={4}
           />
@@ -203,6 +205,7 @@ export function WizardStepSim(props: SimStepProps) {
           <Textarea
             id="simConstraints"
             value={simConstraints}
+            placeholder="不填就用系统默认的客户"
             onChange={(e) => onSimConstraints(e.target.value)}
             rows={3}
           />
@@ -211,7 +214,7 @@ export function WizardStepSim(props: SimStepProps) {
 
       <WizardCard
         title="对话要求"
-        subtitle="学生需要在对话里达成的目标（同时用作评分对照）。"
+        subtitle="客户会围着这几条聊，学生看不到。打分只看下面的评分标准。"
         extra={
           <Button variant="outline" size="sm" onClick={onRequirementAdd}>
             <Plus className="size-3 mr-1" />
