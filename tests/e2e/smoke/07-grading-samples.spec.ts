@@ -2,7 +2,7 @@ import { test } from "@playwright/test";
 import { apiLoginAs } from "./_setup";
 import { RUBRIC, SIMULATION_SAMPLES, SIMULATION_TASKS, SUBJECTIVE_SAMPLES, SUBJECTIVE_TASK, assetsOf } from "../../grading-samples/samples";
 import { buildSubjectiveGradePrompt } from "@/lib/ai/prompts/subjective-grade";
-import { MODEL_CASES } from "../../model-compare/cases";
+import { MODEL_CASES } from "../../grading-samples/model-cases";
 
 /** 只作测量、不合并：Pro 和 Flash 放在同一次部署里交替跑同一批编好的作答和材料。 */
 const MODELS = { P: "deepseek-v4-pro", F: "deepseek-flash" } as const;
