@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { aiGenerateJSON } from "./ai.service";
+import { assertTaskNotPublished } from "./task.service";
 import { z } from "zod";
 import { readFile } from "fs/promises";
 import { extractDocumentText } from "@/lib/services/document-ingestion.service";
@@ -85,14 +86,13 @@ async function processImportJob(jobId: string, userId: string) {
       { promptVersion: IMPORT_PARSE_PROMPT_VERSION },
     );
 
-    // Write questions to database
+    // 识别要一会儿，写入前再看一次：这期间发布了就一题都不写
     const questions = result.questions;
-    const existingCount = await prisma.quizQuestion.count({ where: { taskId: job.taskId } });
-
-    for (let i = 0; i < questions.length; i++) {
-      const q = questions[i];
-      await prisma.quizQuestion.create({
-        data: {
+    await prisma.$transaction(async (tx) => {
+      await assertTaskNotPublished(job.taskId, tx);
+      const existingCount = await tx.quizQuestion.count({ where: { taskId: job.taskId } });
+      await tx.quizQuestion.createMany({
+        data: questions.map((q, i) => ({
           taskId: job.taskId,
           type: q.type,
           prompt: q.prompt,
@@ -102,9 +102,9 @@ async function processImportJob(jobId: string, userId: string) {
           points: q.points || 1,
           explanation: q.explanation || null,
           order: existingCount + i,
-        },
+        })),
       });
-    }
+    });
 
     await prisma.importJob.update({
       where: { id: jobId },
@@ -120,7 +120,9 @@ async function processImportJob(jobId: string, userId: string) {
       where: { id: jobId },
       data: {
         status: "failed",
-        error: error instanceof Error ? error.message : "处理失败",
+        error: !(error instanceof Error) ? "处理失败"
+          : error.message === "TASK_ALREADY_PUBLISHED" ? "导入还没完成，任务就发布了。原件不能再改，题目没有加进去。"
+          : error.message,
       },
     });
   }

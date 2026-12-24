@@ -141,7 +141,7 @@ describe("学习伙伴：只带任务编号提问", () => {
 });
 
 describe("GET /api/tasks/:id（学生）", () => {
-  const live = { id: TASK, taskName: "改后的名字", taskType: "quiz", quizQuestions: [{ id: "q-new", prompt: "还没发布的新题", correctAnswer: "x" }], taskInstances: [{ id: "i-b" }], creator: { email: "t@example.com" } };
+  const live = { id: TASK, taskName: "改后的名字", taskType: "quiz", quizQuestions: [{ id: "q-new", prompt: "还没发布的新题", correctAnswer: "x" }], taskInstances: [{ id: "i-b" }], _count: { taskInstances: 3 }, creator: { email: "t@example.com" } };
   const frozen = { id: TASK, taskName: "发布时的名字", taskType: "quiz", quizQuestions: [{ id: "q-old", prompt: "发布时的题", correctAnswer: "y" }] };
   const get = () => taskGET(buildGetRequest(`/api/tasks/${TASK}`), makeRouteContext({ id: TASK }));
 
@@ -177,6 +177,7 @@ describe("GET /api/tasks/:id（学生）", () => {
     expect(body.data.quizQuestions[0]).not.toHaveProperty("correctAnswer");
     // 别班的发布情况、老师的邮箱不给学生
     expect(body.data).not.toHaveProperty("taskInstances");
+    expect(body.data).not.toHaveProperty("_count");
     expect(JSON.stringify(body)).not.toContain("t@example.com");
   });
 

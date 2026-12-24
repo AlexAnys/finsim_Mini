@@ -279,6 +279,8 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
           "这个任务已发布到班级，无法删除。请先在「任务 › 已发布的任务」里删除后再试。",
           400,
         );
+      case "TASK_ALREADY_PUBLISHED":
+        return error("TASK_ALREADY_PUBLISHED", "这个任务已经发布，原件不能再改，也不能再导入题目。要改班级里的设置，请在「任务 › 已发布的任务」里打开它，按「编辑配置」。", 400);
       case "COURSE_HAS_INSTANCES":
         return error(
           "COURSE_HAS_INSTANCES",
@@ -303,12 +305,6 @@ function toErrorResponse(err: unknown, by?: FailureContext) {
         return error(
           "KNOWLEDGE_SOURCE_OWNER_REQUIRES_CONFIRM",
           "这是其他老师上传的素材，请确认后再删除",
-          400,
-        );
-      case "TASK_HAS_GRADED_SUBMISSIONS":
-        return error(
-          "TASK_HAS_GRADED_SUBMISSIONS",
-          "该任务已有已批改的提交，直接修改可能影响分数解读。请确认后继续，或复制为新任务再修改。",
           400,
         );
       case "FEEDBACK_CONTENT_EMPTY":

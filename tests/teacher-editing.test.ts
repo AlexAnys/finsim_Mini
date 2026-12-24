@@ -5,7 +5,7 @@ vi.mock("@/lib/db/prisma", () => ({
     chapter: { findMany: vi.fn(), create: vi.fn() },
     section: { findMany: vi.fn(), create: vi.fn() },
     task: { findUnique: vi.fn(), update: vi.fn() },
-    submission: { count: vi.fn() },
+    taskInstance: { count: vi.fn() },
     quizQuestion: { count: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
     quizConfig: { upsert: vi.fn(), findUnique: vi.fn() },
     simulationConfig: { upsert: vi.fn() },
@@ -89,7 +89,6 @@ describe("改已建好的任务", () => {
 
   it("清空模拟客户的三段提示，存进数据库的是空，不是「没改」", async () => {
     fn(prisma.task.findUnique).mockResolvedValue({ id: "task", creatorId: "t", taskName: "模拟", taskType: "simulation", requirements: null });
-    fn(prisma.submission.count).mockResolvedValue(0);
     const save = async (systemPrompt: string | null) => {
       await updateTask("task", "t", { simulationConfig: { scenario: "场景", openingLine: "你好", strictnessLevel: "MODERATE", systemPrompt } } as Parameters<typeof updateTask>[2]);
       return fn(prisma.simulationConfig.upsert).mock.lastCall![0].update.systemPrompt;
@@ -102,7 +101,6 @@ describe("改已建好的任务", () => {
 
   it("测验题重建时难度带过来；内容没变的题留着知识点标签，改过的清掉等重新打", async () => {
     fn(prisma.task.findUnique).mockResolvedValue({ id: "task", creatorId: "t", taskName: "测验", taskType: "quiz", requirements: null });
-    fn(prisma.submission.count).mockResolvedValue(0);
     const stored = { type: "single_choice", prompt: "股票是什么", options: [{ label: "A", content: "所有权" }, { label: "B", content: "债权" }], correctOptionIds: ["A"], correctAnswer: null, difficulty: 4, knowledgeTagIds: ["股票基础"] };
     fn(prisma.quizQuestion.findMany).mockResolvedValue([{ ...stored, id: "same" }, { ...stored, id: "changed" }]);
     const sent = { type: "single_choice" as const, prompt: "股票是什么", options: [{ id: "A", text: "所有权" }, { id: "B", text: "债权" }], correctOptionIds: ["A"], points: 2 };

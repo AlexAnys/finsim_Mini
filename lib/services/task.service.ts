@@ -227,6 +227,13 @@ export async function createTask(creatorId: string, input: CreateTaskInput) {
   return task;
 }
 
+const PUBLISHED = { status: { not: "draft" } } satisfies Prisma.TaskInstanceWhereInput;
+
+/** 发布过（有不是草稿的班级，关闭了的也算）的任务，原件不能再改、不能再导题：班级用的是发布时存下的那一份 */
+export async function assertTaskNotPublished(taskId: string, db: Prisma.TransactionClient = prisma) {
+  if (await db.taskInstance.count({ where: { taskId, ...PUBLISHED } })) throw new Error("TASK_ALREADY_PUBLISHED");
+}
+
 export async function getTaskById(taskId: string) {
   return prisma.task.findUnique({
     where: { id: taskId },
@@ -244,11 +251,12 @@ export async function getTaskById(taskId: string) {
         select: {
           id: true, title: true, status: true, dueAt: true,
           class: { select: { id: true, name: true } },
-          _count: { select: { submissions: { where: { deletedAt: null } } } },
         },
         orderBy: { createdAt: "desc" },
         take: 20,
       },
+      // 发布过几次：上面只取最近 20 个，不能拿来数
+      _count: { select: { taskInstances: { where: PUBLISHED } } },
       creator: { select: { id: true, name: true, email: true } },
     },
   });
@@ -265,7 +273,7 @@ export async function getTaskForStudent(taskId: string, student: { id: string; c
     getTaskById(taskId),
   ]);
   // 这个模板在别的班的发布情况、老师的邮箱只给老师看
-  return live && resolveGradingTask(instance?.taskSnapshot, { ...live, taskInstances: undefined, creator: undefined });
+  return live && resolveGradingTask(instance?.taskSnapshot, { ...live, taskInstances: undefined, _count: undefined, creator: undefined });
 }
 
 export async function getTasksByCreator(
@@ -282,7 +290,7 @@ export async function getTasksByCreator(
   });
 }
 
-export async function updateTask(taskId: string, creatorId: string, input: UpdateTaskInput) {
+export async function updateTask(taskId: string, creatorId: string, patchData: UpdateTaskInput) {
   // 验证归属
   const existing = await prisma.task.findUnique({
     where: { id: taskId },
@@ -292,22 +300,12 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
     throw new Error("FORBIDDEN");
   }
 
-  // Unit 4 高危拦截：若 task 有 >=1 graded submission，且客户端未明确 force=true，则拒绝
-  const { force, ...patchData } = input;
-  const gradedCount = await prisma.submission.count({
-    where: { deletedAt: null, taskId, status: "graded" },
-  });
-  if (gradedCount > 0 && !force) {
-    const err = new Error("TASK_HAS_GRADED_SUBMISSIONS") as Error & { gradedCount?: number };
-    err.gradedCount = gradedCount;
-    throw err;
-  }
-
   // before 关键字段（写入 audit log，避免整 JSON 入库）
   const beforeQuestionCount = await prisma.quizQuestion.count({ where: { taskId } });
   const beforeCriteriaCount = await prisma.scoringCriterion.count({ where: { taskId } });
 
   const updated = await prisma.$transaction(async (tx) => {
+    await assertTaskNotPublished(taskId, tx);
     // 更新主记录
     const task = await tx.task.update({
       where: { id: taskId },
@@ -420,9 +418,6 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
     targetType: "Task",
     metadata: {
       fieldsChanged: Object.keys(patchData),
-      hadGradedSubmissions: gradedCount > 0,
-      gradedCount,
-      force: !!force,
       before: {
         taskName: existing.taskName,
         requirements: existing.requirements,
