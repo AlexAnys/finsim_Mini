@@ -242,13 +242,13 @@ async function ownerData(db: PrismaClient, name: string, outside: string) {
   const instanceOf = (t: { id: string; taskType: "subjective" | "simulation" | "quiz" }, status: "published" | "draft" = "published") =>
     db.taskInstance.create({ data: { title: name, taskId: t.id, taskType: t.taskType, classId: cls.id, ...place, status, publishedAt: status === "published" ? new Date() : null, dueAt: new Date(Date.now() + DAY), taskSnapshot: { ...t }, ...own } });
   const [instance, sim, quiz, draftInstance] = [await instanceOf(task), await instanceOf(simTask), await instanceOf(quizTask), await instanceOf(task, "draft")];
-  // 同一个任务两门课都在用：外人老师看得到任务，但不能顺着任务看到另一门课的学生
-  const sharedTask = await db.task.create({ data: { taskType: "subjective", taskName: "两门课共用的任务", creatorId: teacher.id, subjectiveConfig: { create: { prompt: "x" } } } });
+  // 同一个任务两门课都在用：任务是外人老师建的，他看得到任务，但不能顺着任务看到另一门课的学生
+  const sharedTask = await db.task.create({ data: { taskType: "subjective", taskName: "两门课共用的任务", creatorId: outsiderTeacher.id, subjectiveConfig: { create: { prompt: "x" } } } });
   const shared = await instanceOf(sharedTask);
   await db.taskInstance.create({ data: { title: outside, taskId: sharedTask.id, taskType: "subjective", classId: outsiderClass.id, courseId: outsiderCourse.id, status: "published", publishedAt: new Date(), dueAt: new Date(Date.now() + DAY), createdBy: outsiderTeacher.id } });
-  await db.submission.create({ data: { studentId: student.id, taskId: sharedTask.id, taskInstanceId: shared.id, taskType: "subjective", status: "submitted", subjectiveSubmission: { create: { textAnswer: name } } } });
+  const sharedSubmission = await db.submission.create({ data: { studentId: student.id, taskId: sharedTask.id, taskInstanceId: shared.id, taskType: "subjective", status: "submitted", subjectiveSubmission: { create: { textAnswer: name } } } });
   await db.studyBuddySummary.create({ data: { taskId: sharedTask.id, generatedAt: new Date(), topQuestions: [{ question: name, count: 1, examples: [name] }], knowledgeGaps: [] } });
-  await db.studyBuddyPost.create({ data: { studentId: student.id, taskId: sharedTask.id, taskInstanceId: shared.id, courseId: course.id, title: name, question: name, mode: "direct", anonymous: false } });
+  const sharedPost = await db.studyBuddyPost.create({ data: { studentId: student.id, taskId: sharedTask.id, taskInstanceId: shared.id, courseId: course.id, title: name, question: name, mode: "direct", anonymous: false } });
 
   const submission = await db.submission.create({ data: { studentId: student.id, taskId: task.id, taskInstanceId: instance.id, taskType: "subjective", status: "graded", score: 80, maxScore: 100, gradedAt: new Date(), subjectiveSubmission: { create: { textAnswer: name } } } });
   const attempt = await db.quizAttempt.create({ data: { studentId: student.id, taskInstanceId: quiz.id, taskSnapshot: { ...quizTask }, issuedQuestionIds: [quizTask.quizQuestions[0].id] } });
@@ -270,7 +270,7 @@ async function ownerData(db: PrismaClient, name: string, outside: string) {
   return {
     name, outside, file, class: cls.id, outsiderClass: outsiderClass.id, teacher: teacher.id, teacherEmail: teacher.email, student: student.id, studentEmail: student.email,
     classmateEmail: classmate.email, outsiderEmail: outsiderTeacher.email, outsiderStudentEmail: outsiderStudent.email, course: course.id, chapter: chapter.id, section: section.id,
-    block: block.id, task: task.id, simTask: simTask.id, quizTask: quizTask.id, question: quizTask.quizQuestions[0].id, outsiderTask: outsiderTask.id, outsiderCourse: outsiderCourse.id, sharedTask: sharedTask.id, instance: instance.id, sim: sim.id,
+    block: block.id, task: task.id, simTask: simTask.id, quizTask: quizTask.id, question: quizTask.quizQuestions[0].id, outsiderTask: outsiderTask.id, outsiderCourse: outsiderCourse.id, sharedTask: sharedTask.id, sharedSubmission: sharedSubmission.id, sharedPost: sharedPost.id, instance: instance.id, sim: sim.id,
     quiz: quiz.id, draftInstance: draftInstance.id, submission: submission.id, attempt: attempt.id, buddyPost: buddyPost.id, taskPost: taskPost.id, group: group.id, announcement: announcement.id,
     slot: slot.id, source: source.id, draft: draft.id, importJob: importJob.id, job: job.id, feedback: feedback.id, notification: notification.id,
   };
@@ -417,8 +417,15 @@ test("外人把每个接口敲一遍：读不到、改不了别人的数据", as
       ["GET /api/study-buddy/posts", `/api/study-buddy/posts?taskId=${o.sharedTask}`],
       ["GET /api/teacher/study-buddy/posts", "/api/teacher/study-buddy/posts"],
       ["GET /api/submissions", `/api/submissions?taskId=${o.sharedTask}`],
+      ["GET /api/submissions/[id]", `/api/submissions/${o.sharedSubmission}`],
+      ["GET /api/lms/dashboard/summary", "/api/lms/dashboard/summary"],
       ["GET /api/tasks/[id]", `/api/tasks/${o.sharedTask}`],
     ]) await mustHide("另一门课用同一个任务的老师", stranger, handler, [path], [`${o.name}-student`, o.student]);
+    for (const [handler, call] of [
+      ["POST /api/submissions/[id]/grade", [`/api/submissions/${o.sharedSubmission}/grade`, { score: 1, maxScore: 100 }]],
+      ["DELETE /api/submissions/[id]", [`/api/submissions/${o.sharedSubmission}`]],
+      ["DELETE /api/study-buddy/posts/[id]", [`/api/study-buddy/posts/${o.sharedPost}`]],
+    ] as Array<[string, Call]>) await mustRefuse("另一门课用同一个任务的老师", stranger, handler, call);
 
     // 同班同学：课程和任务能看，另一个学生自己的东西不能看、不能顶替
     const personal = [o.submission, o.buddyPost, o.attempt, o.student, o.file, o.notification];
