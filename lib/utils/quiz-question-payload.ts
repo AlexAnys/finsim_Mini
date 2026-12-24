@@ -162,13 +162,17 @@ export function retypeQuestion<T extends EditedQuizQuestion>(question: T, type: 
 
 type QuestionContent = { type: string; prompt: string; options?: unknown; correctOptionIds?: string[] | null; correctAnswer?: string | null };
 
-/** 题目的内容（题型、题干、选项、答案）有没有变。分值、解析不算，不影响考的是哪个知识点 */
-export function sameQuestionContent(a: QuestionContent, b: QuestionContent): boolean {
-  const content = (q: QuestionContent) => JSON.stringify([
+/** 题目内容（题型、题干、选项、答案）写成一串字，内容一样这串字就一样。分值、解析不算，不影响考的是哪个知识点 */
+export function questionContentKey(q: QuestionContent): string {
+  return JSON.stringify([
     q.type, q.prompt.trim(), compactQuizOptions(normalizeStoredQuizOptions(q.options) ?? []),
     [...(q.correctOptionIds ?? [])].sort(), q.correctAnswer?.trim() || null,
   ]);
-  return content(a) === content(b);
+}
+
+/** 题目的内容（题型、题干、选项、答案）有没有变。分值、解析不算，不影响考的是哪个知识点 */
+export function sameQuestionContent(a: QuestionContent, b: QuestionContent): boolean {
+  return questionContentKey(a) === questionContentKey(b);
 }
 
 /** 这道题还差什么，写全了返回 null */
