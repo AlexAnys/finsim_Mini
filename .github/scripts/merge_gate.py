@@ -3,7 +3,7 @@
 
 Every PR needs Codex, a separate account, and an agent that did not write it to have read the final change. Most need no
 more. The rest also need consent to this version, recorded in the PR body: the product owner's ("由产品负责人同意"), and
-for some the owner's own as well. A PR that needs consent never merges on its own.
+for some the owner's own as well. No PR merges on its own.
 
 The path and line rows below are deliberately simple and err towards asking. What they cannot see (product direction, a
 behaviour change hidden in an ordinary file, spending, sending something out) is left to the reader, whose statement can
@@ -292,7 +292,7 @@ def verdict(result, missing, covered, why_not, second_reader):
         return "pending", "等没写它的 Agent 审过这一版，在评论里写「独立审查：…」那一行（格式见 AGENTS.md「十二」）"
     if result["needs"]:
         who = "产品负责人和负责人本人都" if result["needs"] == OWNER_HIMSELF else "产品负责人"
-        return "success", f"{who}已同意这一版，Codex 已审到；不自动合并，由 Agent 带 sha 手动合并"
+        return "success", f"{who}已同意这一版，Codex 已审到；由 Agent 带 sha 手动合并"
     return "success", f"查过就合（{result['category']}），Codex 已审到这一版"
 
 
@@ -389,13 +389,13 @@ def main():
     if pr.get("draft") and state == "success":
         description = "草稿：" + description
 
-    # merge-gate is no required check, so GitHub would merge without it: auto-merge stays on only once a PR that needs no
-    # consent has everything. Off before the status is written.
+    # An agent merges, with the sha. GitHub's auto-merge goes off before the status is written: merge-gate is a required
+    # check (a ruleset on main), so a success could merge the PR at once.
     turned_off = None
-    if pr.get("auto_merge") and (result["needs"] or state != "success"):
+    if pr.get("auto_merge"):
         turned_off = args.dry_run or disable_auto_merge(pr["node_id"])
         if not turned_off and state == "success":
-            state, description = "pending", "要点头的 PR 没能关掉自动合并，先不放行"
+            state, description = "pending", "没能关掉自动合并，先不放行"
     if not args.dry_run:
         run("gh", "api", "-X", "POST", f"repos/{repo}/statuses/{head}", "-f", f"state={state}", "-f", f"context={CONTEXT}",
             "-f", f"description={description[:140]}", "-f", f"target_url={args.target_url}")

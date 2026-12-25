@@ -488,7 +488,7 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.run_main(clearance(HEAD), **page)[0], 'pending')
         self.assertIn('needs-consent', ' '.join(self.calls))
         state, why = self.run_main(clearance(HEAD), **page, body=PRODUCT_LINE, labels=['needs-consent'])
-        self.assertEqual((state, why), ('success', '产品负责人已同意这一版，Codex 已审到；不自动合并，由 Agent 带 sha 手动合并'))
+        self.assertEqual((state, why), ('success', '产品负责人已同意这一版，Codex 已审到；由 Agent 带 sha 手动合并'))
         self.assertTrue(any('DELETE' in call and call.endswith('/labels/needs-consent') for call in self.calls))
         self.assertEqual(self.run_main(clearance(HEAD), **page, body=line(by='由产品负责人', sha=OLD))[0], 'pending')
         self.assertEqual(self.run_main(**page, body=PRODUCT_LINE)[0], 'pending')   # agreed to, read by nobody
@@ -533,16 +533,16 @@ class MainTests(unittest.TestCase):
                 self.assertEqual(self.run_main(clearance(HEAD), **more)[0], 'pending')
                 self.assertEqual(self.run_main(clearance(HEAD), **more, body=PRODUCT_LINE)[0], 'success')
 
-    def test_auto_merge_stays_on_only_for_a_finished_pr_that_needs_nobody(self):
-        off = lambda: [i for i, call in enumerate(self.calls) if 'graphql' in call]
-        self.run_main(clearance(HEAD), auto=True)
-        self.assertEqual(off(), [])
-        self.run_main(auto=True)
-        self.assertEqual(len(off()), 1)
-        agreed = dict(title='feat(ui): 新页面', body=PRODUCT_LINE, auto=True)
-        self.assertEqual(self.run_main(clearance(HEAD), **agreed)[0], 'success')
-        self.assertLess(off()[0], next(i for i, call in enumerate(self.calls) if '/statuses/' in call))
-        self.assertEqual(self.run_main(clearance(HEAD), **agreed, can_disable=False)[0], 'pending')
+    def test_auto_merge_is_always_turned_off_before_the_verdict(self):
+        agreed = dict(title='feat(ui): 新页面', body=PRODUCT_LINE)
+        for comments, more in (([clearance(HEAD)], {}), ([], {}), ([clearance(HEAD)], agreed)):   # all there, still waiting, agreed to
+            self.run_main(*comments, **more, auto=True)
+            off, said = ([i for i, call in enumerate(self.calls) if what in call] for what in ('graphql', '/statuses/'))
+            self.assertEqual(len(off), 1)
+            self.assertLess(off[0], said[0])
+        self.run_main(clearance(HEAD))
+        self.assertFalse([call for call in self.calls if 'graphql' in call])
+        self.assertEqual(self.run_main(clearance(HEAD), auto=True, can_disable=False)[0], 'pending')
 
     def test_an_exact_revert_needs_a_reader_but_no_consent(self):
         shrinks = [GRADING_FIX, code('tests/a.test.ts', removed=['it("a", () => {});'])]
