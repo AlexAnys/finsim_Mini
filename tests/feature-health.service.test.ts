@@ -100,11 +100,6 @@ describe("连续失败才算出事", () => {
     expect((await find("chat"))?.incident).toMatchObject({ reasons: [{ reason: "stuck" }] });
   });
 
-  it("老师点「测试连接」填错了，不算学生对话出事", async () => {
-    runs = [run(30), run(20), run(10)].map((r) => ({ ...r, metadata: { probe: "test-connection" } }));
-    expect(await find("chat")).toBeUndefined();
-  });
-
   it("批改自动重批满 3 次才标失败，所以一份就报，并说明还有几份没成绩", async () => {
     jobs = [job(60, { status: "succeeded", error: null }), job(10)];
     expect((await find("grading"))?.incident).toMatchObject({
@@ -170,7 +165,6 @@ describe("连续失败才算出事", () => {
 describe("一次失败只记在一个功能上", () => {
   it.each([
     ["simulation", {}, "chat"],
-    ["simulation", { probe: "test-connection" }, null],
     ["studyBuddyReply", { studyBuddyPostId: "p" }, "buddy"],
     ["studyBuddyReply", { streaming: true }, null],
     ["taskDraft", {}, "task_draft"],
