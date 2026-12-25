@@ -317,11 +317,6 @@ def gh_pages(path, limit=30):
     return items
 
 
-def disable_auto_merge(node_id):
-    query = "query=mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}"
-    return run("gh", "api", "graphql", "-f", query, "-f", f"id={node_id}", check=False).returncode == 0
-
-
 def caught_up_with_main(reviewed, head):
     """True only when head's files are exactly the reviewed commit merged with the main commit head
     contains (what update-branch or a clean rebase produces), so head carries no unreviewed edit. Files of a three-way
@@ -355,7 +350,7 @@ def main():
     parser.add_argument("--repo", required=True)
     parser.add_argument("--pr", type=int, required=True)
     parser.add_argument("--target-url", default="")
-    parser.add_argument("--dry-run", action="store_true", help="只打印判定，不写状态、标签，不关自动合并")
+    parser.add_argument("--dry-run", action="store_true", help="只打印判定，不写状态、标签")
     args = parser.parse_args()
     repo, number = args.repo, args.pr
 
@@ -386,16 +381,12 @@ def main():
     if state == "success" and base != "main":
         # The status sits on the commit, not on the PR: judged against another branch, it would also open main.
         state, description = "pending", f"这个 PR 要合到 {base}，不是 main；改成合到 main 后重判"
+    elif state == "success" and pr.get("auto_merge"):
+        # merge-gate is a required check (a ruleset on main): a success would let GitHub merge at once, without the sha.
+        state, description = "pending", "先关掉 GitHub 的自动合并，由 Agent 带 sha 手动合；关掉后会自己重判，没动就发 repository_dispatch merge-gate"
     if pr.get("draft") and state == "success":
         description = "草稿：" + description
 
-    # An agent merges, with the sha. GitHub's auto-merge goes off before the status is written: merge-gate is a required
-    # check (a ruleset on main), so a success could merge the PR at once.
-    turned_off = None
-    if pr.get("auto_merge"):
-        turned_off = args.dry_run or disable_auto_merge(pr["node_id"])
-        if not turned_off and state == "success":
-            state, description = "pending", "没能关掉自动合并，先不放行"
     if not args.dry_run:
         run("gh", "api", "-X", "POST", f"repos/{repo}/statuses/{head}", "-f", f"state={state}", "-f", f"context={CONTEXT}",
             "-f", f"description={description[:140]}", "-f", f"target_url={args.target_url}")
@@ -410,8 +401,6 @@ def main():
         print(f"  - {reason}")
     if result.get("cleared"):
         print("  - 查的人写明不用点头：" + "；".join(result["cleared"]))
-    if turned_off is not None:
-        print("- 自动合并：" + ("已关掉" if turned_off else "没能关掉"))
 
 
 if __name__ == "__main__":

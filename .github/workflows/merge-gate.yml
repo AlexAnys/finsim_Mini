@@ -1,6 +1,6 @@
 name: Merge Gate
 
-# 看 PR 合并前还差什么：要不要同意、同意和审查是不是最新一版，写成 merge-gate 状态；谁开了自动合并就关掉。
+# 看 PR 合并前还差什么：要不要同意、同意和审查是不是最新一版，写成 merge-gate 状态；开着自动合并的不放行。
 # 规则见 AGENTS.md「十」到「十二」和 .github/scripts/merge_gate.py。
 #
 # 这里跑的永远是 main 上的这份文件和脚本，只通过 API 读 PR 的改动，所以 PR 改不了自己的判定。不要在这里

@@ -11,7 +11,7 @@
 
 ## 二、铁律
 
-1. **绝对不直 push main**：一律走 PR。注意当前分支保护只约束非管理员，管理员身份在技术上不会被拦住，这条靠纪律遵守，不是机器保证。
+1. **绝对不直 push main**：一律走 PR。直推、`merge-gate` 没过，机器拦；另两项检查没过，管理员账号仍合得进，靠自己守。
 2. **每个任务一个 feature 分支**：命名 `<agent>-<topic>`，例：`claude-quiz-fix`、`codex-deploy-env`；云端会话使用平台分配的分支名（如 `claude/project-thread-*`）也可以。
 3. **按影响范围验证**：先执行下方变更分类，再跑那一类要求的检查。应用代码提交前跑 `npx tsc --noEmit && npx vitest run`。
 4. **必需检查名称不变**：`quality` 与 `staging-deploy` 都必须成功；纯说明文档由它们报告轻量验证成功，只改测试、CI、Agent 规则的照跑全部测试、不跑 staging（它自己要用的文件除外）。草稿 PR 每次推送也照跑，所以可以先查好再转可审。
