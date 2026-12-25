@@ -1,3 +1,5 @@
+import type { LatePenalty } from "@/lib/utils/late-penalty";
+
 export type SubmissionStatus = "submitted" | "grading" | "graded" | "failed";
 export type SubmissionFilterKey = "all" | "submitted" | "grading" | "graded" | "failed";
 export type SubmissionSortKey = "score-desc" | "score-asc" | "time-desc" | "time-asc" | "name";
@@ -31,6 +33,9 @@ export interface SubmissionEvaluation {
   confidence?: number;
   /** 分数是老师改过的：里面的总分不再是 AI 的 */
   gradedByTeacher?: boolean;
+  /** AI 没批成时留下的原因：这份里面的 0 分不是分数 */
+  failureReason?: string;
+  latePenalty?: LatePenalty;
 }
 
 export interface NormalizedSubmission {
@@ -38,6 +43,8 @@ export interface NormalizedSubmission {
   studentId: string;
   studentName: string;
   status: SubmissionStatus;
+  /** 老师撤销了批改、还没重新评分：AI 不会再批它，要老师动手。上次的评语和分数都留着，就靠这个认出来 */
+  gradeWithdrawn?: boolean;
   score: number | null;
   maxScore: number | null;
   aiScore: number | null;
@@ -103,6 +110,8 @@ function pickEvaluation(s: RawSubmission): SubmissionEvaluation | null {
 export function normalizeSubmission(s: RawSubmission): NormalizedSubmission {
   const evaluation = pickEvaluation(s);
   const releasedAt = s.releasedAt ?? null;
+  // AI 没批成的，库里和评估里都写着 0，不能当成分数显示
+  const failed = s.status === "failed" || evaluation?.failureReason !== undefined;
   const analysisStatus =
     s.analysisStatus ?? deriveAnalysisStatus({ status: s.status, releasedAt });
   return {
@@ -110,9 +119,10 @@ export function normalizeSubmission(s: RawSubmission): NormalizedSubmission {
     studentId: s.student.id,
     studentName: s.student.name,
     status: s.status as SubmissionStatus,
-    score: s.score !== null && s.score !== undefined ? Number(s.score) : null,
+    gradeWithdrawn: s.status === "submitted" && !failed && typeof evaluation?.totalScore === "number",
+    score: s.status !== "failed" && s.score !== null && s.score !== undefined ? Number(s.score) : null,
     maxScore: s.maxScore !== null && s.maxScore !== undefined ? Number(s.maxScore) : null,
-    aiScore: typeof evaluation?.totalScore === "number" && !evaluation.gradedByTeacher ? evaluation.totalScore : null,
+    aiScore: !failed && typeof evaluation?.totalScore === "number" && !evaluation.gradedByTeacher ? evaluation.totalScore : null,
     submittedAt: s.submittedAt,
     gradedAt: s.gradedAt,
     durationSeconds: s.quizSubmission?.durationSeconds ?? null,

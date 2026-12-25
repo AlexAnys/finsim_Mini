@@ -14,6 +14,8 @@
 1. 经 ssh 在正式站跑 `scripts/ops/feature-health.py`，它带 `CRON_TOKEN` 读 `/api/cron/feature-health`（`lib/services/feature-health.service.ts`）。
 2. `.github/scripts/feature_watch_notify.py` 对照已有的 `feature-failure` 单子，决定开单、补充、关单还是重开。
 
+每次还在运行日志里写一行：最近 24 小时有没有批成的作业、有没有失败的。日志是公开的，不写份数和时间。
+
 只读正式站，不改数据、不调 AI。取不到数据（网站没开、正在更新）时只留一行提醒，不开单；网站打不开由值守上报。
 
 ## 盯什么，几次算出事
@@ -111,6 +113,6 @@
 |---|---|
 | 叫醒 | `feature_fix_call.py` 已写好；要负责人账号建一个云端任务，把触发地址和令牌存成仓库密钥才生效 |
 | 查原因、修 | 规矩在 [.github/feature-fix.md](../.github/feature-fix.md)。单子里有功能、时间、错误代码、版本、代码位置和出错的行列 |
-| 审和合并、上线 | 走现有门禁，没有改规则。带测试的修补多数按第一档自动合并；碰到 `lib/services/ai*`、`lib/ai/` 的是第二档，要负责人同意 |
+| 审和合并、上线 | 走现有门禁，没有改规则。带测试的修补多数查过就自动合并；碰到 `lib/services/ai*`、`lib/ai/` 的要有人同意 |
 | 确认修好 | 恢复后自动关单；修复上线后又失败，再叫一次，两次不行找负责人 |
 | 早点发现 | 靠 GitHub 定时，实际隔 2 到 8 小时。要快，得给正式站服务器一把只能写本仓库议题的 GitHub 钥匙（和反馈门铃 PR 75 要的是同一把），由服务器自己的 cron 每 5 分钟查、当场开单。还没做 |

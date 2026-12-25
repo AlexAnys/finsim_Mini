@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
 import { Flame, Sparkles, CheckCircle2, Clock, Calendar, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +15,7 @@ export type { OverviewStats } from "./overview-utils";
 export interface OverviewTabProps {
   instance: {
     id: string;
+    taskId: string;
     title: string;
     description: string | null;
     taskType: string;
@@ -30,7 +32,6 @@ export interface OverviewTabProps {
   onRemind: () => void;
   onStartGrading: () => void;
   onPreviewStudent: () => void;
-  onEditSnapshot?: () => void;
 }
 
 export function OverviewTab({
@@ -42,14 +43,13 @@ export function OverviewTab({
   onRemind,
   onStartGrading,
   onPreviewStudent,
-  onEditSnapshot,
 }: OverviewTabProps) {
   const funnel = useMemo(() => buildFunnel(stats), [stats]);
 
   const countdown = formatCountdown(instance.dueAt);
   const unsubmitted = missingCount ?? 0;
-  const { failed, review, running } = stats.work ?? { failed: 0, review: 0, running: 0 };
-  const toHandle = failed + review;
+  const { failed, review, withdrawn, running } = stats.work ?? { failed: 0, review: 0, withdrawn: 0, running: 0 };
+  const toHandle = failed + review + withdrawn;
   const graded = stats.graded ?? 0;
 
   const publishedLabel = instance.publishedAt
@@ -127,18 +127,12 @@ export function OverviewTab({
           >
             预览学生视角
           </Button>
-          {onEditSnapshot && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2 w-full"
-              onClick={onEditSnapshot}
-              data-action="edit-snapshot"
-            >
+          <Button variant="outline" size="sm" className="mt-2 w-full" asChild>
+            <Link href={`/teacher/tasks/${instance.taskId}?instance=${instance.id}`}>
               <Pencil className="mr-1 size-3.5" />
-              编辑配置
-            </Button>
-          )}
+              编辑任务
+            </Link>
+          </Button>
         </section>
       </div>
 
@@ -194,7 +188,7 @@ export function OverviewTab({
                       {toHandle} 份等你批改
                     </div>
                     <div className="mt-0.5 text-[11px] text-ink-5">
-                      {[failed > 0 && `AI 没批成 ${failed} 份`, review > 0 && `需复核 ${review} 份`].filter(Boolean).join("，")}
+                      {[failed > 0 && `AI 没批成 ${failed} 份`, review > 0 && `需复核 ${review} 份`, withdrawn > 0 && `撤销了批改 ${withdrawn} 份`].filter(Boolean).join("，")}
                     </div>
                   </div>
                   <Button variant="outline" size="xs" onClick={onStartGrading}>

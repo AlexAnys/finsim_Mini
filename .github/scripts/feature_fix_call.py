@@ -64,9 +64,8 @@ def closed_unproven(marker):
 
 
 def needs_consent(pull):
-    """merge-gate put it in a tier that waits for the owner, and no consent is on record yet."""
-    labels = {label['name'] for label in pull.get('labels', [])}
-    return bool(labels & {'tier-2', 'tier-3'}) and not labels & {'owner-approved', 'tier-3-owner-ok'} and not re.search(r'合并许可[:：]\s*20\d\d-', pull.get('body') or '')
+    """merge-gate says that it waits for consent."""
+    return any(label['name'] == 'needs-consent' for label in pull.get('labels', []))
 
 
 def next_step(issue, marker, pulls, is_live, deployed_at, now):

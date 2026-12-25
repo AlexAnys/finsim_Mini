@@ -17,7 +17,7 @@ describe("客户说到一半就刷新页面", () => {
   it("半句回复不存进草稿，重发后照常交卷，不会被转去复核", () => {
     // 以前：半句留在对话里 → 核对不上 → 出不了分
     const withHalf = [opening, asked, half];
-    expect(checkTranscript(binding, withHalf, "您好", secret).ok).toBe(false);
+    expect(checkTranscript(binding, withHalf, ["您好"], secret).ok).toBe(false);
 
     const restored = draftableMessages(withHalf, "2");
     expect(restored).toEqual([opening, asked]);
@@ -25,7 +25,7 @@ describe("客户说到一半就刷新页面", () => {
 
     const text = "其实我最近每个月能存一点。";
     const finished = [...restored, { id: "3", role: "ai", text, receipt: signReply(binding, restored, text, secret) }];
-    expect(checkTranscript(binding, finished, "您好", secret)).toEqual({ ok: true, cardReplies: [] });
+    expect(checkTranscript(binding, finished, ["您好"], secret)).toEqual({ ok: true, cardReplies: [] });
   });
 
   it("说完的回复照常存", () => {
@@ -56,11 +56,13 @@ describe("打开以前存的草稿", () => {
     expect(restoredMessages(undefined)).toEqual([]);
   });
 
-  it("重发原句（改几个字也算）换掉那一句；清空后另写一句，两句都留着", () => {
+  it("原样重发、后面再加几句的，换掉那一句；改过字的、另写一句的，两句都留着", () => {
     const said = "我建议先留出六个月应急资金。";
     expect(isResendOf(said, said)).toBe(true);
-    expect(isResendOf(said, "我建议先留出三个月应急资金。")).toBe(true);
-    expect(isResendOf(said, "另外，我建议先留出六个月应急资金。")).toBe(true);
+    expect(isResendOf(said, `另外，${said}您看行吗？`)).toBe(true);
+    // 改过字的两句都留着：差两个字就可能是另一个问题
+    expect(isResendOf("您平时有投资的习惯吗？", "您平时有存钱的习惯吗？")).toBe(false);
+    expect(isResendOf(said, "我建议先留出")).toBe(false);
     expect(isResendOf(said, "您平时有投资的习惯吗？")).toBe(false);
     // 开头或结尾一样、说的是两件事：两句都留着
     expect(isResendOf("我建议您可以先还清信用卡", "我建议您可以把奶茶减到每周两次")).toBe(false);

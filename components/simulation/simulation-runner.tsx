@@ -1,6 +1,7 @@
 "use client";
 
 import { submissionRequestId, finishSubmissionRequest, peekSubmissionRequestId, submissionRefusal } from "@/lib/utils/submission-request";
+import { tellTaskChanged, type SwitchToChangedTask } from "@/lib/utils/changed-task";
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -57,6 +58,7 @@ import {
 } from "@/lib/simulation/submit-review";
 import { currentTabId, holdTabPresence, openTabIds, withHandInLock } from "@/lib/simulation/tab-presence";
 import { draftableMessages, historyBeforeSending, restoredMessages, unansweredMessage } from "@/lib/simulation/draft-messages";
+import { closingNote } from "@/lib/simulation/client-questions";
 import { MAX_MESSAGE_CHARS, transcriptFull } from "@/lib/simulation/limits";
 import { isSendKey } from "@/lib/utils/send-key";
 import {
@@ -125,6 +127,8 @@ interface SimulationRunnerProps {
   systemPrompt?: string;
   /** 本任务最多可交几次（null / 0 为不限）；交卷预览里显示，不改变计次规则 */
   attemptsAllowed?: number | null;
+  /** 交卷时老师刚改过任务：由页面原地换成新的一版 */
+  onTaskChanged?: SwitchToChangedTask;
 }
 
 /** 交卷预览在地址里的标记：浏览器「后退」回到对话页，而不是离开模拟 */
@@ -132,6 +136,11 @@ const REVIEW_PARAM = "step";
 const REVIEW_VALUE = "review";
 /** 浏览器历史里的标记：这一条预览是从对话页压进去的（刷新后还在），离开预览就退回那条对话页，不在历史里越堆越多 */
 const REVIEW_STATE_KEY = "finsimSimReview";
+
+/** 发给客户的一条：文字，加上客户自己收没收尾、是不是看了方案说的 */
+function chatTurn({ role, text, end, handIn }: TranscriptMessage) {
+  return { role, text, end, handIn };
+}
 
 function historyFlag(key: string): boolean {
   if (typeof window === "undefined") return false;
@@ -258,6 +267,7 @@ export function SimulationRunner({
   isPreview,
   systemPrompt,
   attemptsAllowed,
+  onTaskChanged,
 }: SimulationRunnerProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -278,7 +288,7 @@ export function SimulationRunner({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return restoredMessages<TranscriptMessage>(parsed.messages);
+        return restoredMessages<TranscriptMessage>(parsed.messages, openingLine);
       } catch {
         return [];
       }
@@ -570,7 +580,7 @@ export function SimulationRunner({
       body: {
         taskId,
         taskInstanceId,
-        transcript: updatedMessages.map((m) => ({ role: m.role, text: m.text })),
+        transcript: updatedMessages.map(chatTurn),
         scenario,
         openingLine,
         systemPrompt,
@@ -610,6 +620,8 @@ export function SimulationRunner({
       text: "",
       timestamp: new Date().toISOString(),
       mood: "NEUTRAL",
+      // 发文字的请求不带 messageType；带的就是在交配置或卡片
+      handIn: body.messageType !== undefined || undefined,
     };
     streamingIdRef.current = aiMsgId;
     setMessages((prev) => [...prev, placeholder]);
@@ -693,6 +705,8 @@ export function SimulationRunner({
                       moodScore: newMoodScore,
                       hint: aiHint,
                       receipt,
+                      end: evt.data?.end === true || undefined,
+                      objected: evt.data?.cardVerdict === "objection" || undefined,
                     }
                   : m,
               ),
@@ -783,7 +797,7 @@ export function SimulationRunner({
       body: {
         taskId,
         taskInstanceId,
-        transcript: messages.map((m) => ({ role: m.role, text: m.text })),
+        transcript: messages.map(chatTurn),
         scenario,
         openingLine,
         systemPrompt,
@@ -866,7 +880,7 @@ export function SimulationRunner({
       body: {
         taskId,
         taskInstanceId,
-        transcript: messages.map((m) => ({ role: m.role, text: m.text, ...(m.hint ? { hint: m.hint } : {}) })),
+        transcript: messages.map((m) => ({ ...chatTurn(m), hint: m.hint })),
         scenario,
         openingLine,
         systemPrompt,
@@ -1251,7 +1265,16 @@ export function SimulationRunner({
           studentCard: submitCard,
         }),
       });
-      if (!res.ok) throw submissionRefusal(await res.json().catch(() => null), () => retireRequest(requestId, tab));
+      if (!res.ok) {
+        const refusal = await res.json().catch(() => null);
+        // 任务改过而被拒的，服务器肯定没有收下：编号作废，学生回去改几句再交，不用等「上一次交卷还在确认中」
+        if (refusal?.error?.code === "TASK_VERSION_CHANGED") retireRequest(requestId, tab);
+        if (await onTaskChanged?.(refusal)) {
+          tellTaskChanged();
+          return;
+        }
+        throw submissionRefusal(refusal, () => retireRequest(requestId, tab));
+      }
       const data = await res.json();
       const receiptAt = typeof data.data?.submittedAt === "string" ? data.data.submittedAt : new Date().toISOString();
 
@@ -1534,7 +1557,11 @@ export function SimulationRunner({
           quoteExclude={cardReplyIds}
           onQuote={showCard ? handleQuote : undefined}
           composerRef={composerRef}
-          note={restoredNote ? "上一句还没得到客户的回复，已放回下面，点发送就是重发。" : undefined}
+          note={
+            restoredNote
+              ? "上一句还没得到客户的回复，已放回下面，点发送就是重发。"
+              : closingNote(messages)
+          }
         />
 
         {/* Right · alloc · md+ 320px；手机端非 alloc tab 时隐藏。任务配了作答卡时换成卡片 */}

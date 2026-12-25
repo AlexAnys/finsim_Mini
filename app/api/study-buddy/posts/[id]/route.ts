@@ -5,7 +5,6 @@ import { success, handleServiceError } from "@/lib/api-utils";
 
 /**
  * Unit 5b: 删除 (软删 = 隐藏) Study Buddy post
- * - 学生删自己 / 老师删自己创建的 task 下的 post / admin 任意
  */
 export async function DELETE(
   _request: NextRequest,

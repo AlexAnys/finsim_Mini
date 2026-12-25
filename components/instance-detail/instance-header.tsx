@@ -52,6 +52,7 @@ export interface InstanceHeaderProps {
   onRemind: () => void;
   onStartGrading: () => void;
   onTitleSave?: (nextTitle: string) => Promise<void>;
+  onDueEdit: () => void;
 }
 
 const typeLabels: Record<string, string> = {
@@ -222,6 +223,7 @@ export function InstanceHeader({
   onRemind,
   onStartGrading,
   onTitleSave,
+  onDueEdit,
 }: InstanceHeaderProps) {
   const dueDate = new Date(instance.dueAt);
   const dueText = isNaN(dueDate.getTime())
@@ -304,6 +306,14 @@ export function InstanceHeader({
             <span className="inline-flex items-center gap-1">
               <Clock className="size-3" />
               截止 {dueText}
+              <button
+                type="button"
+                aria-label="改截止时间"
+                onClick={onDueEdit}
+                className="inline-flex size-6 items-center justify-center rounded text-ink-5 hover:bg-paper-alt hover:text-ink-3"
+              >
+                <Pencil className="size-3" />
+              </button>
             </span>
             <span className="inline-flex items-center gap-1">
               <Users className="size-3" />

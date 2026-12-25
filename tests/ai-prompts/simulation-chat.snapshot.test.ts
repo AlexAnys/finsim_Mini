@@ -26,7 +26,7 @@ describe("simulation-chat prompt builder (PR-1 E)", () => {
     expect(r.userPrompt).toMatchSnapshot();
   });
 
-  it("config_submission → systemPrompt includes injection block", () => {
+  it("config_submission → 点名回应写在这一轮，不改人设", () => {
     const r = buildSimulationChatPrompt({
       ...baseOpts,
       messageType: "config_submission",
@@ -63,7 +63,7 @@ describe("simulation-chat prompt builder (PR-1 E)", () => {
 
   it("card_submission → systemPrompt 加作答卡确认段和 card_verdict 字段", () => {
     const r = buildSimulationChatPrompt({ ...baseOpts, messageType: "card_submission", cardText: "消费优化卡（理财经理请你确认）:\n01 服饰鞋包：每月 1100 元 → 500 元（省 600 元）" });
-    expect(r.systemPrompt).toContain("【本轮交互类型 · 作答卡确认】");
+    expect(r.userPrompt).toContain("说说你同不同意，至少点名其中一笔");
     expect(r.systemPrompt).toContain(`"deviated_dimensions": [],\n  "card_verdict": "confirmed"\n}`);
     expect(r.systemPrompt).toMatchSnapshot();
   });
@@ -77,7 +77,8 @@ describe("simulation-chat prompt builder (PR-1 E)", () => {
   it("非卡片交互不出现作答卡内容", () => {
     for (const messageType of ["user_message", "config_submission"] as const) {
       const r = buildSimulationChatPrompt({ ...baseOpts, messageType, allocations: [] });
-      expect(r.systemPrompt).not.toContain("card_verdict");
+      // 同不同意，交配置那一轮也要说：不同意就不能算收尾
+      expect(r.systemPrompt.includes("card_verdict")).toBe(messageType === "config_submission");
       expect(r.systemPrompt).not.toContain("作答卡");
     }
   });
@@ -90,22 +91,19 @@ describe("simulation-chat prompt builder (PR-1 E)", () => {
     expect(r.systemPrompt.startsWith("你是客户。场景：一位 35 岁的客户希望规划孩子未来的教育金。。请保持中文。")).toBe(true);
   });
 
-  it("empty objectives → no objectivesBlock header", () => {
-    const r = buildSimulationChatPrompt({ ...baseOpts, objectives: [] });
-    expect(r.systemPrompt).not.toContain(
-      "【对话目标维度】（用作 student_perf 评估与 deviated_dimensions 命名）",
-    );
+  it("没有评分维度时不列空的评分标准", () => {
+    expect(buildSimulationChatPrompt({ ...baseOpts, objectives: [] }).systemPrompt).not.toContain("评分标准：");
   });
 
-  it("version is v1", () => {
-    expect(SIMULATION_CHAT_PROMPT_VERSION).toBe("v1");
-    expect(buildSimulationChatPrompt(baseOpts).version).toBe("v1");
+  it("version is v2", () => {
+    expect(SIMULATION_CHAT_PROMPT_VERSION).toBe("v2");
+    expect(buildSimulationChatPrompt(baseOpts).version).toBe("v2");
   });
 
   it("buildSimulationChatPersona returns only persona section (no JSON format block)", () => {
     const persona = buildSimulationChatPersona(baseOpts);
     expect(persona).toContain("你是一个金融理财场景中的模拟客户");
-    expect(persona).not.toContain("【输出格式 · 严格 JSON · PR-7B】");
-    expect(persona).not.toContain("【对话目标维度】");
+    expect(persona).not.toContain("JSON");
+    expect(persona).not.toContain("【老师要看的】");
   });
 });

@@ -35,7 +35,7 @@ import {
   type InstanceTabKey,
 } from "@/components/instance-detail/tabs-nav";
 import { OverviewTab } from "@/components/instance-detail/overview-tab";
-import { overviewStats, type OverviewStats } from "@/components/instance-detail/overview-utils";
+import { isAiGrading, overviewStats, type OverviewStats } from "@/components/instance-detail/overview-utils";
 import { gradesCsv } from "@/components/instance-detail/grades-csv";
 import { SubmissionsTab, type SubmissionsView } from "@/components/instance-detail/submissions-tab";
 import { ProgressSummaryPanel } from "@/components/instance-detail/progress-summary";
@@ -52,13 +52,13 @@ import {
   ReleaseConfigCard,
   type ReleaseMode,
 } from "@/components/instance-detail/release-config-card";
-import { SnapshotEditSheet } from "@/components/instance-detail/snapshot-edit-sheet";
 import {
   normalizeSubmission,
   type NormalizedSubmission,
 } from "@/components/instance-detail/submissions-utils";
 import { ContextSourcesPanel } from "@/components/course/context-sources-panel";
-import { TaskConfigSummary } from "@/components/teacher/task-config-summary";
+import { latePenaltyOf } from "@/components/instance-detail/grading-form";
+import { DueDateDialog } from "@/components/instance-detail/due-date-dialog";
 import { StudyBuddyMini } from "@/components/instance-detail/study-buddy-mini";
 import { taskTotalPoints } from "@/lib/utils/task-points";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
@@ -189,6 +189,7 @@ export default function InstanceDetailPage() {
     INSTANCE_TABS.includes(requestedTab as InstanceTabKey) ? (requestedTab as InstanceTabKey) : "overview",
   );
   useFeatureOpen(TAB_FEATURE[tab]);
+  const [dueOpen, setDueOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<
     null | "close" | "delete"
   >(null);
@@ -205,9 +206,6 @@ export default function InstanceDetailPage() {
   // Drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeSubmissionId, setActiveSubmissionId] = useState<string | null>(null);
-
-  // Unit A1 r1b · 实例配置编辑 Sheet
-  const [snapshotSheetOpen, setSnapshotSheetOpen] = useState(false);
 
   // Discussion state
   const [posts, setPosts] = useState<DiscussionPost[]>([]);
@@ -307,35 +305,23 @@ export default function InstanceDetailPage() {
     [instanceId]
   );
 
-  // Unit A2 · 标题 inline 编辑
-  const handleTitleSave = useCallback(
-    async (nextTitle: string) => {
-      const res = await fetch(`/api/lms/task-instances/${instanceId}`, {
+  // 标题、截止时间：改完页面上跟着变；没存上就提示并抛错，编辑框留着
+  const saveInstance = useCallback(
+    async (patch: { title: string } | { dueAt: string }, done: string) => {
+      const json = await fetch(`/api/lms/task-instances/${instanceId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: nextTitle }),
-      });
-      const json = await res.json();
-      if (!json.success) {
-        toast.error(json.error?.message || "保存失败");
-        throw new Error(json.error?.code || "TITLE_SAVE_FAILED");
+        body: JSON.stringify(patch),
+      }).then((res) => res.json()).catch(() => null);
+      if (!json?.success) {
+        toast.error(json?.error?.message || "没存上，请稍后重试");
+        throw new Error(json?.error?.code || "INSTANCE_SAVE_FAILED");
       }
-      setInstance((prev) => (prev ? { ...prev, title: nextTitle } : prev));
-      toast.success("标题已更新");
+      setInstance((prev) => (prev ? { ...prev, ...patch } : prev));
+      toast.success(done);
     },
     [instanceId]
   );
-
-  // Unit A1 r1b · 打开/关闭 SnapshotEditSheet + 保存后刷新
-  const handleSnapshotSaved = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/lms/task-instances/${instanceId}`);
-      const json = await res.json();
-      if (json.success) setInstance(json.data);
-    } catch {
-      // silent; UI 仍可关闭 Sheet
-    }
-  }, [instanceId]);
 
   // PR-SIM-1b · D1 单条公布 / 撤回
   const handleReleaseSubmission = useCallback(
@@ -438,10 +424,7 @@ export default function InstanceDetailPage() {
   }, [fetchPosts]);
 
   useEffect(() => {
-    const hasInProgress = submissions?.items?.some(
-      (submission) => submission.status === "submitted" || submission.status === "grading",
-    );
-    if (!hasInProgress) return;
+    if (!submissions?.items?.some((submission) => isAiGrading(normalizeSubmission(submission)))) return;
     const timer = window.setInterval(() => {
       void refreshSubmissions({ quiet: true });
     }, 2500);
@@ -837,8 +820,22 @@ export default function InstanceDetailPage() {
         onExport={exportGrades}
         onRemind={handleRemind}
         onStartGrading={handleStartGrading}
-        onTitleSave={handleTitleSave}
+        onTitleSave={(title) => saveInstance({ title }, "标题已更新")}
+        onDueEdit={() => setDueOpen(true)}
       />
+      {dueOpen && (
+        <DueDateDialog
+          dueAt={instance.dueAt}
+          status={instance.status}
+          penalized={submissions && normalizedRows.filter((row) => latePenaltyOf(row.evaluation)).length}
+          autoReleaseAt={instance.releaseMode === "auto" ? instance.autoReleaseAt ?? null : null}
+          onSave={async (dueAt, remind) => {
+            await saveInstance({ dueAt }, "截止时间已更新");
+            if (remind) void handleRemind();
+          }}
+          onClose={() => setDueOpen(false)}
+        />
+      )}
 
       <div className="bg-surface px-6 pt-4 pb-3 md:px-10">
         <ProgressSummaryPanel
@@ -874,18 +871,12 @@ export default function InstanceDetailPage() {
       </div>
 
       <div className="px-6 py-6 md:px-10 md:py-6">
-        {/* Unit-FB1: 任务配置折叠卡 — 仅 overview tab 展示，避免其他 tab 噪声 */}
-        {tab === "overview" && instance.task?.id && (
-          <TaskConfigSummary
-            taskId={instance.task.id}
-            returnTo={`/teacher/instances/${instance.id}`}
-          />
-        )}
         {tab === "overview" && (
           <>
             <OverviewTab
               instance={{
                 id: instance.id,
+                taskId: instance.task.id,
                 title: instance.title,
                 description: instance.description,
                 taskType: instance.task.taskType,
@@ -900,7 +891,6 @@ export default function InstanceDetailPage() {
               onRemind={handleRemind}
               onStartGrading={handleStartGrading}
               onPreviewStudent={handlePreviewStudent}
-              onEditSnapshot={() => setSnapshotSheetOpen(true)}
             />
             {/* PR-15 bug 4: Study Buddy mini 模块 */}
             <div className="mt-5">
@@ -1200,23 +1190,6 @@ export default function InstanceDetailPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <SnapshotEditSheet
-        open={snapshotSheetOpen}
-        onOpenChange={setSnapshotSheetOpen}
-        instanceId={instanceId}
-        taskType={
-          (instance.task.taskType as
-            | "simulation"
-            | "quiz"
-            | "subjective") ?? "simulation"
-        }
-        snapshot={instance.taskSnapshot ?? null}
-        gradedCount={normalizedRows.filter((row) => row.status === "graded").length}
-        onSaved={() => {
-          void handleSnapshotSaved();
-        }}
-      />
 
       <GradingDrawer
         open={drawerOpen}

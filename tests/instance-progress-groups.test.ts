@@ -112,7 +112,7 @@ describe("summarizeProgress / describeOpenWork", () => {
   it("counts open work, reasons and the one student who has not submitted", () => {
     const s = summarizeProgress(eight, members);
     expect(s.counts).toEqual({ unscored: 3, review: 1, releasable: 2, released: 2 });
-    expect(s.unscored).toEqual({ queued: 1, grading: 1, failed: 1 });
+    expect(s.unscored).toEqual({ queued: 1, withdrawn: 0, grading: 1, failed: 1 });
     expect(s.reviewReasons).toEqual([{ reason: "对话记录和系统记录对不上", count: 1 }]);
     expect(s.open).toBe(6);
     expect(s.submittedStudents).toBe(8);
@@ -123,6 +123,11 @@ describe("summarizeProgress / describeOpenWork", () => {
 
   it("does not list missing students when the roster is unknown", () => {
     expect(summarizeProgress(eight, null).missing).toBeNull();
+  });
+
+  it("撤销了批改的不说成排队等批改", () => {
+    const withdrawn = row({ id: "w", status: "submitted", score: null, gradeWithdrawn: true, analysisStatus: "pending" });
+    expect(describeOpenWork(summarizeProgress([withdrawn], null))).toBe("还有 1 份没处理完：1 份还没出分（1 份撤销了批改，等你重新评分）。");
   });
 
   it("explains why work is unfinished in one sentence", () => {

@@ -126,7 +126,7 @@ components/
   simulation/          AI 客户对话 + 资产配置 + mood 计 + 评估视图
   quiz/                测验 runner + 题目导航
   subjective/          报告/论述 runner + 富文本 + 附件
-  analytics-v2/        数据洞察看板（KPI / 成绩分布 / 任务表现 / Study Buddy / AI 教学建议）
+  analytics-v2/        数据洞察看板（KPI / 成绩分布 / 任务表现 / AI 教学建议）
   study-buddy/         共享 PostThreadDialog（统计页 + 任务详情 SB mini 复用）
   task-wizard/         教师建任务 4 步向导
   teacher-course-edit/ 课程编辑器（章节小节 / 题库 / 大纲）

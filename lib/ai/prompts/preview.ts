@@ -13,7 +13,6 @@ import { buildWeeklyInsightPrompt } from "./weekly-insight";
 import { buildInsightsAggregatePrompt } from "./insights-aggregate";
 import { buildTaskDraftFromContextPrompt } from "./task-draft-from-context";
 import { buildTaskDraftQuizPrompt } from "./task-draft-quiz";
-import { buildTaskDraftSubjectivePrompt } from "./task-draft-subjective";
 import { buildImportParsePrompt } from "./import-parse";
 import { buildWorkAssistantPrompt, type WorkAssistantToolKey } from "./work-assistant";
 
@@ -68,12 +67,6 @@ function getToolSystemPrompt(toolKey: string): string {
 
     case "quizDraft":
       return buildTaskDraftQuizPrompt({
-        courseName: "{courseName}",
-        chapterName: "{chapterName}",
-      }).systemPrompt;
-
-    case "subjectiveDraft":
-      return buildTaskDraftSubjectivePrompt({
         courseName: "{courseName}",
         chapterName: "{chapterName}",
       }).systemPrompt;

@@ -19,7 +19,7 @@ python3 scripts/dev/slot.py logs 1 --source app --grep error
 python3 scripts/dev/slot.py clean 1                      # 用完收掉
 ```
 
-没有 Docker（比如云端容器）：装一个 Postgres 16，听 `127.0.0.1:55439`、建库 `finsim_pilot`，再照 `scripts/ops/pilot-ci.sh` 里建容器之后的步骤逐条执行。连不起来就在 PR 里写明没跑，由 CI 的 `quality` 跑全套，不要写成通过。
+没有 Docker（比如云端容器）：装一个 Postgres 16，听 `127.0.0.1:55439`、建库 `finsim_pilot`，再照 `scripts/ops/pilot-ci.sh` 里建容器之后的步骤逐条执行。连不起来就写明原因，把要走的流程写成浏览器测试放进 PR（`tests/e2e/pilot/`），由 CI 的 `quality` 走，走通前不合并，也不要写成通过。
 
 ## 2. 挑路径
 
@@ -32,6 +32,13 @@ python3 scripts/dev/slot.py clean 1                      # 用完收掉
 | 任何页面 | `ui-sweep`（电脑和手机宽度都开一遍） |
 
 测试在 `tests/e2e/pilot/`，说明见 `tests/e2e/pilot/README.md`。没有覆盖到的路径，先加一条会失败的测试。
+
+走完再专门找一遍边界情况，挑和这次改动沾边的（2026-12 的复查里，自动检查没拦住的错多半在这些地方）：
+
+- 数量：空的、刚清空的、0 分、正好到上限、超出一个。
+- 打断：刷新、返回、误按 Esc、连点两次、断网、失败后重试。
+- 时间：交过的再打开，过了限时或截止才打开；老师发布以后再改任务。
+- 身份：换别班的学生、协作老师（种子里没有，自己加一个）打开；再看接口返回的数据，有没有页面不显示、却不该给他的。
 
 ## 3. 批改的每个状态
 

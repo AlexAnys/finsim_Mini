@@ -1,9 +1,11 @@
+import { stripLegacyMoodBlock } from "@/lib/simulation/client-persona";
 import { prisma } from "@/lib/db/prisma";
 import { clampTake } from "@/lib/pagination";
 import { logAuditEvent } from "@/lib/services/audit.service";
 import { isFeatureEnabled } from "@/lib/services/feature-flag.service";
 import { TEACHING_FEATURE } from "@/lib/learning/plan";
 import { recordUsage } from "@/lib/services/usage.service";
+import { teacherCourseScope } from "@/lib/services/course.service";
 import { assertTaskReadableByStudent } from "@/lib/auth/instance-groups";
 import { resolveGradingTask } from "./task-version";
 import type { CreateTaskInput, UpdateTaskInput } from "@/lib/validators/task.schema";
@@ -13,45 +15,6 @@ import { sameQuestionContent } from "@/lib/utils/quiz-question-payload";
 // ============================================
 // PR-FIX-4 D1: 兼容旧 5 档 [MOOD:] 模板
 // ============================================
-
-/**
- * 剥除 systemPrompt 中残留的旧 5 档 [MOOD:] 指令块
- * （PR-7B 已切到 8 档 JSON 协议，运行时由 ai.service.chatReply 注入）。
- *
- * 匹配模式：
- * - 整段 `\n\n【情绪标签】\n在每条回复末尾附加：[MOOD: ...]\n- HAPPY: ... - ANGRY: ...`
- * - 落单的 `[MOOD: HAPPY|NEUTRAL|...]` 列表残片
- *
- * 不动 transcript 里的 [MOOD:] tag（那是 evaluation 阶段的 legacy data，
- * lib/services/ai.service.ts evaluation prompt 仍兼容处理）。
- */
-export function stripLegacyMoodBlock(prompt: string | null | undefined): string | undefined {
-  if (!prompt) return undefined;
-  let cleaned = prompt;
-  // 1) 整段【情绪标签】块：从【情绪标签】开始，吃到下一个【块】之前，或字符串末尾。
-  //    这样 5 档 [MOOD:] 列表 + 5 行 - HAPPY/.../- ANGRY 全清。
-  cleaned = cleaned.replace(
-    /\s*【情绪标签】[\s\S]*?(?=\n\s*【|$)/g,
-    "",
-  );
-  // 2) 兜底：落单的 [MOOD: HAPPY|NEUTRAL|... ] 列表残片（无【情绪标签】块）
-  cleaned = cleaned.replace(
-    /\s*\[MOOD:\s*HAPPY\s*\|[^\]]*\]\s*/g,
-    " ",
-  );
-  // 3) 末尾"在每条回复末尾附加"残句
-  cleaned = cleaned.replace(
-    /\s*在每条回复末尾附加[：:][^\n]*\n?/g,
-    "",
-  );
-  // 4) "- HAPPY:" / "- NEUTRAL:" / "- CONFUSED:" / "- SKEPTICAL:" / "- ANGRY:" 5 档残行（如果【情绪标签】块没把它们包含进来的兜底）
-  cleaned = cleaned.replace(
-    /\n\s*-\s*(?:HAPPY|NEUTRAL|CONFUSED|SKEPTICAL|ANGRY)[：:][^\n]*/g,
-    "",
-  );
-  cleaned = cleaned.trim();
-  return cleaned === "" ? undefined : cleaned;
-}
 
 /**
  * 对 simulationConfig 输入做 D1 兼容处理：仅 strip systemPrompt 字段，
@@ -227,7 +190,15 @@ export async function createTask(creatorId: string, input: CreateTaskInput) {
   return task;
 }
 
-export async function getTaskById(taskId: string) {
+const PUBLISHED = { status: { not: "draft" } } satisfies Prisma.TaskInstanceWhereInput;
+
+/** 发布过（有不是草稿的班级，关闭了的也算）的任务，这一份不能再改、不能再导题：老师改的是班级正在用的那一份（updateTaskInstanceSnapshot） */
+export async function assertTaskNotPublished(taskId: string, db: Prisma.TransactionClient = prisma) {
+  if (await db.taskInstance.count({ where: { taskId, ...PUBLISHED } })) throw new Error("TASK_ALREADY_PUBLISHED");
+}
+
+/** 传了 teacherId（老师来看）时，只列这位老师管得到的班级：任务页上能点进去改的就是这些 */
+export async function getTaskById(taskId: string, teacherId?: string) {
   return prisma.task.findUnique({
     where: { id: taskId },
     include: {
@@ -241,14 +212,15 @@ export async function getTaskById(taskId: string) {
       },
       quizQuestions: { orderBy: { order: "asc" } },
       taskInstances: {
+        where: teacherId ? { OR: [{ createdBy: teacherId }, { course: teacherCourseScope(teacherId) }] } : undefined,
         select: {
           id: true, title: true, status: true, dueAt: true,
           class: { select: { id: true, name: true } },
-          _count: { select: { submissions: { where: { deletedAt: null } } } },
         },
-        orderBy: { createdAt: "desc" },
-        take: 20,
+        orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
       },
+      // 发布过几次：上面只列自己管得到的，不能拿来数
+      _count: { select: { taskInstances: { where: PUBLISHED } } },
       creator: { select: { id: true, name: true, email: true } },
     },
   });
@@ -265,7 +237,7 @@ export async function getTaskForStudent(taskId: string, student: { id: string; c
     getTaskById(taskId),
   ]);
   // 这个模板在别的班的发布情况、老师的邮箱只给老师看
-  return live && resolveGradingTask(instance?.taskSnapshot, { ...live, taskInstances: undefined, creator: undefined });
+  return live && resolveGradingTask(instance?.taskSnapshot, { ...live, taskInstances: undefined, _count: undefined, creator: undefined });
 }
 
 export async function getTasksByCreator(
@@ -282,7 +254,7 @@ export async function getTasksByCreator(
   });
 }
 
-export async function updateTask(taskId: string, creatorId: string, input: UpdateTaskInput) {
+export async function updateTask(taskId: string, creatorId: string, patchData: UpdateTaskInput) {
   // 验证归属
   const existing = await prisma.task.findUnique({
     where: { id: taskId },
@@ -292,22 +264,12 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
     throw new Error("FORBIDDEN");
   }
 
-  // Unit 4 高危拦截：若 task 有 >=1 graded submission，且客户端未明确 force=true，则拒绝
-  const { force, ...patchData } = input;
-  const gradedCount = await prisma.submission.count({
-    where: { deletedAt: null, taskId, status: "graded" },
-  });
-  if (gradedCount > 0 && !force) {
-    const err = new Error("TASK_HAS_GRADED_SUBMISSIONS") as Error & { gradedCount?: number };
-    err.gradedCount = gradedCount;
-    throw err;
-  }
-
   // before 关键字段（写入 audit log，避免整 JSON 入库）
   const beforeQuestionCount = await prisma.quizQuestion.count({ where: { taskId } });
   const beforeCriteriaCount = await prisma.scoringCriterion.count({ where: { taskId } });
 
   const updated = await prisma.$transaction(async (tx) => {
+    await assertTaskNotPublished(taskId, tx);
     // 更新主记录
     const task = await tx.task.update({
       where: { id: taskId },
@@ -420,9 +382,6 @@ export async function updateTask(taskId: string, creatorId: string, input: Updat
     targetType: "Task",
     metadata: {
       fieldsChanged: Object.keys(patchData),
-      hadGradedSubmissions: gradedCount > 0,
-      gradedCount,
-      force: !!force,
       before: {
         taskName: existing.taskName,
         requirements: existing.requirements,

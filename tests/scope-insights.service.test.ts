@@ -9,8 +9,6 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     taskInstance: { findMany: vi.fn() },
     submission: { findMany: vi.fn() },
-    studyBuddySummary: { findMany: vi.fn() },
-    studyBuddyPost: { findMany: vi.fn() },
     scoringCriterion: { findMany: vi.fn() },
   },
 }));
@@ -25,7 +23,6 @@ import { __clearAiThrottleState } from "@/lib/services/ai-throttle.service";
 import {
   computeScopeHash,
   getScopeSimulationInsights,
-  getScopeStudyBuddySummary,
   type ScopeKey,
 } from "@/lib/services/scope-insights.service";
 
@@ -213,47 +210,6 @@ describe("getScopeSimulationInsights — scope-aware force cooldown", () => {
         { forceFresh: true, teacherId: "t-1" },
       ),
     ).rejects.toThrow(/AI_FEATURE_COOLDOWN/);
-  });
-});
-
-describe("getScopeStudyBuddySummary", () => {
-  it("groups topQuestions by section and limits to top-5", async () => {
-    mk(prisma.taskInstance.findMany).mockResolvedValue([
-      {
-        taskId: "task-1",
-        chapterId: "ch-1",
-        sectionId: "sec-1",
-        chapter: { id: "ch-1", title: "理财基础", order: 1 },
-        section: { id: "sec-1", title: "现金流", order: 1 },
-      },
-    ]);
-    mk(prisma.studyBuddySummary.findMany).mockResolvedValue([
-      {
-        taskId: "task-1",
-        topQuestions: [
-          { question: "Q1", count: 5 },
-          { question: "Q2", count: 4 },
-          { question: "Q3", count: 3 },
-          { question: "Q4", count: 2 },
-          { question: "Q5", count: 1 },
-          { question: "Q6", count: 0 },
-        ],
-      },
-    ]);
-    mk(prisma.studyBuddyPost.findMany).mockResolvedValue([]);
-
-    const result = await getScopeStudyBuddySummary({ courseId: "course-1" });
-
-    expect(result.bySection.length).toBe(1);
-    expect(result.bySection[0].topQuestions.length).toBeLessThanOrEqual(5);
-    expect(result.bySection[0].sectionLabel).toContain("理财基础");
-  });
-
-  it("returns empty bySection when there are no instances in scope", async () => {
-    mk(prisma.taskInstance.findMany).mockResolvedValue([]);
-
-    const result = await getScopeStudyBuddySummary({ courseId: "course-x" });
-    expect(result.bySection).toEqual([]);
   });
 });
 

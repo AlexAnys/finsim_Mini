@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { MAX_QUESTION_POINTS } from "@/lib/utils/task-points";
 import { WizardCard } from "./wizard-card";
 
 type QuizQuestionType =
@@ -224,7 +225,7 @@ export function WizardStepQuiz({
                 <Input
                   type="number"
                   min={1}
-                  max={3}
+                  max={MAX_QUESTION_POINTS}
                   value={q.points}
                   onChange={(e) =>
                     onQuestionChange(qi, "points", parseInt(e.target.value) || 1)

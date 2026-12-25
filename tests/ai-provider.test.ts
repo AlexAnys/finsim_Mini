@@ -5,7 +5,7 @@ vi.mock("ai", () => ({ generateText: vi.fn(), streamText: vi.fn() }));
 import { generateText } from "ai";
 import { prisma } from "@/lib/db/prisma";
 import { TEXT_MODEL } from "@/lib/ai/text-model";
-import { aiGenerateText, getProviderConfig, getProviderOptions, resolveMimoBaseUrl } from "@/lib/services/ai.service";
+import { aiGenerateText, resolveMimoBaseUrl } from "@/lib/services/ai.service";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -20,19 +20,6 @@ afterEach(() => {
 });
 
 describe("AI provider selection", () => {
-  it("supports Xiaomi MiMo as an OpenAI-compatible provider", () => {
-    process.env.MIMO_API_KEY = "test-key";
-    process.env.MIMO_BASE_URL = "https://api.xiaomimimo.com/v1";
-
-    const provider = getProviderConfig("mimo");
-
-    expect(provider).toMatchObject({
-      name: "mimo",
-      apiKey: "test-key",
-      baseURL: "https://api.xiaomimimo.com/v1",
-    });
-  });
-
   it("只有一处决定用哪个模型：老师存过 Pro、服务器上写着别的，都用 Flash", async () => {
     Object.assign(process.env, {
       DEEPSEEK_API_KEY: "deepseek-key", DEEPSEEK_MODEL: "deepseek-v4-pro", QWEN_API_KEY: "qwen-key",
@@ -61,33 +48,21 @@ describe("AI provider selection", () => {
     await expect(aiGenerateText("quizDraft", "teacher", "s", "p")).rejects.toThrow("AI_PROVIDER_NOT_CONFIGURED");
   });
 
+  it("增强推理：老师开了只对批改这类后台功能生效，有人在等的功能一律关着", async () => {
+    process.env.DEEPSEEK_API_KEY = "deepseek-key";
+    vi.mocked(prisma.aiToolSetting.findUnique).mockResolvedValue({ thinking: "enabled" } as never);
+    vi.mocked(prisma.aiRun.create).mockResolvedValue({ id: "run" } as never);
+    vi.mocked(generateText).mockResolvedValue({ text: "好", usage: {} } as never);
+    for (const [feature, effort] of [["evaluation", "high"], ["simulation", "low"], ["studyBuddyReply", "low"]] as const) {
+      await aiGenerateText(feature, "teacher", "s", "p");
+      expect(vi.mocked(generateText).mock.lastCall![0].providerOptions).toEqual({ openai: { reasoningEffort: effort } });
+    }
+  });
+
   it("routes MiMo token-plan keys to the token-plan OpenAI-compatible base", () => {
     delete process.env.MIMO_BASE_URL;
 
     expect(resolveMimoBaseUrl("tp-test-key")).toBe("https://token-plan-cn.xiaomimimo.com/v1");
     expect(resolveMimoBaseUrl("sk-test-key")).toBe("https://api.xiaomimimo.com/v1");
-  });
-
-  it("sends MiMo reasoningEffort=low by default (MiMo API 拒 'none' 后) + Qwen SDK-safe thinking marker", () => {
-    // 历史曾用 `thinking: { type: 'disabled' }`，但 @ai-sdk/openai 白名单不接受
-    // 该字段（SDK 静默吞掉），导致 MiMo 默认开启 reasoning。改用 SDK 白名单内
-    // 的标准 reasoningEffort（序列化为 reasoning_effort 下发）。
-    const mimo = {
-      name: "mimo" as const,
-      apiKey: "test-key",
-      baseURL: "https://api.xiaomimimo.com/v1",
-    };
-    const qwen = {
-      name: "qwen" as const,
-      apiKey: "test-key",
-      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    };
-
-    expect(getProviderOptions(mimo)).toEqual({
-      openai: { reasoningEffort: "low" },
-    });
-    expect(getProviderOptions(qwen)).toEqual({
-      openai: { reasoningEffort: "low" },
-    });
   });
 });

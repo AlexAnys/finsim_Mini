@@ -3,7 +3,7 @@ import { parseSpendingCardConfig } from "@/lib/student-card/spending";
 import { getCourseActorRole } from "@/lib/auth/actor-role";
 import { assertGroupsInClass, studentInstanceFilter } from "@/lib/auth/instance-groups";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
-import { loadInstanceGradingTask, freezeTask } from "./task-version";
+import { loadInstanceGradingTask, freezeTask, resolveGradingTask } from "./task-version";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
 import { teacherCourseFilter } from "@/lib/services/course.service";
@@ -16,7 +16,8 @@ import type {
   UpdateTaskInstanceInput,
   UpdateTaskInstanceSnapshotInput,
 } from "@/lib/validators/task.schema";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { editedQuestions, questionForEdit, sameQuestionContent, type EditedQuizQuestion } from "@/lib/utils/quiz-question-payload";
 import { notifyTaskPublished } from "./notification.service";
 import { recordUsage } from "./usage.service";
 
@@ -110,8 +111,36 @@ function applyClearSemantics(
   }
 }
 
+type SnapshotRow = Record<string, unknown> & { id?: string };
+/**
+ * 题目、评分标准按编号对上原来那一行：编号不变，页面没带回来的（难度、知识点标签等）照原样留着。
+ * 对不上的、或同一个编号出现第二次的，算新加的，给新编号。改成简答题的，原来的选项去掉；
+ * 题目内容改过的，知识点标签清掉（归「未分类」），和改草稿一样，不让新题带着旧题的知识点
+ */
+function mergeRows(before: unknown, rows: SnapshotRow[]): SnapshotRow[] {
+  const stored = new Map((Array.isArray(before) ? (before as SnapshotRow[]) : []).map((row) => [row.id, row]));
+  return rows.map((row) => {
+    const old = row.id ? stored.get(row.id) : undefined;
+    stored.delete(row.id);
+    const next = { ...old, ...(row.type === "short_answer" && old?.options ? { options: null } : {}), ...row, id: old?.id ?? randomUUID() };
+    if (!old?.knowledgeTagIds) return next;
+    const [was, now] = [old, next] as unknown as EditedQuizQuestion[];
+    return sameQuestionContent(was, now) ? next : { ...next, knowledgeTagIds: [] };
+  });
+}
+
+/** 那个班正在用的一份，给新班抄：以前用过的开场白只对那个班正在对话的学生有用，不带过去 */
+async function copyFromClass(fromInstanceId: string, taskId: string) {
+  const from = await prisma.taskInstance.findUnique({ where: { id: fromInstanceId }, include: { task: { include: taskSnapshotInclude } } });
+  if (!from || from.taskId !== taskId) throw new Error("INSTANCE_NOT_FOUND");
+  const copy = freezeTask(resolveGradingTask(from.taskSnapshot, from.task)) as { simulationConfig?: { previousOpeningLines?: string[] } | null };
+  delete copy.simulationConfig?.previousOpeningLines;
+  return copy;
+}
+
 export async function createTaskInstance(createdBy: string, input: CreateTaskInstanceInput) {
   await assertGroupsInClass(input.groupIds, input.classId);
+  const taskSnapshot = input.fromInstanceId ? await copyFromClass(input.fromInstanceId, input.taskId) : undefined;
   return prisma.taskInstance.create({
     data: {
       title: input.title,
@@ -127,6 +156,7 @@ export async function createTaskInstance(createdBy: string, input: CreateTaskIns
       dueAt: new Date(input.dueAt),
       publishAt: input.publishAt ? new Date(input.publishAt) : undefined,
       attemptsAllowed: input.attemptsAllowed,
+      taskSnapshot,
       createdBy,
     },
   });
@@ -234,17 +264,16 @@ export async function publishTaskInstance(
   if (instance.status !== "draft") {
     throw new Error("INVALID_STATUS");
   }
-  assertTaskReadyForPublish(instance.task);
-
-  // 冻结任务快照
-  const taskSnapshot = JSON.parse(JSON.stringify(instance.task));
+  // 这个班已经有自己的一份（同一个任务在别的班发布过，老师在任务页改的是这一份）就用它，没有才抄建任务时的
+  const task = resolveGradingTask(instance.taskSnapshot, instance.task);
+  assertTaskReadyForPublish(task);
 
   const published = await prisma.taskInstance.update({
     where: { id: instanceId },
     data: {
       status: "published",
       publishedAt: new Date(),
-      taskSnapshot,
+      taskSnapshot: freezeTask(task),
     },
   });
   await notifyTaskPublished(instanceId);
@@ -325,6 +354,11 @@ export async function getTaskInstanceById(instanceId: string) {
       _count: { select: { submissions: { where: { deletedAt: null } } } },
     },
   });
+}
+
+/** 9 月 9 日以前交的没有存自己那一份题，回看、重批读的是班级这一份：有这种提交（删掉的也算，能恢复）的班，内容不能再改 */
+export async function hasOldHandIns(instanceId: string) {
+  return (await prisma.submission.count({ where: { taskInstanceId: instanceId, taskSnapshot: { equals: Prisma.DbNull } } })) > 0;
 }
 
 export async function updateTaskInstance(
@@ -483,12 +517,10 @@ export async function closeTaskInstance(
   return updated;
 }
 
-// Unit A1: 教师在 overview 改 instance 的 taskSnapshot（学生看到的配置）。
-// - auth: createdBy / 课程协作教师 / admin（Slice 4）
-// - 校验 patch.taskType 必须等于 instance.taskType（防止跨类型篡改）
-// - taskSnapshot 是 Json 字段，deep-merge 顶层键；不允许覆盖 id / taskType / taskName
-// - Slice 1 (B1): 嵌套 config 内 key=null 表示"清空"（service delete from merged）
-// - 返回 { instance, gradedCount }：UI 根据 graded 数显示警告
+// 老师在任务页改这个班正在用的那一份（学生看到的内容）。
+// - 只有能管这次发布的老师和管理员能改；类型对不上的不收；编号、类型、任务名不变
+// - 没传的保持原样，null 是清掉
+// - 已经交了的读的是学生交卷时存下的那一份，不受影响
 export async function updateTaskInstanceSnapshot(
   instanceId: string,
   createdBy: string,
@@ -514,6 +546,7 @@ export async function updateTaskInstanceSnapshot(
   if (existing.taskType !== patch.taskType) {
     throw new Error("TASK_TYPE_MISMATCH");
   }
+  if (await hasOldHandIns(instanceId)) throw new Error("TASK_INSTANCE_HAS_OLD_HAND_INS");
 
   // Deep-merge patch 顶层键到现有 snapshot，守 id / taskType / taskName 不变
   const currentSnapshot = (existing.taskSnapshot ?? existing.task ?? {}) as Record<string, unknown>;
@@ -524,13 +557,14 @@ export async function updateTaskInstanceSnapshot(
       const currentSim = (currentSnapshot.simulationConfig ?? {}) as Record<string, unknown>;
       const nextSim: Record<string, unknown> = { ...currentSim, ...patch.simulationConfig };
       applyClearSemantics(nextSim, patch.simulationConfig as Record<string, unknown>);
+      // 正在对话的学生，第一句还是改之前的开场白：旧的留着，交卷核对时照样认
+      if (currentSim.openingLine && nextSim.openingLine !== currentSim.openingLine) {
+        nextSim.previousOpeningLines = [...new Set([...((currentSim.previousOpeningLines as string[] | undefined) ?? []), currentSim.openingLine])];
+      }
       mergedSnapshot.simulationConfig = nextSim;
     }
     if (patch.scoringCriteria !== undefined) {
       mergedSnapshot.scoringCriteria = patch.scoringCriteria;
-    }
-    if (patch.allocationSections !== undefined) {
-      mergedSnapshot.allocationSections = patch.allocationSections;
     }
   } else if (patch.taskType === "quiz") {
     if (patch.quizConfig !== undefined) {
@@ -557,10 +591,9 @@ export async function updateTaskInstanceSnapshot(
     }
   }
 
-  // New snapshot rows need stable IDs too; Zod must retain existing row IDs.
+  if (patch.requirements !== undefined) mergedSnapshot.requirements = patch.requirements;
   for (const field of ["quizQuestions", "scoringCriteria"] as const) {
-    const rows = mergedSnapshot[field];
-    if (Array.isArray(rows)) mergedSnapshot[field] = rows.map(row => ({ ...row, id: row.id || randomUUID() }));
+    if (Array.isArray(mergedSnapshot[field])) mergedSnapshot[field] = mergeRows(currentSnapshot[field], mergedSnapshot[field]);
   }
 
   // 守不变字段：强制保留原 id / taskType / taskName（即便 currentSnapshot 里有）
@@ -570,12 +603,17 @@ export async function updateTaskInstanceSnapshot(
 
   if (existing.status !== "draft") {
     assertTaskReadyForPublish({ ...mergedSnapshot, taskType: existing.taskType });
+    // 页面上已经查过一遍、说得出是哪道题；这里再守一道，不让学生拿到没法作答的题
+    const rows = (value: unknown) => (value ?? []) as EditedQuizQuestion[];
+    if ("quizQuestions" in patch && editedQuestions(rows(mergedSnapshot.quizQuestions).map(questionForEdit), rows(currentSnapshot.quizQuestions)).problem) {
+      throw new Error("QUIZ_QUESTION_INCOMPLETE");
+    }
   }
 
   const actorRole = await instanceActorRole(existing, createdBy, userRole);
   const [updated, gradedCount] = await prisma.$transaction([
     prisma.taskInstance.update({
-      where: { id: instanceId, status: existing.status },
+      where: { id: instanceId, status: existing.status, ...(patch.contentVersion !== undefined && { contentVersion: patch.contentVersion }) },
       data: { taskSnapshot: mergedSnapshot as Prisma.InputJsonValue, contentVersion: { increment: 1 } },
     }),
     prisma.submission.count({
@@ -586,8 +624,7 @@ export async function updateTaskInstanceSnapshot(
     throw err;
   });
 
-  // PR-1 D: 教师改 instance taskSnapshot（学生看到的题面/配置）— PR #13 path 之前漏掉
-  // 含 gradedCount > 0 时标 force=true（review-pr13 F-7 提到的"我知道，仍然保存"高危场景）
+  // 有人批过还改了的，操作记录里标 force=true
   await logAuditEvent({
     action: "task_instance.snapshot_update",
     actorRole,
