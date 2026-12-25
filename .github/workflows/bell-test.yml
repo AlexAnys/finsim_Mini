@@ -1,13 +1,13 @@
 name: Bell test
-# Throwaway: finds out whether a comment or a red status by github-actions[bot] reaches the session that watches this PR.
+# Throwaway: finds out whether a red check or a comment by github-actions[bot] reaches the session that watches this PR.
 on:
   pull_request:
-    types: [opened]
+    types: [synchronize]
 permissions:
   contents: read
+  checks: write
   issues: write
   pull-requests: write
-  statuses: write
 jobs:
   ring:
     if: github.head_ref == 'claude/bell-test'
@@ -18,15 +18,13 @@ jobs:
       PR: ${{ github.event.number }}
       SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      - name: 1. comment while the session is busy
-        run: |
-          sleep 120
-          gh api "repos/$GH_REPO/issues/$PR/comments" -f body="bell test 1: bot comment, session busy" --silent
-      - name: 2. red status, set by the bot
-        run: |
-          sleep 90
-          gh api "repos/$GH_REPO/statuses/$SHA" -f state=failure -f context=bell-test -f description="bell test 2" --silent
-      - name: 3. comment after a long quiet time, on a locked conversation
-        run: |
-          sleep 1200
-          gh api "repos/$GH_REPO/issues/$PR/comments" -f body="bell test 3: bot comment, session idle, conversation locked" --silent
+      - run: |
+          ring() {
+            gh api "repos/$GH_REPO/check-runs" -f name="$1" -f head_sha="$SHA" -f status=completed -f conclusion=failure \
+              -f "output[title]=$2" -f "output[summary]=bell test" --jq '[.id,.name,.completed_at]|@tsv'
+          }
+          sleep 60;  ring bell "A: feature-failure issue #9001"
+          sleep 90;  ring bell "B: same name, second ring, issue #9002"
+          sleep 90;  gh api "repos/$GH_REPO/issues/$PR/comments" -f body="bell test: comment by the bot, conversation open" --jq .created_at || true
+          sleep 1200; ring bell "C: third ring, session idle, issue #9003"
+          sleep 600; ring bell "D: fourth ring, spare, issue #9004"
