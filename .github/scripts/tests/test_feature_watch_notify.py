@@ -99,7 +99,7 @@ class LifecycleTests(unittest.TestCase):
         issue = self.board.issues[0]
         self.assertEqual(issue['title'], '作业批改连续失败：AI 返回的内容格式不对（12-22 13:20 起）')
         self.assertEqual(issue['labels'], ['feature-failure'])
-        self.assertTrue(issue['body'].startswith('@AlexAnys 功能连续失败，还在失败（北京时间 12-22 14:00 检查）'))
+        self.assertTrue(issue['body'].startswith('功能连续失败，还在失败（北京时间 12-22 14:00 检查）'))
         self.assertIn('**作业批改**：北京时间 12-22 13:20 到 12-22 13:50，3 份作业自动重批 3 次都没成功。', issue['body'])
         self.assertIn('AI 返回的内容格式不对（too_small @ rubricBreakdown[].score），4 次', issue['body'])
         self.assertIn('现在还有 2 份没有成绩', issue['body'])
@@ -125,7 +125,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.board.check(low(0)), [('create', None)])
         issue = self.board.issues[0]
         self.assertEqual(issue['title'], 'AI 账号余额不够了（12-22 14:00 起）')
-        self.assertTrue(issue['body'].startswith('@AlexAnys AI 账号余额不够了，还没充值（'))
+        self.assertTrue(issue['body'].startswith('AI 账号余额不够了，还没充值（'))
         self.assertIn('剩下的不够用两周了', issue['body'])
         self.assertIn('需要负责人处理：不是代码问题，要给 AI 服务账号充值或换账号。', issue['body'])
         self.assertNotIn('的代码：', issue['body'])
@@ -165,7 +165,7 @@ class LifecycleTests(unittest.TestCase):
         part = {**GRADING, 'recovered': 5}
         self.assertEqual(self.board.check(function(**part)), [('create', None)])
         self.assertEqual(self.board.issues[0]['state'], 'open')
-        self.assertTrue(self.board.issues[0]['body'].startswith('@AlexAnys 功能连续失败，已经恢复，但还有作业没有成绩'))
+        self.assertTrue(self.board.issues[0]['body'].startswith('功能连续失败，已经恢复，但还有作业没有成绩'))
         self.assertEqual(self.board.check(function(**part)), [])
         self.board.check(function(**{**part, 'without_score': 0}))
         self.assertEqual(self.board.issues[0]['state'], 'closed')
@@ -370,7 +370,6 @@ class LifecycleTests(unittest.TestCase):
     def test_failures_that_ended_between_two_checks_leave_a_closed_record_without_a_mention(self):
         self.assertEqual(self.board.check(function(recovered=5)), [('create', None)])
         self.assertEqual(self.board.issues[0]['state'], 'closed')
-        self.assertNotIn('@AlexAnys', self.board.issues[0]['body'])
         self.assertIn('不用处理', self.board.issues[0]['body'])
         self.assertEqual(self.board.check(function(recovered=5)), [])
 
@@ -383,7 +382,7 @@ class StatsTests(unittest.TestCase):
         self.assertEqual(board.check(function(**self.WRONG, failures=1)), [('create', None)])
         issue = board.issues[0]
         self.assertEqual(issue['title'], '统计数字对不上（12-22 13:20 起）')
-        self.assertTrue(issue['body'].startswith('@AlexAnys 统计数字对不上，还没好（北京时间 12-22 14:00 检查）'))
+        self.assertTrue(issue['body'].startswith('统计数字对不上，还没好（北京时间 12-22 14:00 检查）'))
         self.assertIn('自动对账 1 次对不上', issue['body'])
         self.assertIn('统计数字和数据库里重算的对不上（老师仪表盘和任务页的均分、有成绩人数、低于 60% 的人数）', issue['body'])
         self.assertIn('lib/metrics/scores.ts', issue['body'])
@@ -596,7 +595,7 @@ class WorkflowTests(unittest.TestCase):
     TEXT = (ROOT / '.github/workflows/production-watch.yml').read_text()
 
     def test_the_check_runs_after_the_rescue_and_before_the_key_is_removed(self):
-        order = [self.TEXT.index(part) for part in ('Check production; rescue it if needed', 'Tell the owner on GitHub',
+        order = [self.TEXT.index(part) for part in ('Check production; rescue it if needed', 'Write it down on GitHub',
                                                     'Core features failing in a row', 'Remove the server key')]
         self.assertEqual(order, sorted(order))
 

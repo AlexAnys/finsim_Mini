@@ -8,6 +8,9 @@ on:
   # nothing themselves ask the same; GitHub really runs this only every few hours.
   schedule:
     - cron: '13,43 * * * *'
+  # 再试一次, sent by an agent after a network or disk failure: the catch-up below, for a change already tried.
+  repository_dispatch:
+    types: [retry-deploy]
   # A push to main only deploys content that already passed staging on its PR. When that evidence is missing,
   # production keeps the previous version and this run fails so the owner sees it. Only the owner may then start
   # this by hand (Actions → Deploy → Run workflow): it re-runs the PR quality checks and deploys main once
@@ -45,7 +48,7 @@ jobs:
       # What production still misses although this run ships nothing itself: go, stuck, wait or current.
       catch_up: ${{ steps.behind.outputs.state }}
       catch_up_detail: ${{ steps.behind.outputs.detail }}
-      catch_up_pr: ${{ steps.behind.outputs.pr }}
+      missed_pr: ${{ steps.behind.outputs.pr || steps.pr.outputs.pr }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,7 +56,7 @@ jobs:
 
       - name: Select validation scope
         id: scope
-        if: github.event_name != 'schedule'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/change-scope
 
       # A squash merge of an up-to-date PR has exactly the tree that already passed quality + staging-deploy.
@@ -72,7 +75,7 @@ jobs:
 
       - name: Look for an earlier change production still misses
         id: behind
-        if: github.event_name == 'schedule' || (github.event_name == 'push' && (steps.scope.outputs.shipped != 'true' || steps.scope.outputs.docs_only == 'true'))
+        if: github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || (github.event_name == 'push' && (steps.scope.outputs.shipped != 'true' || steps.scope.outputs.docs_only == 'true'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -80,52 +83,51 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/release_gate.py catch-up --sha "$SHA" --repo "$REPO" --url https://finsim.anlanai.cn \
-            --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+            ${{ github.event_name == 'repository_dispatch' && '--retry' || '' }} --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Tells the agent that merged the missed change, on its PR. When production cannot catch up by itself there is one
-  # open issue too, closed once it has; the owner is only called when that issue is still open after a day.
+  # A change that did not reach production gets an issue at once, and a word on its PR for the agent that merged it;
+  # the issue closes once production has caught up. Open issues ring the bell for Claude on duty.
   behind:
-    needs: changes
-    if: needs.changes.outputs.catch_up == 'go' || needs.changes.outputs.catch_up == 'stuck' || needs.changes.outputs.catch_up == 'current'
+    needs: [changes, held, deploy]
+    if: always() && needs.changes.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       issues: write
       pull-requests: write
     steps:
-      - name: Tell who merged it, open or close the issue
+      - name: Open or close the issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          STATE: ${{ needs.changes.outputs.catch_up }}
+          FAILED: ${{ needs.held.result == 'failure' || needs.deploy.result == 'failure' }}
+          STATE: ${{ needs.deploy.result == 'success' && 'current' || needs.changes.outputs.catch_up }}
           DETAIL: ${{ needs.changes.outputs.catch_up_detail }}
-          PR: ${{ needs.changes.outputs.catch_up_pr }}
+          PR: ${{ needs.changes.outputs.missed_pr }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          tell() { if [ -n "$PR" ]; then gh issue comment "$PR" --body "$1"; fi; }
-          if [ "$STATE" = go ]; then
-            tell "这份合并时没有启动上线，现在自动补上：$RUN_URL"
-            exit 0
-          fi
-          open="$(gh api "repos/$GH_REPO/issues?labels=deploy-behind&state=open&per_page=1" --jq '.[] | "\(.number) \((.created_at | fromdate) < now - 86400) \(.body)"')"
-          read -r number late _ <<< "$open" || true
+          missed="${DETAIL%% *}"
+          if [ "$FAILED" = true ]; then STATE=stuck; missed="${missed:-$GITHUB_SHA}"; DETAIL="$missed 这次没有上线成功"; fi
+          issues="$(gh api "repos/$GH_REPO/issues?labels=deploy-behind&state=open" --jq '.[] | "\(.number) \(.body | split("\n")[0])"')"
           if [ "$STATE" = current ]; then
-            if [ -n "$open" ]; then gh issue close "$number" --comment "正式站已经跟上 main。$RUN_URL"; fi
-            exit 0
-          fi
-          body="$DETAIL。正式站照常在跑上一版。
+            for number in $(cut -d' ' -f1 <<< "$issues"); do gh issue close "$number" --comment "正式站已经跟上 main。$RUN_URL"; done
+          elif [ "$STATE" = stuck ] && [[ "$issues" != *"$missed"* ]]; then
+            body="$DETAIL。正式站照常在跑上一版。
 
-          给合并它的 Agent：先看这份改动为什么没上线。上线时断网的，或服务器磁盘不够没编译的（等空间够了），重跑失败的那一步；否则修好或撤回，下一次合并会一起上线（AGENTS.md「十二」）。运行记录：$RUN_URL"
-          if [ -z "$open" ]; then
+          给合并它的 Agent：先看这份改动为什么没上线，修好或撤回（AGENTS.md「十二」）。只有断网，或服务器磁盘不够、现在够了的，再试一次：\`gh api -X POST repos/$GH_REPO/dispatches -f event_type=retry-deploy\`，上的是 main 最新一版，缺检查证据照样不上，最多两次。在弄了就在问题单里说一声，值班的看到就不动。运行记录：$RUN_URL"
             gh label create deploy-behind --force --color b60205 --description '合并了但没上正式站，自动补不上'
             gh issue create --label deploy-behind --title 'main 上有改动没上正式站' --body "$body"
-            tell "$body"
-          elif [[ "$open" != *"$DETAIL"* ]]; then
-            gh api -X PATCH "repos/$GH_REPO/issues/$number" -f body="$body" --silent
-            tell "$body"
-          elif [ "$late" = true ] && [ "$(gh api "repos/$GH_REPO/issues/$number/comments" --jq 'any(.[]; .user.login == "github-actions[bot]" and (.body | startswith("@")))')" != true ]; then
-            gh issue comment "$number" --body "@$GITHUB_REPOSITORY_OWNER 正式站已经一天没跟上 main，也没有 Agent 处理好，网站照常在跑上一版。把这一页的链接发给任意一个 Agent 就行。"
+            if [ -n "$PR" ]; then gh issue comment "$PR" --body "$body"; fi
           fi
+
+  bell:
+    needs: behind
+    if: always() && needs.behind.result == 'success'
+    permissions:
+      contents: read
+      issues: read
+      checks: write
+    uses: ./.github/workflows/bell.yml
 
   # Production stays on the previous version. Failing here makes the missing evidence visible to the owner.
   held:

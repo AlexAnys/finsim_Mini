@@ -1,4 +1,4 @@
-"""How the production watch tells the owner (.github/scripts/production_watch_notify.py)."""
+"""What the production watch writes down (.github/scripts/production_watch_notify.py)."""
 import datetime as dt
 import importlib.util
 from pathlib import Path
@@ -25,9 +25,9 @@ def issue(minutes_ago, comments=1):
 
 
 class MessageTests(unittest.TestCase):
-    def test_rescue_message_mentions_the_owner_in_beijing_time_and_lists_what_was_done(self):
+    def test_rescue_message_is_in_beijing_time_and_lists_what_was_done(self):
         text = notify.message(10, REPORT, NOW, 'https://example/run/1')
-        self.assertTrue(text.startswith('@AlexAnys 正式站出了问题，已自动恢复（北京时间 12-20 13:30）'))
+        self.assertTrue(text.startswith('正式站出了问题，已自动恢复（北京时间 12-20 13:30）'))
         self.assertIn('- 做了：重启编译引擎（网站容器不停），内存 2900MB → 78MB', text)
         self.assertIn('- 结果：已恢复', text)
         self.assertNotIn('- 检查 ', text)          # the raw check line stays in the full record only
