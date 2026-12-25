@@ -10,11 +10,6 @@ vi.mock("@/lib/db/prisma", () => ({
 
 vi.mock("@/lib/services/ai.service", () => ({
   aiGenerateJSON: vi.fn(),
-  getProviderForFeature: vi.fn(() => ({
-    provider: { name: "qwen" },
-    model: "qwen-plus",
-  })),
-  getRuntimeSetting: vi.fn(() => null),
 }));
 
 import { prisma } from "@/lib/db/prisma";

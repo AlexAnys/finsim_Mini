@@ -37,12 +37,6 @@ import { MAX_GRADED_CHARS } from "@/lib/simulation/limits";
 // AI Provider 配置
 // ============================================
 
-export interface ProviderConfig {
-  name: "mimo" | "qwen" | "deepseek" | "openai" | "gemini";
-  apiKey: string;
-  baseURL: string;
-}
-
 export interface AiRuntimeSetting {
   thinking?: "disabled" | "enabled" | null;
   temperature?: number | null;
@@ -64,49 +58,6 @@ export interface AiCallOptions {
   /** 本次调用的默认温度；老师在工作台设了温度时仍以设置为准。 */
   temperature?: number;
   onResolved?: (value: { provider: string; model: string; runId: string | null }) => void;
-}
-
-export function getProviderConfig(name: string): ProviderConfig | null {
-  switch (name) {
-    case "mimo":
-      const mimoApiKey = process.env.MIMO_API_KEY || "";
-      return {
-        name: "mimo",
-        apiKey: mimoApiKey,
-        baseURL: resolveMimoBaseUrl(mimoApiKey),
-      };
-    case "qwen":
-      return {
-        name: "qwen",
-        apiKey: process.env.QWEN_API_KEY || "",
-        baseURL: process.env.QWEN_BASE_URL || "https://dashscope.aliyuncs.com/compatible-mode/v1",
-      };
-    case "deepseek":
-      return {
-        name: "deepseek",
-        apiKey: process.env.DEEPSEEK_API_KEY || "",
-        baseURL: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
-      };
-    case "openai":
-      return {
-        name: "openai",
-        apiKey: process.env.OPENAI_API_KEY || "",
-        baseURL: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
-      };
-    case "gemini":
-      // Gemini 走 OpenAI-compatible adapter（@ai-sdk/google 与 createOpenAI 不兼容签名；
-      // 改用 Google 自家 generativelanguage.googleapis.com 的 openai 兼容端点）。
-      // GEMINI_PROXY_URL 用于走自建网关/反代，缺省走官方端点。
-      return {
-        name: "gemini",
-        apiKey: process.env.GEMINI_API_KEY || "",
-        baseURL:
-          process.env.GEMINI_PROXY_URL || process.env.GEMINI_BASE_URL ||
-          "https://generativelanguage.googleapis.com/v1beta/openai/",
-      };
-    default:
-      return null;
-  }
 }
 
 export function resolveMimoBaseUrl(apiKey = process.env.MIMO_API_KEY || "") {
@@ -165,100 +116,30 @@ const LEGACY_FEATURE_TOOL_KEYS: Partial<Record<AIFeature, string>> = {
 };
 
 /** 文字 AI 只有 DeepSeek 一家；用哪个模型见 lib/ai/text-model.ts */
-export function textProvider(): ProviderConfig {
-  const provider = getProviderConfig("deepseek")!;
-  if (!provider.apiKey) throw new Error("AI_PROVIDER_NOT_CONFIGURED: deepseek");
-  return provider;
-}
+export const TEXT_PROVIDER = "deepseek";
 
-function createProvider(config: ProviderConfig) {
-  if (config.name === "mimo") {
-    // Fix 3 r3 (qa-ai r2 反馈): MiMo `reasoning_effort` 系列参数 (none/low/medium/high)
-    // **全部**让 reasoning ON（low 也 ON，只是轻量；上游 14-22s 等 reasoning_content
-    // 完成才出 content 首 chunk）。MiMo 真正"reasoning OFF"开关是顶层 body 字段
-    // `chat_template_kwargs: {enable_thinking: false}`（curl 实测 OFF 后 1.5s 完成）。
-    //
-    // @ai-sdk/openai 的白名单 schema 不允许在 body 注入非标准字段，只能从 fetch
-    // 拦截层加。仅 MiMo branch — 其它 provider 走原生路径。
-    //
-    // 注入规则（与 getProviderOptions 对齐）:
-    //   - body.reasoning_effort === "low"     → 学生/教师 sync 路径，注入 enable_thinking:false + 删 reasoning_effort（OFF）
-    //   - body.reasoning_effort === "high"    → 教师启用 thinking，保留 reasoning_effort（ON）
-    //   - body 缺 reasoning_effort            → 不动（默认 reasoning ON）
-    return createOpenAI({
-      apiKey: config.apiKey,
-      baseURL: config.baseURL,
-      fetch: createMimoFetch(),
-    });
-  }
-  return createOpenAI({
-    apiKey: config.apiKey,
-    baseURL: config.baseURL,
-    ...(config.name === "deepseek" || config.name === "qwen"
-      ? { fetch: createThinkingFetch(config.name) } : {}),
-  });
-}
+export const textAccount = () => ({ apiKey: process.env.DEEPSEEK_API_KEY, baseURL: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1" });
 
-/**
- * Fix 3 r3 · MiMo-only fetch 拦截器。
- *
- * 把上游 body 解析 → 若 reasoning_effort === "low"（thinking-off 意图），删掉它并
- * 注入 chat_template_kwargs: {enable_thinking: false}（MiMo 真正认得的 OFF 开关）。
- * 其它 reasoning_effort 值（"high"）或没有此字段则透传。
- *
- * 副作用纯局限：只改 chat/completions endpoint 的 JSON body；非 JSON / 非 mimo 路径走原 fetch。
- */
-function createMimoFetch(): typeof fetch {
-  const baseFetch = globalThis.fetch.bind(globalThis);
-  return async function mimoFetch(input, init) {
-    if (!init?.body || typeof init.body !== "string") return baseFetch(input, init);
-    let body: Record<string, unknown>;
-    try {
-      body = JSON.parse(init.body) as Record<string, unknown>;
-    } catch {
-      // body 不是 JSON（multipart/form 等）→ 透传
-      return baseFetch(input, init);
-    }
-    if (typeof body !== "object" || body === null) return baseFetch(input, init);
-
-    const re = body.reasoning_effort;
-    if (re === "low") {
-      delete body.reasoning_effort;
-      const existing = body.chat_template_kwargs;
-      body.chat_template_kwargs =
-        existing && typeof existing === "object"
-          ? { ...(existing as Record<string, unknown>), enable_thinking: false }
-          : { enable_thinking: false };
-    }
-    // re === "high" 或 undefined → 不动 body（reasoning ON）
-
-    const headers = new Headers(init.headers);
-    if (!headers.has("content-type")) headers.set("content-type", "application/json");
-    return baseFetch(input, { ...init, body: JSON.stringify(body), headers });
-  };
+/** 没配钥匙时直接报错，不拿空钥匙去请求 */
+export function textClient() {
+  const { apiKey, baseURL } = textAccount();
+  if (!apiKey) throw new Error(`AI_PROVIDER_NOT_CONFIGURED: ${TEXT_PROVIDER}`);
+  return createOpenAI({ apiKey, baseURL, fetch: thinkingFetch });
 }
 
 /** Vendor fields must be written after the SDK serializes its allowlisted options.
  * DeepSeek: https://api-docs.deepseek.com/guides/thinking_mode/ (2026-09-09).
  */
-function createThinkingFetch(provider: "deepseek" | "qwen"): typeof fetch {
-  const baseFetch = globalThis.fetch.bind(globalThis);
-  return async (input, init) => {
-    if (typeof init?.body !== "string") return baseFetch(input, init);
-    let body: Record<string, unknown>;
-    try { body = JSON.parse(init.body); } catch { return baseFetch(input, init); }
-    const enabled = body.reasoning_effort === "high";
-    if (provider === "deepseek") {
-      body.thinking = { type: enabled ? "enabled" : "disabled" };
-      if (!enabled) delete body.reasoning_effort;
-      if (enabled) delete body.temperature;
-    } else {
-      body.enable_thinking = enabled;
-      delete body.reasoning_effort;
-    }
-    return baseFetch(input, { ...init, body: JSON.stringify(body) });
-  };
-}
+const thinkingFetch: typeof fetch = async (input, init) => {
+  if (typeof init?.body !== "string") return fetch(input, init);
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(init.body); } catch { return fetch(input, init); }
+  const enabled = body.reasoning_effort === "high";
+  body.thinking = { type: enabled ? "enabled" : "disabled" };
+  if (enabled) delete body.temperature;
+  else delete body.reasoning_effort;
+  return fetch(input, { ...init, body: JSON.stringify(body) });
+};
 
 // 这些 feature 必须返回严格 JSON。即便 setting/数据库里启了 thinking，也强制
 // 关闭 reasoning，避免 reasoning_content 吃光输出 token 导致 content 为空 / JSON 截断。
@@ -283,45 +164,10 @@ const JSON_FORCE_DISABLE_THINKING: ReadonlySet<AIFeature> = new Set([
   "studyBuddyReply",
 ]);
 
-export function getProviderOptions(
-  provider: ProviderConfig,
-  setting?: AiRuntimeSetting | null,
-  feature?: AIFeature,
-) {
-  const baseThinking = setting?.thinking || "disabled";
-  const thinking = feature && JSON_FORCE_DISABLE_THINKING.has(feature) ? "disabled" : baseThinking;
-  if (provider.name === "mimo") {
-    // Vercel AI SDK @ai-sdk/openai 的 providerOptions.openai 是白名单 schema，
-    // 历史上传的 `thinking: { type: ... }` 不在白名单 → SDK 静默吞掉，从未真正
-    // 下发到 MiMo。结果 MiMo v2.5-pro 默认开启 reasoning，所有 sim chat 一直在
-    // reasoning 模式跑（直接 curl baseline 实测 reasoning_content 156 bytes / 2.18s；
-    // 关掉 reasoning 后 0.24s — 9× 提速）。
-    //
-    // 修复：用 OpenAI 标准 `reasoningEffort`（在 SDK 白名单内，序列化为
-    // `reasoning_effort` 下发到 MiMo）。
-    //
-    // Fix 3 (review fixes batch 1, qa-ai r1 反馈): MiMo API 在 da9a505 之后
-    // 退化了 reasoning_effort 校验 — 'none' 现在返回 400 "Input should be
-    // 'low', 'medium' or 'high'"，整条 chat 链路死。直 curl 验证：
-    //   * 不传 reasoning_effort → 200 + reasoning ON（默认行为）
-    //   * 'low' + stream:true → 200 + SSE 流式输出 + reasoning_tokens ≈ 29
-    //   * 'none' → 400
-    // 改用 'low' 作为 thinking=disabled 默认：
-    //   1) MiMo token-plan 计费按 completion_tokens 不区分 reasoning_tokens；
-    //   2) 'low' 下 first chunk 与 'none' 持平（< 0.5s）；
-    //   3) 不会回到 reasoning_content 吃光 token 的旧问题。
-    return {
-      openai: {
-        reasoningEffort: thinking === "enabled" ? "high" : "low",
-      },
-    };
-  }
-
-  if (provider.name === "qwen" || provider.name === "deepseek") {
-    return { openai: { reasoningEffort: thinking === "enabled" ? "high" : "low" } };
-  }
-
-  return undefined;
+/** reasoningEffort 在 SDK 的白名单里，能带到 thinkingFetch，由它换成 DeepSeek 认的写法 */
+function thinkingOptions(setting: AiRuntimeSetting | null, feature: AIFeature) {
+  const enabled = setting?.thinking === "enabled" && !JSON_FORCE_DISABLE_THINKING.has(feature);
+  return { openai: { reasoningEffort: enabled ? "high" : "low" } };
 }
 
 export async function getRuntimeSetting(userId: string, feature: AIFeature): Promise<AiRuntimeSetting | null> {
@@ -368,7 +214,6 @@ async function createAiRun(input: {
   feature: AIFeature;
   userId: string;
   settingsUserId?: string | null;
-  provider: ProviderConfig;
   model: string;
   systemPrompt: string;
   userPrompt: string;
@@ -384,7 +229,7 @@ async function createAiRun(input: {
         userId: input.userId,
         toolKey: FEATURE_TOOL_KEYS[input.feature],
         feature: input.feature,
-        provider: input.provider.name,
+        provider: TEXT_PROVIDER,
         model: input.model,
         status: "running",
         promptVersion: input.promptVersion ?? "v1",
@@ -395,16 +240,16 @@ async function createAiRun(input: {
         metadata: {
           ...(input.metadata ?? {}),
           ...aiRunBusinessMetadata(),
-          effectiveProvider: input.provider.name,
+          effectiveProvider: TEXT_PROVIDER,
           effectiveModel: input.model,
           settingsUserId: input.settingsUserId ?? input.userId,
         },
       },
     });
-    captureAiRunStarted({ runId: run.id, feature: input.feature, provider: input.provider.name, model: input.model });
+    captureAiRunStarted({ runId: run.id, feature: input.feature, provider: TEXT_PROVIDER, model: input.model });
     return run;
   } catch {
-    captureAiRunStarted({ runId: null, feature: input.feature, provider: input.provider.name, model: input.model });
+    captureAiRunStarted({ runId: null, feature: input.feature, provider: TEXT_PROVIDER, model: input.model });
     return null;
   }
 }
@@ -819,16 +664,15 @@ async function executeAi<T>(
   const deadlineAt = aiActionDeadline(feature, options);
   const settingsUserId = options.settingsUserId || userId;
   const setting = await getRuntimeSetting(settingsUserId, feature);
-  const provider = textProvider();
   const model = TEXT_MODEL;
-  const openai = createProvider(provider);
+  const openai = textClient();
   const mergedSystemPrompt = mergeSystemPrompt(systemPrompt, setting);
   let lastError: unknown;
   // 网络断了或对方报错，用同一个模型再试一次
   const firstTry = options.isSecondTry ? 1 : 0;
   for (let tryIndex = firstTry; tryIndex < 2; tryIndex++) {
     const startedAt = Date.now();
-    const run = await createAiRun({ feature, userId, settingsUserId, provider, model,
+    const run = await createAiRun({ feature, userId, settingsUserId, model,
       systemPrompt: mergedSystemPrompt, userPrompt, promptVersion: options.promptVersion,
       metadata: { ...options.metadata, fallback: tryIndex > 0 }, // 记录里沿用旧名：true 表示是第二次
     });
@@ -845,7 +689,7 @@ async function executeAi<T>(
         const response = await boundedGenerate({ model: openai.chat(model), system: mergedSystemPrompt,
           prompt: userPrompt + repair, temperature: setting?.temperature ?? options.temperature ?? FEATURE_TEMPERATURES[feature],
           maxOutputTokens: options.maxOutputTokens ?? 8192,
-          providerOptions: getProviderOptions(provider, setting, feature),
+          providerOptions: thinkingOptions(setting, feature),
         }, attemptDeadline);
         receivedResponse = true;
         for (const key of ["inputTokens", "outputTokens"] as const) {
@@ -856,7 +700,7 @@ async function executeAi<T>(
         lastOutput = response.text;
         const data = parse(response.text);
         await finishAiRun(run?.id, { status: "succeeded", startedAt, output: lastOutput, usage: totals, model });
-        options.onResolved?.({ provider: provider.name, model, runId: run?.id ?? null });
+        options.onResolved?.({ provider: TEXT_PROVIDER, model, runId: run?.id ?? null });
         return data;
       } catch (error) {
         if (!receivedResponse) {
@@ -1234,9 +1078,8 @@ export async function chatReplyStream(
 
   const settingsUserId = options.settingsUserId || userId;
   const setting = await getRuntimeSetting(settingsUserId, "simulation");
-  const provider = textProvider();
   const model = TEXT_MODEL;
-  const openai = createProvider(provider);
+  const openai = textClient();
   const temperature = setting?.temperature ?? (data.teaching ? options.temperature ?? TEACHING_CHAT_TEMPERATURE : FEATURE_TEMPERATURES["simulation"]);
   const mergedSystemPrompt = `${mergeSystemPrompt(systemPrompt, setting)}\n\n请严格返回 JSON 格式，不要包含其他文字。`;
   const startedAt = Date.now();
@@ -1244,7 +1087,6 @@ export async function chatReplyStream(
     feature: "simulation",
     userId,
     settingsUserId,
-    provider,
     model,
     systemPrompt: mergedSystemPrompt,
     userPrompt,
@@ -1275,7 +1117,7 @@ export async function chatReplyStream(
       prompt: userPrompt,
       temperature,
       maxOutputTokens: 4096,
-      providerOptions: getProviderOptions(provider, setting, "simulation"),
+      providerOptions: thinkingOptions(setting, "simulation"),
       abortSignal: abortController.signal,
       maxRetries: 0,
     });
