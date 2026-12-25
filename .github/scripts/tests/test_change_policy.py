@@ -113,6 +113,14 @@ class RepositoryTests(unittest.TestCase):
         (self.repo / "docs/guide.md").unlink(); self.write("docs/guide.md", "# Executable\n"); (self.repo / "docs/guide.md").chmod(0o755); self.commit()
         self.assertFalse(self.scope()["docs_only"])
 
+    def test_manual_run_is_full_even_without_a_diff(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        self.write("event.json", "{}")
+        out = subprocess.check_output(
+            [sys.executable, str(Path(__file__).resolve().parents[1] / "change_policy.py"), "--repo", str(self.repo), "--event", str(self.repo / "event.json")],
+            env={**os.environ, "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_SHA": self.base})
+        self.assertFalse(json.loads(out)["docs_only"])
+
     def test_unavailable_diff_does_not_get_light_route(self):
         self.assertFalse(classify(self.repo, "missing-ref")["docs_only"])
 

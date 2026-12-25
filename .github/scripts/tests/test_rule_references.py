@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parents[3]
 RULE_FILES = [ROOT / 'AGENTS.md', ROOT / '.github/AGENTS.md', ROOT / 'CLAUDE.md',
               ROOT / 'agent_docs/validation-routing.md', ROOT / 'agent_docs/deployment.md',
               *sorted((ROOT / '.claude/agents').glob('*.md')), *sorted((ROOT / '.claude/skills').glob('*/SKILL.md'))]
-# Created at run time by .harness/scripts/task_state.py and scripts/dev/slot.py; ignored by git.
-RUNTIME_PATHS = {'.harness/current-task.json', '.harness/records.jsonl', '.harness/state', '.harness/state/'}
 PATH_SUFFIXES = ('.py', '.sh', '.md', '.ts', '.tsx', '.yml', '.yaml', '.json', '.mjs', '.toml', '.txt')
 
 
@@ -52,8 +50,6 @@ class RuleReferenceTests(unittest.TestCase):
     def test_referenced_repository_paths_exist(self):
         for path in RULE_FILES:
             for token in repo_paths(path.read_text()):
-                if token in RUNTIME_PATHS:
-                    continue
                 with self.subTest(file=path.relative_to(ROOT).as_posix(), path=token):
                     self.assertTrue((ROOT / token).exists() or (path.parent / token).exists(), token)
 
