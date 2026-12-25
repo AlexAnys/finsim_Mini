@@ -22,7 +22,7 @@ def ago(**delta):
 
 
 def issue(number, label='feature-failure', triage='broken', user='github-actions[bot]', **opened):
-    return {'number': number, 'label': label, 'user': {'login': user}, 'created_at': ago(**(opened or {'minutes': 1})),
+    return {'number': number, 'label': label, 'reopened': [], 'user': {'login': user}, 'created_at': ago(**(opened or {'minutes': 1})),
             'body': f'x\n<!-- feature-watch {{"key": "k", "triage": "{triage}"}} -->' if triage else None}
 
 
@@ -39,6 +39,9 @@ class Board:
             return {'check_runs': self.checks}
         if method == 'GET' and (label := re.fullmatch(r'/issues\?labels=([\w-]+)&state=open&per_page=100', path)):
             return [i for i in self.issues if i['label'] == label[1]]
+        if method == 'GET' and (number := re.fullmatch(r'/issues/(\d+)/events\?per_page=100', path)):
+            again = next(i for i in self.issues if i['number'] == int(number[1]))['reopened']
+            return [{'event': 'labeled', 'created_at': ago(days=-9)}, *({'event': 'reopened', 'created_at': at} for at in again)]
         if (method, path) == ('POST', '/check-runs'):
             assert body.pop('head_sha') == BELL and body.pop('status') == 'completed' and body.pop('conclusion') == 'failure'
             self.checks.append({**body, 'completed_at': self.now.strftime('%Y-%m-%dT%H:%M:%SZ')})
@@ -69,8 +72,19 @@ class RingTests(unittest.TestCase):
     def test_several_issues_are_one_ring_the_most_urgent_first(self):
         board = Board(issue(7), issue(8, 'deploy-behind', None), issue(9, 'prod-rescue', None))
         self.assertEqual(board.rings(0, 1), ['prod-rescue #9、deploy-behind #8、feature-failure #7'])
-        board.issues += (issue(70),)   # a new one does not wait for the others, and #7 is not #70
+        board.issues += (issue(70),)   # a new one does not wait for the others
         self.assertEqual(board.rings(2, 3), ['feature-failure #70'])
+
+    def test_opened_again_is_news_again(self):
+        for triage, before in (('account', [0]), ('broken', [0, 25, 50])):
+            old = issue(7, triage=triage)
+            board = Board(old)
+            self.assertEqual(len(board.rings(*before, 90)), len(before))
+            old['reopened'].append(ago(hours=-100))
+            self.assertEqual(board.rings(101, 102), ['feature-failure #7'])
+        old = issue(171, days=3)   # from before the bell, and back again
+        old['reopened'].append(ago(minutes=1))
+        self.assertEqual(Board(old).rings(0), ['feature-failure #171'])
 
     def test_not_for_strangers_nor_for_what_was_open_before_the_bell(self):
         self.assertEqual(Board(issue(7, user='stranger'), issue(8, user='AlexAnys'), issue(171, days=3)).rings(0), [])
@@ -99,8 +113,13 @@ class WorkflowTests(unittest.TestCase):
                     self.assertNotIn('secrets', job, name)
 
     def test_it_rings_right_after_the_issues_are_written(self):
-        self.assertIn("  bell:\n    needs: watch\n    if: always()", self.TEXTS['production-watch.yml'])
-        self.assertIn("  bell:\n    needs: behind\n    if: always()", self.TEXTS['deploy.yml'])
+        for name, before in (('production-watch.yml', 'watch'), ('deploy.yml', 'behind')):
+            self.assertIn(f"\n  bell:\n    needs: {before}\n    if: always() && needs.{before}.result != 'skipped'\n    permissions:\n"
+                          "      contents: read\n      issues: read\n      checks: write\n    uses: ./.github/workflows/bell.yml\n", self.TEXTS[name])
+            self.assertNotIn('write-all', self.TEXTS[name])
+        self.assertIn('\npermissions:\n  contents: read\n  issues: read\n  checks: write\n', self.TEXTS['bell.yml'])
+        self.assertIn("types: [bell-test]", self.TEXTS['bell.yml'])
+        self.assertIn("ring.py ${{ github.event.action == 'bell-test' && '--test' || '' }}", self.TEXTS['bell.yml'])
 
     def test_nothing_calls_the_owner_on_github_who_does_not_read_it(self):
         for path in [*(ROOT / '.github').rglob('*.py'), *(ROOT / '.github').rglob('*.yml'), *(ROOT / '.github').rglob('*.md')]:

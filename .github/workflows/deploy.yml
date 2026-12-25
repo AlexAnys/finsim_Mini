@@ -12,7 +12,7 @@ on:
   repository_dispatch:
     types: [retry-deploy]
   # A push to main only deploys content that already passed staging on its PR. When that evidence is missing,
-  # production keeps the previous version and this run fails so the owner sees it. Only the owner may then start
+  # production keeps the previous version, this run fails and an issue says so. Only the owner may then start
   # this by hand (Actions → Deploy → Run workflow): it re-runs the PR quality checks and deploys main once
   # confirm_unverified is ticked. Agents must not start it without the owner's explicit approval.
   # Only main can be deployed by hand; a run started on another branch stops after the quality checks.
@@ -122,14 +122,14 @@ jobs:
 
   bell:
     needs: behind
-    if: always() && needs.behind.result == 'success'
+    if: always() && needs.behind.result != 'skipped'
     permissions:
       contents: read
       issues: read
       checks: write
     uses: ./.github/workflows/bell.yml
 
-  # Production stays on the previous version. Failing here makes the missing evidence visible to the owner.
+  # Production stays on the previous version. Failing here opens an issue about the missing evidence.
   held:
     needs: changes
     if: github.event_name == 'push' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.shipped == 'true' && needs.changes.outputs.verified != 'true'
