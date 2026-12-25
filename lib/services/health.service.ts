@@ -15,7 +15,7 @@ export function deploymentIdentity() {
     databaseHash: databaseHash(),
     // Compare non-secret runtime routing settings across a QA run without publishing values.
     configHash: createHash("sha256").update(JSON.stringify(Object.entries(process.env)
-      .filter(([key]) => /^((?:MIMO|DEEPSEEK|QWEN|OPENAI|GEMINI)_(?:BASE_URL|PROXY_URL)|OCR_PROVIDER)$/.test(key))
+      .filter(([key]) => /^((?:MIMO|DEEPSEEK|QWEN)_BASE_URL|OCR_PROVIDER)$/.test(key))
       .sort(([left], [right]) => left.localeCompare(right)))).digest("hex"),
     gitSha: /^[a-f0-9]{40}$/.test(configuredSha) ? configuredSha : "development",
     environment: ["production", "staging", "local", "test"].includes(process.env.APP_ENV || "")
