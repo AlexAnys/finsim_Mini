@@ -1,12 +1,12 @@
 name: Merge Gate Relay
 
-# PR 一有变化（推送、改标题或正文、加减标签、转草稿或转可审、打开自动合并），请 main 上的 merge-gate
+# PR 一有变化（推送、改标题或正文、加减标签、转草稿或转可审、开关自动合并），请 main 上的 merge-gate
 # 重新判定这个 PR。判定本身由 merge-gate.yml 以 main 的版本完成；这里不 checkout、不运行 PR 的代码。
 # 来自 fork 的 PR 令牌只读、发不了 dispatch，要合时由 Agent 发。这个文件在 PR 自己的版本里运行，所以改了它、或撤回
 # 同意时，Agent 也发 dispatch 重判，不靠这里转发。
 on:
   pull_request:
-    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review, converted_to_draft, auto_merge_enabled]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review, converted_to_draft, auto_merge_enabled, auto_merge_disabled]
 
 permissions:
   contents: write
