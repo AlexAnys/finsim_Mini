@@ -15,9 +15,9 @@
 
 - **Symptom**: 教师 dashboard "本周" Tab 空; `tsc --noEmit` 通过; 41 tests 通过; 运行时页面渲染空白
 - **Root cause**: `prisma.schedule.findMany` 的 include 漏了 `semesterStartDate`; `CLAUDE.md` "Prisma Gotchas" 段已静态警告过此模式, 但静态文档不触发回放检查
-- **Detection**: 必须用 gstack `/qa-only` 真浏览器加载页面; `$B console` 查 "cannot read property of undefined"
+- **Detection**: 必须用真浏览器加载页面; 控制台查 "cannot read property of undefined"
 - **Prevention**: 改了 Prisma include 的页面必须真浏览器打开看一遍（`CLAUDE.md` "Prisma Gotchas" 也写了）
-- **Commit**: PR-CALENDAR-1 r2 (progress.tsv `2026-04-22T16:55:00Z`)
+- **Commit**: PR-CALENDAR-1 r2
 - **Status**: active
 
 ---
@@ -38,8 +38,8 @@
 - **Symptom**: Phase 9 §G.31 "1280 视口 chart cardContent ≥ 25px"; r1/r2/r3 三轮都 FAIL by ~2.81px (r3 实测 22.19px); 触发 dynamic exit "同一 FAIL 三连即回 spec"
 - **Root cause**: spec 写阈值时没算账。1280 视口数学上限 = `616 - chrome - AI(230) - DQ(39) - gaps(48) - KPI(88) - filter(32) = main grid 179 → 3fr_2fr score row 107 - card header 32 - py-3 28 = 22.19px`。spec 25 是凭"应该够"猜的, 物理不可达。
 - **Detection**: 当 r2 FAIL 是 "同一数值差几个 px" 而不是"功能错"时, 优先怀疑 spec 阈值物理不可达, 不是 builder 实现错
-- **Prevention**: coordinator 在 spec.md 写绝对像素 / 绝对数值类 acceptance 之前, **要么有数学算账推导, 要么改用相对改善表述**（"chart cardContent ≥ baseline × 2.5"）。猜值的代价是 r2/r3 烧 token。
-- **Commit**: insights-phase9 r3-final (progress.tsv `2026-05-04T07:00:00Z`; spec §G.31 25→20 / §G.32 40→35 调整后 PASS)
+- **Prevention**: 把绝对像素 / 绝对数值写进验收标准之前, **要么有数学算账推导, 要么改用相对改善表述**（"chart cardContent ≥ baseline × 2.5"）。猜值的代价是 r2/r3 烧 token。
+- **Commit**: insights-phase9 r3-final (spec §G.31 25→20 / §G.32 40→35 调整后 PASS)
 - **Status**: active
 
 ---
@@ -48,7 +48,7 @@
 - **Symptom**: coordinator 摸底 curl :3000 得 200 判定"dev server 在跑"; product agent 真渲染发现是另一个项目 Multica（本目录无 .env 从未跑过 finsim）; 走查被阻塞半天
 - **Root cause**: 多项目共存的机器上端口随时被别的栈占用; 仅验 HTTP 状态码不验内容; "200 就是活的"与 L-001 家族"tsc 过了就是对的"同型
 - **Detection**: curl 内容指纹（品牌串"灵析"/lingxi 或已知 DOM 标记）; 真渲染
-- **Prevention**: 任何"dev server 就绪"判定必须命中内容指纹, 不是 HTTP 码; 现由 task_state.py 核对 `/api/version` 与 expected_sha
+- **Prevention**: 任何"dev server 就绪"判定必须命中内容指纹, 不是 HTTP 码; 打开 `/api/version`, 看 `app` 是 finsim、`gitSha` 是要测的那一版
 - **Commit**: audit-2026-07 收尾 commit
 - **Status**: active
 

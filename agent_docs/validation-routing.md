@@ -33,7 +33,7 @@ python3 .github/scripts/check_docs.py --base origin/main --working-tree
 
 文档检查只使用 Python 标准库：检查 UTF-8、冲突标记、新增本地引用和删除文件影响的引用。外部 URL 只检查格式，CI 不全网爬取。已有无关失效链接不扩张本次任务范围；新增视频仍需在 GitHub 实际确认能播放。
 
-纯文档任务不强制新建或更新 `.harness/`。验证结果写在提交或 PR 中即可；不要为了流程记录把文档任务变成混合改动。
+验证结果写在提交或 PR 中即可。
 
 ## 自动流程如何报告
 

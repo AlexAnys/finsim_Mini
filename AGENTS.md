@@ -103,10 +103,6 @@ git push --force-with-lease     # 你自己的 feature 分支安全 force-push
 
 例：`fix(student-quiz): options shape mismatch — DB uses {label,content}`。类型：`fix:`（带改了或新增的测试）、`refactor:`/`perf:`、`style:`/`ui:`、`feat:`（新功能，要产品负责人同意）、`test:`、`docs:`、`Revert "…"`，其余用 `chore:`、`ci:`；门禁按 PR 标题的类型判。scope 用小写、`-` 连接；英文中文都行（团队偏中文）。
 
-## 九、任务与独立 QA 的证据绑定
-
-一个会话能做完的改动不用拆角色。要分给几个角色并行做的大任务，才用 `.harness/WORKFLOW.md` 的 task_state.py。
-
 ## 十、谁点头
 
 「负责人」是仓库主人本人，「产品负责人」是第 2 条的 agent。负责人 2026-12-24 定，合并前这几样缺一不可：
