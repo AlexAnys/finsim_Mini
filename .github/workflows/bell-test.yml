@@ -1,0 +1,32 @@
+name: Bell test
+# Throwaway: finds out whether a comment or a red status by github-actions[bot] reaches the session that watches this PR.
+on:
+  pull_request:
+    types: [opened]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  statuses: write
+jobs:
+  ring:
+    if: github.head_ref == 'claude/bell-test'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.number }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: 1. comment while the session is busy
+        run: |
+          sleep 120
+          gh api "repos/$GH_REPO/issues/$PR/comments" -f body="bell test 1: bot comment, session busy" --silent
+      - name: 2. red status, set by the bot
+        run: |
+          sleep 90
+          gh api "repos/$GH_REPO/statuses/$SHA" -f state=failure -f context=bell-test -f description="bell test 2" --silent
+      - name: 3. comment after a long quiet time, on a locked conversation
+        run: |
+          sleep 1200
+          gh api "repos/$GH_REPO/issues/$PR/comments" -f body="bell test 3: bot comment, session idle, conversation locked" --silent
