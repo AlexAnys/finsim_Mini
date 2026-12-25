@@ -89,7 +89,7 @@ All text AI uses DeepSeek with one model, set only in `lib/ai/text-model.ts` (no
 
 Runner components use different naming than DB. Mapping happens in `(student)/tasks/[id]/page.tsx`:
 - `QuizConfig.timeLimitMinutes` → runner `timeLimit`
-- `QuizConfig.mode: "fixed"` → runner `"exam"`, `"adaptive"` → `"practice"`
+- `QuizConfig.mode: "adaptive"` → `QuizAdaptiveRunner`; anything else → `QuizRunner` with mode `"exam"`
 - `SubjectiveConfig.allowedAttachmentTypes.length > 0` → runner `allowAttachment`
 - `AllocationItem` has no `defaultValue`; runner defaults to 0
 
