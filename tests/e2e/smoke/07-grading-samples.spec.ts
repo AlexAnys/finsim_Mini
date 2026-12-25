@@ -11,7 +11,7 @@ import { TEXT_MODEL } from "@/lib/ai/text-model";
  * 固定评分样本：评分提示词或批改模型变了，就在试用站上用真的 AI 把同一批作答各批几次，和上次记下的分数放在一起。
  * 没变就只核对指纹，不调 AI。怎么用见 tests/grading-samples/README.md。
  */
-const ROUNDS = Number(process.env.GRADING_SAMPLE_ROUNDS || 5);
+const ROUNDS = Number(process.env.GRADING_SAMPLE_ROUNDS || 2);
 
 async function data<T>(response: Awaited<ReturnType<APIRequestContext["post"]>>): Promise<T> {
   const body = await response.json().catch(() => ({}));

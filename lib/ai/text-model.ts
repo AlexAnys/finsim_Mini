@@ -4,3 +4,4 @@
  * 换模型会改变评分：先按 tests/grading-samples/README.md 把固定样本重批一遍。
  */
 export const TEXT_MODEL = "deepseek-flash";
+// 只作测量：让试用站用真的 AI 走一遍，不合并
