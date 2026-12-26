@@ -1488,7 +1488,7 @@ export function SimulationRunner({
   return (
     <>
     <div
-      className={`${reviewing ? "hidden" : "flex"} h-screen flex-col`}
+      className={`${reviewing ? "hidden" : "flex"} h-dvh flex-col`}
       style={{ background: "var(--fs-bg)" }}
       aria-hidden={reviewing || undefined}
     >

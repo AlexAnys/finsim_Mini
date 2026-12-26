@@ -217,7 +217,7 @@ export function Sidebar({ initialRole, initialName }: SidebarProps = {}) {
       <div className="fixed top-0 left-0 right-0 z-40 flex h-14 items-center border-b border-line bg-paper px-4 lg:hidden">
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon">
+            <Button variant="ghost" size="icon" aria-label="打开菜单">
               <Menu className="size-5" />
             </Button>
           </SheetTrigger>
