@@ -25,7 +25,7 @@ STATE_MARK = "codex-review-state:v1"
 OWNER = "AlexAnys"
 PRODUCT, OWNER_HIMSELF = 1, 2       # whose consent a PR needs; the owner's own always comes with the product owner's
 ASKING_LABELS = {"needs-owner": "有人标了 needs-owner", "teacher-feedback": "老师网页反馈触发的改动"}
-WAITS_LABEL = "needs-consent"       # the gate's own mark, for feature_fix_call.py and for people
+WAITS_LABEL = "needs-consent"       # the gate's own mark, for people
 # "合并许可：2026-12-24 05:20 UTC 在 Claude Duet 由产品负责人同意，版本 <sha>", without 由产品负责人 when it is the owner himself.
 CONSENT_LINE = re.compile(r"^[ \t]*合并许可：\s*(?P<day>\d{4}-\d{2}-\d{2})[ T](?P<time>\d{2}:\d{2})(?::\d{2})?\s*(?:UTC|Z)\s*在\s*"
                           r"(?P<channel>Claude Code 权限确认|Claude Duet|飞书)\s*(?P<product>由产品负责人)?\s*同意"

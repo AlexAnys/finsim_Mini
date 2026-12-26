@@ -8,7 +8,8 @@ reuse:   the merged tree is exactly a PR head whose latest quality and staging-d
 forward: production never moves back to an older commit than the one it is already serving.
 catch-up: a push that ships nothing itself (tests, docs), or the schedule, asks what production still
          misses. PR #118 was merged while GitHub returned 502, so no Deploy ever started; the next merge
-         changed tests only and did not bring it along, and nobody was told.
+         changed tests only and did not bring it along, and nobody was told. With --retry, asked for by an
+         agent after a network or disk failure, a change already tried goes again, twice at most.
 """
 import argparse
 import json
@@ -61,7 +62,7 @@ def catch_up_decision(missed, age, running, tried, reasons):
     """(state, detail) for the newest change production misses.
 
     go: its merge never started a Deploy, nothing tried it since, and it passed on its PR. stuck: somebody has
-    to look. A change whose Deploy did start is never repeated here: it may have been rolled back or cancelled.
+    to look. A change whose Deploy did start is not repeated by itself: it may have been rolled back or cancelled.
     Only the newest change is judged; what is below it comes along, as it does when a merge starts its Deploy.
     """
     if running:
@@ -72,7 +73,7 @@ def catch_up_decision(missed, age, running, tried, reasons):
         return "wait", f"{missed} 刚合并，GitHub 可能还没来得及启动上线"
     if reasons:
         return "stuck", f"{missed} 没有通过检查的证据：{'；'.join(reasons)}"
-    return "go", f"{missed} 已通过 PR 上的 quality 与 staging-deploy，但合并时没启动上线，现在补上"
+    return "go", f"{missed} 已通过 PR 上的 quality 与 staging-deploy，但还没上正式站，现在补上"
 
 
 def gh(path, fallback):
@@ -124,7 +125,7 @@ def deploys(path, key):
     return answer.get(key, [])
 
 
-def catch_up(repo, sha, deployed):
+def catch_up(repo, sha, deployed, retry=False):
     """(state, detail, number of the PR production misses or "")."""
     # Asked of GitHub: actions/checkout points origin/main back at this run's own commit when main has moved on.
     if gh(f"repos/{repo}/commits/main", {}).get("sha") != sha:  # merged meanwhile, or an old run started again
@@ -133,7 +134,7 @@ def catch_up(repo, sha, deployed):
         return "wait", f"正式站当前是 {deployed or '未知'}，不是 {sha} 之前的版本，这次不判断", ""
     ahead = subprocess.run(["git", "log", "--first-parent", "--format=%H %ct", f"{deployed}..{sha}"],
                            check=True, capture_output=True, text=True).stdout.splitlines()
-    running, tried = [], []
+    running, tried, deploy_jobs = [], [], []
     for commit, merged_at in map(str.split, ahead):
         scope = classify(Path.cwd(), f"{commit}^", commit, merge_base=False)
         # Same rule as deploy.yml. Documentation never went through staging, so it proves nothing either.
@@ -141,7 +142,7 @@ def catch_up(repo, sha, deployed):
         runs = deploys(f"repos/{repo}/actions/workflows/deploy.yml/runs?head_sha={commit}", "workflow_runs")
         jobs = deploys(f"repos/{repo}/commits/{commit}/check-runs?check_name=deploy&filter=all", "check_runs")
         running += [run for run in runs if run["status"] != "completed" and str(run["id"]) != os.environ.get("GITHUB_RUN_ID")]
-        tried += [job for job in jobs if job["conclusion"] != "skipped"]
+        deploy_jobs += [job for job in jobs if job["conclusion"] != "skipped"]
         # Held or stopped before its deploy job: the merge itself, the owner's own run, or any run somebody cancelled.
         tried += [run for run in runs if run["event"] == "workflow_dispatch" or run["conclusion"] == "cancelled"
                   or (ships and run["event"] == "push")]
@@ -150,7 +151,9 @@ def catch_up(repo, sha, deployed):
         pr, reasons = evidence(repo, commit)
         if UNAVAILABLE:
             return "wait", f"GitHub 没答全 {commit} 的记录，下次再看", ""
-        return *catch_up_decision(commit, time.time() - int(merged_at), running, tried, reasons), pr.get("number", "")
+        if retry and len(deploy_jobs) < 3:
+            tried, deploy_jobs, merged_at = [], [], 0
+        return *catch_up_decision(commit, time.time() - int(merged_at), running, tried + deploy_jobs, reasons), pr.get("number", "")
     return "current", "main 上会上线的改动，正式站都有了", ""
 
 
@@ -168,14 +171,15 @@ def main():
     parser.add_argument("--sha", required=True)
     parser.add_argument("--repo")
     parser.add_argument("--url")
+    parser.add_argument("--retry", action="store_true")
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args()
     if args.mode == "reuse":
         pr, reasons = evidence(args.repo, args.sha)
         detail = "；".join(reasons) or "已通过 PR 上的 quality 与 staging-deploy"
-        emit(args.github_output, f"PR head {pr.get('head', {}).get('sha')}: {detail}", verified=not reasons, detail=detail)
+        emit(args.github_output, f"PR head {pr.get('head', {}).get('sha')}: {detail}", verified=not reasons, detail=detail, pr=pr.get("number", ""))
     elif args.mode == "catch-up":
-        state, detail, pr = catch_up(args.repo, args.sha, deployed_sha(args.url))
+        state, detail, pr = catch_up(args.repo, args.sha, deployed_sha(args.url), args.retry)
         emit(args.github_output, detail, state=state, detail=detail, pr=pr)
     else:
         deployed = deployed_sha(args.url)
