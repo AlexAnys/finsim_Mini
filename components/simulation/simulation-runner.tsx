@@ -302,9 +302,9 @@ export function SimulationRunner({
   // 刷新后把没得到回复的那句放回输入框时，在输入框上方说明一声；发出下一条就收起
   const [restoredNote, setRestoredNote] = useState(restoredUnanswered !== null);
   const [isSending, setIsSending] = useState(false);
-  // 手机端三 tab 切换（< md）：背景 / 对话 / 配置；桌面端 3 列同时显示
+  // 手机和平板三格切换（< lg）：背景 / 对话 / 配置；电脑上 3 列同时显示
   const [mobileTab, setMobileTab] = useState<"info" | "chat" | "alloc">("chat");
-  // 手机上学习伙伴从底栏「提问」打开，不再悬浮挡住底栏（审计 2-3）
+  // 手机和平板上学习伙伴从底栏「提问」打开，不再悬浮挡住底栏（审计 2-3）
   const [buddyOpen, setBuddyOpen] = useState(false);
   const [mood, setMood] = useState<MoodType>(() => {
     if (typeof window === "undefined") return "NEUTRAL";

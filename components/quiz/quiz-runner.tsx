@@ -752,9 +752,9 @@ export function QuizRunner({
         </div>
       </div>
 
-      {/* Bottom navigation (prev/next only — submit moved to topbar)；在手机上紧接选项，避免覆盖最后一个答案 */}
+      {/* Bottom navigation (prev/next only — submit moved to topbar)；在手机上紧接选项，避免覆盖最后一个答案；电脑上右边让出悬浮的「反馈」 */}
       <Card className="shrink-0 py-3">
-        <CardContent className="flex items-center justify-between">
+        <CardContent className="flex items-center justify-between lg:pr-28">
           <Button
             variant="outline"
             onClick={() => goToQuestion(currentIndex - 1)}
