@@ -61,7 +61,7 @@ export function SpendingCardPanel({
   return (
     <aside
       aria-label="消费优化卡"
-      className={`w-full shrink-0 flex-col md:w-[400px] lg:w-[440px] ${className ?? "flex"}`}
+      className={`w-full shrink-0 flex-col lg:w-[440px] ${className ?? "flex"}`}
       style={{ background: "var(--fs-surface)", borderLeft: "1px solid var(--fs-line)" }}
     >
       {/* 状态放在标题旁边 */}

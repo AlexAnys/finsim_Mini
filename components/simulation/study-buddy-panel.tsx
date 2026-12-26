@@ -131,7 +131,7 @@ export function StudyBuddyPanel({
     setInnerOpen(next);
     onOpenChange?.(next);
   };
-  const docked = useMediaQuery("(max-width: 767px)") && !!onOpenChange;
+  const docked = useMediaQuery("(max-width: 1023px)") && !!onOpenChange;
   const [view, setView] = useState<"form" | "history" | "chat">("form");
 
   // Form state
