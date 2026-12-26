@@ -82,6 +82,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
   const tagClass = TAG_CLASS_MAP[courseTagKey] ?? TAG_CLASS_MAP.tagA;
 
   const isReleased = check === null && row.analysisStatus === "released" && row.score !== null;
+  const pending = check === null && !isReleased;
   const percent = computePercent(row.score, row.maxScore);
   const toneKey = scoreTone(percent);
   const scoreColor = SCORE_TONE_CLASS[toneKey];
@@ -106,17 +107,17 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
       }`}
     >
       {/* 左：chip + course + title + 时间 */}
-      <div className="min-w-0">
+      <div className={`min-w-0 ${pending ? "col-span-2" : ""}`}>
         <div className="mb-1 flex items-center gap-1.5">
           <span
-            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${tone.chip}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${tone.chip}`}
           >
             <TypeIcon className="size-3" aria-hidden="true" />
             {tone.label}
           </span>
           {row.courseName && (
             <span
-              className={`rounded-sm px-1.5 py-0.5 font-mono text-[10.5px] font-medium ${tagClass}`}
+              className={`truncate rounded-sm px-1.5 py-0.5 font-mono text-[10.5px] font-medium ${tagClass}`}
             >
               {row.courseName}
             </span>
@@ -125,14 +126,15 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
         <div className="truncate text-[13.5px] font-medium text-ink">
           {row.instanceTitle || row.taskName || "未命名任务"}
         </div>
-        <div className="mt-1 flex items-center gap-1 text-[11.5px] text-ink-5">
-          <Clock3 className="size-3" aria-hidden="true" />
-          {formatSubmittedAt(row.submittedAt)}
+        <div className="mt-1 flex items-center gap-1 text-[12px] text-ink-4">
+          <Clock3 className="size-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">{formatSubmittedAt(row.submittedAt)}</span>
+          {pending && <span className="shrink-0 whitespace-nowrap pl-1.5 font-medium text-ink-3">已提交 · 等待公布</span>}
         </div>
       </div>
 
-      {/* 中：分数 / 状态 chip */}
-      <div className="text-right">
+      {/* 中：分数；没公布的没有这一格，状态写在时间后面 */}
+      {!pending && <div className="text-right">
         {check ? (
           <span
             className="inline-block rounded-md border border-line bg-surface px-2 py-0.5 text-[10.5px] font-medium text-ink-3"
@@ -140,7 +142,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
           >
             待核实
           </span>
-        ) : isReleased ? (
+        ) : (
           <>
             <div
               className={`font-mono text-xl font-bold leading-none tracking-tight ${scoreColor}`}
@@ -151,12 +153,8 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
               / {row.maxScore}
             </div>
           </>
-        ) : (
-          <span className="inline-block rounded-md border border-ochre/20 bg-ochre/10 px-2 py-0.5 text-[10.5px] font-medium text-ochre">
-            已提交 · 等待公布
-          </span>
         )}
-      </div>
+      </div>}
 
       {/* 右：trend + chevron */}
       <div className="flex items-center justify-end gap-1.5">

@@ -111,8 +111,8 @@ interface StudyBuddyPanelProps {
   taskInstanceId: string;
   preview?: boolean;
   /**
-   * 传了 onOpenChange：由页面的顶栏、手机底栏打开，不显示悬浮钮（会挡住底栏和「提交给客户」），
-   * 手机上打开后贴在底栏上方；不传则自己管，有悬浮钮。
+   * 传了 onOpenChange：由页面的顶栏或底栏打开，不显示悬浮钮（会挡住底栏和「提交给客户」），
+   * 手机和平板上打开后贴在底栏上方；不传则自己管，有悬浮钮。
    */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -131,7 +131,7 @@ export function StudyBuddyPanel({
     setInnerOpen(next);
     onOpenChange?.(next);
   };
-  const docked = useMediaQuery("(max-width: 767px)") && !!onOpenChange;
+  const docked = useMediaQuery("(max-width: 1023px)") && !!onOpenChange;
   const [view, setView] = useState<"form" | "history" | "chat">("form");
 
   // Form state

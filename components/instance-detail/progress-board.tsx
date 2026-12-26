@@ -6,7 +6,7 @@
 // 公布前再确认人数和名单，只发当前看得到的可公布提交（服务端写库时还会再核对一次资格）。
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Loader2, Lock, RotateCcw, Send, Sparkles } from "lucide-react";
+import { AlertTriangle, Check, Loader2, Lock, RotateCcw, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { scoreDiff, type NormalizedSubmission } from "./submissions-utils";
 import {
@@ -150,7 +150,7 @@ export function ProgressBoard({
                 {g.key === "unscored" &&
                   (onGradeQueue && gradable.length > 0 ? (
                     <Button size="sm" variant="outline" className="w-full bg-surface" onClick={() => onGradeQueue(gradable.map((r) => r.id))}>
-                      <Sparkles className="size-3" />
+                      <Check className="size-3" />
                       开始批改（{gradable.length} 份）
                     </Button>
                   ) : (

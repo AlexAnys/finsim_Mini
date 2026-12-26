@@ -131,7 +131,7 @@ export function InsightsTab({ instanceId }: InsightsTabProps) {
             <p className="mt-0.5 text-[12px] text-ink-4">
               {aggregatedAtLabel
                 ? `最近一次生成于 ${aggregatedAtLabel} · 每人最新提交，AI 分析 ${data?.commonIssues?.sample?.analyzedStudents ?? "未记录"} / ${data?.studentCount ?? 0} 名学生`
-                : "尚未生成 · 点击右侧按钮触发 AI 聚合（约需 30 秒）"}
+                : "尚未生成 · 点「生成洞察」开始（约需 30 秒）"}
             </p>
           </div>
         </div>

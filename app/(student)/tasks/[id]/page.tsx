@@ -9,14 +9,9 @@ import {
   Loader2,
   AlertCircle,
   ChevronRight,
-  MessageSquare,
-  HelpCircle,
-  FileText,
   Clock,
 } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { Card, CardContent } from "@/components/ui/card";
 import { QuizRunner } from "@/components/quiz/quiz-runner";
 import { resolveTaskForRunner } from "@/lib/utils/task-snapshot";
 import { QuizAdaptiveRunner } from "@/components/quiz/quiz-adaptive-runner";
@@ -103,18 +98,6 @@ interface TaskInstanceDetail {
     name: string;
   };
 }
-
-const taskTypeLabels: Record<string, string> = {
-  simulation: "模拟对话",
-  quiz: "测验",
-  subjective: "主观题",
-};
-
-const taskTypeIcons: Record<string, React.ComponentType<{ className?: string }>> = {
-  simulation: MessageSquare,
-  quiz: HelpCircle,
-  subjective: FileText,
-};
 
 function getUnavailableReason(task: TaskInstanceDetail["task"]) {
   if (task.taskType === "quiz") {
@@ -371,7 +354,6 @@ export default function StudentTaskPage() {
     );
   }
 
-  const Icon = taskTypeIcons[resolvedTask.taskType] || FileText;
   const isOverdue = new Date() > new Date(instance.dueAt);
 
   return (
@@ -385,46 +367,18 @@ export default function StudentTaskPage() {
         <span className="text-foreground">{instance.title || resolvedTask.taskName}</span>
       </div>
 
-      {/* Task Header */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-start gap-4">
-            <div className="flex size-12 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
-              <Icon className="size-6" />
-            </div>
-            <div className="flex-1">
-              <CardTitle className="text-xl">
-                {instance.title || resolvedTask.taskName}
-              </CardTitle>
-              <div className="flex items-center gap-3 mt-2">
-                <Badge variant="outline">
-                  {taskTypeLabels[resolvedTask.taskType] || resolvedTask.taskType}
-                </Badge>
-                <span className="flex items-center gap-1 text-sm text-muted-foreground">
-                  <Clock className="size-3" />
-                  截止: {new Date(instance.dueAt).toLocaleString("zh-CN")}
-                </span>
-                {isOverdue && (
-                  <Badge variant="destructive">{instance.status === "closed" ? "已过期" : "已过期 · 迟交扣 20%"}</Badge>
-                )}
-                {instance.attemptsAllowed && (
-                  <span className="text-sm text-muted-foreground">
-                    最多 {instance.attemptsAllowed} 次提交
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        </CardHeader>
-        {instance.description && (
-          <>
-            <Separator />
-            <CardContent>
-              <p className="text-sm text-muted-foreground">{instance.description}</p>
-            </CardContent>
-          </>
-        )}
-      </Card>
+      {/* 名字和类型在作答页顶上那条里，这里只留截止、次数和老师写的说明 */}
+      <div className="space-y-1">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-ink-4">
+          <span className="inline-flex items-center gap-1">
+            <Clock className="size-3" />
+            截止: {new Date(instance.dueAt).toLocaleString("zh-CN")}
+          </span>
+          {isOverdue && <span className="font-medium text-danger">{instance.status === "closed" ? "已过期" : "已过期 · 迟交扣 20%"}</span>}
+          {instance.attemptsAllowed && <span>最多 {instance.attemptsAllowed} 次提交</span>}
+        </p>
+        {instance.description && <p className="text-sm text-muted-foreground">{instance.description}</p>}
+      </div>
 
       {/* Runner */}
       {/* 等 session 解析完成才挂 runner — runner 的 localStorage draft key 必须含

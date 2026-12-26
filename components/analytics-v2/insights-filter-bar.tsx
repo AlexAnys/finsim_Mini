@@ -445,7 +445,8 @@ function DetailedFilterPopover({
       <PopoverContent
         align="end"
         sideOffset={4}
-        className="w-[480px] p-0"
+        collisionPadding={16}
+        className="w-[min(480px,calc(100vw-2rem))] p-0"
       >
         <div className="space-y-3 px-4 py-3">
           <div className="grid grid-cols-2 gap-3">

@@ -108,8 +108,8 @@ export function RunnerTopbar({
         )}
       </div>
 
-      {/* metaSlots 在手机端隐藏（mood badge / 轮次等浮窗），桌面端保留 */}
-      <div className="hidden flex-1 items-center gap-3 overflow-hidden md:flex">
+      {/* metaSlots 在手机端隐藏（mood badge / 轮次等浮窗），桌面端保留。不缩：名字太长时截名字，倒计时和按钮要露全 */}
+      <div className="hidden flex-[1_0_auto] items-center gap-3 whitespace-nowrap md:flex">
         {metaSlots}
       </div>
       {mobileMeta && (
