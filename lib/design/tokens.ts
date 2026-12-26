@@ -3,7 +3,7 @@ export const tokens = {
   ink2: "#1F2937",
   ink3: "#4B5563",
   ink4: "#6B7280",
-  ink5: "#9CA3AF",
+  ink5: "#7B8290",
   line: "#E8E4DB",
   line2: "#EFECE5",
   hairline: "#D9D3C6",
