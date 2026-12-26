@@ -4,7 +4,8 @@ import { test, expect, createPublished, login } from "./fixtures";
 
 // 模拟对话页的按钮（产品负责人 2026-12-26）：电脑上「学习伙伴」「反馈」收在顶栏，不浮着压住配置栏；手机底栏看得出自己在哪一格。
 const simulation = {
-  taskName: "为一家三口做应急储备、子女教育金和养老三个目标的资产配置",
+  // 名称故意写长：顶栏放不下时截短名称，不能把右边的按钮挤出屏幕
+  taskName: "为一家三口做应急储备、子女教育金、养老和改善住房四个目标的资产配置，并说明每一笔钱为什么这样放（第二次课堂练习）",
   taskType: "simulation",
   simulationConfig: { scenario: "为客户配置应急储备与分散投资", openingLine: "我有一笔存款，希望先了解风险。" },
   scoringCriteria: [{ name: "风险解释", maxPoints: 100, order: 0 }],
@@ -13,15 +14,20 @@ const simulation = {
 const PRIMARY = "rgb(30, 42, 94)"; // --fs-primary
 const floating = 'button.fixed[aria-label="反馈"]:visible, button.fixed[aria-label="学习伙伴"]:visible';
 
-/** 四角和正中都点得到它自己，也没伸出屏幕：没有别的东西压在上面 */
+/** 在它上面横 10 竖 3 撒一片点，每一点点到的都是它自己：没伸出屏幕，也没有别的东西压在上面 */
 async function expectUncovered(name: string, target: Locator) {
   await expect(target, name).toBeVisible();
   const covered = await target.evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const points = [[r.left + 4, r.top + 4], [r.right - 4, r.top + 4], [r.left + 4, r.bottom - 4], [r.right - 4, r.bottom - 4], [r.left + r.width / 2, r.top + r.height / 2]];
-    return points.filter(([x, y]) => !el.contains(document.elementFromPoint(x, y))).length;
+    let hit = 0;
+    for (let col = 0; col < 10; col++) for (let row = 0; row < 3; row++) {
+      const x = r.left + 4 + ((r.width - 8) * col) / 9;
+      const y = r.top + 4 + ((r.height - 8) * row) / 2;
+      if (!el.contains(document.elementFromPoint(x, y))) hit++;
+    }
+    return hit;
   });
-  expect(covered, `${name} 有几个点被挡住`).toBe(0);
+  expect.soft(covered, `${name}：30 个点里有几个被挡住`).toBe(0);
 }
 
 for (const [width, height] of [[1440, 900], [1280, 720], [1024, 768]] as const) {
