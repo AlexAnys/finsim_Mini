@@ -63,9 +63,9 @@ const taskTypeIcons: Record<string, React.ComponentType<{ className?: string }>>
 };
 
 const taskTypeBadgeColors: Record<string, string> = {
-  simulation: "bg-blue-100 text-blue-700",
-  quiz: "bg-green-100 text-green-700",
-  subjective: "bg-purple-100 text-purple-700",
+  simulation: "bg-sim-soft text-sim",
+  quiz: "bg-quiz-soft text-quiz",
+  subjective: "bg-subj-soft text-subj",
 };
 
 // 「我建的任务」：任务本身（题目、评分标准、设置）

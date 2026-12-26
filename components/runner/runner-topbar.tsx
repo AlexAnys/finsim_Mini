@@ -97,7 +97,7 @@ export function RunnerTopbar({
         <span className="hidden sm:inline">{backLabel}</span>
       </button>
 
-      <div className="min-w-0 flex-shrink pl-1 md:flex-shrink-0">
+      <div className="min-w-0 flex-shrink pl-1">
         <div className="truncate text-[13px] font-semibold leading-tight">
           {title}
         </div>

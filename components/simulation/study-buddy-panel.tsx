@@ -111,8 +111,8 @@ interface StudyBuddyPanelProps {
   taskInstanceId: string;
   preview?: boolean;
   /**
-   * 手机上由页面底栏的「提问」打开（审计 2-3：悬浮钮会挡住底栏）。传了 onOpenChange 就在 md 以下
-   * 不显示悬浮钮，打开后贴在底栏上方；不传则和原来一样自己管。
+   * 传了 onOpenChange：由页面的顶栏、手机底栏打开，不显示悬浮钮（会挡住底栏和「提交给客户」），
+   * 手机上打开后贴在底栏上方；不传则自己管，有悬浮钮。
    */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -404,6 +404,8 @@ export function StudyBuddyPanel({
     }
   }
 
+  if (!open && onOpenChange) return null;
+
   if (!open) {
     return (
       <button
@@ -419,7 +421,7 @@ export function StudyBuddyPanel({
           setOpen(true);
         }}
         aria-label="学习伙伴"
-        className={`fixed z-50 size-14 cursor-move items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-blue-700 ${onOpenChange ? "hidden md:flex" : "flex"}`}
+        className="fixed z-50 flex size-14 cursor-move items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition-transform hover:scale-105 hover:bg-blue-700"
         style={floatingStyle}
       >
         <Bot className="size-6" />
