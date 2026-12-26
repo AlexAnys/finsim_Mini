@@ -1,6 +1,5 @@
-import type { Locator } from "@playwright/test";
 import { PHONE } from "../infra/ui-checks";
-import { test, expect, createPublished, login } from "./fixtures";
+import { test, expect, createPublished, expectUncovered, login } from "./fixtures";
 
 // 模拟对话页的按钮（产品负责人 2026-12-26）：电脑上「学习伙伴」「反馈」收在顶栏，不浮着压住配置栏；手机底栏看得出自己在哪一格。
 const simulation = {
@@ -13,22 +12,6 @@ const simulation = {
 };
 const PRIMARY = "rgb(30, 42, 94)"; // --fs-primary
 const floating = 'button.fixed[aria-label="反馈"]:visible, button.fixed[aria-label="学习伙伴"]:visible';
-
-/** 在它上面横 10 竖 3 撒一片点，每一点点到的都是它自己：没伸出屏幕，也没有别的东西压在上面 */
-async function expectUncovered(name: string, target: Locator) {
-  await expect(target, name).toBeVisible();
-  const covered = await target.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    let hit = 0;
-    for (let col = 0; col < 10; col++) for (let row = 0; row < 3; row++) {
-      const x = r.left + 4 + ((r.width - 8) * col) / 9;
-      const y = r.top + 4 + ((r.height - 8) * row) / 2;
-      if (!el.contains(document.elementFromPoint(x, y))) hit++;
-    }
-    return hit;
-  });
-  expect.soft(covered, `${name}：30 个点里有几个被挡住`).toBe(0);
-}
 
 for (const [width, height] of [[1440, 900], [1280, 720], [1024, 768]] as const) {
   test(`电脑 ${width}×${height}：「提交给客户」和「合计」没被挡住，学习伙伴和反馈在顶栏里打得开`, async ({ pilot }) => {
