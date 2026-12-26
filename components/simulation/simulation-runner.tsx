@@ -18,6 +18,7 @@ import {
   Mic,
   Quote,
   MoreHorizontal,
+  type LucideIcon,
 } from "lucide-react";
 import { openFeedback } from "@/lib/feedback/open";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
@@ -1480,6 +1481,8 @@ export function SimulationRunner({
     </DropdownMenu>
   );
 
+  const feedbackEntry = <TopbarEntry icon={MessageSquarePlus} label="反馈" onClick={openFeedback} data-feedback-entry="" />;
+
   // ---- Main simulation view（交卷预览时隐藏但不卸载：输入框、滚动位置、录音状态都保留） ----
   return (
     <>
@@ -1508,7 +1511,13 @@ export function SimulationRunner({
             </div>
           </>
         }
-        menu={moreMenu}
+        menu={
+          <>
+            {!assessment && <TopbarEntry icon={Bot} label="学习伙伴" onClick={() => setBuddyOpen(!buddyOpen)} aria-expanded={buddyOpen} />}
+            {feedbackEntry}
+            {moreMenu}
+          </>
+        }
         actions={[
           {
             label: "交卷",
@@ -1609,10 +1618,10 @@ export function SimulationRunner({
             onClick={() => setMobileTab(t.id)}
             className="flex flex-1 items-center justify-center text-[13px] font-medium"
             style={{
-              color: mobileTab === t.id ? "var(--fs-brand)" : "var(--fs-ink-3)",
+              color: mobileTab === t.id ? "var(--fs-primary)" : "var(--fs-ink-3)",
               borderTop:
                 mobileTab === t.id
-                  ? "2px solid var(--fs-brand)"
+                  ? "2px solid var(--fs-primary)"
                   : "2px solid transparent",
             }}
           >
@@ -1624,7 +1633,7 @@ export function SimulationRunner({
           type="button"
           onClick={() => setBuddyOpen(!buddyOpen)}
           className="flex w-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium"
-          style={{ color: buddyOpen ? "var(--fs-brand)" : "var(--fs-ink-3)", borderLeft: "1px solid var(--fs-line)" }}
+          style={{ color: buddyOpen ? "var(--fs-primary)" : "var(--fs-ink-3)", borderLeft: "1px solid var(--fs-line)" }}
         >
           <Bot className="size-4" />
           提问
@@ -1640,7 +1649,7 @@ export function SimulationRunner({
         </button>
       </div>
 
-      {/* Study Buddy floating button（md 以上悬浮；手机由底栏打开） */}
+      {/* 学习伙伴：电脑由顶栏打开，手机由底栏打开 */}
       {!assessment && <StudyBuddyPanel
         taskId={taskId}
         taskInstanceId={taskInstanceId}
@@ -1667,7 +1676,7 @@ export function SimulationRunner({
         submitting={isSubmitting || isEvaluating}
         submitError={submitError}
         onRecheck={() => setRecheckNonce((n) => n + 1)}
-        menu={moreMenu}
+        menu={<>{feedbackEntry}{moreMenu}</>}
         onBack={() => leaveReview("chat")}
         onReply={() => leaveReview("reply")}
         onAdjust={() => leaveReview("alloc")}
@@ -1727,6 +1736,22 @@ function SimulationSubmittedView({
         onViewGrades={onViewGrades}
       />
     </div>
+  );
+}
+
+/** 电脑顶栏里的「学习伙伴」「反馈」：以前悬浮着，会压住右边的配置栏。手机上在底栏。窄于 1024px 只显示图标 */
+function TopbarEntry({ icon: Icon, label, ...props }: { icon: LucideIcon; label: string } & React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="hidden items-center gap-1 rounded-md border border-white/20 px-2 py-1.5 text-[12px] font-semibold text-white/85 transition hover:opacity-90 aria-expanded:bg-white/15 md:inline-flex"
+      {...props}
+    >
+      <Icon size={13} />
+      <span className="hidden lg:inline">{label}</span>
+    </button>
   );
 }
 

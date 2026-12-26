@@ -64,7 +64,7 @@ export function SpendingCardPanel({
       className={`w-full shrink-0 flex-col md:w-[400px] lg:w-[440px] ${className ?? "flex"}`}
       style={{ background: "var(--fs-surface)", borderLeft: "1px solid var(--fs-line)" }}
     >
-      {/* 状态放在标题旁边：右上角会被页面的「反馈」悬浮按钮挡住 */}
+      {/* 状态放在标题旁边 */}
       <div className="px-[18px] py-3.5" style={{ borderBottom: "2px solid var(--fs-primary)" }}>
         <div className="flex items-center gap-2.5">
           <span className="text-[16px] font-bold" style={{ color: "var(--fs-primary)" }}>
