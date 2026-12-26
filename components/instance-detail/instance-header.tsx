@@ -12,6 +12,7 @@ import {
   Check,
   Loader2,
   Send,
+  MoreHorizontal,
   RotateCcw,
   Trash2,
   Pencil,
@@ -19,10 +20,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { isSendKey } from "@/lib/utils/send-key";
 
 export interface InstanceHeaderData {
@@ -347,86 +349,43 @@ export function InstanceHeader({
               发布
             </Button>
           )}
-          {instance.status === "published" && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onClose}
-                disabled={actionLoading}
-              >
-                {actionLoading ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <X className="size-3" />
-                )}
-                关闭任务
-              </Button>
-              <Button size="sm" onClick={onStartGrading}>
-                <Check className="size-3" />
-                开始批改
-              </Button>
-            </>
-          )}
           {instance.status === "closed" && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onReopen}
-                disabled={actionLoading}
-              >
-                {actionLoading ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <RotateCcw className="size-3" />
-                )}
-                重新开放
-              </Button>
-              {submissionCount > 0 ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled
-                        className="text-destructive opacity-50"
-                      >
-                        <Trash2 className="size-3" />
-                        删除任务
-                      </Button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">
-                    已有学生提交，无法删除
-                  </TooltipContent>
-                </Tooltip>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={onDelete}
-                  disabled={actionLoading}
-                  className="text-destructive hover:text-destructive"
-                >
-                  <Trash2 className="size-3" />
-                  删除任务
-                </Button>
-              )}
-            </>
-          )}
-          {instance.status === "draft" && submissionCount === 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onDelete}
-              disabled={actionLoading}
-              className="text-destructive hover:text-destructive"
-            >
-              <Trash2 className="size-3" />
-              删除任务
+            <Button variant="outline" size="sm" onClick={onReopen} disabled={actionLoading}>
+              {actionLoading ? <Loader2 className="size-3 animate-spin" /> : <RotateCcw className="size-3" />}
+              重新开放
             </Button>
+          )}
+          {instance.status === "published" && (
+            <Button variant="outline" size="sm" onClick={onStartGrading}>
+              <Check className="size-3" />
+              开始批改
+            </Button>
+          )}
+          {/* 不常用、点了要先确认的收在这里 */}
+          {["draft", "published", "closed"].includes(instance.status) && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon-sm" aria-label="更多操作" disabled={actionLoading}>
+                  {actionLoading ? <Loader2 className="size-3 animate-spin" /> : <MoreHorizontal className="size-3.5" />}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" collisionPadding={16} className="min-w-[160px]">
+                {instance.status === "published" ? (
+                  <DropdownMenuItem onSelect={onClose}>
+                    <X className="size-3.5" />
+                    关闭任务
+                  </DropdownMenuItem>
+                ) : (
+                  <>
+                    <DropdownMenuItem variant="destructive" onSelect={onDelete} disabled={submissionCount > 0}>
+                      <Trash2 className="size-3.5" />
+                      删除任务
+                    </DropdownMenuItem>
+                    {submissionCount > 0 && <p className="px-2 pb-1.5 text-[12px] text-ink-4">已有学生提交，不能删除</p>}
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       </div>

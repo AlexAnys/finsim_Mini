@@ -44,7 +44,7 @@ export function DueDateDialog({ dueAt, status, penalized, autoReleaseAt, onSave,
           <DialogTitle>改截止时间</DialogTitle>
           <DialogDescription>
             还没批的，批的时候按新的时间算迟不迟交。
-            {status === "closed" ? "任务已经关闭，还要点「重新开放」，学生才能交。" : "想现在就结束，用「关闭任务」。"}
+            {status === "closed" ? "任务已经关闭，还要点「重新开放」，学生才能交。" : "想现在就结束，用「⋯」里的「关闭任务」。"}
           </DialogDescription>
         </DialogHeader>
         <div className="min-w-0 space-y-1.5">
