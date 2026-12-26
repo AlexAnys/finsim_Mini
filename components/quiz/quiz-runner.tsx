@@ -550,8 +550,8 @@ export function QuizRunner({
             </CardHeader>
             <Separator />
             <CardContent className="flex-1 overflow-hidden p-0">
-              {/* 手机上不再套一层固定高度的内滚动，整页自然往下滑 */}
-              <ScrollArea className="md:h-[calc(100vh-380px)]">
+              {/* 手机上不再套一层固定高度的内滚动，整页自然往下滑；电脑上让「下一题」也落在同一屏里 */}
+              <ScrollArea className="md:h-[max(340px,calc(100vh-500px))]">
                 <div className="space-y-6 p-4 md:p-6">
                   {/* Stem */}
                   <p className="whitespace-pre-wrap text-sm leading-relaxed">
