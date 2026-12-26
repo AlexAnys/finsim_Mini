@@ -1,7 +1,7 @@
 name: Production watch
 
 # 先救再报 (owner's rule, 2026-12-20). The server's own cron runs scripts/ops/rescue.sh every 5 minutes; this
-# workflow runs it too every 10 minutes (best effort) and reports what either run did.
+# workflow runs it too about every 15 minutes (see relay below) and reports what either run did.
 # When the site is down, or the disk or the Docker engine is about to take it down, it does at once only the
 # recovery steps already proven safe (stop a staging build, restart a bloated engine with live-restore, clear
 # old build cache, start or restart the web app), then .github/scripts/production_watch_notify.py writes it
@@ -20,13 +20,12 @@ permissions:
   contents: read
   issues: write
 
-concurrency:
-  group: production-watch
-  cancel-in-progress: false
-
 jobs:
   watch:
     if: github.repository == 'AlexAnys/finsim_Mini'
+    concurrency:
+      group: production-watch
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -130,3 +129,33 @@ jobs:
       issues: read
       checks: write
     uses: ./.github/workflows/bell.yml
+
+  # Starts the next run, so that a site that is down is found within about 15 minutes.
+  relay:
+    # GitHub starts the schedule above only every 3 to 8 hours. So a run waits a quarter of an hour, on the wait timer
+    # of the environment watch-pause (repository settings: 15 minutes, nothing else), which keeps no machine busy, and
+    # starts the next one. Only the newest run does, so there is one chain however many runs there are; when it breaks
+    # off, the schedule begins a new one. To stop it, disable this workflow.
+    needs: watch
+    if: ${{ !cancelled() && needs.watch.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: watch-pause
+      deployment: false
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WATCH: repos/${{ github.repository }}/actions/workflows/production-watch.yml
+        run: |
+          newest="$(gh api "$WATCH/runs?branch=main&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.run_started_at)"')"
+          if [ "${newest% *}" != "$GITHUB_RUN_ID" ]; then
+            echo '已经有更新的一次，由它接力。'
+          elif [ $(( $(date +%s) - $(date -d "${newest#* }" +%s) )) -lt 600 ]; then
+            echo '::warning::没有等够 10 分钟，仓库设置里 watch-pause 的计时可能没了。不接力，免得不停地跑；等 GitHub 的定时。'
+          else
+            gh api -X POST "$WATCH/dispatches" -f ref=main
+          fi

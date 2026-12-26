@@ -40,7 +40,7 @@ def message(code, report, now, run_url):
         f'{HEADLINE[code]}（北京时间 {beijing(now)}）。\n\n{bullets}\n\n'
         f'<details><summary>完整记录</summary>\n\n```\n{report.strip()}\n```\n</details>\n\n'
         f'运行记录：{run_url}\n\n'
-        '_自动值守（先救再报）每 10 分钟检查一次正式站，只会做这几步：停试用站编译、释放编译引擎内存、'
+        '_自动值守（先救再报）每十几分钟检查一次正式站，只会做这几步：停试用站编译、释放编译引擎内存、'
         '清旧编译缓存、拉起或重启网站程序。停正式站、删数据、改账号、花钱仍等负责人决定。_\n'
         f'<!-- prod-watch code={code} -->'
     )
