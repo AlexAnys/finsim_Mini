@@ -28,6 +28,7 @@ import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { RunnerMetaProgress, RunnerMetaTimer } from "@/components/runner/runner-meta";
 import { SHORT_ANSWER_MAX } from "@/lib/utils/task-answer-limits";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
+import { leaveTask } from "@/lib/utils/leave-task";
 import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
@@ -459,7 +460,7 @@ export function QuizRunner({
         description={
           isPreview ? "这是教师预览，不会生成学生提交或批改记录。" : undefined
         }
-        onBack={() => router.back()}
+        onBack={() => leaveTask(router, taskInstanceId, isPreview)}
         onViewGrades={() => router.push("/grades")}
       />
     );
@@ -486,7 +487,7 @@ export function QuizRunner({
     <div className="flex h-full flex-col gap-4">
       {/* Top bar */}
       <RunnerTopbar
-        onBack={() => router.back()}
+        onBack={() => leaveTask(router, taskInstanceId, isPreview)}
         title={taskName}
         subtitle={
           taskSubtitle ?? (mode === "practice" ? "测验 · 练习模式" : "测验 · 考试模式")
