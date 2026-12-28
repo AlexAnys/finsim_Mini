@@ -58,7 +58,7 @@ describe("task-draft + import + outline prompt builders (PR-1 E)", () => {
     const { userPrompt } = buildTaskDraftQuizPrompt({ courseName: "理财", chapterName: "复利", prompt: "出 3 道单选题" });
     expect(userPrompt).toContain("教师要求: 出 3 道单选题");
     expect(userPrompt).not.toContain("请生成 10 道混合题型");
-    expect(userPrompt).toContain("写了几道就只出几道");
+    expect(userPrompt).toContain("写明了总共几道、或每种题型各几道的，照写的出");
   });
 
   it("import-parse snapshot", () => {
