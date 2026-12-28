@@ -9,6 +9,13 @@ const quiz = (mode: "fixed" | "adaptive") => ({
   quizConfig: { mode, ...(mode === "adaptive" && { maxQuestions: 2, startDifficulty: 1, difficultyStep: 1 }) },
   quizQuestions: Array.from({ length: 3 }, (_, i) => objectiveQuestion(PROMPT, i)),
 });
+const scoringCriteria = [{ name: "论证", maxPoints: 100, order: 0 }];
+const kinds = {
+  fixed: { path: "/tasks", task: quiz("fixed") },
+  adaptive: { path: "/tasks", task: quiz("adaptive") },
+  subjective: { path: "/tasks", task: { taskType: "subjective", subjectiveConfig: { prompt: PROMPT }, scoringCriteria } },
+  simulation: { path: "/sim", task: { taskType: "simulation", simulationConfig: { scenario: "为客户配置应急储备", openingLine: PROMPT }, scoringCriteria } },
+};
 const classPage = (id: string) => new RegExp(`/teacher/instances/${id}$`);
 const leave = (page: Page) => page.getByRole("button", { name: "返回任务", exact: true }).last().click();
 
@@ -48,33 +55,34 @@ test("a teacher who opens 编辑任务 from the class page gets back to that cla
   await expect(teacher).toHaveURL(classPage(instance.id));
 });
 
-test("a teacher previewing an adaptive quiz from the class page gets back to that class page", async ({ pilot }) => {
-  const { teacher } = pilot;
-  const instance = await createPublished(pilot, quiz("adaptive"));
-  const direct = await teacher.context().newPage();
-  await direct.goto(`/tasks/${instance.id}?preview=true`);
-  await expect(direct.getByText(PROMPT)).toBeVisible();
-  await leave(direct);
-  await expect(direct, "opened directly").toHaveURL(classPage(instance.id));
-  await direct.close();
+for (const [kind, { path, task }] of Object.entries(kinds)) {
+  test(`${kind}: 返回任务 goes back to the class page after a preview, and still leads somewhere when the task was opened directly`, async ({ pilot }) => {
+    const { teacher, student } = pilot;
+    const instance = await createPublished(pilot, task);
+    for (const [who, page, query, home] of [
+      ["student", student, "", /\/tasks$/],
+      ["teacher preview", teacher, "?preview=true", classPage(instance.id)],
+    ] as const) {
+      const direct = await page.context().newPage();
+      await direct.goto(`${path}/${instance.id}${query}`);
+      await expect(direct.getByText(PROMPT).first()).toBeVisible();
+      await leave(direct);
+      await expect.soft(direct, `${who}, opened directly`).toHaveURL(home);
+      await direct.close();
+    }
 
-  await teacher.goto(`/teacher/instances/${instance.id}`);
-  await teacher.getByRole("button", { name: "预览学生视角", exact: true }).click();
-  await expect(teacher.getByText(PROMPT)).toBeVisible();
-  await leave(teacher);
-  await expect(teacher, "opened from the class page").toHaveURL(classPage(instance.id));
-});
+    await teacher.goto(`/teacher/instances/${instance.id}`);
+    await teacher.getByRole("button", { name: "预览学生视角", exact: true }).click();
+    await expect(teacher).toHaveURL(/preview=true$/);
+    await expect(teacher.getByText(PROMPT).first()).toBeVisible();
+    await leave(teacher);
+    await expect(teacher, "opened from the class page").toHaveURL(classPage(instance.id));
+  });
+}
 
-test("a student leaving an adaptive quiz goes back to where it was opened from, or to the task center when opened directly", async ({ pilot }) => {
+test("a student who hands in an adaptive quiz goes back to where it was opened from", async ({ pilot }) => {
   const { student } = pilot;
   const instance = await createPublished(pilot, quiz("adaptive"));
-  const direct = await student.context().newPage();
-  await direct.goto(`/tasks/${instance.id}`);
-  await expect(direct.getByText(PROMPT)).toBeVisible();
-  await leave(direct);
-  await expect(direct, "opened directly").toHaveURL(/\/tasks$/);
-  await direct.close();
-
   await student.goto("/dashboard");
   await student.goto(`/tasks/${instance.id}`);
   for (let i = 0; i < 2; i++) {
