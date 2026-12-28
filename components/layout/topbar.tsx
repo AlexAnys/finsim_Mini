@@ -66,7 +66,7 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
 
   return (
     <div className="hidden lg:flex sticky top-0 z-30 h-14 items-center gap-3.5 border-b border-line bg-paper px-7">
-      <nav aria-label="面包屑" className="flex items-center text-[13px]">
+      <nav aria-label="面包屑" className="flex min-w-0 flex-wrap items-center text-[13px]">
         {crumbs.map((c, i) => (
           <span key={`${c.label}-${i}`} className="flex items-center">
             {i > 0 && <span className="mx-1.5 text-ink-5">/</span>}
@@ -81,7 +81,7 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
         ))}
       </nav>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         {isDesktop && <NotificationBell />}
 
         {ai && (
@@ -104,7 +104,7 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="ml-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="touch-target ml-1 grid place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               aria-label="用户菜单"
             >
               <Avatar className="size-8">

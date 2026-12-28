@@ -406,7 +406,7 @@ export function QuizRunner({
         sticky
         mobileMeta={
           <>
-            <span className="fs-num text-[11px] text-white/70">
+            <span className="fs-num text-xs text-brand-fg/80">
               {answeredCount}/{questions.length}
             </span>
             {timeRemaining !== null && <RunnerMetaTimer seconds={timeRemaining} />}
@@ -475,12 +475,13 @@ export function QuizRunner({
                               className="flex items-center gap-3 rounded-md border p-3"
                             >
                               <RadioGroupItem
+                                className="touch-hitbox"
                                 value={opt.label}
                                 id={optionDomId}
                               />
                               <Label
                                 htmlFor={optionDomId}
-                                className="flex-1 cursor-pointer text-sm"
+                                className="min-w-0 flex-1 cursor-pointer text-sm wrap-anywhere"
                               >
                                 <span className="font-medium">
                                   {opt.label}.
@@ -508,6 +509,7 @@ export function QuizRunner({
                               className="flex items-center gap-3 rounded-md border p-3"
                             >
                               <Checkbox
+                                className="touch-hitbox"
                                 checked={selected}
                                 onCheckedChange={() =>
                                   toggleMultipleChoice(
@@ -520,7 +522,7 @@ export function QuizRunner({
                               />
                               <Label
                                 htmlFor={optionDomId}
-                                className="flex-1 cursor-pointer text-sm"
+                                className="min-w-0 flex-1 cursor-pointer text-sm wrap-anywhere"
                               >
                                 <span className="font-medium">
                                   {opt.label}.
@@ -546,8 +548,8 @@ export function QuizRunner({
                         const optionDomId = `${currentQuestion.id}-${opt.label}`;
                         return (
                           <div key={opt.label} className="flex items-center gap-3 rounded-md border p-3">
-                            <RadioGroupItem value={opt.label} id={optionDomId} />
-                            <Label htmlFor={optionDomId} className="flex-1 cursor-pointer text-sm">
+                            <RadioGroupItem className="touch-hitbox" value={opt.label} id={optionDomId} />
+                            <Label htmlFor={optionDomId} className="min-w-0 flex-1 cursor-pointer text-sm wrap-anywhere">
                               {opt.content || opt.label}
                             </Label>
                           </div>
@@ -613,14 +615,14 @@ export function QuizRunner({
           </Card>
         </div>
 
-        {/* Question map sidebar — 手机端在主卡下面；md+ 仍是右侧 192px */}
+        {/* 题号按导航栏的可用宽度排布，触屏也保留按钮间距。 */}
         <div className="order-last w-full shrink-0 md:order-none md:w-48">
           <Card className="h-full">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm">题目导航</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] justify-items-center gap-2">
                 {questions.map((q, idx) => {
                   const isAnswered = (() => {
                     const a = answers[q.id];
@@ -633,7 +635,7 @@ export function QuizRunner({
                     <button
                       key={q.id}
                       onClick={() => goToQuestion(idx)}
-                      className={`flex size-8 items-center justify-center rounded-md text-xs font-medium transition-colors ${
+                      className={`touch-target flex size-8 items-center justify-center rounded-md text-xs font-medium transition-colors ${
                         isCurrent
                           ? "bg-primary text-primary-foreground"
                           : isAnswered

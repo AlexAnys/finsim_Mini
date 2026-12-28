@@ -324,7 +324,7 @@ export function InlineSectionRow({
   return (
     <div
       id={`section-${section.id}`}
-      className="border-b border-line last:border-b-0"
+      className="scroll-mt-18 border-b border-line last:border-b-0"
     >
       {/* Section header row — inline editable title */}
       <div className="flex items-center gap-2 bg-paper-alt/40 px-4 py-2.5">
@@ -383,7 +383,7 @@ export function InlineSectionRow({
                 setTitleDraft(section.title);
                 setEditingTitle(true);
               }}
-              className="group flex flex-1 items-center gap-1.5 text-left text-[13.5px] font-medium text-ink hover:text-brand"
+              className="touch-target group flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13.5px] font-medium text-ink hover:text-brand"
               aria-label="点击编辑小节名"
             >
               <span className="truncate">
@@ -421,8 +421,8 @@ export function InlineSectionRow({
               key={slot}
               className="rounded-lg border border-line bg-surface p-3"
             >
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-4">
                   {SLOT_LABEL[slot]}
                 </span>
                 <div className="flex items-center gap-1">
@@ -430,7 +430,7 @@ export function InlineSectionRow({
                     type="button"
                     onClick={() => onAddTask(chapter.id, section.id, slot)}
                     // Unit 16: 中老年教师辨识度，按钮字号 10.5 → 12
-                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-brand transition-colors hover:bg-brand-soft"
+                    className="touch-target inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-brand transition-colors hover:bg-brand-soft"
                     aria-label={`在${SLOT_LABEL[slot]}添加任务`}
                   >
                     <Plus className="size-3" />
@@ -441,7 +441,7 @@ export function InlineSectionRow({
                     onClick={() =>
                       setCreatingSlot(isCreatingHere ? null : slot)
                     }
-                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-ink-4 transition-colors hover:bg-paper-alt hover:text-ink-2"
+                    className="touch-target inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] text-ink-4 transition-colors hover:bg-paper-alt hover:text-ink-2"
                     aria-label={`在${SLOT_LABEL[slot]}添加内容块`}
                   >
                     <Plus className="size-3" />
@@ -452,14 +452,14 @@ export function InlineSectionRow({
 
               {/* Inline create-block form */}
               {isCreatingHere && (
-                <div className="mb-2 flex items-center gap-1.5 rounded bg-paper-alt px-2 py-1.5">
+                <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded bg-paper-alt px-2 py-1.5">
                   <Select
                     value={creatingBlockType}
                     onValueChange={(v) =>
                       setCreatingBlockType(v as BlockType)
                     }
                   >
-                    <SelectTrigger className="h-7 flex-1 text-[11px]">
+                    <SelectTrigger className="h-7 flex-1 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -467,7 +467,7 @@ export function InlineSectionRow({
                         <SelectItem
                           key={t}
                           value={t}
-                          className="text-[11px]"
+                          className="text-xs"
                         >
                           {BLOCK_TYPE_LABEL[t]}
                         </SelectItem>
@@ -476,7 +476,7 @@ export function InlineSectionRow({
                   </Select>
                   <Button
                     size="sm"
-                    className="h-7 px-2 text-[11px]"
+                    className="h-7 px-2 text-xs"
                     onClick={() => handleCreateBlock(slot)}
                     disabled={creating}
                   >
@@ -489,7 +489,7 @@ export function InlineSectionRow({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 px-2 text-[11px]"
+                    className="h-7 px-2 text-xs"
                     onClick={() => setCreatingSlot(null)}
                     disabled={creating}
                   >
@@ -531,10 +531,10 @@ export function InlineSectionRow({
                               {draft.title}
                             </span>
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                             <Badge
                               variant="outline"
-                              className="h-4 px-1 py-0 text-[10px]"
+                              className="h-4 px-1 py-0 text-xs"
                             >
                               {TASK_TYPE_LABEL[draft.taskType] ?? draft.taskType}
                             </Badge>
@@ -559,23 +559,23 @@ export function InlineSectionRow({
                             </div>
                           )}
                           {draft.missingFields.length > 0 && (
-                            <p className="mt-1 line-clamp-1 text-[10px] opacity-70">
+                            <p className="mt-1 line-clamp-1 text-xs opacity-70">
                               待补：{draft.missingFields.slice(0, 3).join("、")}
                             </p>
                           )}
                           {displayError && (
-                            <p className="mt-1 line-clamp-1 text-[10px] text-danger">
+                            <p className="mt-1 line-clamp-1 text-xs text-danger">
                               {displayError}
                             </p>
                           )}
                         </button>
-                        <div className="mt-1 flex items-center justify-end gap-1 border-t border-current/10 pt-1">
+                        <div className="mt-1 flex flex-wrap items-center justify-end gap-1 border-t border-current/10 pt-1">
                           {/* publish-flow B1: 可发现的「发布」动作 —— 点开向导落 review/发布步，再「创建并发布」。 */}
                           {actions.showPublish && (
                             <button
                               type="button"
                               onClick={() => onOpenDraft(draft, chapter.id, section.id, slot)}
-                              className="inline-flex items-center gap-0.5 rounded bg-success px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-success/90"
+                              className="touch-target inline-flex items-center gap-0.5 rounded bg-success px-2 py-0.5 text-xs font-semibold text-brand-fg hover:bg-success/90"
                               aria-label={`发布草稿「${draft.title}」`}
                             >
                               <Send className="size-2.5" />
@@ -585,7 +585,7 @@ export function InlineSectionRow({
                           {actions.showReview && (
                             <Link
                               href={`/teacher/tasks/drafts/${draft.id}`}
-                              className="rounded px-1.5 py-0.5 text-[10px] font-medium hover:bg-white/70"
+                              className="touch-target inline-flex items-center justify-center rounded px-1.5 py-0.5 text-xs font-medium hover:bg-surface/70"
                             >
                               {actions.reviewLabel}
                             </Link>
@@ -594,7 +594,7 @@ export function InlineSectionRow({
                             <button
                               type="button"
                               onClick={() => onRetryDraftJob(draft, chapter.id, section.id, slot)}
-                              className="rounded px-1.5 py-0.5 text-[10px] font-medium hover:bg-white/70"
+                              className="touch-target inline-flex items-center justify-center rounded px-1.5 py-0.5 text-xs font-medium hover:bg-surface/70"
                             >
                               重试
                             </button>
@@ -602,7 +602,7 @@ export function InlineSectionRow({
                           <button
                             type="button"
                             onClick={() => onDeleteDraft(draft, chapter.id, section.id, slot)}
-                            className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-danger hover:bg-white/70"
+                            className="touch-target inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium text-danger hover:bg-white/70"
                           >
                             <Trash2 className="size-2.5" />
                             删除
@@ -634,10 +634,10 @@ export function InlineSectionRow({
                             {ti.title}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs">
                           <Badge
                             variant="outline"
-                            className="h-4 px-1 py-0 text-[10px]"
+                            className="h-4 px-1 py-0 text-xs"
                           >
                             {TASK_TYPE_LABEL[ti.taskType] ?? ti.taskType}
                           </Badge>
@@ -679,10 +679,10 @@ export function InlineSectionRow({
                             <ChevronRight className="size-3 shrink-0 text-ink-4" />
                           )}
                           <Icon className="size-3 shrink-0 text-ink-4" />
-                          <span className="truncate text-[11.5px] text-ink-2">
+                          <span className="truncate text-xs text-ink-2">
                             {label}
                           </span>
-                          <span className="ml-auto shrink-0 tabular-nums text-[10px] text-ink-5">
+                          <span className="ml-auto shrink-0 tabular-nums text-xs text-ink-4">
                             #{b.order}
                           </span>
                         </button>
@@ -712,7 +712,7 @@ export function InlineSectionRow({
                 tasks.length === 0 &&
                 blocks.length === 0 &&
                 !isCreatingHere && (
-                <p className="text-center text-[10.5px] text-ink-5">
+                <p className="text-center text-xs text-ink-4">
                   暂无内容
                 </p>
               )}

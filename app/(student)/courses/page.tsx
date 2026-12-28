@@ -228,10 +228,10 @@ export default function StudentCoursesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1320px] space-y-5">
+    <div className="@container mx-auto max-w-[1320px] space-y-5">
       <header className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+          <div className="mb-1.5 text-xs font-semibold uppercase tracking-[0.15em] text-ink-3">
             本学期
           </div>
           <h1 className="text-[26px] font-bold tracking-[-0.01em] text-ink">
@@ -249,7 +249,7 @@ export default function StudentCoursesPage() {
 
       {summaryItems.length > 0 && <CourseSummaryStrip items={summaryItems} />}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 @4xl:grid-cols-2">
         {courseCards.map((c) => (
           <CourseCard key={c.id} data={c} />
         ))}

@@ -90,11 +90,11 @@ export function AnalyticsTab({ rows, taskType, instanceId }: AnalyticsTabProps) 
             <header className="mb-3 flex items-baseline justify-between">
               <div>
                 <h2 className="text-sm font-semibold text-ink">分数分布</h2>
-                <p className="mt-0.5 text-[11px] text-ink-5">
+                <p className="mt-0.5 text-xs text-ink-4">
                   按得分率（百分制）分 6 档，每人算最近一次
                 </p>
               </div>
-              <span className="text-[11px] tabular-nums text-ink-5">
+              <span className="text-xs tabular-nums text-ink-4">
                 共 {kpi.gradedCount} 人
               </span>
             </header>
@@ -107,11 +107,11 @@ export function AnalyticsTab({ rows, taskType, instanceId }: AnalyticsTabProps) 
             <header className="mb-3 flex items-baseline justify-between">
               <div>
                 <h2 className="text-sm font-semibold text-ink">耗时 vs 得分</h2>
-                <p className="mt-0.5 text-[11px] text-ink-5">
+                <p className="mt-0.5 text-xs text-ink-4">
                   每个点是一份提交
                 </p>
               </div>
-              <span className="text-[11px] tabular-nums text-ink-5">
+              <span className="text-xs tabular-nums text-ink-4">
                 {scatter.length} 点
               </span>
             </header>
@@ -127,7 +127,7 @@ export function AnalyticsTab({ rows, taskType, instanceId }: AnalyticsTabProps) 
             <section className="rounded-xl border border-line bg-surface p-5 lg:col-span-2">
               <header className="mb-3">
                 <h2 className="text-sm font-semibold text-ink">答题正误热图</h2>
-                <p className="mt-0.5 text-[11px] text-ink-5">
+                <p className="mt-0.5 text-xs text-ink-4">
                   行 = 学生 · 列 = 题号 · 绿色正确 · 红色错误
                 </p>
               </header>
@@ -183,7 +183,7 @@ function KpiCard({ label, value, hint, tone }: KpiCardProps) {
   };
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
-      <div className="text-[10.5px] font-semibold uppercase tracking-[0.8px] text-ink-5">
+      <div className="text-xs font-semibold uppercase tracking-[0.8px] text-ink-4">
         {label}
       </div>
       <div
@@ -191,7 +191,7 @@ function KpiCard({ label, value, hint, tone }: KpiCardProps) {
       >
         {value}
       </div>
-      <div className="mt-1 text-[11px] text-ink-4">{hint}</div>
+      <div className="mt-1 text-xs text-ink-4">{hint}</div>
     </div>
   );
 }

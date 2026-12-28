@@ -31,7 +31,7 @@ export function GradesTabs({ active, counts, onChange }: GradesTabsProps) {
             type="button"
             onClick={() => onChange(t.key)}
             aria-pressed={isActive}
-            className={`flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors ${
+            className={`touch-target flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors ${
               isActive
                 ? "bg-ink text-white"
                 : "text-ink-3 hover:bg-paper-alt"
@@ -42,7 +42,7 @@ export function GradesTabs({ active, counts, onChange }: GradesTabsProps) {
           </button>
         );
       })}
-      <div className="ml-auto hidden text-[11.5px] text-ink-5 sm:block">按提交时间降序</div>
+      <div className="ml-auto hidden text-xs text-ink-4 sm:block">按提交时间降序</div>
     </div>
   );
 }

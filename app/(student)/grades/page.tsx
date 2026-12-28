@@ -313,7 +313,7 @@ export default function StudentGradesPage() {
       {/* Header */}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+          <div className="text-xs font-semibold uppercase tracking-[0.15em] text-ink-3">
             成绩档案
           </div>
           <h1 className="mt-1 text-[26px] font-bold leading-tight tracking-tight text-ink">

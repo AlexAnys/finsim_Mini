@@ -47,7 +47,7 @@ function ActionButton({ action }: { action: RunnerTopbarAction }) {
   const Spinner = loading ? Loader2 : Icon;
 
   const baseClass =
-    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed";
+    "touch-target inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed";
 
   const styleByVariant: React.CSSProperties =
     variant === "primary"
@@ -90,7 +90,7 @@ export function RunnerTopbar({
         type="button"
         onClick={onBack}
         disabled={backDisabled}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-medium transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 md:px-2.5"
+        className="touch-target inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-medium transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 md:px-2.5"
         style={{ background: "rgba(255,255,255,0.08)", color: "#fff" }}
       >
         <ArrowLeft size={12} />
@@ -102,7 +102,7 @@ export function RunnerTopbar({
           {title}
         </div>
         {subtitle && (
-          <div className="mt-0.5 hidden truncate text-[10.5px] text-white/55 md:block">
+          <div className="mt-0.5 hidden truncate text-xs text-brand-fg/75 md:block">
             {subtitle}
           </div>
         )}

@@ -151,7 +151,7 @@ export function InsightsFilterBar({
   return (
     <section
       aria-label="数据洞察筛选"
-      className="flex flex-wrap items-center gap-2"
+      className="flex min-w-0 flex-wrap items-center gap-2"
     >
       <CourseSelect
         courses={courses}
@@ -235,7 +235,7 @@ function CourseSelect({
       onValueChange={(value) => onChange(value === ALL ? null : value)}
       disabled={coursesLoading}
     >
-      <SelectTrigger size="sm" className="h-8 w-[200px] rounded-md">
+      <SelectTrigger size="sm" className="h-8 w-64 max-w-full rounded-md *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate">
         <SelectValue placeholder="选择课程" />
       </SelectTrigger>
       <SelectContent>
@@ -434,7 +434,7 @@ function DetailedFilterPopover({
           {countBadge > 0 && (
             <Badge
               variant="secondary"
-              className="rounded-md px-1.5 py-0 text-[10px] font-mono"
+              className="rounded-md px-1.5 py-0 text-xs font-mono"
             >
               {countBadge}
             </Badge>
@@ -446,7 +446,7 @@ function DetailedFilterPopover({
         align="end"
         sideOffset={4}
         collisionPadding={16}
-        className="w-[min(480px,calc(100vw-2rem))] p-0"
+        className="max-h-(--radix-popover-content-available-height) w-[min(480px,calc(100vw-2rem))] overflow-y-auto p-0"
       >
         <div className="space-y-3 px-4 py-3">
           <div className="grid grid-cols-2 gap-3">
@@ -524,7 +524,7 @@ function DetailedFilterPopover({
                   <Badge
                     key={tag}
                     variant="outline"
-                    className="rounded-md text-[10px] font-normal"
+                    className="max-w-full rounded-md text-xs font-normal whitespace-normal wrap-anywhere"
                   >
                     {tag}
                   </Badge>
@@ -576,7 +576,7 @@ function FilterField({
 }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
       {children}
     </label>
   );

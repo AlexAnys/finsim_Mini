@@ -84,7 +84,7 @@ export function StudyBuddyMini({ taskInstanceId, courseId }: StudyBuddyMiniProps
           <Bot className="size-[14px]" />
           学生学习伙伴
           {total > 0 && (
-            <Badge variant="outline" className="text-[10.5px]">
+            <Badge variant="outline" className="text-xs">
               {total} 条提问
             </Badge>
           )}
@@ -92,7 +92,7 @@ export function StudyBuddyMini({ taskInstanceId, courseId }: StudyBuddyMiniProps
         {courseId && (
           <Link
             href={`/teacher/courses/${courseId}#study-buddy`}
-            className="text-[11.5px] text-brand hover:underline"
+            className="touch-target inline-flex items-center text-xs text-brand hover:underline"
           >
             课程汇总 →
           </Link>
@@ -116,7 +116,7 @@ export function StudyBuddyMini({ taskInstanceId, courseId }: StudyBuddyMiniProps
                 onClick={() => setOpenPost(p)}
                 className="w-full rounded-md border border-line bg-paper-alt p-2.5 text-left transition hover:border-brand hover:bg-surface"
               >
-                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="text-ink-4">
                     {p.anonymous
                       ? "匿名学生"
@@ -135,14 +135,14 @@ export function StudyBuddyMini({ taskInstanceId, courseId }: StudyBuddyMiniProps
                 <p className="mt-1 line-clamp-2 text-xs font-medium text-ink">
                   {p.title}
                 </p>
-                <p className="mt-0.5 line-clamp-1 text-[11px] text-ink-4">
+                <p className="mt-0.5 line-clamp-1 text-xs text-ink-4">
                   {p.question}
                 </p>
               </button>
             ))}
           </div>
           {remaining > 0 && (
-            <p className="mt-2 text-[11px] text-ink-5">
+            <p className="mt-2 text-xs text-ink-4">
               还有 {remaining} 条提问，点击卡片查看完整对话。
             </p>
           )}

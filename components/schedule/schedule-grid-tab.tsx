@@ -283,21 +283,17 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
             {isTeacher ? "全部课程周课表" : "周课表"}
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="sm:max-xl:px-3">
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
+            {/* 固定时段列，七天平分余宽。只有手机上的教师编辑表需要横滑。 */}
+            <table className="w-full table-fixed border-collapse text-sm wrap-anywhere max-sm:min-w-2xl">
               <thead>
                 <tr>
-                  <th className="border p-2 bg-muted text-muted-foreground w-24">
+                  <th className="w-16 border bg-muted p-2 text-muted-foreground xl:w-24">
                     时段
                   </th>
                   {DAY_LABELS.map((day, i) => (
-                    <th
-                      key={i}
-                      className={`border p-2 bg-muted text-muted-foreground ${
-                        isTeacher ? "min-w-[120px]" : "min-w-[110px]"
-                      }`}
-                    >
+                    <th key={i} className="border bg-muted p-2 text-muted-foreground">
                       {day}
                     </th>
                   ))}
@@ -306,7 +302,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
               <tbody>
                 {[1, 2, 3, 4].map((slotIndex) => (
                   <tr key={slotIndex}>
-                    <td className="border p-2 text-center text-muted-foreground bg-muted/50">
+                    <td className="border bg-muted/50 px-1 py-2 text-center text-muted-foreground">
                       <div className="font-medium">第{slotIndex}节</div>
                       <div className="text-xs">{DEFAULT_TIME_LABELS[slotIndex]}</div>
                     </td>
@@ -315,9 +311,9 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                       return (
                         <td
                           key={dayOfWeek}
-                          className={`border p-1 text-center transition-colors ${
+                          className={`border p-0.5 text-center transition-colors xl:p-2 ${
                             cellSlots.length > 0
-                              ? "bg-blue-50 dark:bg-blue-950"
+                              ? "bg-info-soft/50"
                               : isTeacher
                               ? "hover:bg-muted/50 cursor-pointer"
                               : ""
@@ -327,13 +323,13 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                           }}
                         >
                           {cellSlots.length > 0 ? (
-                            <div className="space-y-1.5 p-1">
+                            <div className="space-y-1.5">
                               {cellSlots.map((slot) => (
                                 <div
                                   key={slot.id}
-                                  className={`rounded border border-blue-200 dark:border-blue-800 bg-white dark:bg-blue-900/50 p-1.5 ${
+                                  className={`rounded border border-info/25 bg-surface px-1 py-1.5 text-xs text-balance xl:px-1.5 ${
                                     isTeacher
-                                      ? "cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-900 transition-colors"
+                                      ? "cursor-pointer hover:bg-info-soft transition-colors"
                                       : ""
                                   }`}
                                   onClick={
@@ -345,23 +341,23 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                                       : undefined
                                   }
                                 >
-                                  <div className="font-medium text-xs text-blue-700 dark:text-blue-300">
+                                  <div className="font-medium text-info">
                                     {slot.course.courseTitle}
                                   </div>
-                                  <div className="text-[11px] text-muted-foreground">
+                                  <div className="text-muted-foreground">
                                     {isTeacher ? courseClassLabel(slot.course) ?? slot.timeLabel : slot.timeLabel}
                                   </div>
                                   {slot.classroom && (
-                                    <div className="text-[11px] text-muted-foreground">
+                                    <div className="text-muted-foreground">
                                       {slot.classroom}
                                     </div>
                                   )}
-                                  <div className="flex items-center justify-center gap-1 mt-0.5">
-                                    <Badge variant="secondary" className="text-[10px] px-1 py-0">
+                                  <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1">
+                                    <Badge variant="secondary" className="px-1 py-0">
                                       {slot.startWeek}-{slot.endWeek}周
                                     </Badge>
                                     {slot.weekType && slot.weekType !== "all" && (
-                                      <Badge variant="outline" className="text-[10px] px-1 py-0">
+                                      <Badge variant="outline" className="px-1 py-0">
                                         {slot.weekType === "odd" ? "单周" : "双周"}
                                       </Badge>
                                     )}
@@ -370,7 +366,7 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                               ))}
                               {isTeacher && (
                                 <button
-                                  className="w-full py-0.5 text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+                                  className="w-full rounded py-1 text-muted-foreground transition-colors hover:bg-info-soft any-pointer-coarse:min-h-9"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openCreateDialog(dayOfWeek, slotIndex);
@@ -436,11 +432,11 @@ export function ScheduleGridTab({ role }: ScheduleGridTabProps) {
                                 {slot.classroom && ` | ${slot.classroom}`}
                               </div>
                               <div className="flex items-center gap-1 mt-1">
-                                <Badge variant="secondary" className="text-[10px] px-1 py-0">
+                                <Badge variant="secondary" className="text-xs px-1 py-0">
                                   {slot.startWeek}-{slot.endWeek}周
                                 </Badge>
                                 {slot.weekType && slot.weekType !== "all" && (
-                                  <Badge variant="outline" className="text-[10px] px-1 py-0">
+                                  <Badge variant="outline" className="text-xs px-1 py-0">
                                     {slot.weekType === "odd" ? "单周" : "双周"}
                                   </Badge>
                                 )}

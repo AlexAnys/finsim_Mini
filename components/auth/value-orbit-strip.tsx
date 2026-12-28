@@ -16,12 +16,12 @@ const VALUES = [
 export function ValueOrbitStrip() {
   return (
     <section className="auth-fade-up auth-fade-up-delay-2 relative mt-12">
-      <div className="absolute left-[15px] top-6 bottom-6 w-px bg-[var(--line-soft)] min-[920px]:left-0 min-[920px]:right-0 min-[920px]:top-[15px] min-[920px]:bottom-auto min-[920px]:h-px min-[920px]:w-auto" />
-      <div className="relative grid gap-5 min-[920px]:grid-cols-3 min-[920px]:gap-4">
+      <div className="absolute left-[15px] top-6 bottom-6 w-px bg-[var(--line-soft)] md:left-0 md:right-0 md:top-[15px] md:bottom-auto md:h-px md:w-auto" />
+      <div className="relative grid gap-5 md:grid-cols-3 md:gap-4">
         {VALUES.map((item) => (
-          <div key={item.title} className="relative flex gap-3 min-[920px]:block min-[920px]:text-center">
+          <div key={item.title} className="relative flex gap-3 md:block md:text-center">
             <span
-              className="relative z-10 block h-8 w-8 shrink-0 rounded-full border min-[920px]:mx-auto"
+              className="relative z-10 block h-8 w-8 shrink-0 rounded-full border md:mx-auto"
               style={{
                 borderColor: "rgba(23,39,95,0.12)",
                 background:
@@ -33,7 +33,7 @@ export function ValueOrbitStrip() {
               <h2 className="text-[13px] font-semibold text-[var(--brand-navy)]">
                 {item.title}
               </h2>
-              <p className="mt-1 max-w-[210px] text-[11.5px] leading-5 text-[rgba(16,24,39,0.58)] min-[920px]:mx-auto">
+              <p className="mt-1 max-w-[210px] text-xs leading-5 text-balance text-text-muted md:mx-auto">
                 {item.body}
               </p>
             </div>

@@ -72,7 +72,7 @@ export function ScheduleHero({ courses, slots }: ScheduleHeroProps) {
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
       <div className="min-w-0">
-        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+        <div className="mb-1.5 text-xs font-semibold uppercase tracking-[0.15em] text-ink-3">
           {semesterLabel()}
         </div>
         <h1 className="text-[26px] font-semibold tracking-[-0.02em] text-ink-2 md:text-[28px]">

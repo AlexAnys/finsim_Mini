@@ -162,7 +162,7 @@ export function AttentionList({
         >
           <SelectTrigger
             size="sm"
-            className="h-8 min-w-[160px] text-xs"
+            className="h-8 min-w-40 max-w-full text-xs"
             aria-label="按课程筛选"
           >
             <SelectValue placeholder="全部课程" />
@@ -192,7 +192,7 @@ export function AttentionList({
                 aria-checked={active}
                 onClick={() => handleTypeChange(f.value)}
                 className={cn(
-                  "h-7 rounded-full border px-2.5 text-[11.5px] font-medium transition-colors",
+                  "touch-target h-7 rounded-full border px-2.5 text-xs font-medium transition-colors",
                   active
                     ? "border-brand bg-brand-soft text-brand"
                     : "border-line bg-surface text-ink-3 hover:border-brand/40 hover:text-brand",
@@ -225,7 +225,7 @@ export function AttentionList({
                 <div className="sticky top-0 z-10 -mx-1 bg-paper px-1 pb-1">
                   <span
                     className={cn(
-                      "inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-4 transition-colors",
+                      "inline-flex items-center gap-1.5 text-xs font-medium text-ink-4 transition-colors",
                       isToday && pulseToday && "text-brand",
                     )}
                   >
@@ -326,7 +326,7 @@ function TaskCard({ item: t, onNavigate }: TaskCardProps) {
         >
           <Icon className={cn("size-[15px]", cfg.fg)} />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 wrap-anywhere">
           <div className="mb-1 flex flex-wrap items-center gap-1.5">
             <Badge variant="outline" className={cfg.chip}>
               {cfg.label}
@@ -335,7 +335,7 @@ function TaskCard({ item: t, onNavigate }: TaskCardProps) {
               <Badge
                 variant="secondary"
                 className={cn(
-                  "text-[11px]",
+                  "text-xs",
                   dueInfo.isUrgent
                     ? "bg-warn-soft text-warn"
                     : "bg-paper-alt text-ink-3",
@@ -348,7 +348,7 @@ function TaskCard({ item: t, onNavigate }: TaskCardProps) {
           <div className="truncate text-[14px] font-medium text-ink">
             {t.title}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-ink-4">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-4">
             {t.courseTitle && (
               <span className="font-medium text-brand">{t.courseTitle}</span>
             )}
@@ -367,7 +367,7 @@ function TaskCard({ item: t, onNavigate }: TaskCardProps) {
             {slotLabel && (
               <Badge
                 variant="secondary"
-                className="bg-paper-alt px-1.5 py-0 text-[10px] font-normal text-ink-3"
+                className="bg-paper-alt px-1.5 py-0 text-xs font-normal text-ink-3"
               >
                 {slotLabel}
               </Badge>
@@ -389,14 +389,14 @@ function TaskCard({ item: t, onNavigate }: TaskCardProps) {
                   style={{ width: `${completion}%` }}
                 />
               </div>
-              <span className="fs-num shrink-0 text-[11px] font-medium text-ink-3">
+              <span className="fs-num shrink-0 text-xs font-medium text-ink-3">
                 完成度 {completion}%
               </span>
-              <span className="fs-num shrink-0 text-[11px] text-ink-4">
+              <span className="fs-num shrink-0 text-xs text-ink-4">
                 ({t.submissionCount}/{t.classSize || "?"})
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11.5px]">
+            <div className="flex items-center gap-3 text-xs">
               <span className="text-ink-4">
                 {t.avgScore != null ? (
                   <>
@@ -419,7 +419,7 @@ function TaskCard({ item: t, onNavigate }: TaskCardProps) {
             size="sm"
             variant="outline"
             onClick={handleSimulate}
-            className="h-7 gap-1 px-2 text-[11.5px]"
+            className="h-7 gap-1 px-2 text-xs"
           >
             <Sparkles className="size-[12px]" />
             测试
@@ -429,7 +429,7 @@ function TaskCard({ item: t, onNavigate }: TaskCardProps) {
             size="sm"
             variant="default"
             onClick={handleManage}
-            className="h-7 gap-1 px-2 text-[11.5px]"
+            className="h-7 gap-1 px-2 text-xs"
           >
             <Settings className="size-[12px]" />
             管理

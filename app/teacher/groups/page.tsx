@@ -414,7 +414,7 @@ export default function TeacherGroupsPage() {
                         </div>
                         <div className="mt-2 flex flex-wrap gap-1">
                           {group.members.slice(0, 8).map((member) => (
-                            <span key={member.student.id} className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] text-brand">
+                            <span key={member.student.id} className="rounded-full bg-brand-soft px-2 py-0.5 text-xs text-brand">
                               {member.student.name}
                             </span>
                           ))}
@@ -467,6 +467,7 @@ export default function TeacherGroupsPage() {
 
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-paper-alt px-3 py-2">
               <Checkbox
+                className="touch-hitbox"
                 disabled={membersLoading || Boolean(membersError) || filteredMembers.length === 0}
                 checked={allFilteredSelected}
                 onCheckedChange={toggleAllFiltered}
@@ -502,6 +503,7 @@ export default function TeacherGroupsPage() {
                   <div key={member.id} className="rounded-lg border border-line bg-paper p-3">
                     <div className="flex items-center gap-3">
                       <Checkbox
+                        className="touch-hitbox"
                         checked={selectedMemberIds.has(member.id)}
                         onCheckedChange={() => toggleSelectedMember(member.id)}
                         aria-label={`选择 ${member.name}`}
@@ -518,7 +520,7 @@ export default function TeacherGroupsPage() {
                     {groupsForMember.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1">
                         {groupsForMember.map((group) => (
-                          <span key={group.id} className="rounded bg-paper-alt px-2 py-0.5 text-[11px] text-ink-4">{group.name}</span>
+                          <span key={group.id} className="rounded bg-paper-alt px-2 py-0.5 text-xs text-ink-4">{group.name}</span>
                         ))}
                       </div>
                     )}
@@ -625,7 +627,7 @@ export default function TeacherGroupsPage() {
 function Metric({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-lg border border-line bg-paper-alt p-3">
-      <div className="text-[11px] text-ink-4">{label}</div>
+      <div className="text-xs text-ink-4">{label}</div>
       <div className="mt-1 text-2xl font-bold text-ink">{value}</div>
     </div>
   );

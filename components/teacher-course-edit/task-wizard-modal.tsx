@@ -1183,13 +1183,13 @@ export function TaskWizardModal({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex h-[96vh] max-h-[96vh] w-[98vw] max-w-[1480px] flex-col gap-0 overflow-hidden bg-paper p-0 sm:max-w-[1480px]"
+        className="flex h-[96dvh] max-h-[96dvh] w-[98vw] max-w-[1480px] flex-col gap-0 overflow-hidden bg-paper p-0 sm:max-w-[1480px]"
       >
         <FeatureOpen feature="task_wizard" />
         {/* Top header */}
         <div className="flex items-end justify-between gap-4 border-b border-line px-6 pt-5 pb-4">
           <div className="min-w-0">
-            <div className="mb-1 text-[11.5px] text-ink-5">
+            <div className="mb-1 text-xs text-ink-4">
               <span className="text-ink-5">课程编辑器</span>
               <span className="mx-1.5 opacity-50">/</span>
               {context.chapterTitle && (
@@ -1237,8 +1237,8 @@ export function TaskWizardModal({
         </div>
 
         {/* 2-column body */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden px-6 pt-5 pb-4 md:grid-cols-[220px_1fr]">
-          <div className="hidden md:block">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden px-6 pt-5 pb-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+          <div className="hidden min-h-0 overflow-y-auto lg:block">
             <WizardStepper
               step={step}
               onJump={jumpTo}
@@ -1269,7 +1269,7 @@ export function TaskWizardModal({
                 />
                 {/* Inline due-at field — only present in modal flow (instance scoped) */}
                 <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-5">
+                  <div className="text-xs font-semibold uppercase tracking-[0.1em] text-ink-4">
                     截止时间
                   </div>
                   <div className="mt-2 flex items-center gap-2">
@@ -1279,7 +1279,7 @@ export function TaskWizardModal({
                       onChange={(e) => updateForm("dueAt", e.target.value)}
                       className="rounded-md border border-line bg-paper-alt px-2.5 py-1.5 text-xs text-ink"
                     />
-                    <span className="text-[11px] text-ink-5">
+                    <span className="text-xs text-ink-4">
                       留空则默认两周后
                     </span>
                   </div>

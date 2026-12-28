@@ -74,7 +74,7 @@ export function SectionTimeline({ data }: SectionTimelineProps) {
       >
         <div
           className={cn(
-            "grid size-7 shrink-0 place-items-center rounded-lg font-mono text-[11.5px] font-semibold fs-num",
+            "grid size-7 shrink-0 place-items-center rounded-lg font-mono text-xs font-semibold fs-num",
             data.state === "done" && "bg-success-soft text-success-deep",
             data.state === "active" && "bg-brand-soft text-brand",
             (data.state === "upcoming" || data.state === "locked") &&
@@ -91,7 +91,7 @@ export function SectionTimeline({ data }: SectionTimelineProps) {
           <div className="text-[14px] font-semibold text-ink">
             {data.title}
           </div>
-          <div className="mt-0.5 text-[11.5px] text-ink-4">
+          <div className="mt-0.5 text-xs text-ink-4">
             {data.statusLine}
           </div>
         </div>
@@ -125,7 +125,7 @@ export function SectionTimeline({ data }: SectionTimelineProps) {
 
             return (
               <div key={slot} className="flex gap-3.5 py-1.5">
-                <div className="w-10 shrink-0 pt-2 text-[11px] font-semibold text-ink-4">
+                <div className="w-10 shrink-0 pt-2 text-xs font-semibold text-ink-4">
                   {SLOT_LABELS[slot]}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">

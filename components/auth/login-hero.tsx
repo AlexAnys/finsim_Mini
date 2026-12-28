@@ -8,7 +8,7 @@ export function LoginHero() {
       <h1 className="max-w-[680px] text-4xl font-semibold leading-[1.12] text-[var(--text-main)] sm:text-[44px] min-[920px]:text-[42px] lg:text-[52px]">
         课堂之后，真正的教学才开始。
       </h1>
-      <p className="mt-6 max-w-[520px] text-[15px] leading-8 text-[var(--text-muted)] sm:text-base min-[920px]:mx-0">
+      <p className="mx-auto mt-6 max-w-[520px] text-balance text-[15px] leading-8 text-[var(--text-muted)] sm:text-base min-[920px]:mx-0">
         灵析整理每位学生的对话、答题与提交，把分散的信号汇成教师可采取的下一步。
       </p>
       <div className="mt-9 hidden max-w-[480px] grid-cols-3 gap-4 min-[920px]:grid">
@@ -21,7 +21,7 @@ export function LoginHero() {
             <div className="text-[18px] font-semibold text-[var(--brand-navy)]">
               {title}
             </div>
-            <div className="mt-1 text-[11px] leading-5 text-[rgba(16,24,39,0.48)]">
+            <div className="mt-1 text-xs leading-5 text-text-muted">
               {body}
             </div>
           </div>

@@ -27,7 +27,7 @@ export function WizardStepper({
 
   return (
     <aside className="sticky top-5 self-start rounded-xl border border-line bg-surface p-4">
-      <div className="px-1 pb-2.5 text-[10.5px] font-semibold uppercase tracking-[0.2em] text-ink-5">
+      <div className="px-1 pb-2.5 text-xs font-semibold uppercase tracking-[0.2em] text-ink-4">
         创建流程
       </div>
       <ol className="relative m-0 list-none p-0">
@@ -50,7 +50,7 @@ export function WizardStepper({
               >
                 <span
                   className={cn(
-                    "relative z-10 grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full text-[10.5px] font-bold tabular-nums",
+                    "relative z-10 grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full text-xs font-bold tabular-nums",
                     done && "bg-success text-white",
                     current && !done && "bg-brand text-white",
                     !done && !current && "border border-line bg-paper-alt text-ink-5"
@@ -71,7 +71,7 @@ export function WizardStepper({
                   </div>
                   <div
                     className={cn(
-                      "mt-px text-[11px] leading-[1.4]",
+                      "mt-px text-xs leading-[1.4]",
                       current ? "text-ink-3" : "text-ink-5"
                     )}
                   >
@@ -91,13 +91,13 @@ export function WizardStepper({
           meta.borderClass
         )}
       >
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-4">
+        <div className="text-xs font-semibold uppercase tracking-[0.08em] text-ink-4">
           当前草稿
         </div>
         <div className="mt-0.5 truncate text-[12.5px] font-semibold text-ink">
           {taskName || "未命名任务"}
         </div>
-        <div className="text-[11px] text-ink-4">
+        <div className="text-xs text-ink-4">
           {meta.label} · 总分 {totalPoints}
         </div>
       </div>

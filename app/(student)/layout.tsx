@@ -21,10 +21,10 @@ export default async function StudentLayout({
   return (
     <div className="min-h-screen">
       <Sidebar initialRole={initialRole} initialName={initialName} />
-      <main className="flex min-h-screen flex-col lg:pl-[232px]">
+      {/* 固定顶栏单独占位，页面的内边距和通栏负边距都从顶栏下方算起。 */}
+      <main className="flex min-h-screen flex-col pt-14 lg:pt-0 lg:pl-[232px]">
         <Topbar initialRole={initialRole} initialName={initialName} />
-        {/* 手机端 Sidebar mobile bar 高 56px (h-14)，所以 pt-16 即够；桌面端无需顶部 padding */}
-        <div className="flex-1 p-4 pt-16 md:p-6 lg:pt-6">{children}</div>
+        <div className="flex-1 p-4 max-md:pt-2 md:p-6">{children}</div>
       </main>
     </div>
   );

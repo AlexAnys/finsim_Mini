@@ -75,7 +75,7 @@ export function ProgressSummaryPanel({
       onClick={() => setSettingsOpen((v) => !v)}
       aria-expanded={settingsOpen}
       aria-controls="release-settings-panel"
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-[11.5px] text-ink-3 hover:bg-paper-alt"
+      className="touch-target inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-xs text-ink-3 hover:bg-paper-alt"
     >
       <Send className="size-3 text-brand" aria-hidden="true" />
       公布设置：{releaseModeLabel(releaseMode, autoReleaseAt)}
@@ -85,7 +85,7 @@ export function ProgressSummaryPanel({
 
   return (
     <section aria-labelledby="progress-summary-heading" className="rounded-xl border border-line bg-surface" data-testid="progress-summary">
-      <div className="flex flex-col gap-3 px-4 pb-3 pt-4 md:flex-row md:items-start md:justify-between md:px-5">
+      <div className="flex flex-col gap-3 px-4 pb-3 pt-4 xl:flex-row xl:items-start xl:justify-between md:px-5">
         <div className="min-w-0">
           {loadError ? (
             <>
@@ -133,7 +133,7 @@ export function ProgressSummaryPanel({
           )}
         </div>
 
-        <div className="flex flex-col gap-2 md:items-end">
+        <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between xl:flex-col xl:items-end">
           {/* 未交提醒（和批改、公布分开） */}
           {!loadError && (
             <div
@@ -170,7 +170,7 @@ export function ProgressSummaryPanel({
                   <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
                   需复核 {counts.review} 份 · {names(summary.reviewStudents)}
                 </div>
-                <ul className="mt-1 space-y-0.5 text-[11.5px] leading-snug text-ink-3">
+                <ul className="mt-1 space-y-0.5 text-xs leading-snug text-ink-3">
                   {reviewReasons.slice(0, 2).map((r) => (
                     <li key={r.reason} className="line-clamp-2">
                       {r.count > 1 ? `${r.count} 份：` : ""}
@@ -194,7 +194,7 @@ export function ProgressSummaryPanel({
                   <PenLine className="size-3.5 shrink-0 text-ink-4" aria-hidden="true" />
                   未出分 {counts.unscored} 份
                 </div>
-                <p className="mt-1 text-[11.5px] text-ink-3">
+                <p className="mt-1 text-xs text-ink-3">
                   待批改 {unscored.queued + unscored.withdrawn} · 批改中 {unscored.grading} · 批改失败 {unscored.failed}
                 </p>
               </div>
@@ -228,7 +228,7 @@ function CountLink({
   onViewGroup: (key: ProgressGroupKey) => void;
 }) {
   return (
-    <button type="button" onClick={() => onViewGroup(k)} className="rounded px-0.5 hover:bg-paper-alt hover:text-brand">
+    <button type="button" onClick={() => onViewGroup(k)} className="touch-target rounded px-0.5 hover:bg-paper-alt hover:text-brand">
       {label} <b className="font-mono tabular-nums text-ink" data-testid={`progress-count-${k}`}>{n}</b>
     </button>
   );

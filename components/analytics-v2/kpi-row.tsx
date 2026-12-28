@@ -144,7 +144,7 @@ function KpiCard({
                     type="button"
                     aria-label={`${label}口径说明`}
                     onClick={(e) => e.stopPropagation()}
-                    className="inline-flex size-3.5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+                    className="touch-target inline-flex size-3.5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
                   >
                     <Info className="size-3" />
                   </button>
@@ -172,7 +172,7 @@ function KpiCard({
           {value}
         </div>
         {(sub || delta || action) && (
-          <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px]">
+          <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-muted-foreground line-clamp-1">{sub}</span>
             {delta && <span className="shrink-0">{delta}</span>}
             {action && <span className="shrink-0">{action}</span>}
@@ -180,7 +180,7 @@ function KpiCard({
         )}
       </div>
       {trailing && (
-        <div className="h-[52px] w-full shrink-0 min-[1800px]:h-14 min-[1800px]:w-40 min-[1800px]:self-center">
+        <div className="h-14 w-full shrink-0 min-[1800px]:w-40 min-[1800px]:self-center">
           {trailing}
         </div>
       )}
@@ -234,7 +234,7 @@ export function KpiRow({ diagnosis, onKpiClick }: KpiRowProps) {
   const showRiskTrailing =
     kpis.riskChapterSamples.length + kpis.riskStudentSamples.length > 0;
   return (
-    <div className="grid gap-3 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-3 sm:grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
       <KpiCard
         icon={CheckCircle2}
         label="完成率"
@@ -274,7 +274,7 @@ export function KpiRow({ diagnosis, onKpiClick }: KpiRowProps) {
           <Link
             href="/teacher/dashboard"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-0.5 text-xs text-brand hover:underline"
+            className="touch-target inline-flex items-center gap-0.5 text-xs text-brand hover:underline"
           >
             去发布 <ArrowRight className="size-3" />
           </Link>

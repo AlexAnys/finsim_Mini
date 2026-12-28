@@ -108,7 +108,7 @@ export default function StudentTasksListPage() {
     <div className="mx-auto max-w-[1280px] space-y-5 px-4 pb-10 pt-2 lg:px-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em] text-ink-3">
             <ListChecks className="size-3.5" />
             任务中心
           </div>
@@ -133,13 +133,13 @@ export default function StudentTasksListPage() {
           </TabsList>
         </Tabs>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <label className="text-xs text-ink-4">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          <label className="inline-flex min-w-0 max-w-full items-center text-xs whitespace-nowrap text-ink-4">
             课程：
             <select
               value={courseFilter}
               onChange={(e) => setCourseFilter(e.target.value)}
-              className="ml-1 rounded-md border border-line bg-surface px-2 py-1 text-xs"
+              className="ml-1 min-w-0 max-w-56 rounded-md border border-line bg-surface px-2 py-1 text-xs any-pointer-coarse:h-9"
             >
               {courseOptions.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -149,12 +149,12 @@ export default function StudentTasksListPage() {
             </select>
           </label>
 
-          <label className="text-xs text-ink-4">
+          <label className="inline-flex min-w-0 max-w-full items-center text-xs whitespace-nowrap text-ink-4">
             类型：
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="ml-1 rounded-md border border-line bg-surface px-2 py-1 text-xs"
+              className="ml-1 min-w-0 max-w-56 rounded-md border border-line bg-surface px-2 py-1 text-xs any-pointer-coarse:h-9"
             >
               {TASK_TYPE_OPTIONS.map((t) => (
                 <option key={t.key} value={t.key}>

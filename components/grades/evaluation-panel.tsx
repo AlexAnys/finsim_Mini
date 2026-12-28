@@ -151,7 +151,7 @@ export function EvaluationPanel({ row, className, check = null, onRetryCheck }: 
       {/* Header */}
       <div className="border-b border-line px-3 pb-4 pt-5 sm:px-5">
         <span
-          className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${tone.chip}`}
+          className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium ${tone.chip}`}
         >
           <TypeIcon className="size-3" aria-hidden="true" />
           {tone.label}
@@ -185,7 +185,7 @@ export function EvaluationPanel({ row, className, check = null, onRetryCheck }: 
         ) : isReleased ? (
           <div className="mt-4 flex flex-col items-stretch gap-2 border-t border-dashed border-line pt-3.5 sm:flex-row sm:items-end sm:gap-3.5">
             <div>
-              <div className="text-[10.5px] uppercase tracking-[0.05em] text-ink-5">
+              <div className="text-xs uppercase tracking-[0.05em] text-ink-4">
                 本次得分
               </div>
               <div className="mt-1 flex items-baseline gap-1">
@@ -206,7 +206,7 @@ export function EvaluationPanel({ row, className, check = null, onRetryCheck }: 
                   style={{ width: `${percent ?? 0}%` }}
                 />
               </div>
-              <div className="flex flex-wrap justify-between gap-1 text-[11px] text-ink-4">
+              <div className="flex flex-wrap justify-between gap-1 text-xs text-ink-4">
                 <span>{percent}%</span>
                 <span>{formatGradedAt(row.gradedAt)}</span>
               </div>
@@ -270,7 +270,7 @@ export function EvaluationDetails({
       {/* AI 评语 */}
       {feedback && (
         <>
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-5">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-[0.05em] text-ink-4">
             AI 评语
           </div>
           <div
@@ -285,7 +285,7 @@ export function EvaluationDetails({
       {/* Rubric 明细 */}
       {rubric && rubric.length > 0 && (
         <div className="mt-5">
-          <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-5">
+          <div className="mb-2.5 text-xs font-semibold uppercase tracking-[0.05em] text-ink-4">
             评分明细（{rubric.length} 维度）
           </div>
           {rubric.map((r, i) => {
@@ -316,26 +316,26 @@ export function EvaluationDetails({
                   />
                 </div>
                 {r.comment && (
-                  <div className="mt-1.5 whitespace-pre-wrap text-[11.5px] leading-relaxed text-ink-4">
+                  <div className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-ink-4">
                     {r.comment}
                   </div>
                 )}
                 {/* Unit 9: 学生侧 evidence — 仅显示通过校验的引文（unverified !== true）；
                     evidence===undefined 时说明未提供引用，不推断评分时间。 */}
                 {r.evidence === undefined ? (
-                  <div className="mt-1.5 text-[10.5px] italic text-ink-5">
+                  <div className="mt-1.5 text-xs italic text-ink-4">
                     此评分未提供引用依据
                   </div>
                 ) : (
                   r.evidence.filter((ev) => !ev.unverified).length > 0 && (
                     <div className="mt-2 space-y-1.5 border-l-2 border-line pl-2.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-5">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-ink-4">
                         评分依据
                       </div>
                       {r.evidence
                         .filter((ev) => !ev.unverified)
                         .map((ev, j) => (
-                          <div key={j} className="text-[11px] leading-relaxed">
+                          <div key={j} className="text-xs leading-relaxed">
                             {ev.studentText && (
                               <div>
                                 <span className="rounded bg-yellow-50 px-1 text-ink-2">
@@ -360,7 +360,7 @@ export function EvaluationDetails({
       {/* Quiz 明细 */}
       {quizBreak && quizBreak.length > 0 && (
         <div className="mt-5">
-          <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-5">
+          <div className="mb-2.5 text-xs font-semibold uppercase tracking-[0.05em] text-ink-4">
             题目明细（{quizBreak.length} 题）
           </div>
           {quizBreak.map((q, i) => {
@@ -393,7 +393,7 @@ export function EvaluationDetails({
                     </span>
                   </div>
                   {q.comment && (
-                    <div className="mt-1 whitespace-pre-wrap text-[11.5px] leading-relaxed text-ink-4">
+                    <div className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink-4">
                       {q.comment}
                     </div>
                   )}
@@ -423,7 +423,7 @@ export function EvaluationDetails({
               >
                 <span className="truncate text-ink-2">{kp.tag}</span>
                 <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] ${
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
                     kp.classification === "薄弱"
                       ? "bg-danger-soft text-danger"
                       : kp.classification === "一般"
@@ -436,7 +436,7 @@ export function EvaluationDetails({
               </li>
             ))}
           </ul>
-          <div className="rounded-md bg-paper p-2 text-[11.5px] leading-relaxed text-ink-3">
+          <div className="rounded-md bg-paper p-2 text-xs leading-relaxed text-ink-3">
             <b>学习建议：</b>
             {masteryReport.recommendation}
           </div>
@@ -446,7 +446,7 @@ export function EvaluationDetails({
       {/* PR-15 bug 6b: 模拟对话历史时间轴气泡 — 仅 simulation + isReleased 显示 */}
       {transcript && transcript.length > 0 && (
         <div className="mt-5 scroll-mt-4" id={transcriptId}>
-          <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-5">
+          <div className="mb-2.5 text-xs font-semibold uppercase tracking-[0.05em] text-ink-4">
             完整对话记录（{transcript.length} 条）
           </div>
           <div className="space-y-2.5">
@@ -466,7 +466,7 @@ export function EvaluationDetails({
                   >
                     <p className="whitespace-pre-wrap break-words">{msg.text}</p>
                     <p
-                      className={`mt-1 text-[10px] ${
+                      className={`mt-1 text-xs ${
                         isStudent ? "text-brand-fg/70" : "text-ink-5"
                       }`}
                     >
@@ -516,7 +516,7 @@ export function LatePenaltyNote({ penalty, className }: { penalty: LatePenaltyDi
           最终得分 <b className="text-ink">{penalty.adjustedScore}</b>
         </span>
       </div>
-      <div className="mt-1 text-[10.5px] leading-relaxed text-ink-5">
+      <div className="mt-1 text-xs leading-relaxed text-ink-4">
         下方各维度明细为扣分前原始分，其合计 = 原始得分；最终得分已扣减迟交罚分。
       </div>
     </div>

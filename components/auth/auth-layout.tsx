@@ -23,9 +23,9 @@ export function AuthLayout({ children }: AuthLayoutProps) {
 
 export function Footer() {
   return (
-    <footer className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-2 px-5 pb-5 text-[10.5px] text-[rgba(16,24,39,0.42)] sm:px-8 md:flex-row md:items-center md:justify-between lg:px-14">
+    <footer className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-2 px-5 pb-5 text-xs text-text-muted sm:px-8 md:flex-row md:items-center md:justify-between lg:px-14">
       <div>灵析 AI · 教学平台 · v3.0 · 2026</div>
-      <div className="hidden items-center gap-2 text-[rgba(23,39,95,0.42)] md:flex">
+      <div className="hidden items-center gap-2 text-brand-navy/70 md:flex">
         <span>无限</span>
         <span className="h-px w-5 bg-[var(--line-soft)]" />
         <span>理解</span>

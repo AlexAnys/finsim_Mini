@@ -87,25 +87,25 @@ export function TaskPerformanceBlock({
 
   return (
     <Card className="rounded-lg flex h-full flex-col gap-2 overflow-hidden py-3">
-      <CardHeader className="space-y-0 pb-1 shrink-0 px-3 grid-cols-[1fr_auto] items-center gap-2 grid">
+      <CardHeader className="flex flex-wrap shrink-0 items-center justify-between gap-2 px-3 pb-1">
         <div className="min-w-0 flex items-center gap-1.5">
           <Sparkles className="size-3.5 text-brand shrink-0" />
           <CardTitle className="text-sm font-medium truncate">
             任务表现（模拟对话）
             {generatedLabel && (
-              <span className="ml-2 text-[10px] font-normal text-muted-foreground">
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
                 {sourceLabel} · {generatedLabel}
               </span>
             )}
           </CardTitle>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {taskOptions.length > 0 && onTaskChange && (
             <Select
               value={selectedTaskId || ALL_TASKS}
               onValueChange={(v) => onTaskChange(v === ALL_TASKS ? "" : v)}
             >
-              <SelectTrigger size="sm" className="h-7 w-[220px] rounded-md text-xs">
+              <SelectTrigger size="sm" className="h-7 w-52 max-w-full rounded-md text-xs">
                 <SelectValue placeholder="全部任务" />
               </SelectTrigger>
               <SelectContent>
@@ -122,7 +122,7 @@ export function TaskPerformanceBlock({
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 gap-1 px-2 text-[11px]"
+              className="h-7 gap-1 px-2 text-xs"
               onClick={onRefresh}
               disabled={refreshing || loading}
             >
@@ -137,7 +137,7 @@ export function TaskPerformanceBlock({
           {detailHref && (
             <Link
               href={detailHref}
-              className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap"
+              className="touch-target inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground whitespace-nowrap"
             >
               详情 <ArrowRight className="size-3" />
             </Link>
@@ -221,7 +221,7 @@ function SectionColumn({
           <Icon className="size-3" />
           {label}
         </h4>
-        <Badge variant="outline" className="rounded-md text-[10px]">
+        <Badge variant="outline" className="rounded-md text-xs">
           {count}
         </Badge>
       </div>
@@ -247,11 +247,11 @@ function HighlightRow({
     >
       <div className="flex items-center justify-between gap-1.5">
         <span className="text-xs font-medium truncate">{data.studentName}</span>
-        <Badge variant="outline" className="shrink-0 rounded-md font-mono text-[10px] h-4 px-1">
+        <Badge variant="outline" className="shrink-0 rounded-md font-mono text-xs h-4 px-1">
           {data.normalizedScore}分
         </Badge>
       </div>
-      <p className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-muted-foreground">
+      <p className="mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground">
         {data.reason}
       </p>
     </button>
@@ -272,12 +272,12 @@ function IssueRow({
       className="block w-full rounded-md bg-background px-2 py-1.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-start gap-1.5">
-        <Badge variant="destructive" className="shrink-0 rounded-md text-[10px] h-4 px-1">
+        <Badge variant="destructive" className="shrink-0 rounded-md text-xs h-4 px-1">
           ×{data.frequency}
         </Badge>
         <span className="text-xs font-medium line-clamp-1">{data.title}</span>
       </div>
-      <p className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-muted-foreground">
+      <p className="mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground">
         {data.description}
       </p>
     </button>
@@ -295,7 +295,7 @@ function LoadingState() {
 
 function EmptyHint({ text }: { text: string }) {
   return (
-    <div className="rounded-md border border-dashed py-3 text-center text-[11px] text-muted-foreground">
+    <div className="rounded-md border border-dashed py-3 text-center text-xs text-muted-foreground">
       {text}
     </div>
   );
@@ -325,7 +325,7 @@ function EmptyPanel({
         <Icon className="size-4 text-muted-foreground" />
       </div>
       <p className="text-xs font-medium">{title}</p>
-      <p className="max-w-[240px] text-[11px] leading-4 text-muted-foreground">{description}</p>
+      <p className="max-w-[240px] text-xs leading-4 text-muted-foreground">{description}</p>
     </div>
   );
 }

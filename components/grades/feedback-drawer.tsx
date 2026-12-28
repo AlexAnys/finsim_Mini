@@ -159,12 +159,12 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${tone.chip}`}>
+              <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium ${tone.chip}`}>
                 <TypeIcon className="size-3" aria-hidden="true" />
                 {tone.label}
               </span>
               {row.courseName && (
-                <span className="inline-block max-w-full truncate rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10.5px] text-ink-3">
+                <span className="inline-block max-w-full truncate rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-ink-3">
                   {row.courseName}
                 </span>
               )}
@@ -172,10 +172,10 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
             <SheetTitle className="mt-1.5 break-words text-[16px] font-bold leading-snug tracking-tight text-ink">
               {row.instanceTitle || row.taskName}
             </SheetTitle>
-            {released && gradedAt && <p className="mt-0.5 text-[11.5px] text-ink-4">{gradedAt} 批改</p>}
+            {released && gradedAt && <p className="mt-0.5 text-xs text-ink-4">{gradedAt} 批改</p>}
           </div>
           <SheetClose
-            className="grid size-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-3 hover:bg-paper-alt"
+            className="touch-target grid size-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-3 hover:bg-paper-alt"
             aria-label="关闭"
           >
             <X className="size-4" aria-hidden="true" />
@@ -216,7 +216,7 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
                 aria-label="AI 评语"
                 data-testid="drawer-feedback"
               >
-                <h3 className="mb-1 text-[11px] font-semibold tracking-[0.05em] text-ochre">AI 评语</h3>
+                <h3 className="mb-1 text-xs font-semibold tracking-[0.05em] text-ink-3">AI 评语</h3>
                 <p className={`whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink-2 ${expanded ? "" : "line-clamp-3"}`}>
                   {view.feedback}
                 </p>
@@ -227,9 +227,9 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
 
             {view.others.length > 0 && (
               <section className="mt-3" aria-label={view.priority ? "其余评分维度" : "各维度得分"} data-testid="drawer-others">
-                <h3 className="mb-1.5 flex items-baseline justify-between text-[11.5px] font-semibold text-ink-3">
+                <h3 className="mb-1.5 flex items-baseline justify-between text-xs font-semibold text-ink-3">
                   {view.priority ? "其余评分维度" : "各维度得分"}
-                  {view.priority && <span className="text-[11px] font-normal text-ink-5">另外 {view.others.length} 项</span>}
+                  {view.priority && <span className="text-xs font-normal text-ink-4">另外 {view.others.length} 项</span>}
                 </h3>
                 <ul className="grid grid-cols-2 gap-2">
                   {view.others.map((d) => (
@@ -237,7 +237,7 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
                       <div className={`break-words text-[12px] leading-snug text-ink-3 ${expanded ? "" : "line-clamp-2"}`}>{d.name}</div>
                       <div className="mt-0.5 font-mono text-[15px] font-bold text-ink">
                         {d.score}
-                        <span className="text-[11px] font-medium text-ink-5"> / {d.maxScore}</span>
+                        <span className="text-xs font-medium text-ink-4"> / {d.maxScore}</span>
                       </div>
                       <div className="mt-1 h-1 overflow-hidden rounded-sm bg-line-2">
                         <div className={`h-full rounded-sm ${barClass(d.ratio)}`} style={{ width: `${Math.round(d.ratio * 100)}%` }} />
@@ -254,7 +254,7 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
                   <span>答对</span>
                   <span className="font-mono text-[15px] font-bold text-ink">
                     {view.quiz.correct}
-                    <span className="text-[11px] font-medium text-ink-5">/{view.quiz.total} 题</span>
+                    <span className="text-xs font-medium text-ink-4">/{view.quiz.total} 题</span>
                   </span>
                 </div>
                 {(view.weakestTopic || view.quiz.firstWrong) && (
@@ -268,7 +268,7 @@ function DrawerBody({ row, trendDelta, verify }: { row: GradeRow; trendDelta: nu
 
             {expanded && (
               <section id={detailsId} className="mt-5 scroll-mt-2 border-t border-dashed border-line pt-3" aria-label="全部维度与对话">
-                <h3 className="text-[11px] font-semibold tracking-[0.05em] text-ink-5">全部维度与对话</h3>
+                <h3 className="text-xs font-semibold tracking-[0.05em] text-ink-4">全部维度与对话</h3>
                 <EvaluationDetails row={row} showFeedback={false} transcriptId={transcriptId} className="pt-2 text-[13px]" />
               </section>
             )}
@@ -333,11 +333,11 @@ function ScoreBlock({
       <div className="mb-0.5 min-w-0 flex-1">
         {percent != null && (
           <>
-            <div className="flex items-center justify-between gap-2 text-[11.5px] text-ink-4">
+            <div className="flex items-center justify-between gap-2 text-xs text-ink-4">
               <span>得分率 {percent}%</span>
               {trend && (
                 <span
-                  className={`shrink-0 rounded-full px-1.5 py-px text-[11px] font-medium ${trend.delta > 0 ? "bg-success-soft text-success" : "bg-danger-soft text-danger"}`}
+                  className={`shrink-0 rounded-full px-1.5 py-px text-xs font-medium ${trend.delta > 0 ? "bg-success-soft text-success" : "bg-danger-soft text-danger"}`}
                   data-testid="drawer-trend"
                 >
                   较上次{trend.label} {trend.delta > 0 ? "+" : ""}
@@ -367,7 +367,7 @@ function PriorityBlock({ dim, expanded }: { dim: FeedbackDimension; expanded: bo
   const ev = dim.evidence?.[0];
   return (
     <section className="mt-3 rounded-lg border border-ochre/30 bg-surface px-3.5 py-3" aria-label="最值得先练这一项" data-testid="drawer-priority">
-      <div className="flex items-center gap-1 text-[11.5px] font-semibold text-ochre">
+      <div className="flex items-center gap-1 text-xs font-semibold text-ink-3">
         <Target className="size-3.5" aria-hidden="true" />
         最值得先练这一项
       </div>
@@ -375,7 +375,7 @@ function PriorityBlock({ dim, expanded }: { dim: FeedbackDimension; expanded: bo
         <span className="min-w-0 break-words text-[14px] font-semibold leading-snug text-ink">{dim.name}</span>
         <span className="shrink-0 font-mono text-[15px] font-bold text-ink">
           {dim.score}
-          <span className="text-[11px] font-medium text-ink-5"> / {dim.maxScore}</span>
+          <span className="text-xs font-medium text-ink-4"> / {dim.maxScore}</span>
         </span>
       </div>
       <div className="mt-1.5 h-1 overflow-hidden rounded-sm bg-line-2">
@@ -385,12 +385,12 @@ function PriorityBlock({ dim, expanded }: { dim: FeedbackDimension; expanded: bo
 
       {ev ? (
         <figure className="mt-2.5 rounded-md border border-line-2 bg-paper-alt px-3 py-2" data-testid="drawer-evidence">
-          <figcaption className="text-[10.5px] font-semibold text-ink-5">{evidenceHeading(ev)}</figcaption>
+          <figcaption className="text-xs font-semibold text-ink-4">{evidenceHeading(ev)}</figcaption>
           <blockquote className={`mt-1 break-words text-[12.5px] leading-relaxed text-ink-2 ${expanded ? "" : "line-clamp-2"}`}>「{ev.text}」</blockquote>
-          {ev.comment && <p className={`mt-0.5 break-words text-[11.5px] text-ink-4 ${expanded ? "" : "line-clamp-2"}`}>{ev.comment}</p>}
+          {ev.comment && <p className={`mt-0.5 break-words text-xs text-ink-4 ${expanded ? "" : "line-clamp-2"}`}>{ev.comment}</p>}
         </figure>
       ) : (
-        <p className="mt-2 text-[11px] italic text-ink-5">这一项没有可展示的评分依据</p>
+        <p className="mt-2 text-xs italic text-ink-4">这一项没有可展示的评分依据</p>
       )}
     </section>
   );

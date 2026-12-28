@@ -67,28 +67,28 @@ export function StudyBuddyListItem({
       type="button"
       onClick={() => onSelect(post.id)}
       aria-pressed={selected}
-      className={`block w-full border-b border-line-2 py-3 text-left transition-colors hover:bg-paper-alt/60 ${
+      className={`block w-full border-b border-line-2 py-3 text-left wrap-anywhere transition-colors hover:bg-paper-alt/60 ${
         selected
           ? "border-l-[3px] border-l-brand bg-paper-alt pl-[13px] pr-4"
           : "border-l-[3px] border-l-transparent px-4"
       }`}
     >
       {/* 顶行：课程 tag + 状态 + 匿名 chip */}
-      <div className="mb-1.5 flex items-center gap-1.5">
+      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
         <span
-          className={`rounded-sm px-1.5 py-[1px] font-mono text-[10.5px] font-semibold ${tagClass}`}
+          className={`rounded-sm px-1.5 py-[1px] font-mono text-xs font-semibold ${tagClass}`}
         >
           {courseLabel}
         </span>
         {statusChip && (
           <span
-            className={`rounded-sm border px-1.5 py-[1px] text-[10.5px] font-medium ${statusChip.class}`}
+            className={`rounded-sm border px-1.5 py-[1px] text-xs font-medium ${statusChip.class}`}
           >
             {statusChip.label}
           </span>
         )}
         {post.anonymous && (
-          <span className="rounded-sm border border-line bg-paper px-1.5 py-[1px] text-[10.5px] font-medium text-ink-4">
+          <span className="rounded-sm border border-line bg-paper px-1.5 py-[1px] text-xs font-medium text-ink-4">
             匿名
           </span>
         )}
@@ -100,7 +100,7 @@ export function StudyBuddyListItem({
       </div>
 
       {/* 底行：消息计数 + 模式 + 相对时间 */}
-      <div className="mt-1.5 flex items-center gap-2.5 text-[11px] text-ink-5">
+      <div className="mt-1.5 flex items-center gap-2.5 text-xs text-ink-4">
         <span className="inline-flex items-center gap-1">
           <MessageCircle className="size-3" aria-hidden="true" />
           {post.messageCount}

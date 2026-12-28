@@ -1187,18 +1187,18 @@ export default function TeacherCourseDetailPage() {
         }}
         semesterBadge={
           editingSemesterDate ? (
-            <span className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-[3px] text-[11px] text-white/90">
+            <span className="inline-flex flex-wrap items-center gap-1 rounded bg-brand-fg/10 px-2 py-1 text-xs text-brand-fg/90">
               <Input
                 type="date"
                 value={editSemesterDate}
                 onChange={(e) => setEditSemesterDate(e.target.value)}
-                className="h-6 w-36 bg-white/10 border-white/20 text-white text-[11px]"
+                className="w-40 border-brand-fg/20 bg-brand-fg/10 text-xs text-brand-fg"
               />
               <button
                 type="button"
                 onClick={handleSaveSemesterDate}
                 disabled={savingSemesterDate}
-                className="text-white/80 hover:text-white"
+                className="touch-target grid place-items-center text-brand-fg/80 hover:text-brand-fg"
                 aria-label="保存学期日期"
               >
                 {savingSemesterDate ? (
@@ -1210,7 +1210,7 @@ export default function TeacherCourseDetailPage() {
               <button
                 type="button"
                 onClick={() => setEditingSemesterDate(false)}
-                className="text-white/80 hover:text-white"
+                className="touch-target grid place-items-center text-brand-fg/80 hover:text-brand-fg"
                 aria-label="取消"
               >
                 <X className="size-3" />
@@ -1225,7 +1225,7 @@ export default function TeacherCourseDetailPage() {
                 );
                 setEditingSemesterDate(true);
               }}
-              className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-[3px] text-[11px] text-white/90 hover:bg-white/15"
+              className="inline-flex items-center gap-1 rounded bg-brand-fg/10 px-2 py-[3px] text-xs text-brand-fg/90 hover:bg-brand-fg/15 any-pointer-coarse:min-h-9"
               aria-label="设置学期开始日期"
             >
               <CalendarDays className="size-3" />
@@ -1239,7 +1239,7 @@ export default function TeacherCourseDetailPage() {
       />
 
       {/* C1 layout: 2-column. Right edit panel removed; content edits inline. */}
-      <div className="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[220px_minmax(0,1fr)]">
         <TocSidebar
           chapters={tocTree}
           collapsedChapterIds={collapsedChapters}

@@ -40,7 +40,7 @@ export function TodaySchedule({ slots }: TodayScheduleProps) {
                   <div className="fs-num text-[12.5px] font-semibold text-ink-2">
                     {s.dateLabel}
                   </div>
-                  <div className="text-[10.5px] text-ink-4">{s.weekdayLabel}</div>
+                  <div className="text-xs text-ink-4">{s.weekdayLabel}</div>
                 </div>
                 <div
                   aria-hidden="true"
@@ -51,7 +51,7 @@ export function TodaySchedule({ slots }: TodayScheduleProps) {
                   <div className="truncate text-[13px] font-medium text-ink-2">
                     {s.courseTitle}
                   </div>
-                  <div className="mt-0.5 truncate text-[11px] text-ink-4">
+                  <div className="mt-0.5 truncate text-xs text-ink-4">
                     <span className="fs-num text-ink-3">{s.startTime}</span>
                     {(s.className || s.classroom) && (
                       <>
@@ -64,7 +64,7 @@ export function TodaySchedule({ slots }: TodayScheduleProps) {
                 {s.inProgress && (
                   <Badge
                     variant="secondary"
-                    className="bg-success-soft text-success-deep text-[10px]"
+                    className="bg-success-soft text-success-deep text-xs"
                   >
                     进行中
                   </Badge>
@@ -72,7 +72,7 @@ export function TodaySchedule({ slots }: TodayScheduleProps) {
                 {s.isToday && !s.inProgress && (
                   <Badge
                     variant="secondary"
-                    className="bg-brand-soft text-brand text-[10px]"
+                    className="bg-brand-soft text-brand text-xs"
                   >
                     今天
                   </Badge>

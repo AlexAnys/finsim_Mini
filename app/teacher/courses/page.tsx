@@ -174,7 +174,7 @@ function RecycleBinDialog(props: {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   {c.courseCode && (
-                    <span className="rounded bg-paper-alt px-1.5 py-[1px] text-[11px] text-ink-3">
+                    <span className="rounded bg-paper-alt px-1.5 py-[1px] text-xs text-ink-3">
                       {c.courseCode}
                     </span>
                   )}
@@ -182,7 +182,7 @@ function RecycleBinDialog(props: {
                     {c.courseTitle}
                   </span>
                 </div>
-                <div className="mt-0.5 text-[11.5px] text-ink-4">
+                <div className="mt-0.5 text-xs text-ink-4">
                   {c._count ? `${c._count.chapters} 章节 · ${c._count.taskInstances} 个已发布任务` : ""}
                   {c.deletedAt && (
                     <>
@@ -513,10 +513,10 @@ export default function TeacherCoursesPage() {
   if (!courses) return null;
 
   return (
-    <div className="mx-auto max-w-[1320px] space-y-5">
+    <div className="@container mx-auto max-w-[1320px] space-y-5">
       <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+          <div className="mb-1.5 text-xs font-semibold uppercase tracking-[0.15em] text-ink-3">
             本学期
           </div>
           <h1 className="text-[26px] font-bold tracking-[-0.01em] text-ink">
@@ -573,7 +573,7 @@ export default function TeacherCoursesPage() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 @4xl:grid-cols-2">
           {cards.map((c) => (
             <TeacherCourseCard
               key={c.id}

@@ -457,7 +457,7 @@ export function SubjectiveRunner({
         title={taskName}
         subtitle={taskSubtitle ?? "主观题"}
         sticky
-        mobileMeta={<span className="fs-num text-[11px] text-white/70">{wordCount} 字</span>}
+        mobileMeta={<span className="fs-num text-xs text-brand-fg/80">{wordCount} 字</span>}
         metaSlots={
           <>
             <RunnerMetaSavedChip saving={isSavingDraft} />

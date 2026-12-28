@@ -362,7 +362,7 @@ export default function AIAssistantPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="@container space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-[12px] font-semibold text-brand">AI 备课工具</p>
@@ -405,7 +405,7 @@ export default function AIAssistantPage() {
         })}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+      <div className="grid gap-5 @4xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
         <Card className="min-w-0 border-line bg-surface shadow-fs">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">

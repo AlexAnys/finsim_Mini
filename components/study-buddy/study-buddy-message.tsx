@@ -55,7 +55,7 @@ export function StudyBuddyMessageBubble({
       </div>
 
       {/* Bubble */}
-      <div className="min-w-0 max-w-[72%]">
+      <div className="min-w-0 max-w-[72%] wrap-anywhere">
         <div
           className={`mb-1 flex items-center gap-2 ${
             isUser ? "flex-row-reverse" : "flex-row"
@@ -65,11 +65,11 @@ export function StudyBuddyMessageBubble({
             {isUser ? "你" : "灵析 AI"}
           </span>
           {showSocraticChip && (
-            <span className="rounded-sm border border-brand/20 bg-brand-soft px-1.5 py-[1px] text-[10px] font-medium text-brand">
+            <span className="rounded-sm border border-brand/20 bg-brand-soft px-1.5 py-[1px] text-xs font-medium text-brand">
               引导式
             </span>
           )}
-          <span className="font-mono text-[10.5px] text-ink-5">
+          <span className="font-mono text-xs text-ink-4">
             {formatMessageTime(message.createdAt)}
           </span>
         </div>
@@ -83,7 +83,7 @@ export function StudyBuddyMessageBubble({
           {message.content}
         </div>
         {contextSources.length > 0 && (
-          <div className="mt-2 rounded-lg border border-line bg-paper-alt px-3 py-2 text-[11.5px] text-ink-4">
+          <div className="mt-2 rounded-lg border border-line bg-paper-alt px-3 py-2 text-xs text-ink-4">
             <div className="mb-1 flex items-center gap-1.5 font-medium text-ink-3">
               <BookOpen className="size-3.5 text-brand" />
               引用上下文

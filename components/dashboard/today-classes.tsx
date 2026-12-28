@@ -57,14 +57,14 @@ export function TodayClasses({ slots, dayLabel }: TodayClassesProps) {
                 />
                 <div className="fs-num w-[100px] shrink-0 text-[12.5px] text-ink-2">
                   <div>{s.dateLabel || s.dayLabel || dayLabel}</div>
-                  <div className="mt-0.5 text-[11px] text-ink-4">{s.timeLabel}</div>
+                  <div className="mt-0.5 text-xs text-ink-4">{s.timeLabel}</div>
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13.5px] font-medium text-ink-2">
                     {s.courseTitle}
                   </div>
                   {(s.classroom || s.teacherName) && (
-                    <div className="mt-0.5 truncate text-[11.5px] text-ink-4">
+                    <div className="mt-0.5 truncate text-xs text-ink-4">
                       {[
                         s.classroom && `教室 ${s.classroom}`,
                         s.teacherName,

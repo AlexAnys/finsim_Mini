@@ -51,7 +51,7 @@ export function CourseHero({
 }: CourseHeroProps) {
   return (
     <div
-      className="relative -mx-4 -mt-6 overflow-hidden px-4 pt-7 pb-9 text-white md:-mx-6 md:px-10"
+      className="relative -mx-4 -mt-2 overflow-hidden px-4 pt-7 pb-9 text-brand-fg md:-mx-6 md:-mt-6 md:px-10"
       style={{
         background:
           "linear-gradient(135deg, var(--fs-primary) 0%, var(--fs-primary-deep) 100%)",
@@ -80,15 +80,15 @@ export function CourseHero({
       </div>
 
       {/* Breadcrumb inside hero */}
-      <div className="mb-2 text-xs" style={{ color: "var(--fs-accent-soft)" }}>
-        <Link href="/courses" className="opacity-70 hover:opacity-100">
+      <div className="mb-2 text-xs wrap-anywhere" style={{ color: "var(--fs-accent-soft)" }}>
+        <Link href="/courses" className="touch-target inline-flex items-center opacity-80 hover:opacity-100">
           我的课程
         </Link>{" "}
         / <span className="opacity-90">{courseTitle}</span>
       </div>
 
       <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 wrap-anywhere">
           <h1 className="mb-2 text-[26px] font-semibold tracking-[-0.02em] md:text-[30px]">
             {courseTitle}
           </h1>
@@ -118,7 +118,7 @@ export function CourseHero({
 
         <div className="shrink-0 text-right">
           <div
-            className="mb-1.5 text-[11px] uppercase tracking-[0.1em]"
+            className="mb-1.5 text-xs uppercase tracking-[0.1em]"
             style={{ color: "var(--fs-accent-soft)" }}
           >
             你的进度
@@ -129,7 +129,7 @@ export function CourseHero({
             </span>
             <span className="text-lg text-white/60">%</span>
           </div>
-          <div className="mt-1 text-[11.5px] text-white/70">
+          <div className="mt-1 text-xs text-white/70">
             已完成 {completedTasks} / {totalTasks} 项任务
             {avgScore != null && <> · 均分 {avgScore}（百分制）</>}
           </div>
@@ -171,7 +171,7 @@ export function CourseHero({
                 {t.label}
                 {t.tab === "tasks" && taskBadgeCount != null && taskBadgeCount > 0 && (
                   <span
-                    className="ml-1.5 text-[10px] font-semibold"
+                    className="ml-1.5 text-xs font-semibold"
                     style={{ color: "var(--fs-accent)" }}
                   >
                     {taskBadgeCount}

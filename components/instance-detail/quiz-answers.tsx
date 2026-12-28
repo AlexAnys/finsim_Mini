@@ -59,11 +59,11 @@ export function QuizAnswers({ rows }: { rows: QuizAnswerRow[] }) {
     <ol className="space-y-2.5">
       {rows.map((row, i) => (
         <li key={row.questionId} className="rounded-md border border-line bg-surface p-2.5">
-          <div className="mb-1 flex items-center justify-between gap-2 text-[10.5px]">
-            <span className="text-ink-5">第 {i + 1} 题</span>
+          <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+            <span className="text-ink-4">第 {i + 1} 题</span>
             {row.score !== null && (
               <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                className={`rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
                   row.correct === false && row.score === 0 ? "bg-danger-soft text-danger" : "bg-success-soft text-success-deep"
                 }`}
               >
@@ -78,7 +78,7 @@ export function QuizAnswers({ rows }: { rows: QuizAnswerRow[] }) {
             <span className="whitespace-pre-wrap font-medium">{row.answer || "（未作答）"}</span>
           </div>
           {row.reference && (
-            <div className="mt-1 text-[11.5px] text-ink-5">
+            <div className="mt-1 text-xs text-ink-4">
               参考答案：<span className="whitespace-pre-wrap">{row.reference}</span>
             </div>
           )}

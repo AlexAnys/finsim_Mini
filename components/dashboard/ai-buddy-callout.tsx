@@ -25,7 +25,7 @@ export function AiBuddyCallout({
       <Link
         href={href}
         // Unit 14: 移除 hidden ... xl:flex，让所有视口（移动端 + 笔记本）都能看见 callout
-        className="flex min-w-[280px] max-w-[420px] items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-fs transition-colors hover:bg-surface-tint"
+        className="flex min-w-0 max-w-md items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-fs transition-colors hover:bg-surface-tint"
       >
         <span
           className="grid size-9 shrink-0 place-items-center rounded-lg"
@@ -37,7 +37,7 @@ export function AiBuddyCallout({
           <span className="block text-[12.5px] font-semibold text-ink-2">
             {eyebrow}
           </span>
-          <span className="block truncate text-[11.5px] text-ink-4">
+          <span className="block text-xs text-ink-4">
             {hint}
           </span>
         </span>

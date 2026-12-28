@@ -247,7 +247,7 @@ function DayCell({ day, role }: DayCellProps) {
               return (
                 <div
                   key={s.slotId}
-                  className="truncate text-[10px] leading-tight px-1 py-0.5 rounded border"
+                  className="line-clamp-2 rounded border px-1 py-0.5 text-xs leading-tight wrap-anywhere"
                   style={color}
                   title={`${s.courseTitle} · 第${s.slotIndex}节 ${s.timeLabel}`}
                 >
@@ -256,7 +256,7 @@ function DayCell({ day, role }: DayCellProps) {
               );
             })}
             {extraSlots > 0 && (
-              <div className="text-[10px] text-muted-foreground px-1">
+              <div className="text-xs text-muted-foreground px-1">
                 +{extraSlots} 更多
               </div>
             )}
@@ -264,7 +264,7 @@ function DayCell({ day, role }: DayCellProps) {
         </button>
       </PopoverTrigger>
       {hasContent && (
-        <PopoverContent align="start" className="w-80 p-3">
+        <PopoverContent align="start" className="max-h-(--radix-popover-content-available-height) w-80 overflow-y-auto p-3">
           <DayDetail day={day} role={role} />
         </PopoverContent>
       )}
@@ -274,7 +274,7 @@ function DayCell({ day, role }: DayCellProps) {
 
 function DayDetail({ day, role }: { day: CalendarDay; role: "teacher" | "student" }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 wrap-anywhere">
       <div className="text-sm font-medium">
         {day.date.toLocaleDateString("zh-CN", {
           year: "numeric",
@@ -303,7 +303,7 @@ function DayDetail({ day, role }: { day: CalendarDay; role: "teacher" | "student
                   style={{ backgroundColor: color.backgroundColor }}
                 />
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium truncate">
+                  <div className="text-sm font-medium">
                     {s.courseTitle}
                   </div>
                   <div className="text-xs text-muted-foreground">
@@ -334,7 +334,7 @@ function DayDetail({ day, role }: { day: CalendarDay; role: "teacher" | "student
               >
                 <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium truncate">
+                  <div className="text-sm font-medium">
                     {t.title || t.task?.taskName || "未命名任务"}
                   </div>
                   <div className="text-xs text-muted-foreground">
@@ -361,9 +361,9 @@ function DayDetail({ day, role }: { day: CalendarDay; role: "teacher" | "student
             <div key={a.id} className="flex items-start gap-2 rounded-md border p-2">
               <Megaphone className="size-4 text-muted-foreground shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium truncate">{a.title}</div>
+                <div className="text-sm font-medium">{a.title}</div>
                 {a.course?.courseTitle && (
-                  <div className="text-xs text-muted-foreground truncate">
+                  <div className="text-xs text-muted-foreground">
                     {a.course.courseTitle}
                   </div>
                 )}

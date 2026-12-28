@@ -172,7 +172,7 @@ function MyTasks() {
                 const Icon = taskTypeIcons[task.taskType] || FileText;
                 return (
                   <TableRow key={task.id}>
-                    <TableCell>
+                    <TableCell className="min-w-32 whitespace-normal wrap-anywhere">
                       <div className="flex items-center gap-2">
                         <Icon className="size-4 text-muted-foreground shrink-0" />
                         <span className="font-medium">{task.taskName}</span>

@@ -14,11 +14,11 @@ export function BrandHeader() {
         <span className="flex flex-col">
           <span className="flex items-baseline gap-2 text-[15px] font-semibold text-[var(--text-main)]">
             灵析 AI
-            <span className="text-[9px] font-medium tracking-[0.24em] text-[rgba(23,39,95,0.45)]">
+            <span className="text-xs font-medium tracking-[0.18em] text-brand-navy/70">
               LINGXI
             </span>
           </span>
-          <span className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+          <span className="mt-0.5 text-xs text-text-muted">
             课堂洞察 · AI 教学助手
           </span>
         </span>
@@ -26,7 +26,7 @@ export function BrandHeader() {
 
       <a
         href="mailto:admin@finsim.edu.cn"
-        className="rounded-md px-2.5 py-1.5 text-[12px] font-medium text-[rgba(16,24,39,0.48)] transition-colors duration-200 hover:text-[var(--brand-blue)]"
+        className="touch-target inline-flex items-center rounded-md px-2.5 py-1.5 text-xs font-medium text-text-muted transition-colors duration-200 hover:text-[var(--brand-blue)]"
       >
         需要帮助？
       </a>

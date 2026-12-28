@@ -100,13 +100,13 @@ export function ChapterSectionList({
           <div
             key={chapter.id}
             id={`chapter-${chapter.id}`}
-            className="overflow-hidden rounded-xl border border-line bg-surface"
+            className="scroll-mt-18 overflow-hidden rounded-xl border border-line bg-surface"
           >
             <div className="flex items-center justify-between gap-2 border-b border-line bg-paper-alt px-4 py-3">
               <button
                 type="button"
                 onClick={() => onToggleChapter(chapter.id)}
-                className="flex flex-1 items-center gap-2 text-left"
+                className="touch-target flex min-w-0 flex-1 items-center gap-2 text-left wrap-anywhere"
                 aria-expanded={!collapsed}
                 aria-label={`${collapsed ? "展开" : "折叠"}章节`}
               >

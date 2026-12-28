@@ -359,11 +359,11 @@ export default function StudentTaskPage() {
     <div className="space-y-6">
       {/* Breadcrumb */}
       <div className="flex items-center gap-1 text-sm text-muted-foreground">
-        <Link href="/dashboard" className="hover:text-foreground">
+        <Link href="/dashboard" className="touch-target inline-flex shrink-0 items-center hover:text-foreground">
           仪表盘
         </Link>
         <ChevronRight className="size-4" />
-        <span className="text-foreground">{instance.title || resolvedTask.taskName}</span>
+        <span className="text-foreground wrap-anywhere">{instance.title || resolvedTask.taskName}</span>
       </div>
 
       {/* 名字和类型在作答页顶上那条里，这里只留截止、次数和老师写的说明 */}

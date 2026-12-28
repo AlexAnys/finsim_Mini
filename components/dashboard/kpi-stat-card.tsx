@@ -32,7 +32,7 @@ export function KpiStatCard({
 }: KpiStatCardProps) {
   return (
     <Card className="py-0 gap-0">
-      <CardContent className="p-[18px]">
+      <CardContent className="p-[18px] md:max-xl:p-3">
         <div className="mb-2.5 flex items-center justify-between">
           <div className="text-xs font-medium text-ink-4">{label}</div>
           <div
@@ -52,7 +52,7 @@ export function KpiStatCard({
             <span className="text-[11px] font-semibold text-success">↑</span>
           )}
         </div>
-        {sub && <div className="mt-1 text-[11.5px] text-ink-4">{sub}</div>}
+        {sub && <div className="mt-1 text-xs text-balance break-keep text-ink-4">{sub}</div>}
       </CardContent>
     </Card>
   );

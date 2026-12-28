@@ -71,7 +71,7 @@ export function SectionTaskRow({ task }: SectionTaskRowProps) {
   });
 
   return (
-    <div className="flex items-center gap-2.5 rounded-md border border-line-2 bg-surface px-3 py-2">
+    <div className="flex flex-wrap items-center gap-2.5 rounded-md border border-line-2 bg-surface px-3 py-2">
       <div
         className={cn(
           "grid size-6 shrink-0 place-items-center rounded-md",
@@ -80,7 +80,7 @@ export function SectionTaskRow({ task }: SectionTaskRowProps) {
       >
         <Icon className={cn("size-3", meta.fg)} />
       </div>
-      <div className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">
+      <div className="min-w-0 flex-1 basis-24 text-[12.5px] wrap-anywhere text-ink-2">
         {task.title}
       </div>
 

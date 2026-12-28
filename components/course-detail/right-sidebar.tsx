@@ -27,7 +27,7 @@ export function TeacherCard({ name, titleLine, initial }: TeacherCardProps) {
               {displayName}
             </div>
             {titleLine && (
-              <div className="text-[11.5px] text-ink-4">{titleLine}</div>
+              <div className="text-xs text-ink-4">{titleLine}</div>
             )}
           </div>
         </div>

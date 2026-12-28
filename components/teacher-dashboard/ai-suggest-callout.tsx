@@ -40,7 +40,7 @@ export function AiSuggestCallout({
             onClick={onWeeklyInsightClick}
             disabled={weeklyInsightLoading}
             aria-label="查看本周洞察"
-            className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-[12px] font-medium text-[var(--fs-primary-fg)] transition-colors hover:bg-brand-lift disabled:cursor-not-allowed disabled:opacity-70"
+            className="touch-target inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-[12px] font-medium text-[var(--fs-primary-fg)] transition-colors hover:bg-brand-lift disabled:cursor-not-allowed disabled:opacity-70"
           >
             查看
             {weeklyInsightLoading ? (
@@ -52,7 +52,7 @@ export function AiSuggestCallout({
         ) : (
           <Link
             href={insightsHref}
-            className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-[12px] font-medium text-[var(--fs-primary-fg)] transition-colors hover:bg-brand-lift"
+            className="touch-target inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-[12px] font-medium text-[var(--fs-primary-fg)] transition-colors hover:bg-brand-lift"
           >
             查看
             <ArrowRight className="size-[11px]" />

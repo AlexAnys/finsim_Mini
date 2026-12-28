@@ -81,7 +81,7 @@ export default function AdminAuditPage() {
     <div className="mx-auto max-w-[1280px] space-y-5 px-4 pb-10 pt-2 lg:px-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em] text-ink-3">
             <ShieldAlert className="size-3.5" />
             审计中心
           </div>
@@ -125,15 +125,15 @@ export default function AdminAuditPage() {
               <Card key={r.id} className="overflow-hidden">
                 <CardContent className="space-y-1 py-3">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="text-[10.5px]">
+                    <Badge variant="outline" className="text-xs">
                       {r.action}
                     </Badge>
                     {r.targetType && (
-                      <Badge variant="secondary" className="text-[10.5px]">
+                      <Badge variant="secondary" className="text-xs">
                         {r.targetType}
                       </Badge>
                     )}
-                    <span className="ml-auto text-[11px] text-ink-4">
+                    <span className="ml-auto text-xs text-ink-4">
                       {new Date(r.createdAt).toLocaleString("zh-CN")}
                     </span>
                   </div>
@@ -142,14 +142,14 @@ export default function AdminAuditPage() {
                     目标 ID：{r.targetId ?? "-"}
                   </div>
                   {r.metadata && Object.keys(r.metadata).length > 0 && (
-                    <pre className="break-all rounded-md bg-paper-alt p-2 text-[10.5px] text-ink-4">
+                    <pre className="rounded-md whitespace-pre-wrap wrap-anywhere bg-paper-alt p-2 text-xs text-ink-4">
                       {JSON.stringify(r.metadata, null, 2)}
                     </pre>
                   )}
                 </CardContent>
               </Card>
             ))}
-            <div className="text-[11px] text-ink-5">共 {total} 条审计记录</div>
+            <div className="text-xs text-ink-4">共 {total} 条审计记录</div>
           </div>
         )
       ) : aiRows.length === 0 ? (
@@ -164,19 +164,19 @@ export default function AdminAuditPage() {
             <Card key={r.id} className="overflow-hidden">
               <CardContent className="space-y-1 py-3">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="outline" className="text-[10.5px]">
+                  <Badge variant="outline" className="text-xs">
                     {FEATURE_LABEL[r.feature] ?? r.feature}
                   </Badge>
-                  <Badge variant="secondary" className="text-[10.5px]">
+                  <Badge variant="secondary" className="text-xs">
                     {r.provider}:{r.model}
                   </Badge>
                   <Badge
                     variant={r.status === "succeeded" ? "secondary" : r.status === "failed" ? "destructive" : "outline"}
-                    className="text-[10.5px]"
+                    className="text-xs"
                   >
                     {STATUS_LABEL[r.status] ?? r.status}
                   </Badge>
-                  <span className="ml-auto text-[11px] text-ink-4">
+                  <span className="ml-auto text-xs text-ink-4">
                     {new Date(r.createdAt).toLocaleString("zh-CN")}
                   </span>
                 </div>
@@ -187,19 +187,19 @@ export default function AdminAuditPage() {
                   成本 {r.costEstUSD != null ? `$${r.costEstUSD.toFixed(4)}` : "—"}
                 </div>
                 {r.summary && (
-                  <div className="line-clamp-2 rounded-md bg-paper-alt p-2 text-[11.5px] leading-relaxed text-ink-3">
+                  <div className="line-clamp-2 rounded-md bg-paper-alt p-2 text-xs leading-relaxed text-ink-3">
                     {r.summary}
                   </div>
                 )}
                 {r.error && (
-                  <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-[11.5px] leading-relaxed text-destructive">
+                  <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs leading-relaxed text-destructive">
                     错误：{r.error}
                   </div>
                 )}
               </CardContent>
             </Card>
           ))}
-          <div className="text-[11px] text-ink-5">共 {total} 条 AI 调用</div>
+          <div className="text-xs text-ink-4">共 {total} 条 AI 调用</div>
         </div>
       )}
     </div>

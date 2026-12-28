@@ -25,9 +25,9 @@ export type SubmissionsView = "groups" | "list";
 
 const VIRTUALIZE_THRESHOLD = 50;
 const ROW_HEIGHT = 64;
-const TABLE_GRID_COLS =
-  "grid-cols-[40px_minmax(180px,1.6fr)_100px_120px_80px_80px_120px_120px_180px]";
-const TABLE_MIN_WIDTH = "min-w-[940px]";
+// 表头与数据行共用列宽。分析状态可叠两行，含复核提示时也要放得进虚拟列表的行高。
+const TABLE_GRID =
+  "grid grid-cols-[2.25rem_minmax(0,1.5fr)_1fr_minmax(6rem,1.5fr)_repeat(4,1fr)_2fr] items-center gap-1.5 p-2 xl:gap-3 xl:px-4";
 
 const statusBadge: Record<string, { label: string; cls: string }> = {
   submitted: { label: "待批改", cls: "bg-paper-alt text-ink-3" },
@@ -110,10 +110,11 @@ function SubmissionRow({
   return (
     <div
       style={{ height: height ? `${height}px` : undefined }}
-      className={`grid ${TABLE_GRID_COLS} items-center gap-3 border-b border-line-2 px-4 py-2 hover:bg-paper-alt/60`}
+      className={`${TABLE_GRID} border-b border-line-2 hover:bg-paper-alt/60`}
     >
       <div className="flex items-center justify-center">
         <Checkbox
+          className="touch-hitbox"
           checked={selected}
           onCheckedChange={() => onToggleSelect(row.id)}
           aria-label={`选择 ${row.studentName}`}
@@ -121,7 +122,7 @@ function SubmissionRow({
       </div>
       <div className="flex min-w-0 items-center gap-2.5">
         <span
-          className="grid size-8 shrink-0 place-items-center rounded-md text-[12px] font-semibold text-ink-2"
+          className="hidden size-8 shrink-0 place-items-center rounded-md text-xs font-semibold text-ink-2 xl:grid"
           style={{ background: avatarBg(row.studentId) }}
           aria-hidden
         >
@@ -131,28 +132,28 @@ function SubmissionRow({
           <div className="truncate text-[13px] font-semibold text-ink">
             {row.studentName}
           </div>
-          <div className="text-[11px] tabular-nums text-ink-5">
+          <div className="text-xs tabular-nums text-ink-4">
             {formatDuration(row.durationSeconds)}
           </div>
         </div>
       </div>
       <div>
         <span
-          className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${status.cls}`}
+          className={`inline-block rounded px-1 py-0.5 text-xs font-semibold ${status.cls}`}
         >
           {status.label}
         </span>
       </div>
-      <div>
+      <div className="flex flex-wrap items-center gap-1">
         <span
-          className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${analysis.cls}`}
+          className={`rounded px-1 py-0.5 text-xs font-semibold ${analysis.cls}`}
           title={analysis.tip}
         >
           {analysis.label}
         </span>
         {row.reviewReason && (
           <span
-            className="ml-1 inline-block rounded bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn"
+            className="rounded bg-warn-soft px-1 py-0.5 text-xs font-semibold text-warn"
             title={row.reviewReason}
             data-testid="review-needed-badge"
           >
@@ -161,7 +162,7 @@ function SubmissionRow({
         )}
         {row.releaseSuppressed && row.status === "graded" && !row.reviewReason && (
           <span
-            className="ml-1 inline-block rounded bg-warn-soft px-2 py-0.5 text-[11px] font-semibold text-warn"
+            className="rounded bg-warn-soft px-1 py-0.5 text-xs font-semibold text-warn"
             title={HELD_BACK_REASON}
             data-testid="held-back-badge"
           >
@@ -175,7 +176,7 @@ function SubmissionRow({
         ) : (
           <span className="text-[14px] font-bold text-ink">
             {row.score}
-            <span className="ml-0.5 text-[11px] font-medium text-ink-5">
+            <span className="ml-0.5 text-xs font-medium text-ink-4">
               /{row.maxScore ?? 100}
             </span>
           </span>
@@ -188,7 +189,7 @@ function SubmissionRow({
           <span className="text-[13px] font-medium text-ink-3">{row.aiScore}</span>
         )}
       </div>
-      <div className="text-[11.5px] tabular-nums">
+      <div className="text-xs tabular-nums">
         {diff != null ? (
           <span
             className={`inline-flex items-center rounded px-1.5 py-0.5 ${
@@ -204,7 +205,7 @@ function SubmissionRow({
           <span className="text-ink-5">—</span>
         )}
       </div>
-      <div className="text-[11.5px] tabular-nums text-ink-4">{submittedAt}</div>
+      <div className="text-xs tabular-nums text-ink-4">{submittedAt}</div>
       <div className="flex items-center justify-end gap-1.5">
         <Button
           size="xs"
@@ -244,14 +245,14 @@ function SubmissionRow({
             type="button"
             onClick={() => onRelease(row.id, false)}
             disabled={isThisRowReleasing}
-            className="text-[11.5px] text-ink-4 hover:text-danger disabled:opacity-50"
+            className="touch-target text-xs text-ink-4 hover:text-danger disabled:opacity-50"
           >
             撤回公布
           </button>
         )}
         {row.analysisStatus === "pending" && (
           <span
-            className="text-[11px] text-ink-5"
+            className="text-xs text-ink-4"
             title="等待 AI 分析完成"
           >
             —
@@ -423,11 +424,11 @@ export function SubmissionsTab({
             placeholder="搜索学生姓名"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full rounded-md border border-line bg-paper-alt py-1.5 pl-8 pr-3 text-xs text-ink outline-none focus:border-brand"
+            className="touch-target w-full rounded-md border border-line bg-paper-alt py-1.5 pl-8 pr-3 text-xs text-ink outline-none focus:border-brand"
           />
         </div>
 
-        <div className="flex gap-1 rounded-md bg-paper-alt p-0.5" role="group" aria-label="提交列表看法">
+        <div className="flex flex-wrap gap-1 rounded-md bg-paper-alt p-0.5" role="group" aria-label="提交列表看法">
           {([
             { key: "groups", label: "按进度分组", icon: Columns3 },
             { key: "list", label: "全部列表", icon: List },
@@ -437,7 +438,7 @@ export function SubmissionsTab({
               type="button"
               aria-pressed={view === v.key}
               onClick={() => setView(v.key)}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11.5px] font-medium ${
+              className={`touch-target inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
                 view === v.key ? "bg-surface text-ink shadow-sm" : "text-ink-4 hover:text-ink-2"
               }`}
             >
@@ -448,7 +449,7 @@ export function SubmissionsTab({
         </div>
 
         {view === "list" && (
-          <div className="flex gap-1 rounded-md bg-paper-alt p-0.5">
+          <div className="flex flex-wrap gap-1 rounded-md bg-paper-alt p-0.5">
             {filterTabs.map((t) => {
               const active = filter === t.key;
               return (
@@ -456,7 +457,7 @@ export function SubmissionsTab({
                   key={t.key}
                   type="button"
                   onClick={() => setFilter(t.key)}
-                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11.5px] font-medium ${
+                  className={`touch-target inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
                     active
                       ? "bg-surface text-ink shadow-sm"
                       : "text-ink-4 hover:text-ink-2"
@@ -464,7 +465,7 @@ export function SubmissionsTab({
                 >
                   {t.label}
                   <span
-                    className={`tabular-nums rounded px-1 text-[10px] ${
+                    className={`tabular-nums rounded px-1 text-xs ${
                       active ? "bg-paper-alt text-ink-5" : "text-ink-5"
                     }`}
                   >
@@ -481,7 +482,7 @@ export function SubmissionsTab({
         <select
           value={sort}
           onChange={(e) => setSort(e.target.value as SubmissionSortKey)}
-          className="rounded-md border border-line bg-paper-alt px-2 py-1.5 text-xs text-ink-3"
+          className="rounded-md border border-line bg-paper-alt px-2 py-1.5 text-xs text-ink-3 any-pointer-coarse:h-9"
         >
           <option value="time-desc">最新提交</option>
           <option value="time-asc">最早提交</option>
@@ -561,13 +562,14 @@ export function SubmissionsTab({
       ) : (
         <div className="overflow-hidden rounded-xl border border-line bg-surface">
           <div className="overflow-x-auto">
-            <div className={TABLE_MIN_WIDTH}>
+            <div className="min-w-2xl">
               {/* Header row */}
               <div
-                className={`grid ${TABLE_GRID_COLS} items-center gap-3 border-b border-line bg-paper-alt px-4 py-2 text-[10.5px] font-semibold uppercase tracking-[0.8px] text-ink-5`}
+                className={`${TABLE_GRID} border-b border-line bg-paper-alt text-xs font-semibold text-ink-4`}
               >
                 <div className="flex items-center justify-center">
                   <Checkbox
+                    className="touch-hitbox"
                     checked={allEligibleSelected}
                     onCheckedChange={toggleSelectAll}
                     aria-label="全选未批改"
@@ -596,7 +598,8 @@ export function SubmissionsTab({
               ) : useVirtual ? (
                 <div
                   ref={scrollerRef}
-                  className="max-h-[640px] overflow-y-auto"
+                  // contain: strict 隔离了子元素尺寸，只设 max-height 时可视区会塌成零高。
+                  className="h-[640px] max-h-[70dvh] overflow-y-auto"
                   style={{ contain: "strict" }}
                 >
                   <div
@@ -658,11 +661,11 @@ export function SubmissionsTab({
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-between border-t border-line bg-paper-alt px-4 py-2 text-[11.5px] text-ink-5">
+          <div className="flex items-center justify-between border-t border-line bg-paper-alt px-4 py-2 text-xs text-ink-4">
             <span>
               显示 {visibleRows.length} 条 · 共 {rows.length} 份
               {useVirtual && (
-                <span className="ml-2 text-[10px] text-brand">虚拟化</span>
+                <span className="ml-2 text-xs text-brand">虚拟化</span>
               )}
             </span>
             {selected.size > 0 && (

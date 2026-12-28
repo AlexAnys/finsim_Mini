@@ -20,7 +20,7 @@ export function RedoTaskButton({ href, taskName, taskType, dueAt }: { href: stri
   return (
     <AlertDialog onOpenChange={(open) => { if (open) setLate(Boolean(dueAt) && new Date(dueAt!).getTime() < Date.now()); }}>
       <AlertDialogTrigger asChild>
-        <button type="button" className="px-1 py-0.5 text-[11.5px] text-ink-4 underline-offset-2 hover:text-ink-2 hover:underline">
+        <button type="button" className="touch-target px-1 py-0.5 text-xs text-ink-4 underline-offset-2 hover:text-ink-2 hover:underline">
           再做一次
         </button>
       </AlertDialogTrigger>

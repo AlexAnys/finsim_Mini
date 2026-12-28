@@ -348,7 +348,7 @@ export function GradingDrawer({
             未选择提交
           </div>
         ) : (
-          <div className="grid flex-1 grid-cols-1 overflow-hidden md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden wrap-anywhere md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             {/* Left: answer */}
             <section className="flex min-h-0 flex-col overflow-y-auto border-r border-line bg-paper-alt p-4">
               <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-[0.6px] text-ink-5">
@@ -380,7 +380,7 @@ export function GradingDrawer({
                         {evaluation.gradedByTeacher ? "上次保存的评分" : "AI 评分建议"}
                         {typeof evaluation.confidence === "number" && (
                           <span
-                            className="ml-1 rounded bg-sim/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
+                            className="ml-1 rounded bg-sim/10 px-1.5 py-0.5 text-xs font-medium tabular-nums"
                             title="AI 置信度"
                           >
                             置信度 {Math.round(evaluation.confidence * 100)}%
@@ -389,7 +389,7 @@ export function GradingDrawer({
                       </div>
                       <button
                         type="button"
-                        className="text-[10px] text-ink-5 hover:underline"
+                        className="touch-target shrink-0 text-xs text-ink-4 hover:underline"
                         onClick={() => setShowAi((s) => !s)}
                       >
                         {showAi ? "折叠" : "展开"}
@@ -411,7 +411,7 @@ export function GradingDrawer({
                         </div>
                         {/* S1 (P1): 迟交扣分明细 — 解释「维度之和（原始分）」与「AI 总分（扣分后）」差额 */}
                         {latePenalty && (
-                          <div className="mt-1.5 rounded-md border border-warn/30 bg-warn-soft/60 px-2 py-1.5 text-[11px] text-ink-3">
+                          <div className="mt-1.5 rounded-md border border-warn/30 bg-warn-soft/60 px-2 py-1.5 text-xs text-ink-3">
                             <div className="mb-0.5 flex items-center gap-1 font-semibold text-warn">
                               <TimerOff className="size-3" aria-hidden="true" />
                               {latePenalty.label}
@@ -429,7 +429,7 @@ export function GradingDrawer({
                                 最终 <b className="text-ink">{latePenalty.adjustedScore}</b>
                               </span>
                             </div>
-                            <div className="mt-0.5 text-[10px] leading-relaxed text-ink-5">
+                            <div className="mt-0.5 text-xs leading-relaxed text-ink-4">
                               {criteria.length > 0 ? "下方各维度为扣分前原始分（合计 = 原始得分）。" : "下方总分是扣过迟交的分。"}
                               {untouchedKeepsLate && "不改分数直接保存，保留扣过迟交的分；"}
                               改了分数，以你给的{criteria.length > 0 ? "合计" : "总分"}为准，不再扣迟交分。
@@ -437,7 +437,7 @@ export function GradingDrawer({
                           </div>
                         )}
                         {evaluation.feedback && (
-                          <p className="mt-1.5 line-clamp-3 text-[11.5px] leading-relaxed text-ink-4">
+                          <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-ink-4">
                             {evaluation.feedback}
                           </p>
                         )}
@@ -465,7 +465,7 @@ export function GradingDrawer({
                     </span>
                   </div>
                   {showsOtherScore && kept && (
-                    <p role="status" className="mb-2 rounded-md border border-warn/30 bg-warn-soft/60 px-2.5 py-2 text-[11.5px] leading-relaxed text-ink-3">
+                    <p role="status" className="mb-2 rounded-md border border-warn/30 bg-warn-soft/60 px-2.5 py-2 text-xs leading-relaxed text-ink-3">
                       {saved ? "现在的得分是" : "扣过迟交的得分是"} <b className="tabular-nums text-ink">{kept.score} / {kept.maxScore}</b>
                       {lateNote?.keepsPenalty && `（已扣迟交 ${lateNote.ratePercent}%）`}。不改分数直接保存，{saved ? "得分不变" : "就是这个分"}；改了任何一项，就以合计为准{lateNote?.keepsPenalty && "，不再扣迟交分"}。
                       <button type="button" className="ml-1 text-brand underline underline-offset-2" onClick={() => setScoreTouched(true)}>
@@ -489,7 +489,7 @@ export function GradingDrawer({
                           }}
                           className="h-8 w-16 text-right text-sm tabular-nums"
                         />
-                        <span className="text-[11px] text-ink-5">/ {totalMax}</span>
+                        <span className="text-xs text-ink-4">/ {totalMax}</span>
                       </span>
                     </label>
                   ) : (
@@ -509,7 +509,7 @@ export function GradingDrawer({
                                   {c.name}
                                 </div>
                                 {c.description && (
-                                  <div className="mt-0.5 text-[10.5px] leading-relaxed text-ink-5">
+                                  <div className="mt-0.5 text-xs leading-relaxed text-ink-4">
                                     {c.description}
                                   </div>
                                 )}
@@ -530,31 +530,31 @@ export function GradingDrawer({
                                   }
                                   className="h-8 w-16 text-right text-sm tabular-nums"
                                 />
-                                <span className="text-[11px] text-ink-5">
+                                <span className="text-xs text-ink-4">
                                   / {c.maxPoints}
                                 </span>
                               </div>
                             </div>
                             {aiScore && showAiSuggestion && showAi && (
                               <div className="mt-1.5 space-y-1">
-                                <div className="text-[10.5px] text-sim">
+                                <div className="text-xs text-sim">
                                   {evaluation?.gradedByTeacher ? "上次保存" : "AI 建议"} {aiScore.score}/{aiScore.maxScore}
                                   {aiScore.comment && ` · ${aiScore.comment}`}
                                 </div>
                                 {aiScore.evidence && aiScore.evidence.length > 0 && (
                                   <div className="space-y-1 border-l-2 border-line pl-2">
-                                    <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-5">
+                                    <div className="text-xs font-semibold uppercase tracking-wider text-ink-4">
                                       评分依据
                                     </div>
                                     {aiScore.evidence.map((ev, i) => (
-                                      <div key={i} className="text-[10.5px] leading-relaxed">
+                                      <div key={i} className="text-xs leading-relaxed">
                                         {ev.studentText ? (
                                           <div>
                                             <span className="rounded bg-yellow-50 px-1 text-ink-2">
                                               {evidenceSource(ev)}「{ev.studentText}」
                                             </span>
                                             {ev.unverified && (
-                                              <span className="ml-1 text-[9.5px] text-warn">
+                                              <span className="ml-1 text-xs text-warn">
                                                 未通过引用校验
                                               </span>
                                             )}
@@ -618,7 +618,7 @@ export function GradingDrawer({
               {/* Footer（窄屏按钮多时换行，不从左边裁掉） */}
               <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-line bg-paper-alt p-3">
                 {lateNote && !gradingNow && (
-                  <p role="status" data-testid="late-save-note" className="w-full text-right text-[11.5px] leading-relaxed text-ink-3">
+                  <p role="status" data-testid="late-save-note" className="w-full text-right text-xs leading-relaxed text-ink-3">
                     保存后得分 <b className="tabular-nums text-ink">{lateNote.score} / {lateNote.maxScore}</b>，
                     {lateNote.keepsPenalty
                       ? `已扣迟交 ${lateNote.ratePercent}%。`
@@ -793,7 +793,7 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
             <h4 className="m-0 pt-1 text-[12px] font-semibold text-ink-4">完整对话</h4>
           </>
         )}
-        <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-5">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-ink-4">
           <MessagesSquare className="size-3.5" aria-hidden="true" />
           对话轮次：<b className="tabular-nums text-ink-3">{studentTurns}</b>
         </div>
@@ -815,7 +815,7 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
                 }`}
               >
                 <div
-                  className={`mb-0.5 text-[10.5px] font-medium ${
+                  className={`mb-0.5 text-xs font-medium ${
                     isStudent ? "text-brand-fg/70" : "text-ink-5"
                   }`}
                 >
@@ -858,7 +858,7 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
       <div className="space-y-3">
         {detail.task.subjectiveConfig?.prompt && (
           <div className="rounded-md border border-line bg-surface p-3">
-            <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.6px] text-ink-5">
+            <div className="mb-1 text-xs font-semibold uppercase tracking-[0.6px] text-ink-4">
               题目
             </div>
             <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-3">
@@ -868,7 +868,7 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
         )}
         {text && (
           <div className="rounded-md border border-line bg-surface p-3">
-            <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.6px] text-ink-5">
+            <div className="mb-1 text-xs font-semibold uppercase tracking-[0.6px] text-ink-4">
               文本作答
             </div>
             <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-2">
@@ -878,7 +878,7 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
         )}
         {attachments.length > 0 && (
           <div className="rounded-md border border-line bg-surface p-3">
-            <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.6px] text-ink-5">
+            <div className="mb-1.5 text-xs font-semibold uppercase tracking-[0.6px] text-ink-4">
               附件（{attachments.length}）
             </div>
             <ul className="space-y-1">

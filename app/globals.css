@@ -4,6 +4,24 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* 紧凑控件在触屏上留足点击空间，图标本身维持原尺寸。 */
+@utility touch-target {
+  @media (any-pointer: coarse) {
+    @apply min-h-9 min-w-9;
+  }
+}
+
+/* 透明热区不占布局空间。只用在周围留够 36px 的控件上，紧邻的选项应先加高整行。 */
+@utility touch-hitbox {
+  @media (any-pointer: coarse) {
+    position: relative;
+    &::after {
+      content: "";
+      @apply absolute top-1/2 left-1/2 size-9 -translate-1/2;
+    }
+  }
+}
+
 @theme inline {
   /* ── Fonts ────────────────────────────────────────────────── */
   --font-sans: var(--fs-font-sans);
