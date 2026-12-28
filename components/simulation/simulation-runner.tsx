@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { openFeedback } from "@/lib/feedback/open";
+import { leaveTask } from "@/lib/utils/leave-task";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 import { cn } from "@/lib/utils";
@@ -957,28 +958,8 @@ export function SimulationRunner({
     popReviewEntry();
   }
 
-  // 「返回任务」：退回进模拟之前的页面（离开预览时已经退掉了预览那条历史）；直接打开、没有站内的上一页，就去任务中心
-  function goBackToTasks() {
-    const steps = 1;
-    // 浏览器支持 Navigation API 时，它只列出本站连续的历史：不够退就直接去任务中心，不会退到别的网站或空白页
-    const nav = (window as unknown as { navigation?: { currentEntry?: { index: number } | null } }).navigation;
-    if (nav?.currentEntry && nav.currentEntry.index >= 0) {
-      if (nav.currentEntry.index - steps >= 0) window.history.go(-steps);
-      else router.replace("/tasks");
-      return;
-    }
-    const before = window.location.href;
-    let moved = false;
-    const onPop = () => {
-      moved = true;
-    };
-    window.addEventListener("popstate", onPop, { once: true });
-    window.history.go(-steps);
-    window.setTimeout(() => {
-      window.removeEventListener("popstate", onPop);
-      if (!moved && window.location.href === before) router.replace("/tasks");
-    }, 500);
-  }
+  // 退回进模拟之前的页面（离开预览时已经退掉了预览那条历史）
+  const goBackToTasks = () => leaveTask(router, taskInstanceId, isPreview);
 
   async function fetchOwnSubmissions(): Promise<{ total: number; items: OwnSubmissionRow[] } | null> {
     try {

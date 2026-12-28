@@ -20,6 +20,7 @@ import { SubmissionProcessingCard } from "@/components/runner/submission-process
 import { QuizMasteryReport, type MasteryReport } from "./quiz-mastery-report";
 import { quizOptions, trueFalseOptions } from "@/lib/utils/task-quiz-options";
 import { errorText } from "@/lib/utils/error-text";
+import { leaveTask } from "@/lib/utils/leave-task";
 
 // ---------- Types ----------
 
@@ -102,6 +103,7 @@ export function QuizAdaptiveRunner({
   isPreview,
 }: AdaptiveRunnerProps) {
   const router = useRouter();
+  const goBack = () => leaveTask(router, taskInstanceId, isPreview);
   const [currentQuestion, setCurrentQuestion] = useState<AdaptiveQuestion | null>(null);
   const [currentAnswer, setCurrentAnswer] = useState<AnswerValue>("");
   const [history, setHistory] = useState<Array<{ questionId: string; correct: boolean }>>([]);
@@ -398,7 +400,7 @@ export function QuizAdaptiveRunner({
         <RunnerTopbar
           title={taskName}
           subtitle={taskSubtitle ?? "测验"}
-          onBack={() => router.push("/tasks")}
+          onBack={goBack}
         />
         <Card>
           <CardHeader>
@@ -425,7 +427,7 @@ export function QuizAdaptiveRunner({
           <RunnerTopbar
             title={taskName}
             subtitle={taskSubtitle ?? "测验"}
-            onBack={() => router.push("/tasks")}
+            onBack={goBack}
           />
           <Card>
             <CardHeader>
@@ -437,7 +439,7 @@ export function QuizAdaptiveRunner({
             <CardContent className="space-y-3">
               <SubmissionProcessingCard
                 title="测验提交"
-                onBack={() => router.push("/tasks")}
+                onBack={goBack}
                 onViewGrades={() => router.push("/grades")}
               />
             </CardContent>
@@ -453,7 +455,7 @@ export function QuizAdaptiveRunner({
         <RunnerTopbar
           title={taskName}
           subtitle={taskSubtitle ?? "测验"}
-          onBack={() => router.push("/tasks")}
+          onBack={goBack}
           sticky={!!countdown}
           metaSlots={countdown}
           mobileMeta={countdown}
@@ -517,7 +519,7 @@ export function QuizAdaptiveRunner({
       <RunnerTopbar
         title={taskName}
         subtitle={taskSubtitle ?? "测验 · 自适应"}
-        onBack={() => router.push("/tasks")}
+        onBack={goBack}
         sticky
         metaSlots={timeLeft !== null && <RunnerMetaTimer seconds={Math.max(0, timeLeft)} />}
         mobileMeta={timeLeft !== null && <RunnerMetaTimer seconds={Math.max(0, timeLeft)} />}
