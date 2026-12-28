@@ -54,6 +54,13 @@ describe("task-draft + import + outline prompt builders (PR-1 E)", () => {
     expect(r.version).toBe(TASK_DRAFT_QUIZ_PROMPT_VERSION);
   });
 
+  it("task-draft-quiz: what the teacher asks for is not overruled by the default ten mixed questions", () => {
+    const { userPrompt } = buildTaskDraftQuizPrompt({ courseName: "理财", chapterName: "复利", prompt: "出 3 道单选题" });
+    expect(userPrompt).toContain("教师要求: 出 3 道单选题");
+    expect(userPrompt).not.toContain("请生成 10 道混合题型");
+    expect(userPrompt).toContain("写了几道就只出几道");
+  });
+
   it("import-parse snapshot", () => {
     const r = buildImportParsePrompt({ truncatedText: "Q1. 复利 ..." });
     expect(r.systemPrompt).toMatchSnapshot();
