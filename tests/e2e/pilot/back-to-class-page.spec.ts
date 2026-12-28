@@ -80,6 +80,22 @@ for (const [kind, { path, task }] of Object.entries(kinds)) {
   });
 }
 
+test("finishing a quiz that shows its answers leaves a way back, for the previewing teacher and for the student", async ({ pilot }) => {
+  const { teacher, student } = pilot;
+  const instance = await createPublished(pilot, { taskType: "quiz", quizConfig: { mode: "fixed", showCorrectAnswer: true }, quizQuestions: [objectiveQuestion(PROMPT)] });
+  await teacher.goto(`/teacher/instances/${instance.id}`);
+  await teacher.getByRole("button", { name: "预览学生视角", exact: true }).click();
+  await student.goto("/dashboard");
+  await student.goto(`/tasks/${instance.id}`);
+  for (const [page, finish, home] of [[teacher, "完成预览", classPage(instance.id)], [student, "提交答卷", /\/dashboard$/]] as const) {
+    await page.getByRole("radio", { name: /分散风险/ }).check();
+    await page.getByRole("button", { name: finish, exact: true }).click();
+    await expect(page.getByRole("button", { name: "查看成绩", exact: true })).toBeVisible();
+    await leave(page);
+    await expect(page, finish).toHaveURL(home);
+  }
+});
+
 test("a student who hands in an adaptive quiz goes back to where it was opened from", async ({ pilot }) => {
   const { student } = pilot;
   const instance = await createPublished(pilot, quiz("adaptive"));
