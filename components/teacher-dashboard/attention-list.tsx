@@ -67,8 +67,8 @@ const TYPE_CONFIG: Record<
 
 const TYPE_FILTERS: Array<{ value: TeacherTaskType | null; label: string }> = [
   { value: null, label: "全部" },
-  { value: "quiz", label: "测验" },
   { value: "simulation", label: "模拟" },
+  { value: "quiz", label: "测验" },
   { value: "subjective", label: "主观" },
 ];
 

@@ -18,6 +18,10 @@ test("teacher UI publishes an attachment task; student upload reaches grading, t
   if (await teacher.getByRole("button", { name: "展开章节", exact: true }).count()) await teacher.getByRole("button", { name: "展开章节", exact: true }).first().click();
   await teacher.getByRole("button", { name: "在课前添加任务", exact: true }).click();
   const dialog = teacher.getByRole("dialog");
+  const otherTypes = dialog.getByRole("button", { name: "其他任务类型", exact: true });
+  await expect(otherTypes).toHaveAttribute("aria-expanded", "false");
+  await otherTypes.click();
+  await expect(dialog.getByRole("button", { name: /测验/ })).toBeVisible();
   await dialog.getByRole("button", { name: /主观题/ }).click();
   await dialog.getByRole("button", { name: "下一步", exact: true }).click();
   await dialog.getByLabel("任务名称").fill(pilot.prefix + "-附件作业");
