@@ -1,0 +1,76 @@
+export interface DeidStudent { id: string; name: string }
+export interface DeidSession {
+  aliasOf(studentId: string): string;
+  resolve(alias: string): string | null;
+  sanitize(text: string, ownerId?: string): string;
+  restore(text: string): string;
+}
+
+export const DEID_INSTRUCTION = "学生用代号表示，提到学生时原样写代号，不要猜测姓名，说明文字里不要写 SUB 或 EV 编号。";
+
+function code(index: number, total: number) {
+  return String(index + 1).padStart(Math.max(2, String(total).length), "0");
+}
+
+export function refCode(prefix: "SUB" | "EV", index: number, total: number): string {
+  return prefix + code(index, total);
+}
+
+export function stripRefCodes(text: string): string {
+  return text.replace(/(?<![a-z])(?:SUB|EV)\s?\d+(?![a-z\d])/gi, "");
+}
+
+function namePattern(name: string) {
+  const escaped = name.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+  return /^[a-z ]+$/i.test(name) ? "(?<![a-zA-Z])" + escaped + "(?![a-zA-Z])" : escaped;
+}
+
+/** 仅在单次聚合调用内使用。映射留在服务端，不能序列化进提示词或日志。 */
+export function createDeidSession(students: Iterable<DeidStudent>): DeidSession {
+  const names = new Map<string, string>();
+  for (const { id, name } of students) {
+    if (!names.has(id)) names.set(id, name.trim());
+  }
+
+  const aliases = new Map<string, string>();
+  const ids = new Map<string, string>();
+  const byName = new Map<string, string[]>();
+  for (const [id, name] of names) {
+    const alias = "学生S" + code(aliases.size, names.size);
+    aliases.set(id, alias);
+    ids.set(alias, id);
+    if ([...name].length < 2) continue;
+    const matches = byName.get(name) ?? [];
+    matches.push(id);
+    byName.set(name, matches);
+  }
+
+  // 评语或旧缓存里也可能嵌入提交、学生的 UUID。结构化的课程和课次 ID 不走这里。
+  const uuid = /[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-F]{12}/;
+  const patterns = [...byName.keys()].sort((a, b) => b.length - a.length).map(namePattern);
+  const matcher = new RegExp([uuid.source, ...patterns].join("|"), "g");
+  function aliasOf(id: string): string {
+    const alias = aliases.get(id);
+    if (!alias) throw new Error("学生不在本次分析名册中");
+    return alias;
+  }
+
+  return {
+    aliasOf,
+    resolve: (alias) => ids.get(alias) ?? null,
+    sanitize(text, ownerId) {
+      return text.replace(matcher, (match) => {
+        const matches = byName.get(match);
+        if (!matches) return "（编号已隐藏）";
+        if (ownerId && matches.includes(ownerId)) return aliasOf(ownerId);
+        return matches.length === 1 ? aliasOf(matches[0]) : "某学生";
+      });
+    },
+    restore(text) {
+      return text.replace(/学生\s?S0*(\d+)(?!\d)/gi, (match, digits) => {
+        const id = ids.get("学生S" + code(Number(digits) - 1, names.size));
+        return id ? names.get(id) ?? match : match;
+      });
+    },
+  };
+}
