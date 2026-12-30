@@ -3,7 +3,7 @@ export interface DeidSession {
   aliasOf(studentId: string): string;
   resolve(alias: string): string | null;
   sanitize(text: string, ownerId?: string): string;
-  restore(text: string): string;
+  restore(text: string, allowedIds?: ReadonlySet<string>): string;
 }
 
 export const DEID_INSTRUCTION = "学生用代号表示，提到学生时原样写代号，不要猜测姓名，说明文字里不要写 SUB 或 EV 编号。";
@@ -28,21 +28,23 @@ function namePattern(name: string) {
 /** 仅在单次聚合调用内使用。映射留在服务端，不能序列化进提示词或日志。 */
 export function createDeidSession(students: Iterable<DeidStudent>): DeidSession {
   const names = new Map<string, string>();
-  for (const { id, name } of students) {
-    if (!names.has(id)) names.set(id, name.trim());
+  const byName = new Map<string, string[]>();
+  for (const { id, name: rawName } of students) {
+    // 同一个 ID 在当前名册和旧缓存中可能有不同名字，统一编号，所有已知写法都要遮盖。
+    const name = rawName.trim();
+    if (!names.has(id)) names.set(id, name);
+    if ([...name].length < 2) continue;
+    const matches = byName.get(name) ?? [];
+    if (!matches.includes(id)) matches.push(id);
+    byName.set(name, matches);
   }
 
   const aliases = new Map<string, string>();
   const ids = new Map<string, string>();
-  const byName = new Map<string, string[]>();
-  for (const [id, name] of names) {
+  for (const id of names.keys()) {
     const alias = "学生S" + code(aliases.size, names.size);
     aliases.set(id, alias);
     ids.set(alias, id);
-    if ([...name].length < 2) continue;
-    const matches = byName.get(name) ?? [];
-    matches.push(id);
-    byName.set(name, matches);
   }
 
   // 评语或旧缓存里也可能嵌入提交、学生的 UUID。结构化的课程和课次 ID 不走这里。
@@ -66,9 +68,10 @@ export function createDeidSession(students: Iterable<DeidStudent>): DeidSession 
         return matches.length === 1 ? aliasOf(matches[0]) : "某学生";
       });
     },
-    restore(text) {
+    restore(text, allowedIds) {
       return text.replace(/学生\s?S0*(\d+)(?!\d)/gi, (match, digits) => {
         const id = ids.get("学生S" + code(Number(digits) - 1, names.size));
+        if (id && allowedIds && !allowedIds.has(id)) return "某学生";
         return id ? names.get(id) ?? match : match;
       });
     },
