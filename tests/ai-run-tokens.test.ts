@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe("AiRun tokens + summary persistence (Unit 11)", () => {
-  it("createAiRun writes summary as userPrompt's first 200 chars (明文)", async () => {
+  it("createAiRun 只记录提示词版本和输入总长度", async () => {
     mk(prisma.aiRun.create).mockResolvedValue({ id: "run-1" });
     mk(prisma.aiRun.update).mockResolvedValue({});
     mk(generateText).mockResolvedValue({
@@ -47,8 +47,9 @@ describe("AiRun tokens + summary persistence (Unit 11)", () => {
 
     const createCall = mk(prisma.aiRun.create).mock.calls[0]?.[0];
     expect(createCall?.data?.summary).toBeDefined();
-    expect(createCall?.data?.summary.length).toBe(200);
-    expect(createCall?.data?.summary).toBe(userPrompt.slice(0, 200));
+    expect(createCall.data.summary).toBe(`提示词 v1 · 输入 ${createCall.data.inputSize} 字`);
+    expect(JSON.stringify(createCall.data)).not.toContain(userPrompt.slice(0, 200));
+    expect(mk(prisma.aiRun.update).mock.calls[0][0].data).not.toHaveProperty("summary");
   });
 
   it("finishAiRun persists inputTokens + outputTokens + costEstUSD on success", async () => {

@@ -64,6 +64,9 @@ describe("real weekly service -> cron result accounting", () => {
     expect(sent).toContain("学生S01");
     expect(sent).toContain("SUB01");
     expect(sent).not.toMatch(/测试学生|student-succeeded|sub-succeeded/);
+    const [{ data }] = vi.mocked(prisma.aiRun.create).mock.calls[0];
+    expect(data.summary).toBe(`提示词 v5 · 输入 ${data.inputSize} 字`);
+    expect(JSON.stringify(data)).not.toMatch(/测试学生|student-succeeded|sub-succeeded|feedback-succeeded|学生S01/);
   });
 
   it.each([["GET", GET], ["POST", POST]] as const)("%s counts actual AI failure, successful generation and no-data skip separately", async (method, handler) => {
