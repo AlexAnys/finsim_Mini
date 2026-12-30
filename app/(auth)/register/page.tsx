@@ -364,10 +364,15 @@ export default function RegisterPage() {
             </Link>
           </p>
 
-          <div className="mt-7 text-center text-[11px] leading-relaxed text-[rgba(107,114,128,0.78)]">
+          <div className="mt-7 text-center text-xs leading-relaxed text-ink-3">
             注册即代表你同意{" "}
-            <span className="text-[rgba(16,24,39,0.62)]">使用条款</span> 与{" "}
-            <span className="text-[rgba(16,24,39,0.62)]">隐私政策</span>
+            <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-ink-2 underline underline-offset-4 hover:text-brand">
+              使用条款
+            </Link>{" "}
+            与{" "}
+            <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-ink-2 underline underline-offset-4 hover:text-brand">
+              隐私政策
+            </Link>
           </div>
         </section>
         <ValueOrbitStrip />

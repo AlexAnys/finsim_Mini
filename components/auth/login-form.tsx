@@ -158,21 +158,15 @@ export function LoginForm() {
         </Link>
       </p>
 
-      <div className="mt-7 text-center text-[11px] leading-relaxed text-[rgba(107,114,128,0.78)]">
+      <div className="mt-7 text-center text-xs leading-relaxed text-ink-3">
         登录即代表你同意{" "}
-        <a
-          href="#terms"
-          className="text-[rgba(16,24,39,0.62)] underline-offset-4 hover:text-[var(--brand-blue)] hover:underline"
-        >
+        <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-ink-2 underline underline-offset-4 hover:text-brand">
           使用条款
-        </a>{" "}
+        </Link>{" "}
         与{" "}
-        <a
-          href="#privacy"
-          className="text-[rgba(16,24,39,0.62)] underline-offset-4 hover:text-[var(--brand-blue)] hover:underline"
-        >
+        <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-ink-2 underline underline-offset-4 hover:text-brand">
           隐私政策
-        </a>
+        </Link>
       </div>
     </section>
   );

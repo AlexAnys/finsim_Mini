@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
  * on any copy of the site. One or two examples of each detail page (courses/[id], tasks/[id] …) are enough.
  */
 export const ROLE_PAGES = {
-  anonymous: ["/login", "/register"],
+  anonymous: ["/login", "/register", "/privacy", "/terms"],
   student: ["/dashboard", "/courses", "/tasks", "/grades", "/schedule", "/study-buddy", "/settings"],
   teacher: [
     "/teacher/dashboard", "/teacher/courses", "/teacher/tasks", "/teacher/tasks?tab=published", "/teacher/analytics",

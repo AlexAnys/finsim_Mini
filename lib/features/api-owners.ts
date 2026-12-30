@@ -11,6 +11,7 @@ import { FEATURE_CATALOG, getCatalogFeature, matchRoute, type CatalogKey } from 
 export const SYSTEM_FEATURES = {
   login: "登录",
   register: "注册",
+  legal: "隐私政策与使用条款",
   submit: "学生交卷",
   task_answer: "学生答题页",
   stats: "统计数字",
@@ -183,6 +184,7 @@ export function ownerOfPage(path: string, role?: string | null): FailureOwner {
   const clean = path.split(/[?#]/)[0];
   if (clean === "/login") return "login";
   if (clean === "/register") return "register";
+  if (clean === "/privacy" || clean === "/terms") return "legal";
   // 测验和主观题共用一个地址，看地址分不出是哪种
   if (role !== "teacher" && role !== "admin" && matchRoute("/tasks/[id]", clean)) return "task_answer";
   const mine = FEATURE_CATALOG.filter((f) => !role || (f.roles as readonly string[]).includes(role));

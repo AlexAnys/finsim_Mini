@@ -267,7 +267,7 @@ export type CatalogKey = (typeof CATALOG)[number]["key"];
 export const FEATURE_CATALOG: readonly CatalogFeature[] = CATALOG;
 
 /** 不登录也能打开、不记使用的页面 */
-export const PUBLIC_PAGES: readonly string[] = ["/", "/login", "/register"];
+export const PUBLIC_PAGES: readonly string[] = ["/", "/login", "/register", "/privacy", "/terms"];
 
 export const AREA_LABEL: Record<FeatureArea, string> = {
   teacher: "老师",
