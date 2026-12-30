@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { z } from "zod";
 import type { Prisma, TaskType } from "@prisma/client";
-import { type DeidStudent, createDeidSession, refCode, stripRefCodes } from "@/lib/ai/deidentify";
+import { type DeidStudent, createDeidSession, refCode, stripRefCodes, truncateDeidentified } from "@/lib/ai/deidentify";
 import { prisma } from "@/lib/db/prisma";
 import { LOW_SCORE_PERCENT, roundTo, scorePercent } from "@/lib/metrics/scores";
 import { assertAiFeatureCooldown } from "./ai-throttle.service";
@@ -472,7 +472,7 @@ async function pickCommonIssues(
         student: session.aliasOf(item.studentId),
         score: Math.round((item.score / item.maxScore) * 100),
         comment: session.sanitize(item.comment ?? "", item.studentId),
-        transcriptExcerpt: session.sanitize(item.transcriptExcerpt, item.studentId).slice(0, 200),
+        transcriptExcerpt: truncateDeidentified(session.sanitize(item.transcriptExcerpt, item.studentId), 200),
       };
     }),
   }));

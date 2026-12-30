@@ -89,6 +89,35 @@ describe("aggregateInsights", () => {
     }]);
   });
 
+  it("任务评语第 400 字切进学生S12 时，发出和引用的内容都不留学生S1", async () => {
+    const prefix = "问".repeat(392) + "继续追问";
+    mockFeedback(prefix + "样本12号的预算");
+    mk(aiGenerateJSON).mockResolvedValueOnce({
+      commonIssues: [], highlights: [
+        { submissionId: "SUB01", quote: "继续追问学生S1" },
+        { submissionId: "SUB01", quote: "继续追问" },
+      ],
+    });
+    const { commonIssues } = await aggregateInsights("i", "t");
+    expect(mk(aiGenerateJSON).mock.calls[0][3]).toContain(`feedback=${prefix}\n`);
+    expect(commonIssues.highlights).toEqual([{ submissionId: "submission-0", studentName: "合成甲", quote: "继续追问" }]);
+  });
+
+  it("评语发出了完整代号，模型引用只截取前几位时丢弃该亮点", async () => {
+    mockFeedback("继续追问样本12号的预算");
+    mk(aiGenerateJSON).mockResolvedValueOnce({
+      commonIssues: [], highlights: [
+        { submissionId: "SUB01", quote: "继续追问学生S1" },
+        { submissionId: "SUB01", quote: "继续追问学生S12" },
+      ],
+    });
+    const { commonIssues } = await aggregateInsights("i", "t");
+    expect(mk(aiGenerateJSON).mock.calls[0][3]).toContain("feedback=继续追问学生S12的预算");
+    expect(commonIssues.highlights).toEqual([{
+      submissionId: "submission-0", studentName: "合成甲", quote: "继续追问样本12号",
+    }]);
+  });
+
   it("throws INSTANCE_NOT_FOUND when instance missing", async () => {
     mk(prisma.taskInstance.findUnique).mockResolvedValue(null);
     await expect(aggregateInsights("missing", "t1")).rejects.toThrow(

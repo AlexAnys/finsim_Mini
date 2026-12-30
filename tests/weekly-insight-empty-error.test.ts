@@ -146,6 +146,24 @@ describe("generateWeeklyInsight — Unit 15 emptyState short-circuit", () => {
 });
 
 describe("weekly insight full-data statistics and bounded evidence", () => {
+  it("周报评语在 200 字处去掉未写完的代号，恰好完整的代号仍能还原", async () => {
+    mk(prisma.submission.findMany).mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({
+      id: `sub-${i}`, studentId: `s-${i}`, student: { id: `s-${i}`, name: `样本${i + 1}号` },
+      task: { taskName: "练习", taskType: "quiz" }, score: 80, maxScore: 100,
+      quizSubmission: { evaluation: { feedback: "问".repeat(i === 0 ? 196 : 195) + "样本12号的预算" } },
+    })));
+    mk(prisma.scheduleSlot.findMany).mockResolvedValue([]);
+    mk(aiGenerateJSON).mockImplementationOnce(async (_feature, _teacher, _system, prompt: string) => ({
+      highlightSummary: "关注" + Array.from(prompt.matchAll(/反馈=问+(.*)/g), (match) => match[1]).slice(0, 2).join(""),
+      upcomingClassRecommendations: [],
+    }));
+    const { payload } = await generateWeeklyInsight("teacher");
+    const sent = mk(aiGenerateJSON).mock.calls[0][3];
+    expect(sent).toContain(`反馈=${"问".repeat(196)}\n`);
+    expect(sent).toContain(`反馈=${"问".repeat(195)}学生S12\n`);
+    expect(payload.highlightSummary).toBe("关注样本12号");
+  });
+
   it("发送前去掉样本与统计中的身份，课表建议和统计仍向老师显示原名", async () => {
     const id = "ec90f657-896f-4211-ab29-0a84b207098f";
     const studentId = "f4ce0837-f0ff-4c9f-8478-eb93279c1c2a";
