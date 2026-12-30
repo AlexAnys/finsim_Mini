@@ -22,6 +22,9 @@ test("teacher sets optional item limits in the wizard; the student card starts w
   await d.locator("#scenario").fill("小林要多存一些钱");
   await d.locator("#openingLine").fill("我想保留聚餐。");
   // 人设不再预填一段默认话：老师没写就不存，客户用系统当前的默认
+  const more = d.getByRole("button", { name: /更多客户设置/ });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
   await expect(d.locator("#simPersona")).toHaveValue("");
   await d.getByPlaceholder("例如：需要了解客户的风险偏好").first().fill("请核实需求");
   await d.getByPlaceholder("例如：需求分析").first().fill("方案可行性");
