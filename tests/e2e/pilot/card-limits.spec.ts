@@ -120,6 +120,15 @@ test("a minimum-item card can be sent and handed in only with enough real change
   expect(card?.check?.wrongCount).toBe(0);
   const detail = await api(teacher.request, "get", "/api/submissions/" + row.id);
   expect(detail.simulationSubmission.studentCard.check.summary.surplus.status).toBe("ok");
+  const path = "/api/submissions/" + row.id;
+  const before = await api(student.request, "get", path);
+  expect(before.simulationSubmission.studentCard.check).toBeNull();
+  await api(teacher.request, "post", path + "/release", { released: true });
+  const after = await api(student.request, "get", path);
+  expect(after.analysisStatus).toBe("released");
+  expect(after.simulationSubmission.studentCard.check).toBeNull();
+  expect(after.simulationSubmission.studentCard.answer).toEqual(detail.simulationSubmission.studentCard.answer);
+  expect((await api(teacher.request, "get", path)).simulationSubmission.studentCard.check).toEqual(detail.simulationSubmission.studentCard.check);
 });
 
 test("pausing the card does not block handing in the dialogue on a minimum-item task", async ({ browser, pilot }) => {
