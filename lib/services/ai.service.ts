@@ -1,3 +1,4 @@
+import { buildRunSummary } from "@/lib/ai/run-summary";
 import { createOpenAI } from "@ai-sdk/openai";
 import { buildReviewPacket, buildTeachingReview, collectValidMarks, draftMarksSchema, resolveMarks, TEACHING_REVIEW_TEMPERATURE } from "@/lib/learning/review";
 import { buildTeachingChat, type TeachingContext } from "@/lib/learning/chat";
@@ -224,6 +225,8 @@ async function createAiRun(input: {
     const promptHash = createHash("sha256")
       .update(`${input.systemPrompt}\n---\n${input.userPrompt}`)
       .digest("hex");
+    const promptVersion = input.promptVersion ?? "v1";
+    const inputSize = input.systemPrompt.length + input.userPrompt.length;
     const run = await prisma.aiRun.create({
       data: {
         userId: input.userId,
@@ -232,11 +235,10 @@ async function createAiRun(input: {
         provider: TEXT_PROVIDER,
         model: input.model,
         status: "running",
-        promptVersion: input.promptVersion ?? "v1",
+        promptVersion,
         promptHash,
-        inputSize: input.systemPrompt.length + input.userPrompt.length,
-        // AI 留痕（Unit 11）：summary 用 userPrompt 前 200 字（明文，方便老师审计而非对哈希）。
-        summary: input.userPrompt.slice(0, 200),
+        inputSize,
+        summary: buildRunSummary(promptVersion, inputSize),
         metadata: {
           ...(input.metadata ?? {}),
           ...aiRunBusinessMetadata(),
@@ -300,8 +302,6 @@ async function finishAiRun(
     error?: unknown;
     /** Vercel AI SDK 的 usage.inputTokens / outputTokens；缺失视为 null */
     usage?: { inputTokens?: number; outputTokens?: number } | null;
-    /** AiRun.summary 用：原始 userPrompt 前 200 字（明文，方便审计）*/
-    userPromptForSummary?: string;
     /** AiRun.model — 估算成本用 */
     model?: string;
   },
@@ -314,9 +314,6 @@ async function finishAiRun(
       data.model != null && inputTokens != null && outputTokens != null
         ? estimateCostUSD(data.model, inputTokens, outputTokens)
         : null;
-    const summary = data.userPromptForSummary
-      ? data.userPromptForSummary.slice(0, 200)
-      : undefined;
     captureAiRunFinished(runId, { status: data.status, inputTokens, outputTokens, costEstUSD });
     await prisma.aiRun.update({
       where: { id: runId },
@@ -328,7 +325,6 @@ async function finishAiRun(
         inputTokens,
         outputTokens,
         costEstUSD,
-        ...(summary !== undefined ? { summary } : {}),
       },
     });
   } catch {
