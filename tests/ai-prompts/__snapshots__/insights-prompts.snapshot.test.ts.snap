@@ -5,6 +5,7 @@ exports[`insight prompt builders (PR-1 E) > insights-aggregate snapshot 1`] = `
 1. 仅归纳提供样本的共性问题（最多 5 条），每条包含 title / description / 支持该判断的 evidenceSubmissionIds 数组；不要估算全班人数。
 2. 亮点提交（最多 3 条），quote 必须逐字摘自提供的批改反馈（≤80 字），属于 AI 点评，不是学生原话。
 
+学生用代号表示，提到学生时原样写代号，不要猜测姓名，说明文字里不要写 SUB 或 EV 编号。
 输出严格 JSON。不要捏造数据 — 仅基于提供的反馈文本归纳。"
 `;
 
@@ -13,15 +14,15 @@ exports[`insight prompt builders (PR-1 E) > insights-aggregate snapshot 2`] = `
 本次分析样本数: 1（每名学生的最新提交；不代表未提供的数据）
 
 学生反馈片段:
-[1] submissionId=s1 studentName=李四 score=70 feedback=概念混淆
+[1] submissionId=SUB01 student=学生S01 score=70 feedback=概念混淆
 
 请输出 JSON:
 {
   "commonIssues": [
-    {"title": "标题", "description": "描述", "evidenceSubmissionIds": ["id"]}
+    {"title": "标题", "description": "描述", "evidenceSubmissionIds": ["SUB01"]}
   ],
   "highlights": [
-    {"submissionId": "id", "studentName": "姓名", "quote": "引用"}
+    {"submissionId": "SUB01", "quote": "引用"}
   ]
 }"
 `;
@@ -49,7 +50,8 @@ exports[`insight prompt builders (PR-1 E) > weekly-insight system snapshot (empt
 "你是一位资深的金融教育课程顾问。基于教师过去 7 天班级提交数据 + 接下来 7 天课表，请生成结构化"一周洞察"，帮助教师在课前做有针对性的备课。
 
 输出严格 JSON。必须基于提供的数据归纳，不得捏造分数、概念或班级。
-学生姓名和概念标签只引用提供的。
+学生用代号表示，提到学生时原样写代号，不要猜测姓名，说明文字里不要写 SUB 或 EV 编号。
+概念标签只引用提供的。
 若数据不足以归纳某一字段，请返回空数组或简短说明。"
 `;
 
@@ -77,7 +79,7 @@ exports[`insight prompt builders (PR-1 E) > weekly-insight system snapshot (empt
 - 薄弱概念、班级差异、学生分群由程序计算，不用输出；不要自行推测人数、错误率或均分。
 - 全量统计中的相关任务低分比例不等于该概念的答错比例；不能据此认定学生不懂该概念。
 - 反馈样本仅支持样本内的文字归纳；未覆盖的课程或班级不得推测具体弱点。全班数字只能引用程序统计。
-- 所有实体 ID 只使用提供的真实 ID；同名实体不合并。
+- 课程、班级和课表 ID 只使用提供的 ID；同名实体不合并。
 - upcomingClassRecommendations: 仅针对接下来 7 天课表中真实存在的 slot；建议要把"过去 7 天该课程的弱点"映射到"下次课要讲什么"。
 - highlightSummary: 一段总览，开头"本周教学需关注"。
 "

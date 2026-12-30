@@ -56,6 +56,16 @@ beforeEach(() => {
 afterEach(() => { process.env = { ...originalEnv }; vi.restoreAllMocks(); });
 
 describe("real weekly service -> cron result accounting", () => {
+  it("最终交给 SDK 的系统提示词和正文均不含身份字段", async () => {
+    await weeklyService.generateWeeklyInsight("succeeded");
+    expect(generateText).toHaveBeenCalledTimes(1);
+    const [{ system, prompt }] = vi.mocked(generateText).mock.calls[0];
+    const sent = JSON.stringify({ system, prompt });
+    expect(sent).toContain("学生S01");
+    expect(sent).toContain("SUB01");
+    expect(sent).not.toMatch(/测试学生|student-succeeded|sub-succeeded/);
+  });
+
   it.each([["GET", GET], ["POST", POST]] as const)("%s counts actual AI failure, successful generation and no-data skip separately", async (method, handler) => {
     const generation = vi.spyOn(weeklyService, "generateWeeklyInsight");
     const response = await handler(new NextRequest("http://localhost/api/cron/weekly-insight", { method, headers: { "x-cron-token": "controlled-local-cron" } }));
