@@ -30,7 +30,6 @@ interface ScoringCriterion {
 
 interface AllocationItem {
   label: string;
-  defaultValue: number;
 }
 
 interface AllocationSection {
@@ -266,12 +265,6 @@ function SimReviewBody(props: ReviewProps) {
                 className="rounded-md bg-sim-soft px-2.5 py-1 text-[11.5px] font-medium text-sim"
               >
                 {item.label}
-                {item.defaultValue > 0 && (
-                  <>
-                    {" "}
-                    <b className="tabular-nums">{item.defaultValue}%</b>
-                  </>
-                )}
               </span>
             ))}
           </div>

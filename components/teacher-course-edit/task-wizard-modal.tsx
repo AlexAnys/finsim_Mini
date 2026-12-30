@@ -93,7 +93,6 @@ interface ScoringCriterion {
 
 interface AllocationItem {
   label: string;
-  defaultValue: number;
 }
 
 interface AllocationSection {
@@ -241,7 +240,7 @@ function makeInitialForm(): FormData {
     openingLine: "",
     requirements: [""],
     scoringCriteria: [{ name: "", maxPoints: 10, description: "" }],
-    allocationSections: [{ label: "", items: [{ label: "", defaultValue: 0 }] }],
+    allocationSections: [{ label: "", items: [{ label: "" }] }],
     // 老师不写就不存，客户用系统当前的默认（lib/simulation/client-persona.ts）
     simPersona: "",
     simDialogueStyle: "",
@@ -620,7 +619,7 @@ export function TaskWizardModal({
   function addAllocationSection() {
     updateForm("allocationSections", [
       ...form.allocationSections,
-      { label: "", items: [{ label: "", defaultValue: 0 }] },
+      { label: "", items: [{ label: "" }] },
     ]);
   }
   function removeAllocationSection(idx: number) {
@@ -638,7 +637,7 @@ export function TaskWizardModal({
     const next = [...form.allocationSections];
     next[sectionIdx] = {
       ...next[sectionIdx],
-      items: [...next[sectionIdx].items, { label: "", defaultValue: 0 }],
+      items: [...next[sectionIdx].items, { label: "" }],
     };
     updateForm("allocationSections", next);
   }
@@ -653,14 +652,13 @@ export function TaskWizardModal({
   function setAllocationItem(
     sectionIdx: number,
     itemIdx: number,
-    field: keyof AllocationItem,
-    value: string | number,
+    label: string,
   ) {
     const next = [...form.allocationSections];
     next[sectionIdx] = {
       ...next[sectionIdx],
       items: next[sectionIdx].items.map((item, i) =>
-        i === itemIdx ? { ...item, [field]: value } : item,
+        i === itemIdx ? { label } : item,
       ),
     };
     updateForm("allocationSections", next);
@@ -923,7 +921,6 @@ export function TaskWizardModal({
         items: (section.items || [])
           .map((item) => ({
             label: item.label?.trim() || "",
-            defaultValue: Number(item.defaultValue || 0),
           }))
           .filter((item) => item.label),
       }))

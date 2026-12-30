@@ -1,7 +1,6 @@
 "use client";
 
 import { Loader2, Plus, Trash2, Sparkles } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +16,6 @@ interface ScoringCriterion {
 
 interface AllocationItem {
   label: string;
-  defaultValue: number;
 }
 
 interface AllocationSection {
@@ -56,8 +54,7 @@ interface SimStepProps {
   onAllocItemChange: (
     sectionIdx: number,
     itemIdx: number,
-    field: keyof AllocationItem,
-    value: string | number
+    label: string
   ) => void;
   onSimPersona: (v: string) => void;
   onSimDialogueStyle: (v: string) => void;
@@ -331,7 +328,7 @@ export function WizardStepSim(props: SimStepProps) {
 
       <WizardCard
         title="资产配置"
-        subtitle="学生作答时可以编辑的资产组合；留空则不启用。"
+        subtitle="学生作答时填写比例，初始都是 0；留空则不启用。"
         extra={
           <Button variant="outline" size="sm" onClick={onAllocSectionAdd}>
             <Plus className="size-3 mr-1" />
@@ -384,23 +381,9 @@ export function WizardStepSim(props: SimStepProps) {
                     placeholder="名称"
                     value={item.label}
                     onChange={(e) =>
-                      onAllocItemChange(si, ii, "label", e.target.value)
+                      onAllocItemChange(si, ii, e.target.value)
                     }
                     className="flex-1"
-                  />
-                  <Input
-                    type="number"
-                    placeholder="默认值"
-                    value={item.defaultValue}
-                    onChange={(e) =>
-                      onAllocItemChange(
-                        si,
-                        ii,
-                        "defaultValue",
-                        parseFloat(e.target.value) || 0
-                      )
-                    }
-                    className={cn("w-24 text-right tabular-nums")}
                   />
                   {section.items.length > 1 && (
                     <Button
