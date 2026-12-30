@@ -161,10 +161,10 @@ describe("aggregateInsights", () => {
     ]);
     mk(aiGenerateJSON).mockResolvedValue({
       commonIssues: [
-        { title: "问题 A", description: "描述 A", studentCount: 999, evidenceSubmissionIds: ["s1", "s2", "not-in-input"] },
+        { title: "问题 A", description: "描述 A", studentCount: 999, evidenceSubmissionIds: ["SUB01", "SUB02", "not-in-input"] },
       ],
       highlights: [
-        { submissionId: "s1", studentName: "甲", quote: "甲的反馈" },
+        { submissionId: "SUB01", quote: "甲的反馈" },
       ],
     });
     mk(prisma.analysisReport.upsert).mockResolvedValue({ id: "r-new" });
@@ -197,6 +197,34 @@ describe("aggregateInsights", () => {
     expect(mk(prisma.analysisReport.upsert)).toHaveBeenCalledTimes(1);
     expect(mk(prisma.analysisReport.create)).not.toHaveBeenCalled();
     expect(mk(prisma.analysisReport.update)).not.toHaveBeenCalled();
+  });
+
+  it("只用已发送的代号取证和核实引用，同名作者不会串人", async () => {
+    const name = "合成样本乙";
+    const students = ["57b4842d-82ca-4393-a424-b63f8e8e9b2d", "9ffcffe7-5629-48c6-9b73-9894aa690090"];
+    const ids = ["ca60a14c-76b5-40e5-8eea-4027a4ccfe02", "eaf05496-ed79-489f-a658-b2309f92d1bb"];
+    mk(prisma.taskInstance.findUnique).mockResolvedValue({ id: "i", title: "测试", taskType: "simulation" });
+    mk(prisma.submission.findMany).mockResolvedValue(students.map((id, i) => ({
+      id: ids[i], score: 75, student: { id, name },
+      simulationSubmission: { evaluation: { feedback: name + "的反馈" + id + ids[i] } },
+    })));
+    mk(aiGenerateJSON).mockResolvedValue({
+      commonIssues: [{ title: "学生S01", description: "学生S02 见SUB02", evidenceSubmissionIds: ["SUB02", "SUB02", ids[0]] }],
+      highlights: [
+        { submissionId: "SUB02", quote: "学生S02的反馈" },
+        { submissionId: "SUB01", quote: "学生S02的反馈" },
+        { submissionId: ids[0], quote: "的反馈" },
+      ],
+    });
+    mk(prisma.analysisReport.upsert).mockResolvedValue({ id: "r" });
+    const { commonIssues } = await aggregateInsights("i", "t");
+    const sent = mk(aiGenerateJSON).mock.calls[0].slice(2, 4).join("");
+    for (const privateValue of [name, ...students, ...ids]) expect(sent).not.toContain(privateValue);
+    expect(sent).toContain("SUB02");
+    expect(sent).toContain("学生S02的反馈");
+    expect(commonIssues.commonIssues[0]).toMatchObject({ title: name, studentCount: 1 });
+    expect(commonIssues.highlights).toEqual([{ submissionId: ids[1], studentName: name, quote: name + "的反馈" }]);
+    expect(JSON.stringify(commonIssues)).not.toMatch(/学生S\d|SUB02/);
   });
 
   it("updates existing AnalysisReport on re-aggregate (upsert path)", async () => {

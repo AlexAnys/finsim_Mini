@@ -147,6 +147,35 @@ describe("generateWeeklyInsight — Unit 15 emptyState short-circuit", () => {
 });
 
 describe("weekly insight full-data statistics and bounded evidence", () => {
+  it("发送前去掉样本与统计中的身份，课表建议和统计仍向老师显示原名", async () => {
+    const id = "ec90f657-896f-4211-ab29-0a84b207098f";
+    const studentId = "f4ce0837-f0ff-4c9f-8478-eb93279c1c2a";
+    const name = "合成样本甲";
+    const course = { id: "course-a", courseTitle: "理财", classId: null, class: null, classes: [], semesterStartDate: null };
+    mk(prisma.submission.findMany).mockResolvedValue([{
+      id, studentId, student: { id: studentId, name }, score: 10, maxScore: 100,
+      task: { taskName: "测试任务", taskType: "quiz" },
+      taskInstance: { course, class: { id: "class-a", name: "测试班" } },
+      quizSubmission: { conceptTags: [name + "风险"], evaluation: { feedback: name + "需要练习" + id + studentId } },
+    }]);
+    mk(prisma.scheduleSlot.findMany).mockResolvedValue([{
+      id: "slot-a", courseId: course.id, dayOfWeek: 1, timeLabel: "8:00", course,
+    }]);
+    mk(aiGenerateJSON).mockResolvedValue({
+      highlightSummary: "关注学生 S1（SUB01）",
+      upcomingClassRecommendations: [{ scheduleSlotId: "slot-a", date: "2026-05-18", recommendation: "请学生S01练习", courseTitle: "猜测" }],
+    });
+    const { payload } = await generateWeeklyInsight("teacher", { now: new Date("2026-05-17T10:00:00Z") });
+    const sent = mk(aiGenerateJSON).mock.calls[0].slice(2, 4).join("");
+    for (const privateValue of [name, id, studentId, "exampleStudents"]) expect(sent).not.toContain(privateValue);
+    expect(sent).toContain("sub=SUB01 学生=学生S01");
+    expect(sent).toContain("学生S01需要练习");
+    expect(payload.highlightSummary).toContain(name);
+    expect(payload.upcomingClassRecommendations[0]).toMatchObject({ courseTitle: "理财", recommendation: "请" + name + "练习" });
+    expect(payload.weakConceptsByCourse[0].concepts[0].exampleStudents).toEqual([name]);
+    expect(JSON.stringify(payload)).not.toMatch(/学生\s?S\d|SUB01/);
+  });
+
   it("counts >200 records exactly, takes latest attempts, and samples older minority classes", async () => {
     const row = (index: number, classId: string, score: number, maxScore: number) => ({
       id: `sub-${index}`, studentId: `student-${index}`, taskId: "task", taskInstanceId: `instance-${classId}`,
@@ -183,8 +212,8 @@ describe("weekly insight full-data statistics and bounded evidence", () => {
     expect(prompt.match(/\bsub=/g)).toHaveLength(80);
     expect(prompt).toContain("80 / 207 条");
     expect(prompt).toContain("覆盖 3 / 3 组");
-    expect(prompt).toContain("sub=sub-205");
-    expect(prompt).toContain("sub=sub-206");
+    expect(prompt).toContain("sub=SUB206");
+    expect(prompt).toContain("sub=SUB207");
     expect(prompt).not.toContain("old-low-attempt");
     expect(prompt).toContain('"avgScore":20');
     expect(prompt).toContain('"size":206');
