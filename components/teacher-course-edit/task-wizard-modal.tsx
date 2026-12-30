@@ -996,6 +996,10 @@ export function TaskWizardModal({
 
   async function handleSubmit() {
     if (!context) return;
+    if (!recipientName) {
+      toast.error("没有读到接收班级，请关闭后在课程页检查班级");
+      return;
+    }
     if (form.taskType !== "quiz" && !hasUsableRubric(form.scoringCriteria.filter(c => c.name.trim()))) {
       toast.error("请至少添加一项有效评分标准（名称不能为空、分值须大于 0）后再发布；也可以先保存草稿");
       setStep(2);
