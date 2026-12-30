@@ -16,6 +16,19 @@ describe("学情分析的临时代号", () => {
     expect(() => session.aliasOf("unknown")).toThrow();
   });
 
+  it("旧缓存和当前名册里同一人改过名，两个名字都要遮盖，只分配一个代号", () => {
+    const session = createDeidSession([{ id: "a", name: "新样本名" }, { id: "a", name: "旧样本名" }]);
+    expect(session.sanitize("新样本名和旧样本名")).toBe("学生S01和学生S01");
+    expect(session.restore("学生S01")).toBe("新样本名");
+    expect(session.resolve("学生S02")).toBeNull();
+  });
+
+  it("只用来遮盖旧缓存的学生不因模型猜中代号而显名", () => {
+    const session = createDeidSession([{ id: "a", name: "样本甲" }, { id: "b", name: "样本乙" }]);
+    expect(session.restore("学生S01和学生 S2", new Set(["a"]))).toBe("样本甲和某学生");
+    expect(session.restore("学生S02")).toBe("样本乙");
+  });
+
   it("只扫描一遍，转义特殊字符，避免英文词内误伤，跳过单字名", () => {
     const session = createDeidSession([
       { id: "a", name: "A.$&()" }, { id: "b", name: "Ann" },

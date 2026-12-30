@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { z } from "zod";
 import type { Prisma, TaskType } from "@prisma/client";
+import { type DeidStudent, createDeidSession, refCode, stripRefCodes } from "@/lib/ai/deidentify";
 import { prisma } from "@/lib/db/prisma";
 import { LOW_SCORE_PERCENT, roundTo, scorePercent } from "@/lib/metrics/scores";
 import { assertAiFeatureCooldown } from "./ai-throttle.service";
@@ -319,7 +320,7 @@ async function buildScopeSimulationInsightFresh(
   }
 
   const highlights = pickHighlights(scored);
-  const commonIssues = await pickCommonIssues(scored, teacherId);
+  const commonIssues = await pickCommonIssues(scored, teacherId, submissions.map((row) => row.student));
 
   return {
     scope,
@@ -379,6 +380,7 @@ async function pickCommonIssues(
     rubric: Array<{ criterionId: string; criterionName: string; score: number; maxScore: number; comment: string | null }>;
   }>,
   teacherId: string | undefined,
+  roster: DeidStudent[],
 ): Promise<{ issues: ScopeSimulationIssue[]; fellBack: boolean; notice?: string }> {
   type LowItem = {
     criterionId: string;
@@ -392,6 +394,15 @@ async function pickCommonIssues(
     comment: string | null;
     transcriptExcerpt: string;
   };
+  const toEvidence = (item: LowItem): ScopeSimulationIssueEvidence => ({
+    studentId: item.studentId,
+    studentName: item.studentName,
+    submissionId: item.submissionId,
+    taskInstanceId: item.taskInstanceId,
+    transcriptExcerpt: item.transcriptExcerpt.slice(0, 200),
+    rubricCriterion: item.criterionName,
+    score: Math.round((item.score / item.maxScore) * 100),
+  });
   const lowItems: LowItem[] = [];
   for (const row of scored) {
     for (const r of row.rubric) {
@@ -407,7 +418,7 @@ async function pickCommonIssues(
         score: r.score,
         maxScore: r.maxScore,
         comment: r.comment,
-        transcriptExcerpt: row.transcript[0]?.content?.slice(0, 200) ?? "",
+        transcriptExcerpt: row.transcript[0]?.content ?? "",
       });
     }
   }
@@ -433,31 +444,37 @@ async function pickCommonIssues(
         description: `该维度共 ${items.length} 个学生得分低于 60%，建议在课堂讲解或补充练习中加强。`,
         frequency: items.length,
         relatedCriterion: items[0].criterionName,
-        evidence: items.slice(0, ISSUE_EVIDENCE_PER_ISSUE).map((item) => ({
-          studentId: item.studentId,
-          studentName: item.studentName,
-          submissionId: item.submissionId,
-          taskInstanceId: item.taskInstanceId,
-          transcriptExcerpt: item.transcriptExcerpt,
-          rubricCriterion: item.criterionName,
-          score: Math.round((item.score / item.maxScore) * 100),
-        })),
+        evidence: items.slice(0, ISSUE_EVIDENCE_PER_ISSUE).map(toEvidence),
       })),
       fellBack: true,
       notice: "未提供教师 ID 以调用 AI 聚合，已显示启发式分组结果。",
     };
   }
 
-  const llmInput = topGroups.map((items, idx) => ({
-    index: idx + 1,
+  const session = createDeidSession(roster);
+  const restore = (text: string) => stripRefCodes(session.restore(text));
+  const evidenceById = new Map<string, LowItem>();
+  const sampleGroups = topGroups.map((items) => ({
     criterion: items[0].criterionName,
     studentCount: items.length,
-    samples: items.slice(0, ISSUE_EVIDENCE_PER_ISSUE).map((item) => ({
-      studentName: item.studentName,
-      score: Math.round((item.score / item.maxScore) * 100),
-      comment: item.comment ?? "",
-      transcriptExcerpt: item.transcriptExcerpt,
-    })),
+    samples: items.filter((item) => item.criterionName === items[0].criterionName).slice(0, ISSUE_EVIDENCE_PER_ISSUE),
+  }));
+  const total = sampleGroups.reduce((sum, group) => sum + group.samples.length, 0);
+  const llmInput = sampleGroups.map((group, idx) => ({
+    index: idx + 1,
+    criterion: session.sanitize(group.criterion),
+    studentCount: group.studentCount,
+    samples: group.samples.map((item) => {
+      const evidenceId = refCode("EV", evidenceById.size, total);
+      evidenceById.set(evidenceId, item);
+      return {
+        evidenceId,
+        student: session.aliasOf(item.studentId),
+        score: Math.round((item.score / item.maxScore) * 100),
+        comment: session.sanitize(item.comment ?? "", item.studentId),
+        transcriptExcerpt: session.sanitize(item.transcriptExcerpt, item.studentId).slice(0, 200),
+      };
+    }),
   }));
 
   const builtDiagnosis = buildScopeInsightsDiagnosisPrompt({
@@ -473,36 +490,35 @@ async function pickCommonIssues(
         description: z.string(),
         frequency: z.number(),
         relatedCriterion: z.string(),
-        evidenceStudentNames: z.array(z.string()),
+        evidenceIds: z.array(z.string()),
       }),
     ),
   });
 
   try {
     const ai = await aiGenerateJSON("insights", teacherId, systemPrompt, userPrompt, schema, 1, { promptVersion: SCOPE_INSIGHTS_DIAGNOSIS_PROMPT_VERSION });
-    const issues: ScopeSimulationIssue[] = ai.commonIssues.slice(0, 4).map((issue) => {
-      const matchedItems = lowItems.filter(
-        (item) =>
-          item.criterionName === issue.relatedCriterion &&
-          (issue.evidenceStudentNames.length === 0 || issue.evidenceStudentNames.includes(item.studentName)),
-      );
-      const evidenceItems = matchedItems.slice(0, ISSUE_EVIDENCE_PER_ISSUE);
-      return {
-        title: issue.title.slice(0, 30),
-        description: issue.description.slice(0, 200),
-        frequency: new Set(lowItems.filter((item) => item.criterionName === issue.relatedCriterion).map((item) => item.studentId)).size,
-        relatedCriterion: issue.relatedCriterion,
-        evidence: evidenceItems.map((item) => ({
-          studentId: item.studentId,
-          studentName: item.studentName,
-          submissionId: item.submissionId,
-          taskInstanceId: item.taskInstanceId,
-          transcriptExcerpt: item.transcriptExcerpt,
-          rubricCriterion: item.criterionName,
-          score: Math.round((item.score / item.maxScore) * 100),
-        })),
-      };
-    });
+    const issues: ScopeSimulationIssue[] = [];
+    const sentItems = [...evidenceById.values()];
+    for (const issue of ai.commonIssues) {
+      const cited = [...new Set(issue.evidenceIds)]
+        .map((id) => evidenceById.get(id))
+        .filter((item): item is LowItem => item !== undefined);
+      // 维度不在本次样本中时，只能从有效证据推回维度，不能采信模型编的名称。
+      const matches = (item: LowItem) => session.sanitize(item.criterionName) === issue.relatedCriterion;
+      const criterion = (cited.find(matches) ?? sentItems.find(matches) ?? cited[0])?.criterionName;
+      if (criterion === undefined) continue;
+      const matching = cited.filter((item) => item.criterionName === criterion);
+      const evidence = matching.length ? matching : sentItems.filter((item) => item.criterionName === criterion);
+      issues.push({
+        title: restore(issue.title).slice(0, 30),
+        description: restore(issue.description).slice(0, 200),
+        frequency: new Set(lowItems.filter((item) => item.criterionName === criterion).map((item) => item.studentId)).size,
+        relatedCriterion: criterion,
+        evidence: evidence.slice(0, ISSUE_EVIDENCE_PER_ISSUE).map(toEvidence),
+      });
+      if (issues.length === 4) break;
+    }
+    if (ai.commonIssues.length && !issues.length) throw new Error("共性问题缺少可核对的证据");
     return { issues, fellBack: false };
   } catch (err) {
     console.error("[scope-insights] AI commonIssues fallback:", err);
@@ -512,15 +528,7 @@ async function pickCommonIssues(
         description: `该维度共 ${items.length} 个学生得分低于 60%。AI 未生成具体描述，建议查看证据后人工归纳。`,
         frequency: items.length,
         relatedCriterion: items[0].criterionName,
-        evidence: items.slice(0, ISSUE_EVIDENCE_PER_ISSUE).map((item) => ({
-          studentId: item.studentId,
-          studentName: item.studentName,
-          submissionId: item.submissionId,
-          taskInstanceId: item.taskInstanceId,
-          transcriptExcerpt: item.transcriptExcerpt,
-          rubricCriterion: item.criterionName,
-          score: Math.round((item.score / item.maxScore) * 100),
-        })),
+        evidence: items.slice(0, ISSUE_EVIDENCE_PER_ISSUE).map(toEvidence),
       })),
       fellBack: true,
       notice: ISSUE_FALLBACK_NOTICE,
@@ -754,6 +762,32 @@ async function buildScopeTeachingAdviceFresh(
 
   const riskChapters = diagnosis.chapterDiagnostics.filter(isRiskChapter);
 
+  const fallback = buildFallbackAdvice(scope, now, diagnosis, riskChapters, interventionsTop);
+
+  if (!teacherId) {
+    return { ...fallback, notice: TEACHING_ADVICE_FALLBACK_NOTICE };
+  }
+
+  // 旧缓存的描述可能提到证据、亮点和干预名单以外的学生。即使提交已删除也要遮盖。
+  const simulationStudents = await prisma.user.findMany({
+    where: { submissions: { some: {
+      taskType: "simulation", taskInstance: { ...buildInstanceWhere(scope), taskType: "simulation" },
+    } } },
+    select: { id: true, name: true },
+  });
+  const knownStudents = [
+    ...diagnosis.studentInterventions,
+    ...simulation.highlights,
+    ...simulation.commonIssues.flatMap((issue) => issue.evidence ?? []),
+  ];
+  const session = createDeidSession([
+    ...knownStudents.map((row) => ({ id: row.studentId, name: row.studentName })),
+    ...simulationStudents,
+  ]);
+  // 名册只用于去标识，不让模型通过猜测代号点名这 15 人以外的学生。
+  const allowedIds = new Set(interventionsTop.map((row) => row.studentId));
+  const restore = (text: string) => stripRefCodes(session.restore(text, allowedIds));
+
   const promptInput = {
     scope: {
       courseTitle: diagnosis.scope.courseTitle,
@@ -770,30 +804,24 @@ async function buildScopeTeachingAdviceFresh(
       gradedStudents: diagnosis.kpis.gradedStudents,
     },
     commonIssues: simulation.commonIssues.slice(0, 3).map((issue) => ({
-      title: issue.title,
-      description: issue.description,
-      relatedCriterion: issue.relatedCriterion,
+      title: session.sanitize(issue.title),
+      description: session.sanitize(issue.description),
+      relatedCriterion: session.sanitize(issue.relatedCriterion),
       frequency: issue.frequency,
     })),
     riskChapters: riskChapters.slice(0, 5).map((chapter) => ({
-      title: chapter.title,
+      title: session.sanitize(chapter.title),
       completionRate: chapter.completionRate,
       avgNormalizedScore: chapter.avgNormalizedScore,
       instanceCount: chapter.instanceCount,
     })),
     studentInterventionsTop: interventionsTop.map((row) => ({
-      name: row.studentName,
+      student: session.aliasOf(row.studentId),
       class: row.className,
       reason: row.reason,
       score: row.selectedScore,
     })),
   };
-
-  const fallback = buildFallbackAdvice(scope, now, diagnosis, riskChapters, interventionsTop);
-
-  if (!teacherId) {
-    return { ...fallback, notice: TEACHING_ADVICE_FALLBACK_NOTICE };
-  }
 
   const adviceSchema = z.object({
     knowledgeGoals: z.array(z.object({ point: z.string(), evidence: z.string() })),
@@ -803,7 +831,7 @@ async function buildScopeTeachingAdviceFresh(
       z.object({
         group: z.string(),
         action: z.string(),
-        studentNames: z.array(z.string()).optional().default([]),
+        studentAliases: z.array(z.string()).default([]),
         evidence: z.string(),
       }),
     ),
@@ -816,9 +844,9 @@ async function buildScopeTeachingAdviceFresh(
   const systemPrompt = builtAdvice.systemPrompt;
   const userPrompt = builtAdvice.userPrompt;
 
-  const studentNameToId = new Map(
-    diagnosis.studentInterventions.map((row) => [row.studentName, row.studentId]),
-  );
+  const restoreGoal = (goal: AdviceKnowledgeGoal) => ({
+    point: restore(goal.point), evidence: restore(goal.evidence),
+  });
 
   try {
     const ai = await aiGenerateJSON("insights", teacherId, systemPrompt, userPrompt, adviceSchema, 1, { promptVersion: SCOPE_INSIGHTS_ADVICE_PROMPT_VERSION });
@@ -826,18 +854,22 @@ async function buildScopeTeachingAdviceFresh(
       scope,
       generatedAt: now.toISOString(),
       source: "fresh",
-      knowledgeGoals: ai.knowledgeGoals.slice(0, 4),
-      skillGoals: (ai.skillGoals ?? []).slice(0, 3),
-      pedagogyAdvice: ai.pedagogyAdvice.slice(0, 4),
-      focusGroups: ai.focusGroups.slice(0, 3).map((group) => ({
-        group: group.group,
-        action: group.action,
-        evidence: group.evidence,
-        studentIds: group.studentNames
-          .map((name) => studentNameToId.get(name))
-          .filter((id): id is string => Boolean(id)),
+      knowledgeGoals: ai.knowledgeGoals.slice(0, 4).map(restoreGoal),
+      skillGoals: (ai.skillGoals ?? []).slice(0, 3).map(restoreGoal),
+      pedagogyAdvice: ai.pedagogyAdvice.slice(0, 4).map((row) => ({
+        method: restore(row.method), evidence: restore(row.evidence),
       })),
-      nextSteps: ai.nextSteps.slice(0, 4),
+      focusGroups: ai.focusGroups.slice(0, 3).map((group) => ({
+        group: restore(group.group),
+        action: restore(group.action),
+        evidence: restore(group.evidence),
+        studentIds: [...new Set(group.studentAliases
+          .map((alias) => session.resolve(alias))
+          .filter((id): id is string => id !== null && allowedIds.has(id)))],
+      })),
+      nextSteps: ai.nextSteps.slice(0, 4).map((row) => ({
+        step: restore(row.step), evidence: restore(row.evidence),
+      })),
     };
   } catch (err) {
     console.error("[scope-insights] teaching advice LLM fallback:", err);
