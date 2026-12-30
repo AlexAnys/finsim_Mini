@@ -22,6 +22,12 @@ describe("登录前阅读隐私政策和使用条款", () => {
     }
   });
 
+  it("隐私政策区分四类去标识分析和发送问题原文的学习伙伴提问汇总", () => {
+    const privacy = renderToStaticMarkup(createElement(PrivacyPage));
+    expect(privacy).toContain("生成本周洞察、任务洞察、共性问题和教学建议时，系统会在发送前对数据做去标识化");
+    expect(privacy).toContain("学习伙伴提问汇总会发送问题原文，不附学生姓名");
+  });
+
   it("静态正文包含实际的数据范围、去标识限制、确认项和返回登录入口", () => {
     const privacy = renderToStaticMarkup(createElement(PrivacyPage));
     const terms = renderToStaticMarkup(createElement(TermsPage));
