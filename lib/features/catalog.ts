@@ -24,6 +24,8 @@ export type EntryPlace = "sidebar" | "topbar" | "teacher_course_tab" | "student_
 
 export interface FeatureEntry {
   place: EntryPlace;
+  /** 只收窄入口展示范围，不影响功能本身的角色和使用记录 */
+  roles?: readonly CatalogRole[];
   /** 入口上的字（可以比功能名短） */
   label: string;
   /** 同一位置里从小到大排 */
@@ -167,11 +169,11 @@ export const CATALOG = [
     summary: "教案润色、思政挖掘、试题分析、试卷批阅四个 AI 工具。",
     usedWhen: "打开并生成过结果（AI 用途里能看到每个工具用了几次）。", routes: ["/teacher/ai-assistant"],
     ai: ["lessonPolish", "ideologyMining", "questionAnalysis", "examCheck"],
-    entries: [{ place: "sidebar", label: "AI 备课工具", order: 70 }, { place: "topbar", label: "AI 备课工具", order: 10 }] },
+    entries: [{ place: "sidebar", label: "AI 备课工具", order: 70 }] },
   { key: "ai_workbench", name: "AI 用量与设置", area: "teacher", tier: "standard", roles: T,
     summary: "看 AI 用量，给各个 AI 用途补充提示词。",
     usedWhen: "打开这个页面。", routes: ["/teacher/ai-workbench"],
-    entries: [{ place: "sidebar", label: "AI 用量与设置", order: 80 }] },
+    entries: [{ place: "sidebar", label: "AI 用量与设置", order: 80, roles: A }] },
 
   // ---------- 学生 ----------
   { key: "student_dashboard", name: "学生仪表盘", area: "student", tier: "core", roles: S,

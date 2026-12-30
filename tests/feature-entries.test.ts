@@ -22,21 +22,21 @@ describe("每个角色看到的入口", () => {
     expect(labels("sidebar", undefined as unknown as string)).toEqual(labels("sidebar", "student"));
   });
 
-  it("老师侧边栏；管理员是老师的再加四个管理页", () => {
+  it("老师侧边栏；管理员另有 AI 用量与设置和四个管理页", () => {
     const teacher = [
       ["仪表盘", "/teacher/dashboard"], ["课程管理", "/teacher/courses"], ["任务", "/teacher/tasks"], ["数据洞察", "/teacher/analytics-v2"],
-      ["课表管理", "/teacher/schedule"], ["班级管理", "/teacher/groups"], ["AI 备课工具", "/teacher/ai-assistant"], ["AI 用量与设置", "/teacher/ai-workbench"],
+      ["课表管理", "/teacher/schedule"], ["班级管理", "/teacher/groups"], ["AI 备课工具", "/teacher/ai-assistant"],
     ];
     expect(labels("sidebar", "teacher")).toEqual(teacher);
     expect(labels("sidebar", "admin")).toEqual([
-      ...teacher, ["审计中心", "/admin/audit"], ["反馈收件箱", "/admin/feedback"], ["试做功能", "/admin/features"], ["功能使用", "/admin/usage"],
+      ...teacher, ["AI 用量与设置", "/teacher/ai-workbench"], ["审计中心", "/admin/audit"], ["反馈收件箱", "/admin/feedback"], ["试做功能", "/admin/features"], ["功能使用", "/admin/usage"],
     ]);
     expect(featureEntries("sidebar", "teacher").find((e) => e.key === "teacher_tasks")?.alsoActiveFor).toEqual(["/teacher/instances"]);
   });
 
-  it("顶栏 AI 按钮：老师进 AI 备课工具，学生进学习伙伴", () => {
-    expect(labels("topbar", "teacher")).toEqual([["AI 备课工具", "/teacher/ai-assistant"]]);
-    expect(labels("topbar", "admin")).toEqual([["AI 备课工具", "/teacher/ai-assistant"]]);
+  it("顶栏不重复显示 AI 备课工具；学生仍可进学习伙伴", () => {
+    expect(labels("topbar", "teacher")).toEqual([]);
+    expect(labels("topbar", "admin")).toEqual([]);
     expect(labels("topbar", "student")).toEqual([["学习伙伴", "/study-buddy"]]);
   });
 
@@ -54,6 +54,7 @@ describe("目录里的入口和页面对得上", () => {
   it("侧边栏和顶栏的入口指向功能自己的地址；课程标签有标签值；同一位置不重复", () => {
     for (const f of FEATURE_CATALOG) {
       for (const e of f.entries ?? []) {
+        for (const role of e.roles ?? []) expect(f.roles, f.key).toContain(role);
         if (e.place === "sidebar" || e.place === "topbar") expect(f.routes?.length, `${f.key} 没有地址`).toBeGreaterThan(0);
         else expect(e.tab, `${f.key} 缺标签值`).toBeTruthy();
       }

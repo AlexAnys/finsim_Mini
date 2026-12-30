@@ -57,7 +57,7 @@ export function Topbar({ initialRole, initialName }: TopbarProps = {}) {
   const crumbs = deriveCrumbs(pathname ?? "/", role);
   // 铃铛只挂一个：电脑在这里，手机在侧边栏的顶栏（免得两个一起定时取通知）
   const isDesktop = useMediaQuery("(min-width: 1024px)");
-  // 顶部 AI 入口来自功能目录：老师进 AI 备课工具，学生进学习伙伴
+  // 顶部 AI 入口来自功能目录，没有对应入口时不显示按钮
   const ai = featureEntries("topbar", role).find((e) => e.href);
 
   const handleSignOut = () => {
