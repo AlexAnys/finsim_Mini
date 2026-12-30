@@ -1,4 +1,4 @@
-import { createDeidSession, refCode, stripRefCodes } from "@/lib/ai/deidentify";
+import { containsCompleteQuote, createDeidSession, refCode, stripRefCodes, truncateDeidentified } from "@/lib/ai/deidentify";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { z } from "zod";
@@ -348,7 +348,7 @@ export async function aggregateInsights(
     submissionAlias: refCode("SUB", index, sample.length),
     studentAlias: session.aliasOf(e.studentId),
     score: e.score ?? 0,
-    feedback: session.sanitize(e.feedback, e.studentId).slice(0, 400),
+    feedback: truncateDeidentified(session.sanitize(e.feedback, e.studentId), 400),
   }));
   const builtInsights = buildInsightsAggregatePrompt({
     instanceTitle: session.sanitize(instance.title),
@@ -384,7 +384,7 @@ export async function aggregateInsights(
     })),
     highlights: ai.highlights.flatMap((highlight) => {
       const index = sent.findIndex((e) => e.submissionAlias === highlight.submissionId);
-      if (index < 0 || !highlight.quote.trim() || !sent[index].feedback.includes(highlight.quote)) return [];
+      if (index < 0 || !containsCompleteQuote(sent[index].feedback, highlight.quote)) return [];
       const { submissionId, studentName } = sample[index];
       return [{ submissionId, studentName, quote: restore(highlight.quote).slice(0, 80) }];
     }).slice(0, 3),

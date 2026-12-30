@@ -1,4 +1,4 @@
-import { DEID_INSTRUCTION } from "@/lib/ai/deidentify";
+import { DEID_INSTRUCTION, truncateDeidentified } from "@/lib/ai/deidentify";
 import type { PromptBuilder } from "./types";
 import { beijingDate } from "@/lib/utils/beijing-date";
 
@@ -69,7 +69,7 @@ ${DEID_INSTRUCTION}
   const submissionLines = sample
     .map(
       (s, i) =>
-        `[${i + 1}] sub=${s.submissionAlias} 学生=${s.studentAlias} 班级ID=${s.classId ?? "-"} 课程ID=${s.courseId ?? "-"} 班级=${s.className ?? "（未关联）"} 课程=${s.courseTitle ?? "（未关联）"} 章节=${s.chapterTitle ?? "-"} 小节=${s.sectionTitle ?? "-"} 任务=${s.taskName}（${s.taskType}） 分=${s.score ?? "-"}/${s.maxScore ?? "-"} 概念=${s.conceptTags.join("|") || "-"} 反馈=${s.feedback.slice(0, 200)}`,
+        `[${i + 1}] sub=${s.submissionAlias} 学生=${s.studentAlias} 班级ID=${s.classId ?? "-"} 课程ID=${s.courseId ?? "-"} 班级=${s.className ?? "（未关联）"} 课程=${s.courseTitle ?? "（未关联）"} 章节=${s.chapterTitle ?? "-"} 小节=${s.sectionTitle ?? "-"} 任务=${s.taskName}（${s.taskType}） 分=${s.score ?? "-"}/${s.maxScore ?? "-"} 概念=${s.conceptTags.join("|") || "-"} 反馈=${truncateDeidentified(s.feedback, 200)}`,
     )
     .join("\n");
 

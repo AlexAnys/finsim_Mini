@@ -20,6 +20,31 @@ export function stripRefCodes(text: string): string {
   return text.replace(/(?<![a-z])(?:SUB|EV)\s?\d+(?![a-z\d])/gi, "");
 }
 
+const STUDENT_ALIAS = /学生\s?S(\d+)/gi;
+
+// 对照完整原文判断边界。只看截断后的 S1，无法知道它原本是不是 S12。
+function aliasSafeEnd(text: string, end: number): number {
+  if (end >= text.length) return text.length;
+  for (const match of text.matchAll(STUDENT_ALIAS)) {
+    if (match.index >= end) break;
+    if (match.index + match[0].length > end) return match.index;
+  }
+  return end;
+}
+
+export function truncateDeidentified(text: string, limit: number): string {
+  return text.slice(0, aliasSafeEnd(text, limit));
+}
+
+export function containsCompleteQuote(text: string, quote: string): boolean {
+  if (!quote.trim()) return false;
+  for (let start = text.indexOf(quote); start !== -1; start = text.indexOf(quote, start + 1)) {
+    const end = start + quote.length;
+    if (aliasSafeEnd(text, end) === end) return true;
+  }
+  return false;
+}
+
 function namePattern(name: string) {
   const escaped = name.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
   return /^[a-z ]+$/i.test(name) ? "(?<![a-zA-Z])" + escaped + "(?![a-zA-Z])" : escaped;
@@ -71,7 +96,7 @@ export function createDeidSession(students: Iterable<DeidStudent>): DeidSession 
       });
     },
     restore(text, allowedIds) {
-      return text.replace(/学生\s?S(\d+)/gi, (match, digits: string) => {
+      return text.replace(STUDENT_ALIAS, (match, digits: string) => {
         // S013 可能是 S01 后面紧跟 3，不能猜成第 13 人。S002 的前两位 00 不是代号。
         if (digits.length > width && ids.has("学生S" + digits.slice(0, width))) return match;
         const id = ids.get("学生S" + code(Number(digits) - 1, names.size));

@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { createDeidSession, refCode, stripRefCodes } from "@/lib/ai/deidentify";
+import { createDeidSession, refCode, stripRefCodes, truncateDeidentified } from "@/lib/ai/deidentify";
 
 describe("学情分析的临时代号", () => {
+  it("截在代号任意位置都整段去掉，保留完整代号和普通文字", () => {
+    const prefix = "请学生S001和";
+    const alias = "学生S123";
+    const text = prefix + alias + "发言";
+    for (let i = 0; i < alias.length; i++) {
+      expect(truncateDeidentified(text, prefix.length + i)).toBe(prefix);
+    }
+    expect(truncateDeidentified(text, prefix.length + alias.length)).toBe(prefix + alias);
+    expect(truncateDeidentified("请学生回答", 3)).toBe("请学生");
+  });
+
   it("姓名紧接次数、分数或年份时分隔数字，不把超长代号认成另一人", () => {
     const session = createDeidSession(Array.from({ length: 20 }, (_, i) => ({
       id: String(i), name: i === 0 ? "合成甲" : `样本${i + 1}号`,

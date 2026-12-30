@@ -301,6 +301,24 @@ describe("学情汇总去标识", () => {
     mk(aiGenerateJSON).mockImplementationOnce(async (_feature, _teacher, _system, _user, schema) => schema.parse(payload));
   }
 
+  it("共性问题的对话在 200 字处不把学生S12 截成学生S1", async () => {
+    const rows = ids.slice(0, 12).map((studentId, i) => buildGradedSubmission({
+      id: `sub-${i}`, instId: "inst-1", studentId, studentName: `样本${i + 1}号`, score: 35,
+      rubricBreakdown: [{ criterionId: "c1", criterionName: "提问", score: 1, maxScore: 5 }],
+    }));
+    const prefix = "问".repeat(196);
+    rows[0].simulationSubmission.transcript[1].text = prefix + "样本12号的预算";
+    mk(prisma.submission.findMany).mockResolvedValueOnce(rows);
+    answerWith({ commonIssues: [{
+      title: "提问", description: "学生S02需要练习", frequency: 1, relatedCriterion: "提问", evidenceIds: ["EV02"],
+    }] });
+    const result = await getScopeSimulationInsights(scope, { teacherId: "t-1" });
+    const sent = sentPrompt();
+    expect(sent).toContain(`"transcriptExcerpt": "${prefix}"`);
+    expect(sent).not.toContain("样本12号");
+    expect(result.commonIssues[0].description).toBe("样本2号需要练习");
+  });
+
   it("只接收已发出的同维度证据，按编号区分同名，人数仍用全部低分者", async () => {
     const issue = { title: "学生S02的问题", description: "学生S02需要指导 EV02", frequency: 99 };
     answerWith({ commonIssues: [
