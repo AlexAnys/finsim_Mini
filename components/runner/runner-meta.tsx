@@ -88,7 +88,7 @@ export function RunnerMetaProgress({
           style={{ width: `${pct}%`, background: "var(--fs-quiz)" }}
         />
       </div>
-      <div className="flex items-center justify-between text-[10.5px] text-white/60">
+      <div className="flex items-center justify-between gap-3 text-[10.5px] text-white/60">
         <span>
           已作答{" "}
           <span className="fs-num font-semibold text-white">{current}</span> /{" "}

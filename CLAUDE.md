@@ -127,6 +127,7 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 - Validation: Zod with `safeParse()` always, schemas in `lib/validators/` or inline in Route Handler
 - Never edit migration files manually; production applies them with `npx prisma migrate deploy`
 - Imports: `@/` alias points to project root
+- 改界面先看 `agent_docs/ui.md`：用哪些颜色、小字的底线、什么时候先出几版给负责人挑
 
 ### Prisma Gotchas
 

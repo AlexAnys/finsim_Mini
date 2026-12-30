@@ -146,7 +146,7 @@ export function FeedbackButton() {
     };
   }, [picking, onPickClick]);
 
-  // 手机上不显示悬浮钮（会挡住页面按钮，审计 2-4），由顶栏 / 模拟对话底栏的「反馈」发事件打开
+  // 手机上和模拟对话页不显示悬浮钮（会挡住页面按钮，审计 2-4），由顶栏 / 底栏的「反馈」发事件打开
   const openRef = useRef<() => void>(() => {});
   openRef.current = () => {
     if (!open && !opening && !picking) void handleOpen();
@@ -160,9 +160,7 @@ export function FeedbackButton() {
   // 仅登录用户可见（登录 / 注册页未登录 → 不渲染，R6 边界）
   if (status !== "authenticated") return null;
 
-  // 全屏 sim 页（(simulation)/sim/[id]）右下=「提交给客户」提交钮、中下=「发送」+对话输入框、
-  // 顶栏右=更多/交卷——默认右下定位会与「提交给客户」碰撞。sim 也是「任意界面」，学生在
-  // sim 里遇 bug 是高价值反馈，保留按钮 → 在 sim 页把 FAB 挪到**右上角(顶栏下方)**（r2 实测）。
+  // 全屏 sim 页（(simulation)/sim/[id]）里没有那条顶栏的几种（交完卷、评估结果、打不开），悬浮在右上角
   const isSimPage = pathname?.startsWith("/sim/") ?? false;
 
   function reset() {
@@ -278,6 +276,8 @@ export function FeedbackButton() {
             "pointer-events-auto fixed right-5 z-[60] h-11 gap-1.5 rounded-full px-4 shadow-lg shadow-black/15",
             // 有侧边栏的页面在 lg 以下有手机顶栏，模拟对话页在 md 以下有底栏：那时由它们提供入口
             isSimPage ? "top-16 hidden md:inline-flex" : "bottom-5 hidden lg:inline-flex",
+            // 页面自己的顶栏里有「反馈」（模拟对话）：不再悬浮
+            "[body:has([data-feedback-entry])_&]:hidden",
             // 批改抽屉（靠右，宽 1000px）的「保存 & 下一份」也在右下角：打开时把按钮挪到左下角，抽屉左边放不下就先收起
             "[body:has([data-grading-drawer])_&]:right-auto [body:has([data-grading-drawer])_&]:left-5 max-[1150px]:[body:has([data-grading-drawer])_&]:hidden",
           )}

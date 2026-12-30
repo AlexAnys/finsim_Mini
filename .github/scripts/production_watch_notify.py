@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tell the owner on GitHub what the production watch did (先救再报, owner's rule 2026-12-20).
+"""Write down on GitHub what the production watch did (先救再报, owner's rule 2026-12-20). Claude on duty is woken by
+the bell (ring.py) and tells the owner.
 
 Called by .github/workflows/production-watch.yml with the exit code of scripts/ops/rescue.sh:
 10 rescued, 20 a person is needed, 30 the server could not be reached and the public site is down.
@@ -15,7 +16,6 @@ import re
 import urllib.error
 import urllib.request
 
-OWNER = 'AlexAnys'
 LABEL = 'prod-rescue'
 REPEAT_MINUTES = 60
 HEADLINE = {
@@ -37,11 +37,11 @@ def message(code, report, now, run_url):
         lines.append('需要人处理：从 GitHub 连不上服务器，自动恢复做不了；请看服务器是否开着、阿里云控制台有无告警。')
     bullets = '\n'.join(f'- {line}' for line in lines) or '- （没有记录到具体步骤，见完整记录）'
     return (
-        f'@{OWNER} {HEADLINE[code]}（北京时间 {beijing(now)}）。\n\n{bullets}\n\n'
+        f'{HEADLINE[code]}（北京时间 {beijing(now)}）。\n\n{bullets}\n\n'
         f'<details><summary>完整记录</summary>\n\n```\n{report.strip()}\n```\n</details>\n\n'
         f'运行记录：{run_url}\n\n'
         '_自动值守（先救再报）每 10 分钟检查一次正式站，只会做这几步：停试用站编译、释放编译引擎内存、'
-        '清旧编译缓存、拉起或重启网站程序。停正式站、删数据、改账号、花钱仍等你决定。_\n'
+        '清旧编译缓存、拉起或重启网站程序。停正式站、删数据、改账号、花钱仍等负责人决定。_\n'
         f'<!-- prod-watch code={code} -->'
     )
 

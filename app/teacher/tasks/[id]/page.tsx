@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
+  ArrowLeft,
   Loader2,
   ChevronRight,
   Pencil,
@@ -571,6 +572,16 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
 
   return (
     <div className="space-y-6">
+      {/* 从班级页点「编辑任务」进来的：一点就回那个班级页。改到一半先不给，免得没保存的丢了 */}
+      {!editing && task.taskInstances.some((ti) => ti.id === wantedClass) && (
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/teacher/instances/${wantedClass}`}>
+            <ArrowLeft className="mr-1 size-4" />
+            返回班级页
+          </Link>
+        </Button>
+      )}
+
       {/* Breadcrumb */}
       <div className="flex items-center gap-1 text-sm text-muted-foreground">
         <Link href="/teacher/tasks" className="hover:text-foreground">

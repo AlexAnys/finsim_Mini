@@ -1,0 +1,26 @@
+name: Bell
+
+# Wakes Claude on duty (.github/scripts/ring.py). Apart from the callers' own jobs, so that the permission to add
+# checks and the key to the server never meet.
+on:
+  workflow_call:
+  # 试听: rings without an issue, to hear whether anybody still listens.
+  repository_dispatch:
+    types: [bell-test]
+
+permissions:
+  contents: read
+  issues: read
+  checks: write
+
+jobs:
+  ring:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ring for issues nobody was woken for yet, or not since yesterday
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/ring.py ${{ github.event.action == 'bell-test' && '--test' || '' }}

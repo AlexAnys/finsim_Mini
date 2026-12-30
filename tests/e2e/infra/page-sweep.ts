@@ -18,7 +18,7 @@ export const ROLE_PAGES = {
 
 // Tags of the app's own error states (components/states); titles can be customised, tags are not.
 // Empty lists and "no results" are fine.
-const BROKEN_TAG = /^(错误 · \d{3}|网络 · 已断开|登录 · 已过期)$/;
+const BROKEN_TAG = /^错误 · \d{3}$/;
 const SKIP = /^\/api\/|logout|signout|download|export|\.(pdf|docx?|xlsx?|csv|zip)$/i;
 const ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+)$/i;
 export const pageShape = (path: string) => path.split("/").map((part) => (ID.test(part) ? ":id" : part)).join("/");

@@ -17,7 +17,7 @@ import json
 import os
 import re
 
-from production_watch_notify import OWNER, GitHub, beijing
+from production_watch_notify import GitHub, beijing
 
 LABEL = 'feature-failure'
 REOPEN_DAYS = 7
@@ -225,13 +225,12 @@ def body(functions, tracked, health, deployed_at, run_url, now, nature='broken',
             clues.append(f"- {f['name']}出错的位置（这一版构建产物里的文件和行列，对回源码的办法见 `.github/feature-fix.md`）："
                          + '、'.join(f'`{p}`' for p in f['incident']['places']))
     clues.append('- 报错原文不公开：在服务器的 AiRun、AsyncJob 表和网站日志里；网站日志可以用 Server Diagnose 工作流取加密的一份')
-    head = f'@{OWNER} ' if any(unfinished(f) for f in functions) else ''
     checks = wrong_numbers(functions)
     low = low_balance(functions)
     state = (('还没充值' if low else '还没好' if checks else '还在失败') if any(broken(f) for f in functions)
-             else '已经恢复，但还有作业没有成绩' if head else '检查时已经恢复')
+             else '已经恢复，但还有作业没有成绩' if any(unfinished(f) for f in functions) else '检查时已经恢复')
     return (
-        f'{head}{"AI 账号余额不够了" if low else "统计数字对不上" if checks else "功能连续失败"}，{state}（北京时间 {beijing(now)} 检查）。\n\n'
+        f'{"AI 账号余额不够了" if low else "统计数字对不上" if checks else "功能连续失败"}，{state}（北京时间 {beijing(now)} 检查）。\n\n'
         + '\n'.join(function_lines(f) for f in functions)
         + f'\n\n**下一步**：{verdict(functions, deployed_at, nature, times)}\n\n'
         + '<details><summary>给修复的线索</summary>\n\n' + '\n'.join(clues) + '\n</details>\n\n'
@@ -345,7 +344,7 @@ def plan(health, issues, now, deployed_at='', run_url=''):
         else:
             number = issue['number']
             actions.append(('edit', number, {'title': title(new), 'body': text, **({'state': 'open'} if still else {})}))
-            actions.append(('comment', number, {'body': (f'@{OWNER} 又出现了，重新打开。' if still else '又短暂出现过，检查时已经恢复。')
+            actions.append(('comment', number, {'body': ('又出现了，重新打开。' if still else '又短暂出现过，检查时已经恢复。')
                                                 + '\n\n' + '\n'.join(function_lines(f) for f in new)}))
     return actions
 
@@ -363,8 +362,7 @@ def merge(marker, functions, sha):
         episodes = dict(sorted(episodes.items(), key=lambda item: item[1])[-10:])
         merged[f['key']] = {'name': f['name'], 'last': f['incident']['lastFailureAt'],
                             'reasons': sorted(set(before.get('reasons', [])) | {top_reason(f)}), 'episodes': episodes}
-    # calls: what feature_fix_call.py did about this issue. Only it reads them; every rewrite of the body keeps them.
-    return {'key': marker['key'], 'functions': merged, **({'calls': marker['calls']} if marker.get('calls') else {})}
+    return {'key': marker['key'], 'functions': merged}
 
 
 def follow_up(issue, marker, members, functions, sha, now, judged):
@@ -374,7 +372,7 @@ def follow_up(issue, marker, members, functions, sha, now, judged):
     for f in functions:   # what still fails now and then has not recovered yet, also when that is too little to report
         value = tracked['functions'].get(f['key'])
         if value and f.get('lastFailureAt') and when(f['lastFailureAt']) > last_seen(value):
-            tracked['functions'][f['key']] = {**value, 'stray': f['lastFailureAt']}   # not 'last': one more is no reason to call for a repair
+            tracked['functions'][f['key']] = {**value, 'stray': f['lastFailureAt']}   # not 'last': one more is no news
     for key, value in tracked['functions'].items():
         if not value.get('over') and is_over(key, value, functions, now):
             tracked['functions'][key] = {**value, 'over': True}   # kept: the proof leaves the 24-hour window

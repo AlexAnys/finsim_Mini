@@ -1,4 +1,3 @@
-from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -141,61 +140,72 @@ class DeployWorkflowTests(unittest.TestCase):
         steps = re.split(r"^      - ", changes, flags=re.M)
         scope, look_back = (next(step for step in steps if text in step) for text in ["change-scope", "release_gate.py catch-up"])
         self.assertRegex((WORKFLOWS / "deploy.yml").read_text(), r"\n  schedule:\n    - cron: ")
-        self.assertIn("if: github.event_name != 'schedule'\n", scope)  # change_policy.py knows no such event
-        self.assertIn("if: github.event_name == 'schedule' || (github.event_name == 'push' && "
+        self.assertIn("if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'\n", scope)  # change_policy.py knows no others
+        self.assertIn("if: github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || (github.event_name == 'push' && "
                       "(steps.scope.outputs.shipped != 'true' || steps.scope.outputs.docs_only == 'true'))\n", look_back)
         self.assertIn("id: behind\n", look_back)
         self.assertIn(" --url https://finsim.anlanai.cn ", look_back)
         self.assertIn("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", look_back)
         self.assertIn("catch_up: ${{ steps.behind.outputs.state }}\n", changes)
         self.assertIn("catch_up_detail: ${{ steps.behind.outputs.detail }}\n", changes)
-        self.assertIn("catch_up_pr: ${{ steps.behind.outputs.pr }}\n", changes)
+        self.assertIn("missed_pr: ${{ steps.behind.outputs.pr || steps.pr.outputs.pr }}\n", changes)
         self.assertIn("actions: read\n", changes)
-        for line in ("issues: write\n", "pull-requests: write\n", "PR: ${{ needs.changes.outputs.catch_up_pr }}\n",
-                     "STATE: ${{ needs.changes.outputs.catch_up }}\n", "DETAIL: ${{ needs.changes.outputs.catch_up_detail }}\n"):
+        for line in ("issues: write\n", "pull-requests: write\n", "PR: ${{ needs.changes.outputs.missed_pr }}\n",
+                     "DETAIL: ${{ needs.changes.outputs.catch_up_detail }}\n"):
             self.assertIn(line, job("deploy.yml", "behind"))
 
     def test_an_earlier_try_can_be_found(self):
         # release_gate.py asks for check runs called "deploy"; under another name a failed version would be repeated.
         self.assertNotRegex(job("deploy.yml", "deploy"), r"(?m)^    name:")
 
-    def test_who_is_told_while_production_is_behind(self):
+    def test_what_happens_to_a_change_that_is_not_on_production(self):
         block = job("deploy.yml", "behind")
         script = "\n".join(line.removeprefix(" " * 10) for line in block.split("        run: |\n")[1].splitlines())
-        listed, comments = "api repos/o/r/issues?labels=deploy-behind&state=open", "api repos/o/r/issues/7/comments"
-        opened, on_pr, on_issue = "issue create --label deploy-behind", "issue comment 118", "issue comment 7"
-        new, late = (datetime.now(timezone.utc) - timedelta(hours=hours) for hours in (23, 25))
-        issue = lambda reason, when: [{"number": 7, "created_at": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "body": reason + "。\n\n说明"}]
-        for state, issues, said, expected in [
-                ("go", [], [], [on_pr]),
-                ("stuck", [], [], [listed, "label create deploy-behind", opened, on_pr]),
-                ("stuck", issue("旧的", late), [], [listed, "api -X PATCH repos/o/r/issues/7", on_pr]),
-                ("stuck", issue("原因", new), [], [listed]),
-                ("stuck", issue("原因", late), [("AlexAnys", "@codex review")], [listed, comments, on_issue]),
-                ("stuck", issue("原因", late), [("github-actions[bot]", "@o 正式站")], [listed, comments]),
-                ("current", issue("原因", late), [], [listed, "issue close 7"]),
-                ("current", [], [], [listed])]:
-            with self.subTest(state=state, issues=issues, said=said), tempfile.TemporaryDirectory() as directory:
+        listed, opened, on_pr = "api repos/o/r/issues?labels=deploy-behind&state=open", "issue create --label deploy-behind", "issue comment 118"
+        new = [listed, "label create deploy-behind", opened, on_pr]
+        a, b, head = "a" * 40, "b" * 40, "c" * 40
+        for failed, state, detail, known, expected, missed in [
+                (False, "stuck", f"{a} 启动过上线", [], new, a),            # the schedule found it
+                (False, "stuck", f"{a} 启动过上线", [a], [listed], a),       # and finds it again
+                (False, "stuck", f"{b} 启动过上线", [a], new, b),            # one more change behind it
+                (True, "", "", [], new, head),                              # this very Deploy failed, or was held
+                (True, "", "", [head], [listed], head),                     # a second try failed too
+                (True, "go", f"{a} 还没上正式站", [], new, a),               # brought along later, and failed
+                (False, "current", "", [a, b], [listed, "issue close 1", "issue close 2"], ""),
+                (False, "current", "", [], [listed], ""),
+                (False, "wait", f"{a} 正在上线", [a], [listed], ""),
+                (False, "", "", [], [listed], "")]:
+            with self.subTest(failed=failed, state=state, known=known), tempfile.TemporaryDirectory() as directory:
                 fake, calls = Path(directory) / "gh", Path(directory) / "calls"
-                (Path(directory) / "issues").write_text(json.dumps(issues))
-                (Path(directory) / "comments").write_text(json.dumps([{"user": {"login": who}, "body": body} for who, body in said]))
+                (Path(directory) / "issues").write_text(json.dumps([{"number": n, "body": f"{sha} 没上线。\n\n说明 {b}"} for n, sha in enumerate(known, 1)]))
                 fake.write_text(f"""#!/bin/bash
 echo "${{*//$'\\n'/ }}" >> {calls}
-case "$2" in *labels=*) jq -r "$4" {directory}/issues ;; */comments) jq -r "$4" {directory}/comments ;; esac
+case "$2" in *labels=*) jq -r "$4" {directory}/issues ;; esac
 """)
                 fake.chmod(0o755)
-                env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "STATE": state, "DETAIL": "原因", "PR": "118",
-                       "RUN_URL": "y", "GH_REPO": "o/r", "GITHUB_REPOSITORY_OWNER": "o"}
+                env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "FAILED": str(failed).lower(), "STATE": state,
+                       "DETAIL": detail, "PR": "118", "RUN_URL": "y", "GH_REPO": "o/r", "GITHUB_SHA": head}
                 subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
                 made = calls.read_text().splitlines()
                 self.assertEqual([call[:len(start)] for call, start in zip(made, expected, strict=True)], expected)
-                # The owner is called once, after a day, and nowhere else.
-                self.assertEqual([call for call in made if "@o" in call], [call for call in made if call.startswith(on_issue)])
                 for call in made:
-                    if state == "stuck" and call.startswith((opened, "api -X PATCH", on_pr)):
-                        self.assertIn("原因", call)
-        self.assertEqual([self.runs("behind", "schedule", catch_up=state) for state in ["go", "stuck", "current", "wait", ""]],
-                         [True, True, True, False, False])
+                    if call.startswith((opened, on_pr)):
+                        self.assertRegex(call, rf"{missed} .*给合并它的 Agent.*event_type=retry-deploy`")
+
+    def test_a_failed_deploy_is_reported_by_itself_and_a_good_one_closes_the_issue(self):
+        block = job("deploy.yml", "behind")
+        self.assertIn("needs: [changes, held, deploy]\n    if: always() && needs.changes.result == 'success'\n", block)
+        self.assertIn("FAILED: ${{ needs.held.result == 'failure' || needs.deploy.result == 'failure' }}\n", block)
+        self.assertIn("STATE: ${{ needs.deploy.result == 'success' && 'current' || needs.changes.outputs.catch_up }}\n", block)
+
+    def test_an_agent_can_ask_for_one_more_try_of_what_was_already_checked(self):
+        text = (WORKFLOWS / "deploy.yml").read_text()
+        self.assertIn("  repository_dispatch:\n    types: [retry-deploy]\n", text)
+        self.assertIn("${{ github.event_name == 'repository_dispatch' && '--retry' || '' }}", job("deploy.yml", "changes"))
+        for state in ["go", "stuck", "wait", "current", ""]:
+            self.assertEqual(self.runs("deploy", "repository_dispatch", catch_up=state), state == "go")
+            self.assertFalse(self.runs("held", "repository_dispatch", catch_up=state))
+            self.assertFalse(self.runs("quality", "repository_dispatch", catch_up=state))
 
 
 if __name__ == "__main__":

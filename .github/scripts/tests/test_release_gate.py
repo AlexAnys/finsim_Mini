@@ -164,7 +164,7 @@ class CatchUpTests(unittest.TestCase):
             "total_count": len([job for job in jobs if job]),
             "check_runs": [run("deploy", job, 1, status=status) for job in jobs if job]}
 
-    def state(self, live, sha, tip=None):
+    def state(self, live, sha, tip=None, retry=False):
         """Every question without an answer here fails, like GitHub's 502."""
         def gh(path, fallback):
             path = path.removeprefix("repos/o/r/")
@@ -180,10 +180,11 @@ class CatchUpTests(unittest.TestCase):
         try:
             with mock.patch.object(release_gate, "gh", gh), mock.patch.object(release_gate, "UNAVAILABLE", []), \
                     mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "99"}):
-                state, detail, pr = release_gate.catch_up("o/r", sha, live)
+                state, detail, pr = release_gate.catch_up("o/r", sha, live, retry)
         finally:
             os.chdir(cwd)
-        self.assertIn(self.missed if state in ("go", "stuck") else "", detail)
+        if state in ("go", "stuck"):
+            self.assertEqual(detail.split()[0], self.missed)  # deploy.yml reads it there
         self.pr = pr
         return state
 
@@ -248,6 +249,25 @@ class CatchUpTests(unittest.TestCase):
                     self.deploys(self.tests_only, "skipped")
                     self.deploys(sha, "skipped", conclusion, event="schedule")
                     self.assertEqual(self.state(self.live, self.tests_only), "stuck")
+
+    def test_an_agent_may_ask_for_two_more_tries(self):
+        for tries, state in [(1, "go"), (2, "go"), (3, "stuck")]:
+            with self.subTest(tries=tries):
+                self.deploys(self.missed, *["failure"] * tries)
+                self.assertEqual(self.state(self.live, self.tests_only), "stuck")
+                self.assertEqual(self.state(self.live, self.tests_only, retry=True), state)
+        self.deploys(self.missed, "failure")
+        self.deploys(self.tests_only, "failure", "failure", event="repository_dispatch")  # each brought the same change along
+        self.assertEqual(self.state(self.live, self.tests_only, retry=True), "stuck")
+
+    def test_one_more_try_changes_nothing_else(self):
+        self.assertEqual(self.state(self.missed, self.tests_only, retry=True), "current")
+        self.assertEqual(self.state(self.live, self.missed, tip=self.tests_only, retry=True), "wait")
+        self.deploys(self.missed, None, status="in_progress")
+        self.assertEqual(self.state(self.live, self.tests_only, retry=True), "wait")
+        self.deploys(self.missed, "failure")
+        self.answers["commits/head118/check-runs?filter=all&per_page=100"] = {"check_runs": PASSED[:1]}
+        self.assertEqual(self.state(self.live, self.tests_only, retry=True), "stuck")  # no evidence, no deploy
 
     def test_a_deploy_that_was_held_or_cancelled_early_stays_off(self):
         for job in ["skipped", None]:

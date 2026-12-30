@@ -18,10 +18,13 @@ import {
   Mic,
   Quote,
   MoreHorizontal,
+  type LucideIcon,
 } from "lucide-react";
 import { openFeedback } from "@/lib/feedback/open";
+import { leaveTask } from "@/lib/utils/leave-task";
 import { normalizeReplyText } from "@/lib/simulation/reply-text";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
+import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
@@ -300,9 +303,9 @@ export function SimulationRunner({
   // 刷新后把没得到回复的那句放回输入框时，在输入框上方说明一声；发出下一条就收起
   const [restoredNote, setRestoredNote] = useState(restoredUnanswered !== null);
   const [isSending, setIsSending] = useState(false);
-  // 手机端三 tab 切换（< md）：背景 / 对话 / 配置；桌面端 3 列同时显示
+  // 手机和平板三格切换（< lg）：背景 / 对话 / 配置；电脑上 3 列同时显示
   const [mobileTab, setMobileTab] = useState<"info" | "chat" | "alloc">("chat");
-  // 手机上学习伙伴从底栏「提问」打开，不再悬浮挡住底栏（审计 2-3）
+  // 手机和平板上学习伙伴从底栏「提问」打开，不再悬浮挡住底栏（审计 2-3）
   const [buddyOpen, setBuddyOpen] = useState(false);
   const [mood, setMood] = useState<MoodType>(() => {
     if (typeof window === "undefined") return "NEUTRAL";
@@ -955,28 +958,8 @@ export function SimulationRunner({
     popReviewEntry();
   }
 
-  // 「返回任务」：退回进模拟之前的页面（离开预览时已经退掉了预览那条历史）；直接打开、没有站内的上一页，就去任务中心
-  function goBackToTasks() {
-    const steps = 1;
-    // 浏览器支持 Navigation API 时，它只列出本站连续的历史：不够退就直接去任务中心，不会退到别的网站或空白页
-    const nav = (window as unknown as { navigation?: { currentEntry?: { index: number } | null } }).navigation;
-    if (nav?.currentEntry && nav.currentEntry.index >= 0) {
-      if (nav.currentEntry.index - steps >= 0) window.history.go(-steps);
-      else router.replace("/tasks");
-      return;
-    }
-    const before = window.location.href;
-    let moved = false;
-    const onPop = () => {
-      moved = true;
-    };
-    window.addEventListener("popstate", onPop, { once: true });
-    window.history.go(-steps);
-    window.setTimeout(() => {
-      window.removeEventListener("popstate", onPop);
-      if (!moved && window.location.href === before) router.replace("/tasks");
-    }, 500);
-  }
+  // 退回进模拟之前的页面（离开预览时已经退掉了预览那条历史）
+  const goBackToTasks = () => leaveTask(router, taskInstanceId, isPreview);
 
   async function fetchOwnSubmissions(): Promise<{ total: number; items: OwnSubmissionRow[] } | null> {
     try {
@@ -1480,11 +1463,13 @@ export function SimulationRunner({
     </DropdownMenu>
   );
 
+  const feedbackEntry = (className?: string) => <TopbarEntry icon={MessageSquarePlus} label="反馈" onClick={openFeedback} data-feedback-entry="" className={className} />;
+
   // ---- Main simulation view（交卷预览时隐藏但不卸载：输入框、滚动位置、录音状态都保留） ----
   return (
     <>
     <div
-      className={`${reviewing ? "hidden" : "flex"} h-screen flex-col`}
+      className={`${reviewing ? "hidden" : "flex"} h-dvh flex-col`}
       style={{ background: "var(--fs-bg)" }}
       aria-hidden={reviewing || undefined}
     >
@@ -1508,7 +1493,13 @@ export function SimulationRunner({
             </div>
           </>
         }
-        menu={moreMenu}
+        menu={
+          <>
+            {!assessment && <TopbarEntry icon={Bot} label="学习伙伴" onClick={() => setBuddyOpen(!buddyOpen)} aria-expanded={buddyOpen} />}
+            {feedbackEntry()}
+            {moreMenu}
+          </>
+        }
         actions={[
           {
             label: "交卷",
@@ -1530,17 +1521,17 @@ export function SimulationRunner({
         </div>
       )}
 
-      {/* 3-column body — 桌面端 3 列；手机端 (<md) 只显示当前 mobileTab */}
+      {/* 3-column body — 1024px 起 3 列；手机和平板 (<lg) 只显示当前 mobileTab：平板上三列会把中间的对话挤到不足 200px */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Left rail · md+ 280px；手机端非 info tab 时隐藏 */}
+        {/* Left rail · lg+ 280px；窄屏非 info tab 时隐藏 */}
         <SimLeftRail
           scenario={scenario}
           requirements={requirements}
           scoringCriteria={scoringCriteria}
-          className={mobileTab === "info" ? "flex" : "hidden md:flex"}
+          className={mobileTab === "info" ? "flex" : "hidden lg:flex"}
         />
 
-        {/* Center · chat — 始终保持挂载防止输入丢失；非 chat tab 时手机端隐藏 */}
+        {/* Center · chat — 始终保持挂载防止输入丢失；非 chat tab 时窄屏隐藏 */}
         <SimChat
           messages={messages}
           isSending={isSending}
@@ -1551,7 +1542,7 @@ export function SimulationRunner({
           messagesEndRef={messagesEndRef}
           scenario={scenario}
           interviewer={interviewer}
-          className={mobileTab === "chat" ? "flex" : "hidden md:flex"}
+          className={mobileTab === "chat" ? "flex" : "hidden lg:flex"}
           quoteTargets={cardQuoteTargets}
           quoteCanAdd={cardCanAddItem}
           quoteExclude={cardReplyIds}
@@ -1564,7 +1555,7 @@ export function SimulationRunner({
           }
         />
 
-        {/* Right · alloc · md+ 320px；手机端非 alloc tab 时隐藏。任务配了作答卡时换成卡片 */}
+        {/* Right · alloc · lg+ 320px；窄屏非 alloc tab 时隐藏。任务配了作答卡时换成卡片 */}
         {showCard ? (
           <SpendingCardPanel
             config={cardConfig!}
@@ -1574,7 +1565,7 @@ export function SimulationRunner({
             sending={isSending}
             onEdit={card.edit}
             onSend={handleSendCard}
-            className={mobileTab === "alloc" ? "flex" : "hidden md:flex"}
+            className={mobileTab === "alloc" ? "flex" : "hidden lg:flex"}
           />
         ) : interviewer ? null : (
         <SimRightPanel
@@ -1586,14 +1577,14 @@ export function SimulationRunner({
           onChange={handleAllocationChange}
           onSubmit={handleSubmitAllocation}
           onReset={handleResetAllocation}
-          className={mobileTab === "alloc" ? "flex" : "hidden md:flex"}
+          className={mobileTab === "alloc" ? "flex" : "hidden lg:flex"}
         />
         )}
       </div>
 
-      {/* Mobile bottom tab bar — 仅 < md 显示 */}
+      {/* 底栏 — 仅 < lg 显示 */}
       <div
-        className="flex h-12 shrink-0 items-stretch border-t border-line md:hidden"
+        className="flex h-12 shrink-0 items-stretch border-t border-line lg:hidden"
         style={{ background: "var(--fs-surface)" }}
       >
         {(
@@ -1609,22 +1600,22 @@ export function SimulationRunner({
             onClick={() => setMobileTab(t.id)}
             className="flex flex-1 items-center justify-center text-[13px] font-medium"
             style={{
-              color: mobileTab === t.id ? "var(--fs-brand)" : "var(--fs-ink-3)",
+              color: mobileTab === t.id ? "var(--fs-primary)" : "var(--fs-ink-3)",
               borderTop:
                 mobileTab === t.id
-                  ? "2px solid var(--fs-brand)"
+                  ? "2px solid var(--fs-primary)"
                   : "2px solid transparent",
             }}
           >
             {t.label}
           </button>
         ))}
-        {/* 手机上学习伙伴和反馈收进底栏，不再悬浮挡住内容（审计 2-3、2-4） */}
+        {/* 手机和平板上学习伙伴和反馈收进底栏，不再悬浮挡住内容（审计 2-3、2-4） */}
         {!assessment && <button
           type="button"
           onClick={() => setBuddyOpen(!buddyOpen)}
           className="flex w-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium"
-          style={{ color: buddyOpen ? "var(--fs-brand)" : "var(--fs-ink-3)", borderLeft: "1px solid var(--fs-line)" }}
+          style={{ color: buddyOpen ? "var(--fs-primary)" : "var(--fs-ink-3)", borderLeft: "1px solid var(--fs-line)" }}
         >
           <Bot className="size-4" />
           提问
@@ -1640,7 +1631,7 @@ export function SimulationRunner({
         </button>
       </div>
 
-      {/* Study Buddy floating button（md 以上悬浮；手机由底栏打开） */}
+      {/* 学习伙伴：电脑由顶栏打开，手机和平板由底栏打开 */}
       {!assessment && <StudyBuddyPanel
         taskId={taskId}
         taskInstanceId={taskInstanceId}
@@ -1667,7 +1658,7 @@ export function SimulationRunner({
         submitting={isSubmitting || isEvaluating}
         submitError={submitError}
         onRecheck={() => setRecheckNonce((n) => n + 1)}
-        menu={moreMenu}
+        menu={<>{feedbackEntry("md:inline-flex")}{moreMenu}</>}
         onBack={() => leaveReview("chat")}
         onReply={() => leaveReview("reply")}
         onAdjust={() => leaveReview("alloc")}
@@ -1727,6 +1718,22 @@ function SimulationSubmittedView({
         onViewGrades={onViewGrades}
       />
     </div>
+  );
+}
+
+/** 电脑顶栏里的「学习伙伴」「反馈」：以前悬浮着，会压住右边的配置栏。窄于 1024px 的对话页在底栏；没有底栏的预览页在平板上仍放顶栏，只显示图标 */
+function TopbarEntry({ icon: Icon, label, className, ...props }: { icon: LucideIcon; label: string } & React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn("hidden items-center gap-1 rounded-md border border-white/20 px-2 py-1.5 text-[12px] font-semibold text-white/85 transition hover:opacity-90 aria-expanded:bg-white/15 lg:inline-flex", className)}
+      {...props}
+    >
+      <Icon size={13} />
+      <span className="hidden lg:inline">{label}</span>
+    </button>
   );
 }
 
@@ -1798,7 +1805,7 @@ function SimLeftRail({
 }) {
   return (
     <aside
-      className={`w-full shrink-0 flex-col md:flex md:w-[280px] ${className ?? "flex"}`}
+      className={`w-full shrink-0 flex-col lg:flex lg:w-[280px] ${className ?? "flex"}`}
       style={{
         background: "var(--fs-surface)",
         borderRight: "1px solid var(--fs-line)",
@@ -2206,7 +2213,7 @@ function SimChat({
       {/* Messages */}
       <div className="min-h-0 flex-1">
         <ScrollArea className="h-full">
-          <div className="flex flex-col gap-4 px-4 py-4 md:px-10 md:py-6">
+          <div className="flex flex-col gap-4 px-4 py-4 xl:px-10 xl:py-6">
             {/* Scene callout */}
             <div
               className="rounded-[10px] px-4 py-3 text-center text-[12px] leading-[1.6]"
@@ -2258,7 +2265,7 @@ function SimChat({
 
       {/* Composer */}
       <div
-        className="shrink-0 px-4 pb-4 pt-2 md:px-10 md:pb-6 md:pt-4"
+        className="shrink-0 px-4 pb-4 pt-2 xl:px-10 xl:pb-6 xl:pt-4"
         style={{
           background: "var(--fs-bg)",
           borderTop: "1px solid var(--fs-line-2)",
@@ -2522,7 +2529,7 @@ function SimRightPanel({
   if (allocations.length === 0) {
     return (
       <aside
-        className={`w-full shrink-0 flex-col md:w-[320px] ${className ?? "flex"}`}
+        className={`w-full shrink-0 flex-col lg:w-[320px] ${className ?? "flex"}`}
         style={{
           background: "var(--fs-surface)",
           borderLeft: "1px solid var(--fs-line)",
@@ -2564,7 +2571,7 @@ function SimRightPanel({
 
   return (
     <aside
-      className={`w-full shrink-0 flex-col md:w-[320px] ${className ?? "flex"}`}
+      className={`w-full shrink-0 flex-col lg:w-[320px] ${className ?? "flex"}`}
       style={{
         background: "var(--fs-surface)",
         borderLeft: "1px solid var(--fs-line)",

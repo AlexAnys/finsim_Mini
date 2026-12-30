@@ -9,7 +9,6 @@ import { toast } from "sonner";
 import {
   ChevronLeft,
   ChevronRight,
-  CheckCircle,
   AlertCircle,
   BookOpen,
   Check,
@@ -28,6 +27,7 @@ import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { RunnerMetaProgress, RunnerMetaTimer } from "@/components/runner/runner-meta";
 import { SHORT_ANSWER_MAX } from "@/lib/utils/task-answer-limits";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
+import { leaveTask } from "@/lib/utils/leave-task";
 import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Types ----------
@@ -50,7 +50,6 @@ interface QuizTaskConfig {
   timeLimit: number | null;
   mode: "practice" | "exam";
   shuffleQuestions: boolean;
-  showResult: boolean;
   questions: QuizQuestion[];
 }
 
@@ -70,21 +69,6 @@ interface QuizRunnerProps {
 }
 
 type AnswerValue = string | string[];
-
-interface QuestionResult {
-  questionId: string;
-  correct: boolean;
-  score: number;
-  maxScore: number;
-  comment: string;
-}
-
-interface QuizResult {
-  totalScore: number;
-  maxScore: number;
-  feedback: string;
-  breakdown: QuestionResult[];
-}
 
 // ---------- Constants ----------
 
@@ -132,7 +116,6 @@ export function QuizRunner({
     timeLimit,
     mode,
     shuffleQuestions,
-    showResult,
     questions: rawQuestions,
   } = taskConfig;
 
@@ -193,7 +176,6 @@ export function QuizRunner({
   // Submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
   // 换成新的一版之后：记着被拒那次的提交编号
   const [switched, setSwitched] = useState<{ requestId: string } | null>(null);
 
@@ -343,14 +325,9 @@ export function QuizRunner({
         throw submissionRefusal(refusal, startOver);
       }
 
-      const data = await res.json();
       finishSubmissionRequest(userId, taskInstanceId);
       setSubmitted(true);
       localStorage.removeItem(buildDraftKey(userId, isPreview, taskInstanceId));
-
-      if (showResult && data.data?.evaluation) {
-        setQuizResult(data.data.evaluation);
-      }
 
       toast.success("提交成功，等待成绩公布");
     } catch (err) {
@@ -372,85 +349,7 @@ export function QuizRunner({
     }
   }
 
-  // ---------- Render: submitted result ----------
-  if (submitted && showResult) {
-    return (
-      <div className="flex h-full flex-col gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CheckCircle className="size-4 text-green-600" />
-              {isPreview ? "预览完成" : "测验完成"}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {quizResult ? (
-              <div className="space-y-4">
-                <div className="flex items-center gap-3">
-                  <span className="text-lg font-semibold">总分</span>
-                  <Badge variant="secondary" className="text-base">
-                    {quizResult.totalScore} / {quizResult.maxScore} 分
-                  </Badge>
-                </div>
-                {quizResult.feedback && (
-                  <p className="text-muted-foreground text-sm">
-                    {quizResult.feedback}
-                  </p>
-                )}
-                <Separator />
-                <div className="space-y-3">
-                  {questions.map((q, idx) => {
-                    const result = quizResult.breakdown?.find(
-                      (r) => r.questionId === q.id
-                    );
-                    return (
-                      <div key={q.id} className="rounded-md border p-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex-1">
-                            <span className="text-sm font-medium">
-                              第 {idx + 1} 题
-                            </span>
-                            <p className="text-muted-foreground mt-1 text-sm">
-                              {q.stem}
-                            </p>
-                          </div>
-                          <Badge
-                            variant={result?.correct ? "default" : "destructive"}
-                          >
-                            {result
-                              ? `${result.score}/${result.maxScore}`
-                              : "-"}
-                          </Badge>
-                        </div>
-                        {result?.comment && (
-                          <p className="text-muted-foreground mt-2 text-xs">
-                            {result.comment}
-                          </p>
-                        )}
-                        {q.explanation && (
-                          <div className="mt-2 rounded bg-blue-50 p-2 text-xs text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                            <span className="font-medium">解析：</span>
-                            {q.explanation}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-sm">
-                {isPreview
-                  ? "教师预览已完成，未生成学生提交记录。"
-                  : "已成功提交"}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
+  // ---------- Render: submitted ----------
   if (submitted) {
     return (
       <SubmissionProcessingCard
@@ -459,7 +358,7 @@ export function QuizRunner({
         description={
           isPreview ? "这是教师预览，不会生成学生提交或批改记录。" : undefined
         }
-        onBack={() => router.back()}
+        onBack={() => leaveTask(router, taskInstanceId, isPreview)}
         onViewGrades={() => router.push("/grades")}
       />
     );
@@ -486,7 +385,7 @@ export function QuizRunner({
     <div className="flex h-full flex-col gap-4">
       {/* Top bar */}
       <RunnerTopbar
-        onBack={() => router.back()}
+        onBack={() => leaveTask(router, taskInstanceId, isPreview)}
         title={taskName}
         subtitle={
           taskSubtitle ?? (mode === "practice" ? "测验 · 练习模式" : "测验 · 考试模式")
@@ -550,8 +449,8 @@ export function QuizRunner({
             </CardHeader>
             <Separator />
             <CardContent className="flex-1 overflow-hidden p-0">
-              {/* 手机上不再套一层固定高度的内滚动，整页自然往下滑 */}
-              <ScrollArea className="md:h-[calc(100vh-380px)]">
+              {/* 手机上不再套一层固定高度的内滚动，整页自然往下滑；电脑上让「下一题」也落在同一屏里 */}
+              <ScrollArea className="md:h-[max(340px,calc(100vh-500px))]">
                 <div className="space-y-6 p-4 md:p-6">
                   {/* Stem */}
                   <p className="whitespace-pre-wrap text-sm leading-relaxed">
@@ -752,9 +651,9 @@ export function QuizRunner({
         </div>
       </div>
 
-      {/* Bottom navigation (prev/next only — submit moved to topbar)；在手机上紧接选项，避免覆盖最后一个答案 */}
+      {/* Bottom navigation (prev/next only — submit moved to topbar)；在手机上紧接选项，避免覆盖最后一个答案；电脑上右边让出悬浮的「反馈」 */}
       <Card className="shrink-0 py-3">
-        <CardContent className="flex items-center justify-between">
+        <CardContent className="flex items-center justify-between lg:pr-28">
           <Button
             variant="outline"
             onClick={() => goToQuestion(currentIndex - 1)}

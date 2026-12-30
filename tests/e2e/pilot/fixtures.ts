@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
-import { test as base, expect, type Page, type APIRequestContext, type Browser, type BrowserContextOptions } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type APIRequestContext, type Browser, type BrowserContextOptions } from "@playwright/test";
 import JSZip from "jszip";
 import { pilotDatabase, pilotTarget } from "./target";
 
@@ -102,3 +102,18 @@ export async function submitSimulation(page: Page, db: PrismaClient, taskInstanc
   await confirm.click();
 }
 export const objectiveQuestion = (prompt: string, order = 0) => ({ type: "single_choice", prompt, options: [{ id: "A", text: "分散风险" }, { id: "B", text: "保证盈利" }], correctOptionIds: ["A"], points: 2, difficulty: 1, explanation: "不得提前泄露的解析", order });
+/** 在它上面横 10 竖 3 撒一片点，每一点点到的都是它自己：没伸出屏幕，没有被截掉，也没有别的东西压在上面 */
+export async function expectUncovered(name: string, target: Locator) {
+  await expect(target, name).toBeVisible();
+  const covered = await target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    let hit = 0;
+    for (let col = 0; col < 10; col++) for (let row = 0; row < 3; row++) {
+      const x = r.left + 4 + ((r.width - 8) * col) / 9;
+      const y = r.top + 4 + ((r.height - 8) * row) / 2;
+      if (!el.contains(document.elementFromPoint(x, y))) hit++;
+    }
+    return hit;
+  });
+  expect.soft(covered, `${name}：30 个点里有几个被挡住`).toBe(0);
+}
