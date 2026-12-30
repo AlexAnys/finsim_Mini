@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import type { KpiSummary } from "@/lib/utils/teacher-dashboard-transforms";
 import type { LucideIcon } from "lucide-react";
 import {
   Users,
@@ -44,7 +46,7 @@ interface KpiCellProps {
   delta?: string | null;
   trendUp?: boolean;
   urgent?: boolean;
-  /** 有了整张卡可点 */
+  footer?: React.ReactNode;
   onClick?: () => void;
   actionLabel?: string;
 }
@@ -60,11 +62,12 @@ function KpiCell({
   urgent,
   onClick,
   actionLabel,
+  footer,
 }: KpiCellProps) {
   const body = (
       <CardContent className="p-4">
         <div className="mb-2 flex items-center justify-between">
-          <div className="text-[11.5px] font-medium text-ink-4">{label}</div>
+          <div className="text-xs font-medium text-ink-4">{label}</div>
           <div
             className={cn(
               "grid size-6 place-items-center rounded-md",
@@ -84,7 +87,7 @@ function KpiCell({
             {value}
           </div>
           {delta && (
-            <span className="fs-num text-[11px] font-semibold text-success">
+            <span className="fs-num text-xs font-semibold text-success">
               {delta}
             </span>
           )}
@@ -92,7 +95,7 @@ function KpiCell({
             <TrendingUp className="size-[11px] text-success" />
           )}
         </div>
-        {sub && <div className="mt-1 text-[11px] text-ink-4">{sub}</div>}
+        {sub && <div className="mt-1 text-xs text-ink-4">{sub}</div>}
       </CardContent>
   );
   return (
@@ -104,31 +107,25 @@ function KpiCell({
       ) : (
         body
       )}
+      {footer}
     </Card>
   );
 }
 
-export interface KpiStripData {
-  classCount: number;
-  studentCount: number;
-  submittedThisWeek: number;
+export interface KpiStripData extends KpiSummary {
   submittedDelta: number | null;
-  completionRate: number | null;
-  pendingCount: number;
-  /** 已批改、还没公布的成绩（体检 D7） */
+  /** 清单里的已批改、还没公布的成绩 */
   unreleasedCount: number;
-  /** 已出分、不会自动公布、要老师逐份公布的（不算进「需审核」的数字，只在小字里提醒） */
+  /** 要老师逐份公布的，另列提醒 */
   heldUnreleasedCount?: number;
-  pendingHint: string | null;
-  avgScore: number | null;
-  avgScoreDelta: number | null;
-  weakInstanceCount: number;
 }
 
 export function KpiStrip({ data, onReviewClick }: { data: KpiStripData; onReviewClick?: () => void }) {
-  const reviewTotal = data.pendingCount + data.unreleasedCount;
   const held = data.heldUnreleasedCount ?? 0;
-  const heldSub = held > 0 ? `${held} 份不会自动公布` : null;
+  const reviewHint = held > 0
+    ? `另有 ${held} 份不会自动公布，点开看`
+    : data.unreleasedCount > 0 ? "查看清单" : "暂无待公布成绩";
+
   const deltaLabel =
     data.submittedDelta != null && data.submittedDelta > 0
       ? `+${data.submittedDelta}`
@@ -180,20 +177,32 @@ export function KpiStrip({ data, onReviewClick }: { data: KpiStripData; onReview
         delta={deltaLabel}
       />
       <KpiCell
-        label="需审核"
-        value={reviewTotal}
-        sub={
-          data.unreleasedCount > 0
-            ? `待批 ${data.pendingCount} · 待公布 ${data.unreleasedCount}${heldSub ? ` · 另有 ${heldSub}` : ""}`
-            : heldSub
-              ? `${data.pendingCount > 0 ? `待批 ${data.pendingCount} · ` : ""}${heldSub}，点开看`
-              : data.pendingHint ?? (data.pendingCount > 0 ? "按时间排序" : "暂无待审核")
-        }
+        label="待公布成绩"
+        value={data.unreleasedCount}
+        sub={reviewHint}
         icon={Clock}
         tone="warn"
-        urgent={reviewTotal > 0 || held > 0}
+        urgent={data.unreleasedCount > 0 || held > 0}
         onClick={onReviewClick}
-        actionLabel="需审核：查看待公布的成绩"
+        actionLabel={`待公布成绩 ${data.unreleasedCount} 份，${reviewHint}`}
+        footer={(data.waitingCount > 0 || data.failedCount > 0) && (
+          <div className="flex flex-wrap gap-x-3 gap-y-1 px-4 pb-3 text-xs text-ink-3">
+            {data.waitingCount > 0 && <span>等待出分 {data.waitingCount} 份</span>}
+            {data.failedCount > 0 && (
+              <span className="text-danger">
+                批改失败 {data.failedCount} 份
+                {data.failedInstanceId && (
+                  <>
+                    {" · "}
+                    <Link className="underline" href={`/teacher/instances/${data.failedInstanceId}?tab=submissions`}>
+                      去处理
+                    </Link>
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        )}
       />
       <KpiCell
         label="薄弱任务"

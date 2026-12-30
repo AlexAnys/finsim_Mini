@@ -1,8 +1,8 @@
 import { test, expect, api, createPublished, gradeRow, login } from "./fixtures";
 
-// Audit D7: graded work the students cannot see yet counts as 需审核 on the teacher dashboard, and the teacher can
+// Audit D7: graded work the students cannot see yet counts as 待公布成绩 on the teacher dashboard, and the teacher can
 // release one task's grades from there after confirming how many. Only that task's grades are released.
-test("需审核 includes graded-but-unreleased work and releases one task's grades after confirming the count", async ({ pilot }) => {
+test("待公布成绩 includes graded-but-unreleased work and releases one task's grades after confirming the count", async ({ pilot }) => {
   test.setTimeout(3 * 60_000);
   const { db, teacher } = pilot;
   const instance = await createPublished(pilot, {
@@ -16,20 +16,20 @@ test("需审核 includes graded-but-unreleased work and releases one task's grad
   await db.submission.create({ data: { ...base, studentId: students[2].id, status: "graded", score: 30, maxScore: 70, releaseSuppressedAt: new Date() } });
 
   const teacherId = (await db.user.findUniqueOrThrow({ where: { email: "teacher1@finsim.edu.cn" } })).id;
-  const visible = { deletedAt: null, OR: [{ task: { creatorId: teacherId } },
-    { taskInstance: { course: { deletedAt: null, OR: [{ createdBy: teacherId }, { teachers: { some: { teacherId } } }] } } }] };
   // 待公布 uses the same scope as who may release them (Codex review on #53)
   const releasable = { deletedAt: null, OR: [{ taskInstanceId: null, task: { creatorId: teacherId } },
     { taskInstance: { createdBy: teacherId, OR: [{ courseId: null }, { course: { deletedAt: null } }] } },
     { taskInstance: { course: { deletedAt: null, OR: [{ createdBy: teacherId }, { teachers: { some: { teacherId } } }] } } }] };
-  const pending = await db.submission.count({ where: { ...visible, status: { in: ["submitted", "grading"] } } });
+  const waiting = await db.submission.count({ where: { ...releasable, status: { in: ["submitted", "grading"] } } });
   const unreleased = await db.submission.count({ where: { ...releasable, status: "graded", releasedAt: null, releaseSuppressedAt: null } });
   expect(unreleased).toBeGreaterThanOrEqual(2);
 
   await teacher.goto("/teacher/dashboard");
-  const card = teacher.getByRole("button", { name: "需审核：查看待公布的成绩" });
-  await expect(card).toContainText(`待公布 ${unreleased}`, { timeout: 30_000 });
-  await expect(card).toContainText(String(pending + unreleased));
+  const card = teacher.getByRole("button", { name: /^待公布成绩/ });
+  await expect(card.getByText(String(unreleased), { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(card).not.toContainText("等待出分");
+  await expect(card.getByRole("link")).toHaveCount(0);
+  await expect(teacher.getByText(`等待出分 ${waiting} 份`, { exact: true })).toHaveCount(waiting > 0 ? 1 : 0);
   // The pulled-back one is not in the count, but the card says there is graded work that will not go out by itself.
   await expect(card).toContainText("份不会自动公布");
   await card.click();
@@ -51,7 +51,7 @@ test("需审核 includes graded-but-unreleased work and releases one task's grad
   const sheet = teacher.getByRole("dialog", { name: "待公布的成绩" });
   await expect(sheet).toContainText(unreleased - 2 > 0 ? `共 ${unreleased - 2} 份` : "没有可以一键公布的成绩", { timeout: 15_000 });
   await teacher.keyboard.press("Escape");
-  await expect(card).toContainText(String(pending + unreleased - 2), { timeout: 15_000 });
+  await expect(card.getByText(String(unreleased - 2), { exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
 // 撤销批改 used to leave the "teacher pulled the release back" mark on the submission, so the new grade never reached the

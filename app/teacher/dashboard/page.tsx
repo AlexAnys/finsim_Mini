@@ -76,7 +76,7 @@ export default function TeacherDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // 一键公布后重新取一次仪表盘（需审核数字跟着变）
+  // 一键公布后重新取一次仪表盘（待公布数字跟着变）
   const [reloadKey, setReloadKey] = useState(0);
   const [reviewOpen, setReviewOpen] = useState(false);
 
@@ -115,7 +115,9 @@ export default function TeacherDashboardPage() {
         pendingCount: 0,
         unreleasedCount: 0,
         heldUnreleasedCount: 0,
-        pendingHint: null as string | null,
+        waitingCount: 0,
+        failedCount: 0,
+        failedInstanceId: null,
         avgScore: null as number | null,
         avgScoreDelta: null as number | null,
         weakInstanceCount: 0,
@@ -131,8 +133,6 @@ export default function TeacherDashboardPage() {
       unreleasedCount: data.stats.unreleasedCount ?? 0,
       heldUnreleasedCount: data.stats.heldUnreleasedCount ?? 0,
       submittedDelta: null,
-      pendingHint:
-        summary.pendingCount > 0 ? "前往任务列表批改" : null,
     };
   }, [data]);
 
@@ -296,7 +296,9 @@ export default function TeacherDashboardPage() {
       <TeacherGreetingHeader
         dateLine={dateLine}
         todayClassCount={todayClassCount}
-        pendingGradeCount={kpi.pendingCount}
+        unreleasedCount={kpi.unreleasedCount}
+        waitingCount={kpi.waitingCount}
+        failedCount={kpi.failedCount}
         publishedThisWeek={publishedThisWeek}
         onWeeklyInsightClick={handleWeeklyClick}
         weeklyInsightLoading={weeklyLoading && !weeklyOpen}

@@ -5,7 +5,9 @@ import { AiSuggestCallout } from "@/components/teacher-dashboard/ai-suggest-call
 interface GreetingHeaderProps {
   dateLine: string;
   todayClassCount: number;
-  pendingGradeCount: number;
+  unreleasedCount: number;
+  waitingCount: number;
+  failedCount: number;
   publishedThisWeek: number;
   /** PR-DASH-1e: 一周洞察按钮触发 modal */
   onWeeklyInsightClick?: () => void;
@@ -15,7 +17,9 @@ interface GreetingHeaderProps {
 export function TeacherGreetingHeader({
   dateLine,
   todayClassCount,
-  pendingGradeCount,
+  unreleasedCount,
+  waitingCount,
+  failedCount,
   publishedThisWeek,
   onWeeklyInsightClick,
   weeklyInsightLoading,
@@ -36,7 +40,19 @@ export function TeacherGreetingHeader({
             <span className="text-ink-3">今日无排课</span>
           )}
           <span className="mx-1.5 text-ink-5">·</span>
-          待批 <b className="text-warn">{pendingGradeCount} 份</b>
+          待公布 <b className="text-warn">{unreleasedCount} 份</b>
+          {waitingCount > 0 && (
+            <>
+              <span className="mx-1.5 text-ink-5">·</span>
+              等待出分 <b>{waitingCount} 份</b>
+            </>
+          )}
+          {failedCount > 0 && (
+            <>
+              <span className="mx-1.5 text-ink-5">·</span>
+              <b className="text-danger">批改失败 {failedCount} 份</b>
+            </>
+          )}
           <span className="mx-1.5 text-ink-5">·</span>
           本周新发布 <b className="text-ink">{publishedThisWeek} 项任务</b>
         </p>

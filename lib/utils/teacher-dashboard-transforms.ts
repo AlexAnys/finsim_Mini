@@ -24,6 +24,9 @@ export interface KpiSummary {
   submittedThisWeek: number;
   completionRate: number | null; // 0-100 or null if no baseline
   pendingCount: number;
+  waitingCount: number;
+  failedCount: number;
+  failedInstanceId: string | null;
   avgScore: number | null;
   avgScoreDelta: number | null;
   weakInstanceCount: number;
@@ -113,6 +116,24 @@ export function buildKpiSummary(args: {
     lastWeekStart,
   );
 
+  // pendingCount 包含批改失败。periodSubmissions 也含超过 9 周的全部未处理提交。
+  let failedCount = 0;
+  let failedInstanceId: string | null = null;
+  const failures = new Map<string, number>();
+  let mostFailures = 0;
+  for (const submission of args.periodSubmissions) {
+    if (submission.status !== "failed") continue;
+    failedCount++;
+    const id = submission.taskInstanceId;
+    if (!id) continue;
+    const count = (failures.get(id) ?? 0) + 1;
+    failures.set(id, count);
+    if (count > mostFailures) {
+      mostFailures = count;
+      failedInstanceId = id;
+    }
+  }
+
   // 与下方「薄弱任务」列表同一口径
   const weakInstanceCount = args.taskInstances.filter(isWeakInstance).length;
 
@@ -122,6 +143,9 @@ export function buildKpiSummary(args: {
     submittedThisWeek,
     completionRate,
     pendingCount: args.statsPendingCount,
+    waitingCount: Math.max(0, args.statsPendingCount - failedCount),
+    failedCount,
+    failedInstanceId,
     avgScore,
     avgScoreDelta,
     weakInstanceCount,
