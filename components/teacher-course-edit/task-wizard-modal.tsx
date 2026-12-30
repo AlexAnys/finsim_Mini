@@ -750,7 +750,7 @@ export function TaskWizardModal({
       applyContextDraft(draft);
       const sourceNames = draft.sourceSummary?.map((source) => source.fileName).join("、");
       setDraftSourceLabel(
-        `AI 草稿来源：${sourceNames || "教师需求 / 课程上下文"}。${
+        `AI 草稿来源：${sourceNames || "教师需求 / 课程资料"}。${
           draft.draftNotes || "请在创建前复核所有字段。"
         }`,
       );

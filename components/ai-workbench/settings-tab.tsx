@@ -136,7 +136,7 @@ export function SettingsTab() {
                       <pre className="whitespace-pre-wrap font-sans">{tool.basePromptPreview}</pre>
                     </div>
                     <p className="text-xs text-ink-4">
-                      运行时还会叠加课程、任务、学生提交等上下文；下面的补充提示词会追加在基础模板之后。
+                      AI 会按需参考课程资料、任务资料和学生提交的内容。下方的补充提示词会加在基础模板之后。
                     </p>
                   </div>
 

@@ -227,7 +227,7 @@ const EMPTY_STATE_CACHE_TTL_MS = 5 * 60_000;
  * - 超时（Vercel AI SDK 30s timeout / abort）
  * - 配额耗尽（429 / rate limit / quota）
  * - 模型未配置（AI_PROVIDER_NOT_CONFIGURED 或类似）
- * - 其他（截前 100 字 err.message 帮助 troubleshoot）
+ * - 其他错误不向老师显示原文
  */
 export function classifyAiErrorSummary(err: unknown): string {
   const msg =
@@ -261,9 +261,7 @@ export function classifyAiErrorSummary(err: unknown): string {
   ) {
     return "AI 模型未配置，请联系管理员。";
   }
-  // 默认通用：含 err.message 前 100 字
-  const tail = msg.length > 100 ? `${msg.slice(0, 100)}...` : msg;
-  return `AI 服务暂不可用：${tail}。请稍后重试。`;
+  return "AI 服务暂不可用，请稍后重试";
 }
 
 export async function generateWeeklyInsight(

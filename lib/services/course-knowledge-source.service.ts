@@ -721,7 +721,7 @@ function scopeLevelLabel(scopeLevel: CourseKnowledgeSourceForStudyBuddy["scopeLe
     case "course":
       return "课程";
     default:
-      return "上下文";
+      return "资料";
   }
 }
 

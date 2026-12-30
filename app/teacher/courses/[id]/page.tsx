@@ -963,7 +963,7 @@ export default function TeacherCourseDetailPage() {
       }
       toast.success(
         outlineDialogSourceType === "question_bank"
-          ? "题库已上传，正在异步识别与解析（可在「教学上下文」Tab 查看）"
+          ? "题库已上传，正在解析，可在「课程资料」中查看进度"
           : "课程大纲已上传，正在异步识别与解析",
       );
       setOutlineDialogOpen(false);
@@ -1674,7 +1674,7 @@ export default function TeacherCourseDetailPage() {
                 <div>
                   <div className="text-sm font-semibold text-ink">AI 解析大纲管理</div>
                   <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
-                    上传的课程大纲、课程标准和 Excel 编码表会被识别为课程级上下文。可先查看结构化结果，再用安全合并把缺失章节/小节同步到课程目录。题库文件请走「上传题库」入口，避免被走 AI 大纲解析浪费时间。
+                    课程大纲、课程标准和 Excel 编码表会保存为课程资料。先查看解析结果，再用「安全合并」把缺少的章节和小节补到课程目录。题库文件请用「上传题库」，以免被当作大纲解析。
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1846,8 +1846,8 @@ export default function TeacherCourseDetailPage() {
                     </div>
                     );
                   })}
-                  <p className="text-[11px] text-muted-foreground">
-                    素材删除、原文查看和标签管理在“教学上下文”Tab 中进行；安全合并不会删除已有任务或提交。
+                  <p className="text-xs text-muted-foreground">
+                    可在「课程资料」中删除资料、查看原文或管理标签。安全合并不会删除已有任务或提交。
                   </p>
                 </div>
               )}
@@ -1889,8 +1889,8 @@ export default function TeacherCourseDetailPage() {
             </DialogTitle>
             <DialogDescription>
               {outlineDialogSourceType === "question_bank"
-                ? "题库文件会作为出题素材存进「教学上下文」标签，不会改动课程目录。新建任务时，在「课程素材与 AI 辅助」里可以选它。"
-                : "文件会保存为课程级上下文。AI 只生成目录草稿和知识点建议，教师确认后再调整课程结构。"}
+                ? "题库文件会保存到「课程资料」中，不会改动课程目录。新建任务时，在「课程素材与 AI 辅助」里可以选它。"
+                : "文件会保存为课程资料。AI 只生成目录草稿和知识点建议，教师确认后再调整课程结构。"}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -1923,7 +1923,7 @@ export default function TeacherCourseDetailPage() {
                 }
               />
               <p className="text-xs text-muted-foreground">
-                用英文逗号分隔，后续 AI 出题和上下文检索会用这些标签筛选素材。
+                用英文逗号分隔。AI 出题和查找课程资料时会用这些标签筛选素材。
               </p>
             </div>
           </div>

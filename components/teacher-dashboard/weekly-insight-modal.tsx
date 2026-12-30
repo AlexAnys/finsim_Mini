@@ -98,12 +98,6 @@ function fmtRelativeTime(value: string | Date, now: number): string {
   return `${days} 天前`;
 }
 
-function fmtModel(modelUsed: string | null | undefined): string | null {
-  if (!modelUsed) return null;
-  const parts = modelUsed.split(":");
-  return parts.length > 1 ? parts.slice(1).join(":") : modelUsed;
-}
-
 const COOLDOWN_MS = 60_000;
 
 export function WeeklyInsightModal({
@@ -175,39 +169,12 @@ export function WeeklyInsightModal({
                 时间窗口 {fmtDate(data.windowStart)} ~ {fmtDate(data.windowEnd)}
               </span>
               <span className="text-ink-5">·</span>
-              <span>本周每人每任务取最新，共 {data.submissionCount} 份；AI 文本样本 {data.sampledSubmissionCount ?? "未记录"} 份</span>
-              {data.cached && (
-                <Badge variant="secondary" className="text-[11px]">
-                  缓存
-                </Badge>
+              <span>本周每人每任务取最新，共 {data.submissionCount} 份</span>
+              {!data.payload.aiUnavailable && data.sampledSubmissionCount != null && data.sampledSubmissionCount > 0 && (
+                <span>AI 参考了 {data.sampledSubmissionCount} 份（已去掉姓名）</span>
               )}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-5">
-              {data.cached ? (
-                <span>已缓存（{fmtDate(data.generatedAt)} 生成）</span>
-              ) : (
-                <>
-                  {fmtModel(data.modelUsed) && (
-                    <span>由 {fmtModel(data.modelUsed)} 生成</span>
-                  )}
-                  {data.durationMs != null && (
-                    <>
-                      <span className="text-ink-5">·</span>
-                      <span>耗时 {(data.durationMs / 1000).toFixed(1)}s</span>
-                    </>
-                  )}
-                  {(data.inputTokens != null || data.outputTokens != null) && (
-                    <>
-                      <span className="text-ink-5">·</span>
-                      <span>
-                        in {data.inputTokens ?? "—"} / out {data.outputTokens ?? "—"} tokens
-                      </span>
-                    </>
-                  )}
-                  <span className="text-ink-5">·</span>
-                  <span>生成于 {fmtRelativeTime(data.generatedAt, nowMs)}</span>
-                </>
-              )}
+              <span>生成于 {data.cached ? fmtDate(data.generatedAt) : fmtRelativeTime(data.generatedAt, nowMs)}</span>
+              {data.cached && <Badge variant="secondary" className="text-xs">缓存</Badge>}
             </div>
 
             {/* Unit 15: emptyState / 4 数组全空 → 显示 CTA 卡引导老师去发布 */}

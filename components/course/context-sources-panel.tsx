@@ -75,8 +75,8 @@ export function ContextSourcesPanel({
   sectionId,
   taskId,
   taskInstanceId,
-  title = "任务额外上下文",
-  description = "上传本任务专用 PDF、教案、讲义或案例。学习伙伴会优先使用这些材料，再回退到小节、章节和课程级上下文。",
+  title = "任务资料",
+  description = "上传本任务专用 PDF、教案、讲义或案例。学习伙伴会优先参考这些材料，再参考小节、章节和课程资料。",
 }: ContextSourcesPanelProps) {
   const [sources, setSources] = useState<KnowledgeSourceItem[]>([]);
   const [detail, setDetail] = useState<KnowledgeSourceDetail | null>(null);
@@ -103,12 +103,12 @@ export function ContextSourcesPanel({
       const res = await fetch(`/api/lms/course-knowledge-sources?${buildParams()}`);
       const json = await res.json();
       if (!json.success) {
-        toast.error(json.error?.message || "上下文素材加载失败");
+        toast.error(json.error?.message || "任务资料加载失败");
         return;
       }
       setSources(json.data || []);
     } catch {
-      toast.error("上下文素材加载失败");
+      toast.error("任务资料加载失败");
     } finally {
       setLoading(false);
     }
@@ -245,13 +245,13 @@ export function ContextSourcesPanel({
           {loading && sources.length === 0 ? (
             <div className="flex items-center justify-center py-12 text-sm text-ink-4">
               <Loader2 className="mr-2 size-4 animate-spin" />
-              加载上下文素材...
+              正在加载任务资料...
             </div>
           ) : sources.length === 0 ? (
             <div className="rounded-lg border border-line bg-paper-alt py-12 text-center">
               <FileText className="mx-auto mb-2 size-8 text-ink-5" />
-              <p className="text-sm font-medium text-ink-3">当前范围暂无额外上下文</p>
-              <p className="mt-1 text-xs text-ink-5">上传后会异步抽取文本、摘要和概念标签。</p>
+              <p className="text-sm font-medium text-ink-3">还没有任务资料</p>
+              <p className="mt-1 text-xs text-ink-4">用上方的上传按钮添加文件，系统会提取文字、摘要和概念标签。</p>
             </div>
           ) : (
             <div className="space-y-3">

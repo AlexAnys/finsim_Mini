@@ -42,7 +42,7 @@ describe("每个角色看到的入口", () => {
 
   it("课程页标签", () => {
     expect(labels("teacher_course_tab", "teacher")).toEqual([
-      ["课程结构", "structure"], ["已发布的任务", "instances"], ["教学上下文", "contexts"],
+      ["课程结构", "structure"], ["已发布的任务", "instances"], ["课程资料", "contexts"],
       ["学习伙伴提问", "studybuddy"], ["数据分析", "analytics"], ["公告管理", "announcements"],
     ]);
     expect(labels("student_course_tab", "student")).toEqual([["内容", "content"], ["任务", "tasks"], ["成绩", "grades"], ["公告", "announcements"]]);

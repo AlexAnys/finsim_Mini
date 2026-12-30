@@ -59,23 +59,22 @@ describe("classifyAiErrorSummary — Unit 15 错误分级", () => {
       classifyAiErrorSummary(new Error("AI_PROVIDER_NOT_CONFIGURED: qwen")),
     ).toContain("AI 模型未配置");
   });
-  it("其他错误 → 通用文案带前 100 字 err msg", () => {
+  it("其他错误只显示通用文案", () => {
     const msg = classifyAiErrorSummary(new Error("Some weird error message X"));
-    expect(msg).toContain("AI 服务暂不可用");
-    expect(msg).toContain("Some weird error message X");
+    expect(msg).toBe("AI 服务暂不可用，请稍后重试");
+    expect(msg).not.toContain("Some weird error message X");
   });
-  it("超长 err message 被截到 100 字 + 省略号", () => {
+  it("超长错误信息也不显示原文片段", () => {
     const longErr = new Error("a".repeat(200));
     const msg = classifyAiErrorSummary(longErr);
-    expect(msg).toContain("...");
-    // 实际拼接：name+message → 不会无界限增长
+    expect(msg).toBe("AI 服务暂不可用，请稍后重试");
     expect(msg.length).toBeLessThan(200);
   });
   it("非 Error 类型 (字符串)", () => {
-    expect(classifyAiErrorSummary("plain string")).toContain("AI 服务暂不可用");
+    expect(classifyAiErrorSummary("plain string")).toBe("AI 服务暂不可用，请稍后重试");
   });
   it("非 Error 类型 (object)", () => {
-    expect(classifyAiErrorSummary({ foo: 1 })).toContain("未知错误");
+    expect(classifyAiErrorSummary({ foo: 1 })).toBe("AI 服务暂不可用，请稍后重试");
   });
 });
 

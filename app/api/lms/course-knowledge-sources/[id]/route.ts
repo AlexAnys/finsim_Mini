@@ -38,7 +38,7 @@ export async function GET(
         updatedAt: true,
       },
     });
-    if (!source) return notFound("上下文素材不存在");
+    if (!source) return notFound("资料不存在");
 
     const user = result.session.user;
     await assertCourseAccess(source.courseId, user.id, user.role);
@@ -67,7 +67,7 @@ export async function DELETE(
         fileName: true,
       },
     });
-    if (!source) return notFound("上下文素材不存在");
+    if (!source) return notFound("资料不存在");
 
     const user = result.session.user;
     await assertCourseAccess(source.courseId, user.id, user.role);
