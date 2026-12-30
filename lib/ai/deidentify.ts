@@ -41,6 +41,7 @@ export function createDeidSession(students: Iterable<DeidStudent>): DeidSession 
 
   const aliases = new Map<string, string>();
   const ids = new Map<string, string>();
+  const width = code(0, names.size).length;
   for (const id of names.keys()) {
     const alias = "学生S" + code(aliases.size, names.size);
     aliases.set(id, alias);
@@ -61,15 +62,18 @@ export function createDeidSession(students: Iterable<DeidStudent>): DeidSession 
     aliasOf,
     resolve: (alias) => ids.get(alias) ?? null,
     sanitize(text, ownerId) {
-      return text.replace(matcher, (match) => {
+      return text.replace(matcher, (match, offset) => {
         const matches = byName.get(match);
         if (!matches) return "（编号已隐藏）";
-        if (ownerId && matches.includes(ownerId)) return aliasOf(ownerId);
-        return matches.length === 1 ? aliasOf(matches[0]) : "某学生";
+        const id = ownerId && matches.includes(ownerId) ? ownerId : matches.length === 1 ? matches[0] : null;
+        if (!id) return "某学生";
+        return aliasOf(id) + (/\d/.test(text[offset + match.length]) ? " " : "");
       });
     },
     restore(text, allowedIds) {
-      return text.replace(/学生\s?S0*(\d+)(?!\d)/gi, (match, digits) => {
+      return text.replace(/学生\s?S(\d+)/gi, (match, digits: string) => {
+        // S013 可能是 S01 后面紧跟 3，不能猜成第 13 人。S002 的前两位 00 不是代号。
+        if (digits.length > width && ids.has("学生S" + digits.slice(0, width))) return match;
         const id = ids.get("学生S" + code(Number(digits) - 1, names.size));
         if (id && allowedIds && !allowedIds.has(id)) return "某学生";
         return id ? names.get(id) ?? match : match;
