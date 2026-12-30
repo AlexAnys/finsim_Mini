@@ -26,6 +26,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { RunnerTopbar } from "@/components/runner/runner-topbar";
 import { RunnerMetaWordCount, RunnerMetaSavedChip } from "@/components/runner/runner-meta";
 import { SubmissionProcessingCard } from "@/components/runner/submission-processing-card";
+import { leaveTask } from "@/lib/utils/leave-task";
 import { errorText } from "@/lib/utils/error-text";
 
 // ---------- Helpers ----------
@@ -441,7 +442,7 @@ export function SubjectiveRunner({
         description={
           isPreview ? "这是教师预览，不会生成学生提交或批改记录。" : undefined
         }
-        onBack={() => router.back()}
+        onBack={() => leaveTask(router, taskInstanceId, isPreview)}
         onViewGrades={() => router.push("/grades")}
       />
     );
@@ -452,7 +453,7 @@ export function SubjectiveRunner({
     <div className="flex h-full flex-col gap-4">
       {/* Top bar */}
       <RunnerTopbar
-        onBack={() => router.back()}
+        onBack={() => leaveTask(router, taskInstanceId, isPreview)}
         title={taskName}
         subtitle={taskSubtitle ?? "主观题"}
         sticky

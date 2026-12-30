@@ -156,7 +156,6 @@ function renderRunner(
           timeLimit: task.quizConfig.timeLimitMinutes,
           mode: "exam",
           shuffleQuestions: false,
-          showResult: task.quizConfig.showCorrectAnswer,
           questions: task.quizQuestions
             .sort((a, b) => a.order - b.order)
             .map((q) => ({

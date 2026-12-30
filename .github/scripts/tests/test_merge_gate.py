@@ -421,19 +421,19 @@ class ConsentLineTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
-    """main() on a PR: what it says, and what it does to auto-merge and the label."""
+    """main() on a PR: what it says, and what it does to the label."""
 
     def run_main(self, *comments, title='fix(ui): 间距', files=None, body='', labels=(), timeline=(), base='main', auto=False,
-                 can_disable=True, revert=False, codex=None, repo='o/r'):
+                 revert=False, codex=None, repo='o/r'):
         calls = []
 
         def fake_run(*args, check=True):
             calls.append(args)
-            return subprocess.CompletedProcess(args, 0 if can_disable or 'graphql' not in args else 1, '', '')
+            return subprocess.CompletedProcess(args, 0, '', '')
 
         def fake_json(path):
             return {'state': 'open', 'title': title, 'labels': [{'name': name} for name in labels], 'body': body,
-                    'head': {'sha': HEAD, 'repo': {'full_name': repo}}, 'base': {'ref': base}, 'node_id': 'PR_x', 'draft': False,
+                    'head': {'sha': HEAD, 'repo': {'full_name': repo}}, 'base': {'ref': base}, 'draft': False,
                     'auto_merge': {'merge_method': 'squash'} if auto else None}
 
         def fake_pages(path, limit=30):
@@ -488,7 +488,7 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.run_main(clearance(HEAD), **page)[0], 'pending')
         self.assertIn('needs-consent', ' '.join(self.calls))
         state, why = self.run_main(clearance(HEAD), **page, body=PRODUCT_LINE, labels=['needs-consent'])
-        self.assertEqual((state, why), ('success', '产品负责人已同意这一版，Codex 已审到；不自动合并，由 Agent 带 sha 手动合并'))
+        self.assertEqual((state, why), ('success', '产品负责人已同意这一版，Codex 已审到；由 Agent 带 sha 手动合并'))
         self.assertTrue(any('DELETE' in call and call.endswith('/labels/needs-consent') for call in self.calls))
         self.assertEqual(self.run_main(clearance(HEAD), **page, body=line(by='由产品负责人', sha=OLD))[0], 'pending')
         self.assertEqual(self.run_main(**page, body=PRODUCT_LINE)[0], 'pending')   # agreed to, read by nobody
@@ -533,16 +533,14 @@ class MainTests(unittest.TestCase):
                 self.assertEqual(self.run_main(clearance(HEAD), **more)[0], 'pending')
                 self.assertEqual(self.run_main(clearance(HEAD), **more, body=PRODUCT_LINE)[0], 'success')
 
-    def test_auto_merge_stays_on_only_for_a_finished_pr_that_needs_nobody(self):
-        off = lambda: [i for i, call in enumerate(self.calls) if 'graphql' in call]
-        self.run_main(clearance(HEAD), auto=True)
-        self.assertEqual(off(), [])
-        self.run_main(auto=True)
-        self.assertEqual(len(off()), 1)
-        agreed = dict(title='feat(ui): 新页面', body=PRODUCT_LINE, auto=True)
-        self.assertEqual(self.run_main(clearance(HEAD), **agreed)[0], 'success')
-        self.assertLess(off()[0], next(i for i, call in enumerate(self.calls) if '/statuses/' in call))
-        self.assertEqual(self.run_main(clearance(HEAD), **agreed, can_disable=False)[0], 'pending')
+    def test_nothing_passes_while_auto_merge_is_on(self):
+        agreed = dict(title='feat(ui): 新页面', body=PRODUCT_LINE)
+        for more in ({}, agreed):
+            with self.subTest(more=more):
+                state, why = self.run_main(clearance(HEAD), **more, auto=True)
+                self.assertEqual((state, why.split('，')[0]), ('pending', '先关掉 GitHub 的自动合并'))
+                self.assertEqual(self.run_main(clearance(HEAD), **more)[0], 'success')   # judged again once it is off
+        self.assertIn('独立审查：…', self.run_main(auto=True)[1])   # still waiting: says for what
 
     def test_an_exact_revert_needs_a_reader_but_no_consent(self):
         shrinks = [GRADING_FIX, code('tests/a.test.ts', removed=['it("a", () => {});'])]
@@ -676,7 +674,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_relay_only_forwards_pr_changes(self):
         self.assertRegex(self.RELAY, r'(?m)^  pull_request:')
-        for kind in ['synchronize', 'labeled', 'unlabeled', 'edited', 'ready_for_review', 'auto_merge_enabled']:
+        for kind in ['synchronize', 'labeled', 'unlabeled', 'edited', 'ready_for_review', 'auto_merge_enabled', 'auto_merge_disabled']:
             self.assertIn(kind, self.RELAY)
         self.assertNotIn('actions/checkout', self.RELAY)
         self.assertNotIn('python3', self.RELAY)
