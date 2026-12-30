@@ -2,6 +2,19 @@ import { describe, expect, it } from "vitest";
 import { createDeidSession, refCode, stripRefCodes } from "@/lib/ai/deidentify";
 
 describe("学情分析的临时代号", () => {
+  it("姓名紧接次数、分数或年份时分隔数字，不把超长代号认成另一人", () => {
+    const session = createDeidSession(Array.from({ length: 20 }, (_, i) => ({
+      id: String(i), name: i === 0 ? "合成甲" : `样本${i + 1}号`,
+    })));
+    for (const suffix of ["3次", "85分", "2024年"]) {
+      const masked = session.sanitize("合成甲" + suffix);
+      expect(masked).toBe("学生S01 " + suffix);
+      expect(session.restore(masked)).toBe("合成甲 " + suffix);
+    }
+    expect(session.restore("学生S013次，学生S0185分，学生S012024年")).toBe("学生S013次，学生S0185分，学生S012024年");
+    expect(session.restore("学生s002和学生S13")).toBe("样本2号和样本13号");
+  });
+
   it("按 ID 去重，同名优先认本人，其余不猜", () => {
     const session = createDeidSession([
       { id: "a", name: " 张伟 " }, { id: "a", name: "张伟" },

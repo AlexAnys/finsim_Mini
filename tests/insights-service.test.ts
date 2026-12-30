@@ -64,6 +64,31 @@ describe("getCachedInsights", () => {
 });
 
 describe("aggregateInsights", () => {
+  function mockFeedback(feedback: string) {
+    mk(prisma.taskInstance.findUnique).mockResolvedValue({ id: "i", title: "测试", taskType: "simulation" });
+    mk(prisma.submission.findMany).mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({
+      id: `submission-${i}`, score: 80,
+      student: { id: `student-${i}`, name: i === 0 ? "合成甲" : `样本${i + 1}号` },
+      simulationSubmission: { evaluation: { feedback: i === 0 ? feedback : "" } },
+    })));
+    mk(prisma.analysisReport.upsert).mockResolvedValue({ id: "r" });
+  }
+
+  it("模型逐字引用发出的评语时，保留学生本人和紧随的数字", async () => {
+    mockFeedback("合成甲3次追问，合成甲85分，合成甲2024年入学");
+    mk(aiGenerateJSON).mockImplementationOnce(async (_feature, _teacher, _system, prompt: string) => ({
+      commonIssues: [],
+      highlights: [{ submissionId: "SUB01", quote: prompt.match(/feedback=(.*)/)?.[1] }],
+    }));
+    const { commonIssues } = await aggregateInsights("i", "t");
+    const prompt = mk(aiGenerateJSON).mock.calls[0][3];
+    expect(prompt).toContain("feedback=学生S01 3次追问，学生S01 85分，学生S01 2024年入学");
+    expect(prompt).not.toContain("合成甲");
+    expect(commonIssues.highlights).toEqual([{
+      submissionId: "submission-0", studentName: "合成甲", quote: "合成甲 3次追问，合成甲 85分，合成甲 2024年入学",
+    }]);
+  });
+
   it("throws INSTANCE_NOT_FOUND when instance missing", async () => {
     mk(prisma.taskInstance.findUnique).mockResolvedValue(null);
     await expect(aggregateInsights("missing", "t1")).rejects.toThrow(
