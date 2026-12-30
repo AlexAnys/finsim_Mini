@@ -226,3 +226,44 @@ test("first submission request survives twenty real concurrent deliveries with o
   expect(await pilot.db.submission.count({ where: { taskInstanceId: instance.id } })).toBe(1);
   expect(await pilot.db.asyncJob.count({ where: { entityId: row.id, type: "submission_grade" } })).toBe(1);
 });
+
+test("多班课程恢复旧模拟草稿，核对预览和实际发布的班级、时间与资产配置", async ({ pilot }) => {
+  const { db, teacher, courseId, chapterId, sectionId, classId, prefix } = pilot;
+  const recipient = await db.class.findUniqueOrThrow({ where: { id: classId } });
+  const second = await db.class.findFirstOrThrow({ where: { id: { not: classId } } });
+  await db.courseClass.create({ data: { courseId, classId: second.id } });
+  const dueAt = "2035-06-10T17:30";
+  const form = {
+    taskType: "simulation", taskName: prefix, description: "规划存款", dueAt,
+    scenario: "规划储蓄目标", openingLine: "我想存些钱", requirements: ["询问存款目标"],
+    scoringCriteria: [{ name: "目标", maxPoints: 100, description: "问清目标" }],
+    allocationSections: [{ label: "组合", items: [{ label: "存款", defaultValue: 73 }] }],
+  };
+  await api(teacher.request, "post", "/api/lms/task-build-drafts", {
+    courseId, chapterId, sectionId, slot: "pre", taskType: form.taskType, title: prefix,
+    status: "ready", draftPayload: { form },
+  });
+  const classes = teacher.waitForResponse(r => r.url().endsWith(`/courses/${courseId}/classes`));
+  await teacher.goto(`/teacher/courses/${courseId}`);
+  expect((await classes).ok()).toBeTruthy();
+  await expect(teacher.getByRole("heading", { name: prefix, exact: true })).toBeVisible();
+  const show = teacher.getByRole("button", { name: "展开章节", exact: true });
+  if (await show.count()) await show.first().click();
+  await teacher.getByRole("button", { name: `发布草稿「${prefix}」`, exact: true }).click();
+  const dialog = teacher.getByRole("dialog");
+  await expect(dialog.getByText(recipient.name, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/本课共 2 个班，这次只发给这个班/)).toBeVisible();
+  await expect(dialog.getByText(/17:30/)).toBeVisible();
+  await expect(dialog.getByText("存款", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/73%/)).toHaveCount(0);
+  const expectedTime = await teacher.evaluate(input => new Date(input).toISOString(), dueAt);
+  const publish = teacher.waitForResponse(r => r.url().endsWith("/task-instances/with-task") && r.request().method() === "POST");
+  await dialog.getByRole("button", { name: "创建并发布", exact: true }).click();
+  const response = await publish;
+  expect(response.ok()).toBeTruthy();
+  const body = response.request().postDataJSON();
+  expect(body.instance).toMatchObject({ classId, dueAt: expectedTime });
+  expect(body.task.allocationSections).toEqual([{ label: "组合", order: 0, items: [{ label: "存款", order: 0 }] }]);
+  expect(await db.taskInstance.findMany({ where: { courseId }, select: { classId: true, releaseMode: true } }))
+    .toEqual([{ classId, releaseMode: "manual" }]);
+});

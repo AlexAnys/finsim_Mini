@@ -1956,6 +1956,8 @@ export default function TeacherCourseDetailPage() {
       <TaskWizardModal
         open={wizardOpen}
         context={wizardContext}
+        recipientName={courseClasses.find((item) => item.classId === wizardContext?.classId)?.class.name ?? null}
+        classCount={courseClasses.length}
         initialDraft={wizardDraft}
         onClose={() => {
           setWizardOpen(false);

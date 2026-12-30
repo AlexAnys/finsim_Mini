@@ -43,6 +43,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { mergeGeneratedQuestions } from "@/lib/utils/quiz-merge";
+import { resolveDueAt } from "@/lib/utils/task-due";
 import { draftQuestionPoints } from "@/lib/utils/task-points";
 import {
   buildQuizQuestionPayload,
@@ -313,6 +314,8 @@ export interface WizardModalContext {
 interface WizardModalProps {
   open: boolean;
   context: WizardModalContext | null;
+  recipientName: string | null;
+  classCount: number;
   initialDraft?: InitialTaskBuildDraft | null;
   onClose: () => void;
   onSuccess: () => void;
@@ -327,6 +330,8 @@ const SLOT_LABEL: Record<"pre" | "in" | "post", string> = {
 export function TaskWizardModal({
   open,
   context,
+  recipientName,
+  classCount,
   initialDraft,
   onClose,
   onSuccess,
@@ -1117,9 +1122,7 @@ export function TaskWizardModal({
             chapterId: context.chapterId,
             sectionId: context.sectionId,
             slot: context.slot,
-            dueAt: form.dueAt
-              ? new Date(form.dueAt).toISOString()
-              : new Date(Date.now() + 14 * 86400000).toISOString(),
+            dueAt: resolveDueAt(form.dueAt).toISOString(),
           },
           // PR-15 bug 1 修法：放宽 — 只要 editingDraftId 存在就传，后端会原子 flip
           // (draft/ready/approved) → published + 写 audit。修复 "wizard 发布后 draft 残留" bug。
@@ -1410,6 +1413,10 @@ export function TaskWizardModal({
             )}
             {step === 3 && (
               <WizardStepReview
+                recipientName={recipientName}
+                classCount={classCount}
+                dueAt={form.dueAt}
+                cardEnabled={!!studentCardFeature && studentCardForm.enabled}
                 taskType={form.taskType}
                 taskName={form.taskName}
                 description={form.description}

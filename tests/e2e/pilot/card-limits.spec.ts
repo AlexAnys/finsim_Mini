@@ -30,6 +30,7 @@ test("teacher sets optional item limits in the wizard; the student card starts w
   await d.getByPlaceholder("例如：需求分析").first().fill("方案可行性");
   await d.getByPlaceholder("该评分标准的详细说明…").first().fill("尊重客户意愿");
   await d.getByRole("switch", { name: "在这个任务里用消费优化卡" }).click();
+  await expect(d.getByText(/AI 初评不单独核查整张卡片/)).toBeVisible();
   for (const value of ["9000", "7400", "2500"]) await d.getByPlaceholder("例如：" + value, { exact: true }).fill(value);
   await d.getByLabel("最少项数").selectOption("2");
   await d.getByLabel("最多项数").selectOption("1");
@@ -37,9 +38,16 @@ test("teacher sets optional item limits in the wizard; the student card starts w
   await expect(d.getByText("最少项数不能超过最多项数")).toBeVisible();
   await d.getByLabel("最多项数").selectOption("3");
   await next.click();
+  const recipient = await db.class.findUniqueOrThrow({ where: { id: pilot.classId } });
+  await expect(d.getByText(recipient.name, { exact: true })).toBeVisible();
+  await expect(d.getByText(/未填写，默认两周后/)).toBeVisible();
+  await expect(d.getByText(/默认由你手动公布/)).toBeVisible();
+  await expect(d.getByText(/AI 初评不单独核查整张卡片/)).toBeVisible();
   const publish = teacher.waitForResponse((r) => r.url().endsWith("/task-instances/with-task") && r.request().method() === "POST");
   await d.getByRole("button", { name: "创建并发布", exact: true }).click();
-  expect((await publish).ok()).toBeTruthy();
+  const response = await publish;
+  expect(response.ok()).toBeTruthy();
+  expect(response.request().postDataJSON().instance.classId).toBe(recipient.id);
   const instance = await db.taskInstance.findFirstOrThrow({ where: { courseId } });
   expect(instance.taskSnapshot).toMatchObject({ simulationConfig: { systemPrompt: null, dialogueRequirements: "请核实需求", studentCard: { minItems: 2, maxItems: 3, items: [] } } });
   // 「对话要求」是给 AI 客户的考点，页面上写着「学生看不到」

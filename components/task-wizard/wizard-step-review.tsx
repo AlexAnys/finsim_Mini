@@ -1,5 +1,7 @@
 "use client";
 import { MAX_ATTACHMENTS } from "@/lib/utils/task-attachment-types";
+import { resolveDueAt } from "@/lib/utils/task-due";
+import { CARD_REVIEW_REMINDER } from "@/components/student-card/student-card-wizard-section";
 import { hasUsableRubric } from "@/lib/utils/task-publish-readiness";
 
 import { Check, Clock, Info, Trophy } from "lucide-react";
@@ -53,6 +55,10 @@ interface QuizQuestion {
 }
 
 interface ReviewProps {
+  recipientName: string | null;
+  classCount: number;
+  dueAt: string;
+  cardEnabled: boolean;
   taskType: TaskType;
   taskName: string;
   description: string;
@@ -89,6 +95,8 @@ export function WizardStepReview(props: ReviewProps) {
     draftId,
   } = props;
   const meta = TASK_TYPE_META[taskType];
+  const due = resolveDueAt(props.dueAt);
+  const hasValidDue = !Number.isNaN(due.getTime());
   // AI 审稿软提醒：仅 ready 草稿显示，非阻塞、不影响发布。
   const { showReviewReminder } = getPublishPolicy(draftStatus ?? null);
 
@@ -97,6 +105,39 @@ export function WizardStepReview(props: ReviewProps) {
       title="预览并创建"
       subtitle='确认下方信息无误。点击"创建并发布"后立即发布给班级。'
     >
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg bg-paper-alt p-4 text-sm text-ink-2">
+        <dt className="font-semibold">接收班级</dt>
+        <dd className="min-w-0 break-words">
+          {props.recipientName ? (
+            <>
+              <strong>{props.recipientName}</strong>
+              {props.classCount > 1 && (
+                <p className="mt-1 text-xs text-ink-3">
+                  本课共 {props.classCount} 个班，这次只发给这个班；发布后可在任务页再发给一个班。
+                </p>
+              )}
+            </>
+          ) : (
+            <span role="alert" className="text-danger">没有读到接收班级，请关闭后在课程页检查班级</span>
+          )}
+        </dd>
+        <dt className="font-semibold">截止时间</dt>
+        <dd>
+          {!hasValidDue ? (
+            <span className="text-danger">请回到基本信息检查截止时间</span>
+          ) : props.dueAt ? (
+            due.toLocaleString("zh-CN", { dateStyle: "long", timeStyle: "short" })
+          ) : (
+            `未填写，默认两周后（${due.toLocaleDateString("zh-CN", { dateStyle: "long" })}）`
+          )}
+        </dd>
+        <dt className="font-semibold">成绩公布</dt>
+        <dd>默认由你手动公布，公布后学生才看得到；之后可在任务页改为自动公布。</dd>
+      </dl>
+      {taskType === "simulation" && props.cardEnabled && (
+        <p className="rounded-lg bg-brand-soft px-4 py-3 text-sm text-ink-2">{CARD_REVIEW_REMINDER}</p>
+      )}
+
       {taskType !== "quiz" && !hasUsableRubric(props.scoringCriteria.filter(c => c.name.trim())) && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
           缺少有效评分标准：请至少添加一项名称和正分值后再发布。当前内容仍可保存为草稿。
@@ -186,20 +227,21 @@ export function WizardStepReview(props: ReviewProps) {
         )}
       </div>
 
-      {/* Ready panel */}
-      <div className="flex items-center justify-between gap-3.5 rounded-[10px] border border-brand/25 bg-brand-soft px-3.5 py-3.5">
-        <div className="flex items-center gap-3">
-          <div className="grid size-9 place-items-center rounded-lg bg-brand text-white">
-            <Check className="size-4" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold text-ink">准备就绪</div>
-            <p className="m-0 mt-0.5 text-[11.5px] text-ink-3">
-              点击底部「创建并发布」立即发布给班级，学生即可看到。
-            </p>
+      {props.recipientName && hasValidDue && (
+        <div className="flex items-center justify-between gap-3.5 rounded-[10px] border border-brand/25 bg-brand-soft px-3.5 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="grid size-9 place-items-center rounded-lg bg-brand text-white">
+              <Check className="size-4" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-ink">准备就绪</div>
+              <p className="m-0 mt-0.5 text-xs text-ink-3">
+                点击底部「创建并发布」立即发布给班级，学生即可看到。
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </WizardCard>
   );
 }
