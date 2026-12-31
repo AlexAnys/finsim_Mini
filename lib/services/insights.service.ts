@@ -1,3 +1,4 @@
+import { containsCompleteQuote, createDeidSession, refCode, stripRefCodes, truncateDeidentified } from "@/lib/ai/deidentify";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { z } from "zod";
@@ -100,7 +101,6 @@ const aggregateSchema = z.object({
     .array(
       z.object({
         submissionId: z.string(),
-        studentName: z.string(),
         quote: z.string(),
       }),
     )
@@ -318,7 +318,7 @@ export async function aggregateInsights(
       studentId: s.student.id,
       studentName: s.student.name,
       score: s.score !== null ? Number(s.score) : null,
-      feedback: feedback.slice(0, 400),
+      feedback,
       conceptTags,
     });
   }
@@ -342,16 +342,20 @@ export async function aggregateInsights(
     .slice(0, 12);
 
   // AI: produce common issues + highlights from feedback corpus
+  const session = createDeidSession(submissions.map((s) => s.student));
+  const sample = evaluations.slice(0, 50);
+  const sent = sample.map((e, index) => ({
+    submissionAlias: refCode("SUB", index, sample.length),
+    studentAlias: session.aliasOf(e.studentId),
+    score: e.score ?? 0,
+    feedback: truncateDeidentified(session.sanitize(e.feedback, e.studentId), 400),
+  }));
   const builtInsights = buildInsightsAggregatePrompt({
-    instanceTitle: instance.title,
+    instanceTitle: session.sanitize(instance.title),
     taskType: instance.taskType,
-    evaluations: evaluations.slice(0, 50).map((e) => ({
-      submissionId: e.submissionId,
-      studentName: e.studentName,
-      score: e.score ?? 0,
-      feedback: e.feedback,
-    })),
+    evaluations: sent,
   });
+  const restore = (text: string) => stripRefCodes(session.restore(text));
 
   // PR-FIX-2 B3: AI 失败时仍保存 weaknessConcepts + 空 issues/highlights（降级路径，不丢历史 conceptTags 信息）
   let ai: z.infer<typeof aggregateSchema>;
@@ -373,14 +377,16 @@ export async function aggregateInsights(
   const aggregated: AggregatedInsights = {
     sample: { totalSubmissions: allSubmissions.length, selectedStudents: evaluations.length, analyzedStudents: Math.min(50, evaluations.length), scorePolicy: "latest" },
     commonIssues: ai.commonIssues.slice(0, 5).map((issue) => ({
-      title: issue.title, description: issue.description,
-      studentCount: new Set(evaluations.slice(0, 50).filter((e) => (issue.evidenceSubmissionIds ?? []).includes(e.submissionId)).map((e) => e.studentId)).size,
+      title: restore(issue.title),
+      description: restore(issue.description),
+      // sample 每人只留最新一次，按发送的编号遍历可忽略重复或未知的引用。
+      studentCount: sent.filter((e) => issue.evidenceSubmissionIds?.includes(e.submissionAlias)).length,
     })),
     highlights: ai.highlights.flatMap((highlight) => {
-      const source = evaluations.slice(0, 50).find((e) => e.submissionId === highlight.submissionId);
-      // These are excerpts of grading feedback, not student utterances.
-      return source && highlight.quote.trim() && source.feedback.includes(highlight.quote)
-        ? [{ ...highlight, studentName: source.studentName }] : [];
+      const index = sent.findIndex((e) => e.submissionAlias === highlight.submissionId);
+      if (index < 0 || !containsCompleteQuote(sent[index].feedback, highlight.quote)) return [];
+      const { submissionId, studentName } = sample[index];
+      return [{ submissionId, studentName, quote: restore(highlight.quote).slice(0, 80) }];
     }).slice(0, 3),
     weaknessConcepts,
     ...(allocationSnapshots.length > 0

@@ -1,3 +1,4 @@
+import { DEID_INSTRUCTION, truncateDeidentified } from "@/lib/ai/deidentify";
 import type { PromptBuilder } from "./types";
 import { beijingDate } from "@/lib/utils/beijing-date";
 
@@ -5,11 +6,10 @@ export interface WeeklyInsightOpts {
   windowStart: Date;
   windowEnd: Date;
   submissions: Array<{
-    submissionId: string;
-    studentId?: string;
+    submissionAlias: string;
     classId?: string | null;
     courseId?: string | null;
-    studentName: string;
+    studentAlias: string;
     className: string | null;
     courseTitle: string | null;
     chapterTitle: string | null;
@@ -34,7 +34,7 @@ export interface WeeklyInsightOpts {
   }>;
 }
 
-export const WEEKLY_INSIGHT_PROMPT_VERSION = "v4";
+export const WEEKLY_INSIGHT_PROMPT_VERSION = "v5";
 
 /** Round-robin across course/class groups so a late-grading large class cannot hide earlier classes. */
 export function selectWeeklyInsightSample<T extends { courseId?: string | null; classId?: string | null }>(submissions: T[], limit = 80): T[] {
@@ -59,7 +59,8 @@ export const buildWeeklyInsightPrompt: PromptBuilder<WeeklyInsightOpts> = (opts)
   const systemPrompt = `你是一位资深的金融教育课程顾问。基于教师过去 7 天班级提交数据 + 接下来 7 天课表，请生成结构化"一周洞察"，帮助教师在课前做有针对性的备课。
 
 输出严格 JSON。必须基于提供的数据归纳，不得捏造分数、概念或班级。
-学生姓名和概念标签只引用提供的。
+${DEID_INSTRUCTION}
+概念标签只引用提供的。
 若数据不足以归纳某一字段，请返回空数组或简短说明。`;
 
   // 限制 corpus 体积（防 token 爆）
@@ -68,7 +69,7 @@ export const buildWeeklyInsightPrompt: PromptBuilder<WeeklyInsightOpts> = (opts)
   const submissionLines = sample
     .map(
       (s, i) =>
-        `[${i + 1}] sub=${s.submissionId} 学生ID=${s.studentId ?? "-"} 学生=${s.studentName} 班级ID=${s.classId ?? "-"} 课程ID=${s.courseId ?? "-"} 班级=${s.className ?? "（未关联）"} 课程=${s.courseTitle ?? "（未关联）"} 章节=${s.chapterTitle ?? "-"} 小节=${s.sectionTitle ?? "-"} 任务=${s.taskName}（${s.taskType}） 分=${s.score ?? "-"}/${s.maxScore ?? "-"} 概念=${s.conceptTags.join("|") || "-"} 反馈=${s.feedback.slice(0, 200)}`,
+        `[${i + 1}] sub=${s.submissionAlias} 学生=${s.studentAlias} 班级ID=${s.classId ?? "-"} 课程ID=${s.courseId ?? "-"} 班级=${s.className ?? "（未关联）"} 课程=${s.courseTitle ?? "（未关联）"} 章节=${s.chapterTitle ?? "-"} 小节=${s.sectionTitle ?? "-"} 任务=${s.taskName}（${s.taskType}） 分=${s.score ?? "-"}/${s.maxScore ?? "-"} 概念=${s.conceptTags.join("|") || "-"} 反馈=${truncateDeidentified(s.feedback, 200)}`,
     )
     .join("\n");
 
@@ -103,7 +104,7 @@ ${upcomingLines || "（无）"}
 - 薄弱概念、班级差异、学生分群由程序计算，不用输出；不要自行推测人数、错误率或均分。
 - 全量统计中的相关任务低分比例不等于该概念的答错比例；不能据此认定学生不懂该概念。
 - 反馈样本仅支持样本内的文字归纳；未覆盖的课程或班级不得推测具体弱点。全班数字只能引用程序统计。
-- 所有实体 ID 只使用提供的真实 ID；同名实体不合并。
+- 课程、班级和课表 ID 只使用提供的 ID；同名实体不合并。
 - upcomingClassRecommendations: 仅针对接下来 7 天课表中真实存在的 slot；建议要把"过去 7 天该课程的弱点"映射到"下次课要讲什么"。
 - highlightSummary: 一段总览，开头"本周教学需关注"。
 `;

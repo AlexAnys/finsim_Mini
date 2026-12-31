@@ -59,7 +59,7 @@ export function deriveAnalysisStatus(args: {
  * analysisStatus="pending"，也不带批改时间（负责人 2026-12-18：无论批改失不失败，他们看到的都一样，
  * 都是提交完了，等待成绩公布）。
  *
- * 注：当 releasedAt 非 null 时，此函数仍返回原始数据（仅加 analysisStatus="released"），不剥离。
+ * 成绩公布后保留分数和学生作答，仍剥离教师专用信息，包括作答卡核对结果。
  */
 export function stripSubmissionForStudent<T extends Record<string, unknown>>(submission: T): T & { analysisStatus: SubmissionAnalysisStatus } {
   const status = String((submission as { status?: unknown }).status ?? "");
@@ -77,6 +77,13 @@ export function stripSubmissionForStudent<T extends Record<string, unknown>>(sub
       if (detail?.evaluation) {
         (view as Record<string, unknown>)[sub] = { ...detail, evaluation: studentEvaluation(detail.evaluation, { score: Number(submission.score), maxScore: Number(submission.maxScore) }) };
       }
+    }
+    const simulation = view.simulationSubmission as { studentCard?: Record<string, unknown> | null } | null | undefined;
+    if (simulation?.studentCard && typeof simulation.studentCard === "object") {
+      (view as Record<string, unknown>).simulationSubmission = {
+        ...simulation,
+        studentCard: { ...simulation.studentCard, check: null },
+      };
     }
     type QuizSettings = { quizConfig?: { showCorrectAnswer?: boolean }; quizQuestions?: Array<{ id?: string; prompt?: string; correctAnswer?: string | null } | null> };
     type QuizComment = { comment?: string; score?: number; maxScore?: number };

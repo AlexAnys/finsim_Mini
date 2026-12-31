@@ -97,6 +97,9 @@ export function toSpendingCardConfig(form: StudentCardForm): { config: SpendingC
   return parsed.success ? { config: parsed.data } : { config: null, error: "学生作答卡里的数字或文字超出范围，请检查" };
 }
 
+export const CARD_REVIEW_REMINDER =
+  "系统会核对卡片的计算结果，AI 初评不单独核查整张卡片，请在公布成绩前结合卡片复核。";
+
 export function StudentCardWizardSection({
   value,
   onChange,
@@ -190,8 +193,9 @@ export function StudentCardWizardSection({
               </button>
             )}
           </div>
-          <p className="m-0 rounded-md bg-paper-alt px-3 py-2 text-[12px] leading-relaxed text-ink-4">
-            学生每月节省、月结余、结余率和目标缺口要自己算，系统只核对不代算；核对结果只给你看。卡片的评价标准请写进上面的「评分标准」。
+          <p className="m-0 rounded-md bg-paper-alt px-3 py-2 text-sm leading-relaxed text-ink-2">
+            学生要自己计算每月节省、月结余、结余率和目标缺口，核对结果只给你看。
+            {CARD_REVIEW_REMINDER}
           </p>
           {error && <p className="m-0 text-[12px] text-danger">{error}</p>}
         </div>

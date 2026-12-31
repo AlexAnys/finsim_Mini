@@ -1,12 +1,11 @@
 "use client";
 
 import { Loader2, Plus, Trash2, Sparkles } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Separator } from "@/components/ui/separator";
+import { OptionalSection } from "./optional-section";
 import { WizardCard } from "./wizard-card";
 
 interface ScoringCriterion {
@@ -17,7 +16,6 @@ interface ScoringCriterion {
 
 interface AllocationItem {
   label: string;
-  defaultValue: number;
 }
 
 interface AllocationSection {
@@ -56,8 +54,7 @@ interface SimStepProps {
   onAllocItemChange: (
     sectionIdx: number,
     itemIdx: number,
-    field: keyof AllocationItem,
-    value: string | number
+    label: string
   ) => void;
   onSimPersona: (v: string) => void;
   onSimDialogueStyle: (v: string) => void;
@@ -101,6 +98,16 @@ export function WizardStepSim(props: SimStepProps) {
 
   const rubricTotal = scoringCriteria.reduce((s, c) => s + (c.maxPoints || 0), 0);
   const rubricMismatch = rubricTotal > 0 && rubricTotal !== totalPoints;
+
+  const filledSettings = [simPersona, simDialogueStyle, simConstraints].filter((text) => text.trim()).length;
+  const namedSections = allocationSections.filter((section) => section.label.trim());
+  const itemCount = namedSections.reduce(
+    (count, section) => count + section.items.filter((item) => item.label.trim()).length,
+    0,
+  );
+  const missingName = allocationSections.some(
+    (section) => !section.label.trim() && section.items.some((item) => item.label.trim()),
+  );
 
   return (
     <>
@@ -161,55 +168,56 @@ export function WizardStepSim(props: SimStepProps) {
           )}
         </div>
 
-        <Separator />
-        <p className="text-xs text-ink-4">
-          下面三栏是你对 AI 客户的特别要求，不填就用系统默认的客户。
-        </p>
+        <OptionalSection
+          title="更多客户设置（选填）"
+          summary={filledSettings ? `已填 ${filledSettings}/3 项` : "使用系统默认客户"}
+          hasContent={filledSettings > 0}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="simPersona" className="text-xs font-semibold text-ink-2">
+              核心人设
+            </Label>
+            <Textarea
+              id="simPersona"
+              value={simPersona}
+              placeholder="不填就用系统默认的客户"
+              onChange={(e) => onSimPersona(e.target.value)}
+              rows={4}
+            />
+          </div>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="simPersona" className="text-xs font-semibold text-ink-2">
-            核心人设
-          </Label>
-          <Textarea
-            id="simPersona"
-            value={simPersona}
-            placeholder="不填就用系统默认的客户"
-            onChange={(e) => onSimPersona(e.target.value)}
-            rows={4}
-          />
-        </div>
+          <div className="flex flex-col gap-1.5">
+            <Label
+              htmlFor="simDialogueStyle"
+              className="text-xs font-semibold text-ink-2"
+            >
+              对话风格
+            </Label>
+            <Textarea
+              id="simDialogueStyle"
+              value={simDialogueStyle}
+              placeholder="不填就用系统默认的客户"
+              onChange={(e) => onSimDialogueStyle(e.target.value)}
+              rows={4}
+            />
+          </div>
 
-        <div className="flex flex-col gap-1.5">
-          <Label
-            htmlFor="simDialogueStyle"
-            className="text-xs font-semibold text-ink-2"
-          >
-            对话风格
-          </Label>
-          <Textarea
-            id="simDialogueStyle"
-            value={simDialogueStyle}
-            placeholder="不填就用系统默认的客户"
-            onChange={(e) => onSimDialogueStyle(e.target.value)}
-            rows={4}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label
-            htmlFor="simConstraints"
-            className="text-xs font-semibold text-ink-2"
-          >
-            禁止行为
-          </Label>
-          <Textarea
-            id="simConstraints"
-            value={simConstraints}
-            placeholder="不填就用系统默认的客户"
-            onChange={(e) => onSimConstraints(e.target.value)}
-            rows={3}
-          />
-        </div>
+          <div className="flex flex-col gap-1.5">
+            <Label
+              htmlFor="simConstraints"
+              className="text-xs font-semibold text-ink-2"
+            >
+              禁止行为
+            </Label>
+            <Textarea
+              id="simConstraints"
+              value={simConstraints}
+              placeholder="不填就用系统默认的客户"
+              onChange={(e) => onSimConstraints(e.target.value)}
+              rows={3}
+            />
+          </div>
+        </OptionalSection>
       </WizardCard>
 
       <WizardCard
@@ -329,16 +337,19 @@ export function WizardStepSim(props: SimStepProps) {
         ))}
       </WizardCard>
 
-      <WizardCard
-        title="资产配置"
-        subtitle="学生作答时可以编辑的资产组合；留空则不启用。"
-        extra={
-          <Button variant="outline" size="sm" onClick={onAllocSectionAdd}>
+      <OptionalSection
+        title="资产配置（选填）"
+        summary={namedSections.length ? `${namedSections.length} 个分区 · ${itemCount} 项` : "未启用"}
+        hasContent={namedSections.length > 0 || missingName}
+        warning={missingName ? "有分区没写名称，不会保存" : undefined}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-ink-3">学生作答时填写比例，初始都是 0；留空则不启用。</p>
+          <Button type="button" variant="outline" size="sm" onClick={onAllocSectionAdd}>
             <Plus className="size-3 mr-1" />
             添加分区
           </Button>
-        }
-      >
+        </div>
         {allocationSections.map((section, si) => (
           <div
             key={si}
@@ -384,23 +395,9 @@ export function WizardStepSim(props: SimStepProps) {
                     placeholder="名称"
                     value={item.label}
                     onChange={(e) =>
-                      onAllocItemChange(si, ii, "label", e.target.value)
+                      onAllocItemChange(si, ii, e.target.value)
                     }
                     className="flex-1"
-                  />
-                  <Input
-                    type="number"
-                    placeholder="默认值"
-                    value={item.defaultValue}
-                    onChange={(e) =>
-                      onAllocItemChange(
-                        si,
-                        ii,
-                        "defaultValue",
-                        parseFloat(e.target.value) || 0
-                      )
-                    }
-                    className={cn("w-24 text-right tabular-nums")}
                   />
                   {section.items.length > 1 && (
                     <Button
@@ -417,7 +414,7 @@ export function WizardStepSim(props: SimStepProps) {
             </div>
           </div>
         ))}
-      </WizardCard>
+      </OptionalSection>
     </>
   );
 }

@@ -66,7 +66,7 @@ const AI_TOOL_DEFINITIONS_STATIC: AiToolDefinitionStatic[] = [
     key: "studyBuddy",
     label: "学习伙伴",
     category: "学生支持",
-    description: "学生按课程、章节和任务上下文发起提问后的学习引导与总结。",
+    description: "参考课程、章节和任务资料，为学生的提问提供学习引导和总结。",
   },
   {
     key: "insights",

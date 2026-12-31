@@ -45,8 +45,8 @@ describe("insight prompt builders (PR-1 E)", () => {
       windowEnd: new Date("2026-05-16T23:59:59Z"),
       submissions: [
         {
-          submissionId: "s1",
-          studentName: "张三",
+          submissionAlias: "SUB01",
+          studentAlias: "学生S01",
           className: "金融2024A",
           courseTitle: "个人理财规划",
           chapterTitle: "复利",
@@ -72,7 +72,7 @@ describe("insight prompt builders (PR-1 E)", () => {
         },
       ],
     });
-    expect(r.userPrompt).toContain("张三");
+    expect(r.userPrompt).toContain("学生S01");
     expect(r.userPrompt).toContain("理财模拟");
   });
 
@@ -81,7 +81,7 @@ describe("insight prompt builders (PR-1 E)", () => {
       instanceTitle: "第三周练习",
       taskType: "quiz",
       evaluations: [
-        { submissionId: "s1", studentName: "李四", score: 70, feedback: "概念混淆" },
+        { submissionAlias: "SUB01", studentAlias: "学生S01", score: 70, feedback: "概念混淆" },
       ],
     });
     expect(r.systemPrompt).toMatchSnapshot();

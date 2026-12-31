@@ -43,6 +43,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { mergeGeneratedQuestions } from "@/lib/utils/quiz-merge";
+import { resolveDueAt } from "@/lib/utils/task-due";
 import { draftQuestionPoints } from "@/lib/utils/task-points";
 import {
   buildQuizQuestionPayload,
@@ -93,7 +94,6 @@ interface ScoringCriterion {
 
 interface AllocationItem {
   label: string;
-  defaultValue: number;
 }
 
 interface AllocationSection {
@@ -241,7 +241,7 @@ function makeInitialForm(): FormData {
     openingLine: "",
     requirements: [""],
     scoringCriteria: [{ name: "", maxPoints: 10, description: "" }],
-    allocationSections: [{ label: "", items: [{ label: "", defaultValue: 0 }] }],
+    allocationSections: [{ label: "", items: [{ label: "" }] }],
     // 老师不写就不存，客户用系统当前的默认（lib/simulation/client-persona.ts）
     simPersona: "",
     simDialogueStyle: "",
@@ -314,6 +314,8 @@ export interface WizardModalContext {
 interface WizardModalProps {
   open: boolean;
   context: WizardModalContext | null;
+  recipientName: string | null;
+  classCount: number;
   initialDraft?: InitialTaskBuildDraft | null;
   onClose: () => void;
   onSuccess: () => void;
@@ -328,6 +330,8 @@ const SLOT_LABEL: Record<"pre" | "in" | "post", string> = {
 export function TaskWizardModal({
   open,
   context,
+  recipientName,
+  classCount,
   initialDraft,
   onClose,
   onSuccess,
@@ -620,7 +624,7 @@ export function TaskWizardModal({
   function addAllocationSection() {
     updateForm("allocationSections", [
       ...form.allocationSections,
-      { label: "", items: [{ label: "", defaultValue: 0 }] },
+      { label: "", items: [{ label: "" }] },
     ]);
   }
   function removeAllocationSection(idx: number) {
@@ -638,7 +642,7 @@ export function TaskWizardModal({
     const next = [...form.allocationSections];
     next[sectionIdx] = {
       ...next[sectionIdx],
-      items: [...next[sectionIdx].items, { label: "", defaultValue: 0 }],
+      items: [...next[sectionIdx].items, { label: "" }],
     };
     updateForm("allocationSections", next);
   }
@@ -653,14 +657,13 @@ export function TaskWizardModal({
   function setAllocationItem(
     sectionIdx: number,
     itemIdx: number,
-    field: keyof AllocationItem,
-    value: string | number,
+    label: string,
   ) {
     const next = [...form.allocationSections];
     next[sectionIdx] = {
       ...next[sectionIdx],
       items: next[sectionIdx].items.map((item, i) =>
-        i === itemIdx ? { ...item, [field]: value } : item,
+        i === itemIdx ? { label } : item,
       ),
     };
     updateForm("allocationSections", next);
@@ -747,7 +750,7 @@ export function TaskWizardModal({
       applyContextDraft(draft);
       const sourceNames = draft.sourceSummary?.map((source) => source.fileName).join("、");
       setDraftSourceLabel(
-        `AI 草稿来源：${sourceNames || "教师需求 / 课程上下文"}。${
+        `AI 草稿来源：${sourceNames || "教师需求 / 课程资料"}。${
           draft.draftNotes || "请在创建前复核所有字段。"
         }`,
       );
@@ -923,7 +926,6 @@ export function TaskWizardModal({
         items: (section.items || [])
           .map((item) => ({
             label: item.label?.trim() || "",
-            defaultValue: Number(item.defaultValue || 0),
           }))
           .filter((item) => item.label),
       }))
@@ -994,6 +996,10 @@ export function TaskWizardModal({
 
   async function handleSubmit() {
     if (!context) return;
+    if (!recipientName) {
+      toast.error("没有读到接收班级，请关闭后在课程页检查班级");
+      return;
+    }
     if (form.taskType !== "quiz" && !hasUsableRubric(form.scoringCriteria.filter(c => c.name.trim()))) {
       toast.error("请至少添加一项有效评分标准（名称不能为空、分值须大于 0）后再发布；也可以先保存草稿");
       setStep(2);
@@ -1120,9 +1126,7 @@ export function TaskWizardModal({
             chapterId: context.chapterId,
             sectionId: context.sectionId,
             slot: context.slot,
-            dueAt: form.dueAt
-              ? new Date(form.dueAt).toISOString()
-              : new Date(Date.now() + 14 * 86400000).toISOString(),
+            dueAt: resolveDueAt(form.dueAt).toISOString(),
           },
           // PR-15 bug 1 修法：放宽 — 只要 editingDraftId 存在就传，后端会原子 flip
           // (draft/ready/approved) → published + 写 audit。修复 "wizard 发布后 draft 残留" bug。
@@ -1413,6 +1417,10 @@ export function TaskWizardModal({
             )}
             {step === 3 && (
               <WizardStepReview
+                recipientName={recipientName}
+                classCount={classCount}
+                dueAt={form.dueAt}
+                cardEnabled={!!studentCardFeature && studentCardForm.enabled}
                 taskType={form.taskType}
                 taskName={form.taskName}
                 description={form.description}

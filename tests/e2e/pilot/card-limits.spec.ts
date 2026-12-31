@@ -22,11 +22,15 @@ test("teacher sets optional item limits in the wizard; the student card starts w
   await d.locator("#scenario").fill("小林要多存一些钱");
   await d.locator("#openingLine").fill("我想保留聚餐。");
   // 人设不再预填一段默认话：老师没写就不存，客户用系统当前的默认
+  const more = d.getByRole("button", { name: /更多客户设置/ });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
   await expect(d.locator("#simPersona")).toHaveValue("");
   await d.getByPlaceholder("例如：需要了解客户的风险偏好").first().fill("请核实需求");
   await d.getByPlaceholder("例如：需求分析").first().fill("方案可行性");
   await d.getByPlaceholder("该评分标准的详细说明…").first().fill("尊重客户意愿");
   await d.getByRole("switch", { name: "在这个任务里用消费优化卡" }).click();
+  await expect(d.getByText(/AI 初评不单独核查整张卡片/)).toBeVisible();
   for (const value of ["9000", "7400", "2500"]) await d.getByPlaceholder("例如：" + value, { exact: true }).fill(value);
   await d.getByLabel("最少项数").selectOption("2");
   await d.getByLabel("最多项数").selectOption("1");
@@ -34,9 +38,16 @@ test("teacher sets optional item limits in the wizard; the student card starts w
   await expect(d.getByText("最少项数不能超过最多项数")).toBeVisible();
   await d.getByLabel("最多项数").selectOption("3");
   await next.click();
+  const recipient = await db.class.findUniqueOrThrow({ where: { id: pilot.classId } });
+  await expect(d.getByText(recipient.name, { exact: true })).toBeVisible();
+  await expect(d.getByText(/未填写，默认两周后/)).toBeVisible();
+  await expect(d.getByText(/默认由你手动公布/)).toBeVisible();
+  await expect(d.getByText(/AI 初评不单独核查整张卡片/)).toBeVisible();
   const publish = teacher.waitForResponse((r) => r.url().endsWith("/task-instances/with-task") && r.request().method() === "POST");
   await d.getByRole("button", { name: "创建并发布", exact: true }).click();
-  expect((await publish).ok()).toBeTruthy();
+  const response = await publish;
+  expect(response.ok()).toBeTruthy();
+  expect(response.request().postDataJSON().instance.classId).toBe(recipient.id);
   const instance = await db.taskInstance.findFirstOrThrow({ where: { courseId } });
   expect(instance.taskSnapshot).toMatchObject({ simulationConfig: { systemPrompt: null, dialogueRequirements: "请核实需求", studentCard: { minItems: 2, maxItems: 3, items: [] } } });
   // 「对话要求」是给 AI 客户的考点，页面上写着「学生看不到」
@@ -120,6 +131,15 @@ test("a minimum-item card can be sent and handed in only with enough real change
   expect(card?.check?.wrongCount).toBe(0);
   const detail = await api(teacher.request, "get", "/api/submissions/" + row.id);
   expect(detail.simulationSubmission.studentCard.check.summary.surplus.status).toBe("ok");
+  const path = "/api/submissions/" + row.id;
+  const before = await api(student.request, "get", path);
+  expect(before.simulationSubmission.studentCard.check).toBeNull();
+  await api(teacher.request, "post", path + "/release", { released: true });
+  const after = await api(student.request, "get", path);
+  expect(after.analysisStatus).toBe("released");
+  expect(after.simulationSubmission.studentCard.check).toBeNull();
+  expect(after.simulationSubmission.studentCard.answer).toEqual(detail.simulationSubmission.studentCard.answer);
+  expect((await api(teacher.request, "get", path)).simulationSubmission.studentCard.check).toEqual(detail.simulationSubmission.studentCard.check);
 });
 
 test("pausing the card does not block handing in the dialogue on a minimum-item task", async ({ browser, pilot }) => {

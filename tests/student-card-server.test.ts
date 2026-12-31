@@ -212,6 +212,26 @@ describe("公布前学生看到的提交", () => {
   });
 });
 
+describe("公布后学生看到的提交", () => {
+  it("保留成绩、作答和卡片配置，核对结果始终只给老师看", () => {
+    const card = { config: cardConfig, answer: filledAnswer(), check: { wrongCount: 1 }, checkedAt: "2026-12-28" };
+    const row = {
+      status: "graded", releasedAt: new Date(), score: 80, maxScore: 100,
+      simulationSubmission: { transcript, evaluation: { totalScore: 80 }, studentCard: card },
+    };
+    const view = stripSubmissionForStudent(row);
+    expect(view.analysisStatus).toBe("released");
+    expect(view.score).toBe(80);
+    expect(view.simulationSubmission.studentCard).toEqual({ ...card, check: null });
+    expect(row.simulationSubmission.studentCard.check).toEqual({ wrongCount: 1 });
+  });
+
+  it("没有作答卡时不增加字段", () => {
+    const row = { status: "graded", releasedAt: new Date(), simulationSubmission: { transcript } };
+    expect(stripSubmissionForStudent(row).simulationSubmission).not.toHaveProperty("studentCard");
+  });
+});
+
 describe("出题时的作答卡开关", () => {
   const taskInput = (studentCard: unknown) => ({
     taskType: "simulation" as const, taskName: "小林", practiceEnabled: false,

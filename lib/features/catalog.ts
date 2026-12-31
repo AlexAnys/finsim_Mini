@@ -24,6 +24,8 @@ export type EntryPlace = "sidebar" | "topbar" | "teacher_course_tab" | "student_
 
 export interface FeatureEntry {
   place: EntryPlace;
+  /** 只收窄入口展示范围，不影响功能本身的角色和使用记录 */
+  roles?: readonly CatalogRole[];
   /** 入口上的字（可以比功能名短） */
   label: string;
   /** 同一位置里从小到大排 */
@@ -73,9 +75,9 @@ export const CATALOG = [
     summary: "今天要做的事：待批改、待公布、近期任务和本周提交。",
     usedWhen: "打开仪表盘。", routes: ["/teacher/dashboard"],
     entries: [{ place: "sidebar", label: "仪表盘", order: 10 }] },
-  { key: "review_release", name: "需审核与一键公布", area: "teacher", tier: "core", roles: T,
-    summary: "仪表盘「需审核」里按任务列出已批改未公布的成绩，确认份数后一起公布。",
-    usedWhen: "打开需审核清单并公布过成绩。", hostPages: ["/teacher/dashboard"],
+  { key: "review_release", name: "待公布成绩与一键公布", area: "teacher", tier: "core", roles: T,
+    summary: "仪表盘「待公布成绩」里按任务列出已批改未公布的成绩，确认份数后一起公布。",
+    usedWhen: "打开待公布成绩清单并公布过成绩。", hostPages: ["/teacher/dashboard"],
     actions: { release: "一键公布" } },
   { key: "weekly_insight", name: "本周洞察", area: "teacher", tier: "standard", roles: T,
     summary: "仪表盘上 AI 汇总的本周学情和建议。",
@@ -103,10 +105,10 @@ export const CATALOG = [
     summary: "课程详情里的「已发布的任务」标签。",
     usedWhen: "打开这个标签。", hostPages: ["/teacher/courses/[id]"],
     entries: [{ place: "teacher_course_tab", label: "已发布的任务", order: 20, tab: "instances" }] },
-  { key: "course_context", name: "教学上下文", area: "teacher", tier: "standard", roles: T,
+  { key: "course_context", name: "课程资料", area: "teacher", tier: "standard", roles: T,
     summary: "上传课程资料、导入大纲，供 AI 出题和答疑参考。",
-    usedWhen: "打开教学上下文标签。", hostPages: ["/teacher/courses/[id]"], ai: ["importParse"],
-    entries: [{ place: "teacher_course_tab", label: "教学上下文", order: 30, tab: "contexts" }] },
+    usedWhen: "打开课程资料标签。", hostPages: ["/teacher/courses/[id]"], ai: ["importParse"],
+    entries: [{ place: "teacher_course_tab", label: "课程资料", order: 30, tab: "contexts" }] },
   { key: "course_buddy_questions", name: "课程里的学习伙伴提问", area: "teacher", tier: "standard", roles: T,
     summary: "这门课学生问学习伙伴的问题和 AI 归纳。",
     usedWhen: "打开这个标签。", hostPages: ["/teacher/courses/[id]"], ai: ["studyBuddySummary"],
@@ -136,8 +138,8 @@ export const CATALOG = [
   { key: "remind", name: "催交", area: "teacher", tier: "standard", roles: T,
     summary: "给还没交的学生发站内提醒。",
     usedWhen: "催交过（服务端在发出提醒后记录）。", hostPages: ["/teacher/instances/[id]"], actions: { send: "催交" }, serverActions: ["send"] },
-  { key: "task_contexts", name: "任务上下文", area: "teacher", tier: "standard", roles: T,
-    summary: "已发布任务详情里的「上下文」标签。",
+  { key: "task_contexts", name: "任务资料", area: "teacher", tier: "standard", roles: T,
+    summary: "已发布任务详情里的「任务资料」标签。",
     usedWhen: "打开这个标签。", hostPages: ["/teacher/instances/[id]"] },
   { key: "task_ai_insights", name: "任务 AI 洞察", area: "teacher", tier: "standard", roles: T,
     summary: "AI 汇总一个任务里学生的共性问题和亮点。",
@@ -167,11 +169,11 @@ export const CATALOG = [
     summary: "教案润色、思政挖掘、试题分析、试卷批阅四个 AI 工具。",
     usedWhen: "打开并生成过结果（AI 用途里能看到每个工具用了几次）。", routes: ["/teacher/ai-assistant"],
     ai: ["lessonPolish", "ideologyMining", "questionAnalysis", "examCheck"],
-    entries: [{ place: "sidebar", label: "AI 备课工具", order: 70 }, { place: "topbar", label: "AI 备课工具", order: 10 }] },
+    entries: [{ place: "sidebar", label: "AI 备课工具", order: 70 }] },
   { key: "ai_workbench", name: "AI 用量与设置", area: "teacher", tier: "standard", roles: T,
     summary: "看 AI 用量，给各个 AI 用途补充提示词。",
     usedWhen: "打开这个页面。", routes: ["/teacher/ai-workbench"],
-    entries: [{ place: "sidebar", label: "AI 用量与设置", order: 80 }] },
+    entries: [{ place: "sidebar", label: "AI 用量与设置", order: 80, roles: A }] },
 
   // ---------- 学生 ----------
   { key: "student_dashboard", name: "学生仪表盘", area: "student", tier: "core", roles: S,
@@ -265,7 +267,7 @@ export type CatalogKey = (typeof CATALOG)[number]["key"];
 export const FEATURE_CATALOG: readonly CatalogFeature[] = CATALOG;
 
 /** 不登录也能打开、不记使用的页面 */
-export const PUBLIC_PAGES: readonly string[] = ["/", "/login", "/register"];
+export const PUBLIC_PAGES: readonly string[] = ["/", "/login", "/register", "/privacy", "/terms"];
 
 export const AREA_LABEL: Record<FeatureArea, string> = {
   teacher: "老师",

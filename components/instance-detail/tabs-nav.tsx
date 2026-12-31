@@ -23,7 +23,7 @@ export function InstanceTabsNav({ value, onChange, submittedCount }: InstanceTab
   const tabs: TabDef[] = [
     { key: "overview", label: "总览", Icon: LayoutDashboard },
     { key: "submissions", label: "提交列表", Icon: Users, count: submittedCount },
-    { key: "contexts", label: "上下文", Icon: BookOpen },
+    { key: "contexts", label: "任务资料", Icon: BookOpen },
     { key: "insights", label: "AI 洞察", Icon: Sparkles, badge: "AI" },
     { key: "analytics", label: "数据分析", Icon: BarChart3 },
   ];

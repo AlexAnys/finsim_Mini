@@ -24,7 +24,11 @@ export function featureEntries(place: EntryPlace, role: string | null | undefine
   const who = role ?? "student";
   return FEATURE_CATALOG.flatMap((f) =>
     (f.entries ?? [])
-      .filter((e) => e.place === place && (f.roles as readonly string[]).includes(who))
+      .filter((e) =>
+        e.place === place &&
+        f.roles.some((r) => r === who) &&
+        (!e.roles || e.roles.some((r) => r === who))
+      )
       .map((e) => ({
         order: e.order,
         entry: {

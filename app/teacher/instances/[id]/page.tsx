@@ -1105,15 +1105,14 @@ export default function InstanceDetailPage() {
             sectionId={instance.section?.id ?? null}
             taskId={instance.task.id}
             taskInstanceId={instance.id}
-            title="本任务额外上下文"
-            description="上传只服务于这次发布的任务的讲义、案例、题目解析或教师说明。学习伙伴会优先引用这些材料，再回退到任务、小节、章节和课程素材。"
+            description="上传本次任务专用的讲义、案例、题目解析或教师说明。学习伙伴会优先参考这些资料，再参考任务模板、小节、章节和课程资料。"
           />
         )}
 
         {tab === "contexts" && !instance.course && (
           <Card className="border-line bg-surface shadow-fs">
             <CardContent className="py-10 text-center text-sm text-ink-4">
-              这个任务未绑定课程，无法挂载教学上下文素材。
+              这个任务没有关联课程，无法添加任务资料。
             </CardContent>
           </Card>
         )}

@@ -180,12 +180,12 @@ export function CourseContextSourcesTab({
       const res = await fetch(`/api/lms/course-knowledge-sources?${params}`);
       const json = await res.json();
       if (!json.success) {
-        toast.error(json.error?.message || "上下文素材加载失败");
+        toast.error(json.error?.message || "课程资料加载失败");
         return;
       }
       setSources(json.data || []);
     } catch {
-      toast.error("上下文素材加载失败");
+      toast.error("课程资料加载失败");
     } finally {
       setLoading(false);
     }
@@ -226,7 +226,7 @@ export function CourseContextSourcesTab({
       }
       const source = json.data as KnowledgeSourceItem;
       if (source.status === "ready" || source.status === "ai_summary_failed") {
-        toast.success("素材已解析为教学上下文");
+        toast.success("课程资料已解析");
       } else {
         toast.warning(source.error ? knowledgeSourceErrorText(source.error) : "素材已保存，但仍需处理");
       }
@@ -307,9 +307,9 @@ export function CourseContextSourcesTab({
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <CardTitle className="text-[18px] text-ink">教学上下文素材</CardTitle>
+              <CardTitle className="text-[18px] text-ink">课程资料</CardTitle>
               <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-4">
-                按课程、章节、小节或任务上传 PDF/教案。学习伙伴和 AI 草稿会把这些素材作为额外上下文，学生仍只看到 AI 整理后的学习引导。
+                按课程、章节、小节或任务上传 PDF 或教案。学习伙伴答疑和 AI 生成草稿时会参考这些资料，学生看到的是 AI 整理后的学习引导。
               </p>
             </div>
             <Button type="button" variant="outline" size="sm" onClick={fetchSources} disabled={loading || uploading}>
@@ -568,7 +568,7 @@ export function CourseContextSourcesTab({
             <div className="rounded-lg border border-line bg-paper-alt p-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-ink-2">
                 <Layers className="size-3.5 text-brand" />
-                上下文边界
+                资料适用范围
               </div>
               <p className="mt-1 text-[11.5px] leading-relaxed text-ink-4">
                 课程级素材适合课程大纲；章节/小节素材适合知识点、教案和例题；按任务定位上传时会挂到任务所在小节。
