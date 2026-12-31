@@ -93,19 +93,12 @@ Runner components use different naming than DB. Mapping happens in `(student)/ta
 - `SubjectiveConfig.allowedAttachmentTypes.length > 0` → runner `allowAttachment`
 - `AllocationItem` has no `defaultValue`; runner defaults to 0
 
-## Validation scope
-
-Before committing, run `python3 .github/scripts/change_policy.py --base origin/main --working-tree` and do what `AGENTS.md`「变更分类与验证」asks for that class. The application checks below apply to the full path only.
-
 ## Workflow (Must Follow)
 
 1. 明确计划与验收，沿用用户已给的授权；范围不清时再澄清。
-2. For application changes: run `npx tsc --noEmit` and the required tests; pure docs use the validation scope above.
-3. 一个 PR 只做一件可独立验证的事，按风险拆分，不按行数（高风险改动单独成 PR）
-4. After editing `schema.prisma`: do all three steps under Prisma Gotchas, restart included
-5. List modified files and validation evidence in the PR.
-6. If unsure, switch to Plan Mode: explore + propose plan before editing.
-7. **Model upgrade review** — 每次换写代码的模型后，回看这些规则、agent 说明和 hook，删掉不再增值的，删了什么、留了什么写在 PR 里。再数一遍审查提过几处要改的：连着两周一处都没有，才提议少查一道，而少查是放宽把关，照 AGENTS.md「十」第 3 条问负责人。
+2. 一个 PR 只做一件可独立验证的事，按风险拆分，不按行数（高风险改动单独成 PR）
+3. If unsure, switch to Plan Mode: explore + propose plan before editing.
+4. **Model upgrade review** — 每次换写代码的模型后，回看这些规则、agent 说明和 hook，删掉不再增值的，删了什么、留了什么写在 PR 里。再数一遍审查提过几处要改的：连着两周一处都没有，才提议少查一道，而少查是放宽把关，照 AGENTS.md「十」第 3 条问负责人。
 
 ### Anti-Regression Rules
 
@@ -143,24 +136,6 @@ Before committing, run `python3 .github/scripts/change_policy.py --base origin/m
 - After each milestone: create smoke tests verifying core end-to-end flows
 - Smoke tests are never deleted — all sessions must ensure they pass
 - TDD: write test → confirm failure → write implementation → test passes — never modify tests to accommodate implementation
-
-## CI/CD & Deployment
-
-- 仓库：GitHub `AlexAnys/finsim_Mini`（公开）
-- 部署细节：`agent_docs/deployment.md`
-
-## 内部反馈任务（finsim-feedback → PR）
-
-> 老师反馈经飞书机器人整理成私有仓库 `AlexAnys/finsim-feedback` 的 issue，云端任务据此在本仓库改代码、开 PR。
-
-修 bug 直接改；新功能和优化先让产品负责人定做不做、怎么做最省。改完提 PR（负责人本人提的除外，都加 `teacher-feedback`），照 AGENTS.md「十」审查，要同意的交它，由审查的那个 agent 合并并管到底。新功能（拿不准算不算的也算）放在功能开关后面，合并后先关着；开给谁（提需求的人也算）都要负责人本人开口。
-
-- 写代码的 agent 不合并自己的 PR，不碰生产数据，不对外发信息；要改合并规则的不在这条线做。
-- 要负责人本人开口的（如改某个学生的线上数据、联系人）、产品负责人拿不准的和合不了的，在 issue 写明卡在哪并打 `needs:yangsen`。
-
-**公开仓库隐私**：本仓库公开。PR 标题、描述、提交信息、代码注释、测试数据里不写任何学生信息（代号以外的姓名、学号、班级成员信息都不写），不抄老师原话；只写功能改动，并链回私有 issue：「来自内部反馈 finsim-feedback#<号>」。需求原文只留在 finsim-feedback。
-
-**流程**：从最新 `origin/main` 切 `feedback/<issue号>` 分支；开工给 issue 打 `claude:working`，结束时去掉，并在 issue 写 PR 链接和理由。有疑问仍按最合理的理解先做，同时在 issue 评论写问题并打 `question:open`。
 
 ## CLAUDE.md 维护原则
 
