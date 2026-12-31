@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page, Request } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import { test, expect, createPublished, expectUncovered, login, mockControl, type Pilot } from "./fixtures";
 
 // TEACH-B: the teacher's task page groups hand-ins by what is left to do (未出分 / 需复核 / 可公布 / 已公布).
@@ -193,7 +193,7 @@ test("公布本组 covers releasable work on every page of the list and nothing 
   expect(await db.submission.count({ where: { taskInstanceId: instance.id, releasedAt: { not: null } } })).toBe(104);
 });
 
-test("「全部列表」刚过 50 份（开始只画看得见的几行）时，第一行看得见，往下滚看得到最后一行", async ({ pilot }) => {
+test("「全部列表」刚过 50 份（开始只画看得见的几行）时，第一行看得见，往下滚看得到最后一行，窄一点的电脑上表头和行对得齐", async ({ pilot }) => {
   const { db, teacher } = pilot;
   const instance = await essay(pilot);
   const students = await db.user.findMany({ where: { classId: pilot.classId, role: "student" }, select: { id: true } });
@@ -211,6 +211,14 @@ test("「全部列表」刚过 50 份（开始只画看得见的几行）时，�
   const last = teacher.getByText("60/70", { exact: true });
   await last.scrollIntoViewIfNeeded();
   await expectUncovered("最后一行", last);
+
+  // Too narrow for all columns: header and rows scroll sideways together, so a score stays under its own heading.
+  await teacher.setViewportSize({ width: 1280, height: 720 });
+  const publish = teacher.getByRole("button", { name: "公布", exact: true }).last();
+  await publish.scrollIntoViewIfNeeded();
+  await expect(publish).toBeInViewport({ ratio: 1 });
+  const right = (locator: Locator) => locator.evaluate((el) => el.getBoundingClientRect().right);
+  expect(Math.abs((await right(teacher.getByText("教师分", { exact: true }))) - (await right(last))), "「教师分」表头和这一列的分差几像素").toBeLessThan(20);
 });
 
 async function graded(pilot: Pilot, instance: { id: string; taskId: string }, studentId: string, data: Record<string, unknown> = {}) {
