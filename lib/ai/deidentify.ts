@@ -83,10 +83,15 @@ export function createDeidSession(students: Iterable<DeidStudent>): DeidSession 
     if (!alias) throw new Error("学生不在本次分析名册中");
     return alias;
   }
+  function idOf(digits: string): string | null {
+    // S013 可能是 S01 后面紧跟 3，不能猜成第 13 人。S002 的前两位 00 不是代号。
+    if (digits.length > width && ids.has("学生S" + digits.slice(0, width))) return null;
+    return ids.get("学生S" + code(Number(digits) - 1, names.size)) ?? null;
+  }
 
   return {
     aliasOf,
-    resolve: (alias) => ids.get(alias) ?? null,
+    resolve: (alias) => idOf(/^(?:学生\s?)?S(\d+)$/i.exec(alias.trim())?.[1] ?? ""),
     sanitize(text, ownerId) {
       return text.replace(matcher, (match, offset) => {
         const matches = byName.get(match);
@@ -98,9 +103,7 @@ export function createDeidSession(students: Iterable<DeidStudent>): DeidSession 
     },
     restore(text, allowedIds) {
       return text.replace(STUDENT_ALIAS, (match, digits: string) => {
-        // S013 可能是 S01 后面紧跟 3，不能猜成第 13 人。S002 的前两位 00 不是代号。
-        if (digits.length > width && ids.has("学生S" + digits.slice(0, width))) return match;
-        const id = ids.get("学生S" + code(Number(digits) - 1, names.size));
+        const id = idOf(digits);
         if (id && allowedIds && !allowedIds.has(id)) return "某学生";
         return id ? names.get(id) ?? match : match;
       });

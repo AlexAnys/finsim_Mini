@@ -18,6 +18,9 @@ describe("学情分析的临时代号", () => {
     expect(session.restore("学生S01、S02、S03")).toBe("合成甲、合成乙、合成丙");
     expect(session.restore("S01同学和学生（S02）")).toBe("合成甲同学和学生（合成乙）");
     expect(session.restore("学生S01、S02、S03", new Set(["0", "2"]))).toBe("合成甲、某学生、合成丙");
+    // 名单里省写的也要对得上人，和正文认法一样
+    expect(["学生S02", "S02", "学生 s2", " 学生S02 "].map(session.resolve)).toEqual(["1", "1", "1", "1"]);
+    expect(["合成乙", "S04", "S021", "学生S02、S03", ""].map(session.resolve)).toEqual([null, null, null, null, null]);
     for (const text of ["标普S500", "S1类", "PS02", "S04"]) expect(session.restore(text)).toBe(text);
     expect(truncateDeidentified("关注学生S01、S02的预算", "关注学生S01、S0".length)).toBe("关注学生S01、");
   });
