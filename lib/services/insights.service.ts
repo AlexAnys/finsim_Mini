@@ -367,7 +367,7 @@ export async function aggregateInsights(
       builtInsights.userPrompt,
       aggregateSchema,
       2,
-      { promptVersion: INSIGHTS_AGGREGATE_PROMPT_VERSION },
+      { promptVersion: INSIGHTS_AGGREGATE_PROMPT_VERSION, metadata: { tool: "taskInsights", taskInstanceId: instanceId } },
     );
   } catch (err) {
     console.error("[insights] AI 聚合失败，降级写空 issues/highlights：", err);
@@ -386,7 +386,7 @@ export async function aggregateInsights(
       const index = sent.findIndex((e) => e.submissionAlias === highlight.submissionId);
       if (index < 0 || !containsCompleteQuote(sent[index].feedback, highlight.quote)) return [];
       const { submissionId, studentName } = sample[index];
-      return [{ submissionId, studentName, quote: restore(highlight.quote).slice(0, 80) }];
+      return [{ submissionId, studentName, quote: restore(highlight.quote) }];
     }).slice(0, 3),
     weaknessConcepts,
     ...(allocationSnapshots.length > 0

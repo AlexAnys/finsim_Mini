@@ -30,7 +30,6 @@ interface AiRunRow {
   outputTokens: number | null;
   costEstUSD: number | null;
   latencyMs: number | null;
-  summary: string | null;
   error: string | null;
   createdAt: string;
   userEmail: string | null;
@@ -186,11 +185,6 @@ export default function AdminAuditPage() {
                   读入 {r.inputTokens ?? "—"} / 写出 {r.outputTokens ?? "—"} 个词元 ·
                   成本 {r.costEstUSD != null ? `$${r.costEstUSD.toFixed(4)}` : "—"}
                 </div>
-                {r.summary && (
-                  <div className="line-clamp-2 rounded-md bg-paper-alt p-2 text-[11.5px] leading-relaxed text-ink-3">
-                    {r.summary}
-                  </div>
-                )}
                 {r.error && (
                   <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-[11.5px] leading-relaxed text-destructive">
                     错误：{r.error}

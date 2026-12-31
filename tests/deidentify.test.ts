@@ -13,6 +13,22 @@ describe("学情分析的临时代号", () => {
     expect(truncateDeidentified("请学生回答", 3)).toBe("请学生");
   });
 
+  it("AI 连着写几个人、把代号写进括号或接着写同学，都换得回姓名；别的 S 加数字不动", () => {
+    const session = createDeidSession(["合成甲", "合成乙", "合成丙"].map((name, i) => ({ id: String(i), name })));
+    expect(session.restore("学生S01、S02、S03")).toBe("合成甲、合成乙、合成丙");
+    expect(session.restore("S01同学和学生（S02）")).toBe("合成甲同学和学生（合成乙）");
+    expect(session.restore("学生S01、S02、S03", new Set(["0", "2"]))).toBe("合成甲、某学生、合成丙");
+    for (const text of ["标普S500", "S1类", "PS02", "S04"]) expect(session.restore(text)).toBe(text);
+    expect(truncateDeidentified("关注学生S01、S02的预算", "关注学生S01、S0".length)).toBe("关注学生S01、");
+  });
+
+  it("学生自己起的名字里有花括号，照样换得出去、换得回来", () => {
+    const session = createDeidSession([{ id: "a", name: "{2}小林" }, { id: "b", name: "小{1,3}" }]);
+    const raw = "{2}小林和小{1,3}要练习";
+    expect(session.sanitize(raw)).toBe("学生S01和学生S02要练习");
+    expect(session.restore("学生S01和学生S02要练习")).toBe(raw);
+  });
+
   it("姓名紧接次数、分数或年份时分隔数字，不把超长代号认成另一人", () => {
     const session = createDeidSession(Array.from({ length: 20 }, (_, i) => ({
       id: String(i), name: i === 0 ? "合成甲" : `样本${i + 1}号`,
@@ -75,5 +91,6 @@ describe("学情分析的临时代号", () => {
     expect(refCode("SUB", 0, 12)).toBe("SUB01");
     expect(refCode("EV", 0, 100)).toBe("EV001");
     expect(stripRefCodes("参考SUB01和EV001，LEVEL12")).toBe("参考和，LEVEL12");
+    expect(stripRefCodes("企业价值 EV 10亿元")).toBe("企业价值 EV 10亿元");
   });
 });

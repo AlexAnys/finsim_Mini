@@ -454,9 +454,9 @@ export async function generateWeeklyInsight(
       ).map((recommendation) => ({
         ...recommendation,
         courseTitle: promptInput.upcomingSlots.find((slot) => slot.scheduleSlotId === recommendation.scheduleSlotId)!.courseTitle,
-        recommendation: restore(recommendation.recommendation).slice(0, 120),
+        recommendation: restore(recommendation.recommendation),
       })),
-      highlightSummary: restore(ai.highlightSummary).slice(0, 200),
+      highlightSummary: restore(ai.highlightSummary),
     };
   } catch (err) {
     aiSucceeded = false;

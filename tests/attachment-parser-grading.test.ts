@@ -34,6 +34,19 @@ describe("real attachment parsers in the grading service", () => {
     expect(updateSubmissionGrade).toHaveBeenCalledWith("sub", expect.objectContaining({ status: "graded", score: 8 }));
   });
 
+  it("numbers the attachments for the AI instead of sending file names, which often carry a student's name", async () => {
+    vi.mocked(readStoredFile).mockResolvedValue(spreadsheetBuffer("csv"));
+    const row = submission("合成甲-2024001.csv");
+    row.subjectiveSubmission.attachments.push({ filePath: "test/b", fileName: "合成甲-补充.csv" });
+    vi.mocked(prisma.submission.findUnique).mockResolvedValue(row as never);
+    await gradeSubmission("sub");
+    const sent = vi.mocked(aiGenerateJSON).mock.calls[0].slice(2, 4).join("");
+    expect(sent).toContain("附件1.csv\n");
+    expect(sent).toContain("附件2.csv\n");
+    expect(sent).toContain(financialText);
+    expect(sent).not.toMatch(/合成甲|2024001/);
+  });
+
   it.each(["docx", "xlsx"])("does not invoke AI or save an official grade for corrupt %s ZIP input", async extension => {
     vi.mocked(readStoredFile).mockResolvedValue(Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]));
     vi.mocked(prisma.submission.findUnique).mockResolvedValue(submission(`损坏.${extension}`) as never);

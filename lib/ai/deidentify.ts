@@ -17,10 +17,11 @@ export function refCode(prefix: "SUB" | "EV", index: number, total: number): str
 }
 
 export function stripRefCodes(text: string): string {
-  return text.replace(/(?<![a-z])(?:SUB|EV)\s?\d+(?![a-z\d])/gi, "");
+  return text.replace(/(?<![a-z])(?:SUB|EV)\d+(?![a-z\d])/gi, "");
 }
 
-const STUDENT_ALIAS = /学生\s?S(\d+)/gi;
+// AI 连着提到几个人时，后面几个常省掉「学生」：学生S01、S02。单写的 S 后面至少两位数字才算。
+const STUDENT_ALIAS = /(?:学生\s?S|(?<![A-Za-z\d])S(?=\d\d))(\d+)/gi;
 
 // 对照完整原文判断边界。只看截断后的 S1，无法知道它原本是不是 S12。
 function aliasSafeEnd(text: string, end: number): number {
@@ -46,7 +47,7 @@ export function containsCompleteQuote(text: string, quote: string): boolean {
 }
 
 function namePattern(name: string) {
-  const escaped = name.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return /^[a-z ]+$/i.test(name) ? "(?<![a-zA-Z])" + escaped + "(?![a-zA-Z])" : escaped;
 }
 

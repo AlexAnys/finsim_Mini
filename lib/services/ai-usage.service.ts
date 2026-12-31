@@ -1,4 +1,3 @@
-import { isRunSummary } from "@/lib/ai/run-summary";
 import { prisma } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
 
@@ -20,7 +19,6 @@ export interface AiRunListItem {
   outputTokens: number | null;
   costEstUSD: number | null;
   latencyMs: number | null;
-  summary: string | null;
   error: string | null;
   createdAt: Date;
   userId: string;
@@ -82,7 +80,6 @@ export async function listAiRuns(
       outputTokens: r.outputTokens,
       costEstUSD: r.costEstUSD != null ? Number(r.costEstUSD) : null,
       latencyMs: r.latencyMs,
-      summary: isRunSummary(r.summary) ? r.summary : null,
       error: r.error,
       createdAt: r.createdAt,
       userId: r.userId,

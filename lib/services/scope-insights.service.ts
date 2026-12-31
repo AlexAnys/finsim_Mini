@@ -320,7 +320,7 @@ async function buildScopeSimulationInsightFresh(
   }
 
   const highlights = pickHighlights(scored);
-  const commonIssues = await pickCommonIssues(scored, teacherId, submissions.map((row) => row.student));
+  const commonIssues = await pickCommonIssues(scored, teacherId, submissions.map((row) => row.student), scope.courseId);
 
   return {
     scope,
@@ -381,6 +381,7 @@ async function pickCommonIssues(
   }>,
   teacherId: string | undefined,
   roster: DeidStudent[],
+  courseId: string,
 ): Promise<{ issues: ScopeSimulationIssue[]; fellBack: boolean; notice?: string }> {
   type LowItem = {
     criterionId: string;
@@ -496,7 +497,7 @@ async function pickCommonIssues(
   });
 
   try {
-    const ai = await aiGenerateJSON("insights", teacherId, systemPrompt, userPrompt, schema, 1, { promptVersion: SCOPE_INSIGHTS_DIAGNOSIS_PROMPT_VERSION });
+    const ai = await aiGenerateJSON("insights", teacherId, systemPrompt, userPrompt, schema, 1, { promptVersion: SCOPE_INSIGHTS_DIAGNOSIS_PROMPT_VERSION, metadata: { tool: "commonIssues", courseId } });
     const issues: ScopeSimulationIssue[] = [];
     const sentItems = [...evidenceById.values()];
     for (const issue of ai.commonIssues) {
@@ -849,7 +850,7 @@ async function buildScopeTeachingAdviceFresh(
   });
 
   try {
-    const ai = await aiGenerateJSON("insights", teacherId, systemPrompt, userPrompt, adviceSchema, 1, { promptVersion: SCOPE_INSIGHTS_ADVICE_PROMPT_VERSION });
+    const ai = await aiGenerateJSON("insights", teacherId, systemPrompt, userPrompt, adviceSchema, 1, { promptVersion: SCOPE_INSIGHTS_ADVICE_PROMPT_VERSION, metadata: { tool: "teachingAdvice", courseId: scope.courseId } });
     return {
       scope,
       generatedAt: now.toISOString(),

@@ -82,11 +82,21 @@ describe("aggregateInsights", () => {
     }));
     const { commonIssues } = await aggregateInsights("i", "t");
     const prompt = mk(aiGenerateJSON).mock.calls[0][3];
+    // 记录里不存原文，出错时靠这两样认出是哪个任务的哪种分析
+    expect(mk(aiGenerateJSON).mock.calls[0][6].metadata).toEqual({ tool: "taskInsights", taskInstanceId: "i" });
     expect(prompt).toContain("feedback=学生S01 3次追问，学生S01 85分，学生S01 2024年入学");
     expect(prompt).not.toContain("合成甲");
     expect(commonIssues.highlights).toEqual([{
       submissionId: "submission-0", studentName: "合成甲", quote: "合成甲 3次追问，合成甲 85分，合成甲 2024年入学",
     }]);
+  });
+
+  it("AI 引用的评语比要求的 80 字长一点，也整句给老师看", async () => {
+    const quote = "追问".repeat(45) + "。";
+    mockFeedback(quote);
+    mk(aiGenerateJSON).mockResolvedValueOnce({ commonIssues: [], highlights: [{ submissionId: "SUB01", quote }] });
+    const { commonIssues } = await aggregateInsights("i", "t");
+    expect(commonIssues.highlights[0].quote).toBe(quote);
   });
 
   it("任务评语第 400 字切进学生S12 时，发出和引用的内容都不留学生S1", async () => {

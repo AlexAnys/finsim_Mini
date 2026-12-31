@@ -16,7 +16,6 @@ interface AiRunRow {
   outputTokens: number | null;
   costEstUSD: number | null;
   latencyMs: number | null;
-  summary: string | null;
   error: string | null;
   createdAt: string;
   userId: string;

@@ -1,4 +1,3 @@
-import { buildRunSummary } from "@/lib/ai/run-summary";
 import { createOpenAI } from "@ai-sdk/openai";
 import { buildReviewPacket, buildTeachingReview, collectValidMarks, draftMarksSchema, resolveMarks, TEACHING_REVIEW_TEMPERATURE } from "@/lib/learning/review";
 import { buildTeachingChat, type TeachingContext } from "@/lib/learning/chat";
@@ -225,8 +224,6 @@ async function createAiRun(input: {
     const promptHash = createHash("sha256")
       .update(`${input.systemPrompt}\n---\n${input.userPrompt}`)
       .digest("hex");
-    const promptVersion = input.promptVersion ?? "v1";
-    const inputSize = input.systemPrompt.length + input.userPrompt.length;
     const run = await prisma.aiRun.create({
       data: {
         userId: input.userId,
@@ -235,10 +232,9 @@ async function createAiRun(input: {
         provider: TEXT_PROVIDER,
         model: input.model,
         status: "running",
-        promptVersion,
+        promptVersion: input.promptVersion ?? "v1",
         promptHash,
-        inputSize,
-        summary: buildRunSummary(promptVersion, inputSize),
+        inputSize: input.systemPrompt.length + input.userPrompt.length,
         metadata: {
           ...(input.metadata ?? {}),
           ...aiRunBusinessMetadata(),

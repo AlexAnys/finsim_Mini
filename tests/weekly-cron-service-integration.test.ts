@@ -65,7 +65,8 @@ describe("real weekly service -> cron result accounting", () => {
     expect(sent).toContain("SUB01");
     expect(sent).not.toMatch(/测试学生|student-succeeded|sub-succeeded/);
     const [{ data }] = vi.mocked(prisma.aiRun.create).mock.calls[0];
-    expect(data.summary).toBe(`提示词 v5 · 输入 ${data.inputSize} 字`);
+    expect(data.promptVersion).toBe("v5");
+    expect(data).not.toHaveProperty("summary");
     expect(JSON.stringify(data)).not.toMatch(/测试学生|student-succeeded|sub-succeeded|feedback-succeeded|学生S01/);
   });
 

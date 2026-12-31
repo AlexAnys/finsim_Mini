@@ -179,17 +179,19 @@ describe("weekly insight full-data statistics and bounded evidence", () => {
     mk(prisma.scheduleSlot.findMany).mockResolvedValue([{
       id: "slot-a", courseId: course.id, dayOfWeek: 1, timeLabel: "8:00", course,
     }]);
+    const long = "讲".repeat(300) + "完。";
     mk(aiGenerateJSON).mockResolvedValue({
-      highlightSummary: "关注学生 S1（SUB01）",
-      upcomingClassRecommendations: [{ scheduleSlotId: "slot-a", date: "2026-05-18", recommendation: "请学生S01练习", courseTitle: "猜测" }],
+      highlightSummary: "关注学生 S1（SUB01）" + long,
+      upcomingClassRecommendations: [{ scheduleSlotId: "slot-a", date: "2026-05-18", recommendation: "请学生S01练习" + long, courseTitle: "猜测" }],
     });
     const { payload } = await generateWeeklyInsight("teacher", { now: new Date("2026-05-17T10:00:00Z") });
     const sent = mk(aiGenerateJSON).mock.calls[0].slice(2, 4).join("");
     for (const privateValue of [name, id, studentId, "exampleStudents"]) expect(sent).not.toContain(privateValue);
     expect(sent).toContain("sub=SUB01 学生=学生S01");
     expect(sent).toContain("学生S01需要练习");
-    expect(payload.highlightSummary).toContain(name);
-    expect(payload.upcomingClassRecommendations[0]).toMatchObject({ courseTitle: "理财", recommendation: "请" + name + "练习" });
+    // AI 多写了几句也整段给老师看，不截成半句
+    expect(payload.highlightSummary).toBe("关注" + name + "（）" + long);
+    expect(payload.upcomingClassRecommendations[0]).toMatchObject({ courseTitle: "理财", recommendation: "请" + name + "练习" + long });
     expect(payload.weakConceptsByCourse[0].concepts[0].exampleStudents).toEqual([name]);
     expect(JSON.stringify(payload)).not.toMatch(/学生\s?S\d|SUB01/);
   });

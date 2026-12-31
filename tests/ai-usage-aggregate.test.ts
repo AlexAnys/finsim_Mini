@@ -43,14 +43,11 @@ describe("aggregateAiUsageByFeature", () => {
 });
 
 describe("listAiRuns", () => {
-  it.each([{}, { userId: "teacher" }])("管理员与教师只能读到完整匹配的元数据摘要 %o", async (scope) => {
-    const valid = "提示词 simulation-dialogue-v4 · 输入 332 字";
-    const rows = [valid, null, "旧提示词", valid + "多余文字", "提示词 样本 · 输入 3 字"].map((summary) => ({ summary, error: "故障诊断" }));
-    vi.mocked(prisma.aiRun.findMany).mockResolvedValue(rows as never);
-    vi.mocked(prisma.aiRun.count).mockResolvedValue(rows.length);
-    const { items } = await listAiRuns(scope);
-    expect(items.map((item) => item.summary)).toEqual([valid, null, null, null, null]);
-    expect(items[0].error).toBe("故障诊断");
-    expect(rows[2].summary).toBe("旧提示词");
+  it("以前的记录里留着提示词开头，列表不再带出来", async () => {
+    vi.mocked(prisma.aiRun.findMany).mockResolvedValue([{ id: "run", summary: "旧提示词里学生的话", error: "故障诊断" }] as never);
+    vi.mocked(prisma.aiRun.count).mockResolvedValue(1);
+    const { items } = await listAiRuns({});
+    expect(items[0]).toMatchObject({ id: "run", error: "故障诊断" });
+    expect(JSON.stringify(items)).not.toContain("旧提示词");
   });
 });
