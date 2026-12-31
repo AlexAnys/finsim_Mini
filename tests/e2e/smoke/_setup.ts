@@ -10,6 +10,8 @@ export const SMOKE_ACCOUNTS = {
   teacher1: { email: "teacher1@finsim.edu.cn", password: "password123" },
   teacher2: { email: "teacher2@finsim.edu.cn", password: "password123" },
   student1: { email: "student1@finsim.edu.cn", password: "password123" },
+  student2: { email: "student2@finsim.edu.cn", password: "password123" },
+  student3: { email: "student3@finsim.edu.cn", password: "password123" },
   student5: { email: "student5@finsim.edu.cn", password: "password123" },
   admin: { email: "admin@finsim.edu.cn", password: "password123" },
 } as const;
