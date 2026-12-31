@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page, Request } from "@playwright/test";
-import { test, expect, createPublished, login, mockControl, type Pilot } from "./fixtures";
+import { test, expect, createPublished, expectUncovered, login, mockControl, type Pilot } from "./fixtures";
 
 // TEACH-B: the teacher's task page groups hand-ins by what is left to do (未出分 / 需复核 / 可公布 / 已公布).
 // Releasing a group sends exactly the releasable submission ids in view: never ones held for review, never ones
@@ -191,6 +191,26 @@ test("公布本组 covers releasable work on every page of the list and nothing 
   const doneAfter = await db.submission.findUniqueOrThrow({ where: { id: done.id } });
   expect(doneAfter.releasedAt?.getTime()).toBe(releasedAt.getTime());
   expect(await db.submission.count({ where: { taskInstanceId: instance.id, releasedAt: { not: null } } })).toBe(104);
+});
+
+test("「全部列表」刚过 50 份（开始只画看得见的几行）时，第一行看得见，往下滚看得到最后一行", async ({ pilot }) => {
+  const { db, teacher } = pilot;
+  const instance = await essay(pilot);
+  const students = await db.user.findMany({ where: { classId: pilot.classId, role: "student" }, select: { id: true } });
+  // Newest first: scores run 10 … 60 from the top row to the bottom one.
+  await db.submission.createMany({ data: Array.from({ length: 51 }, (_, i) => ({ taskId: instance.taskId, taskInstanceId: instance.id, taskType: "subjective" as const, maxScore: 70, studentId: students[i % students.length].id, status: "graded" as const, score: 10 + i, gradedAt: new Date(), submittedAt: new Date(Date.now() - i * 60_000) })) });
+
+  await teacher.setViewportSize({ width: 1440, height: 900 });
+  await teacher.goto(`/teacher/instances/${instance.id}?tab=submissions`);
+  await teacher.getByRole("button", { name: "全部列表" }).click({ timeout: 30_000 });
+  await expect(teacher.getByText("显示 51 条 · 共 51 份")).toBeVisible();
+  const first = teacher.getByText("10/70", { exact: true });
+  await expectUncovered("第一行", first);
+  await first.hover();
+  await teacher.mouse.wheel(0, 10_000);
+  const last = teacher.getByText("60/70", { exact: true });
+  await last.scrollIntoViewIfNeeded();
+  await expectUncovered("最后一行", last);
 });
 
 async function graded(pilot: Pilot, instance: { id: string; taskId: string }, studentId: string, data: Record<string, unknown> = {}) {
