@@ -354,7 +354,7 @@ describe("学情汇总去标识", () => {
     expect(result.commonIssues[0].relatedCriterion).toBe("需求澄清");
   });
 
-  it("共性问题点到、但排不进前 15 名干预名单的学生，发出时脱敏，老师看到的仍是姓名；没发出过的代号不点名", async () => {
+  it("共性问题点到、但排不进前 15 名干预名单的学生，发出时脱敏，老师看到的仍是姓名，关注群体也列得出；没发出过的代号不点名", async () => {
     mk(prisma.analysisReport.findFirst).mockResolvedValue({
       id: "cached", createdAt: new Date(), scopeSummary: {
         generatedAt: new Date().toISOString(), highlights: [], commonIssues: [{
@@ -393,7 +393,7 @@ describe("学情汇总去标识", () => {
       select: { id: true, name: true },
     });
     expect(result.source).toBe("fresh");
-    expect(result.focusGroups[0]).toMatchObject({ studentIds: [ids[1]], group: name, action: name });
+    expect(result.focusGroups[0]).toMatchObject({ studentIds: [ids[1], ids[16]], group: name, action: name });
     expect(result.knowledgeGoals[0].point).toBe(name);
     expect(result.knowledgeGoals[0].evidence).toContain(`${name}、${rosterName}和某学生`);
     expect(result.skillGoals[0].point).toBe(name);

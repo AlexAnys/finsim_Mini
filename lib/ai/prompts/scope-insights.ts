@@ -40,7 +40,7 @@ export const buildScopeInsightsAdvicePrompt: PromptBuilder<ScopeInsightsAdviceOp
     "每条 evidence 必须直接引用输入数据中的具体数字、学生代号或章节名（不能笼统）。" +
     "中文输出，简明扼要，不要重复输入数据。" +
     "knowledgeGoals 是认知 / 概念层目标（如\"理解风险收益权衡\"）；skillGoals 是能力 / 操作层目标（如\"能完成需求澄清问询、撰写理财建议\"）；二者必须分开输出。" +
-    "studentAliases 只能填写 studentInterventionsTop 中的学生代号数组。" +
+    "studentAliases 只填输入数据里出现过的学生代号。" +
     DEID_INSTRUCTION;
 
   const userPrompt =

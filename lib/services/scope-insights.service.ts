@@ -839,10 +839,9 @@ async function buildScopeTeachingAdviceFresh(
   const systemPrompt = builtAdvice.systemPrompt;
   const userPrompt = builtAdvice.userPrompt;
 
-  // 发出去过的代号（干预名单和共性问题里的）都换回姓名，AI 猜的不点名；关注名单只认干预名单里的人
+  // 发出去过的代号（干预名单和共性问题里的）都认，正文换回姓名，关注群体列得出名字；AI 猜的不点名
   const sentIds = new Set(roster.map(({ id }) => id).filter((id) => promptInputJson.includes(session.aliasOf(id))));
   const restore = (text: string) => stripRefCodes(session.restore(text, sentIds));
-  const listedIds = new Set(interventionsTop.map((row) => row.studentId));
   const restoreGoal = (goal: AdviceKnowledgeGoal) => ({
     point: restore(goal.point), evidence: restore(goal.evidence),
   });
@@ -864,7 +863,7 @@ async function buildScopeTeachingAdviceFresh(
         evidence: restore(group.evidence),
         studentIds: [...new Set(group.studentAliases
           .map((alias) => session.resolve(alias))
-          .filter((id): id is string => id !== null && listedIds.has(id)))],
+          .filter((id): id is string => id !== null && sentIds.has(id)))],
       })),
       nextSteps: ai.nextSteps.slice(0, 4).map((row) => ({
         step: restore(row.step), evidence: restore(row.evidence),
