@@ -181,7 +181,7 @@ function TranscriptBubble({ turn }: { turn: TranscriptExcerpt }) {
           <span>{isStudent ? "学生" : "客户"}</span>
           {turn.mood && <span>· {turn.mood}</span>}
         </div>
-        <div className="whitespace-pre-wrap leading-relaxed">{turn.content}</div>
+        <div className="whitespace-pre-wrap leading-relaxed wrap-anywhere">{turn.content}</div>
       </div>
     </div>
   );

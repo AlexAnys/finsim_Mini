@@ -1,22 +1,26 @@
-import { test, expect, type Browser } from "@playwright/test";
+import { test, expect, type Browser, type BrowserContextOptions } from "@playwright/test";
 import { login } from "./fixtures";
 import { pilotTarget } from "./target";
 import { ROLE_PAGES, pageShape, sweepPages } from "../infra/page-sweep";
 import { inspectPage, PHONE } from "../infra/ui-checks";
 import { KNOWN_UI_FINDINGS } from "../infra/known-issues";
 
-// Every page each role reaches, on a computer and on a phone: no button that does nothing, no placeholder copy,
-// and on the phone nothing wider than the screen or covered. Problems already on the fix list are in known-issues.ts;
-// a new one fails here, and so does a listed one that is gone (remove it from the list when you fix it).
+// Every page each role reaches, on a computer, a phone and an upright tablet: no button that does nothing, no placeholder
+// copy, and on the phone and tablet nothing wider than the screen or covered. Problems already on the fix list are in
+// known-issues.ts; a new one fails here, and so does a listed one that is gone (remove it from the list when you fix it).
+// The tablet is wide enough for the md layout but still has the phone's fixed top bar.
+const TABLET = { viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true } as const;
+const SCREEN: Record<string, BrowserContextOptions | undefined> = { phone: PHONE, tablet: TABLET };
 const roles = [["anonymous", ""], ["student", "student1@finsim.edu.cn"], ["teacher", "teacher1@finsim.edu.cn"], ["admin", "admin@finsim.edu.cn"]] as const;
-for (const device of ["computer", "phone"] as const) {
+for (const device of ["computer", "phone", "tablet"] as const) {
   for (const [role, email] of roles) {
     test(`${role} pages on a ${device}: no dead buttons, placeholders or layout breaks`, async ({ browser }) => {
       test.setTimeout(10 * 60_000);
-      const page = await open(browser, email, device === "phone");
+      const page = await open(browser, email, SCREEN[device]);
       try {
         const { visited, problems, findings } = await sweepPages(page, ROLE_PAGES[role], {
-          expectedRefusal: /^\/api\/classes$/, inspect: (p) => inspectPage(p, { phone: device === "phone" }),
+          expectedRefusal: /^\/api\/classes$/,
+          inspect: async (p) => (await inspectPage(p, { phone: device !== "computer" })).map((f) => (device === "tablet" ? f.replace(/^手机/, "平板") : f)),
         });
         // Known entries are "<role> <device> <page or *> <finding>"; * stands for every page the role opens.
         const known = Object.keys(KNOWN_UI_FINDINGS).map((k) => k.split(" ")).filter(([r, d]) => r === role && d === device);
@@ -64,9 +68,9 @@ test("the UI checks report dead buttons, placeholders, overflow and covered cont
   }
 });
 
-async function open(browser: Browser, email: string, phone: boolean) {
-  if (email) return login(browser, email, phone ? PHONE : undefined);
-  const context = await browser.newContext({ baseURL: pilotTarget().baseURL, ...(phone ? PHONE : {}) });
+async function open(browser: Browser, email: string, screen?: BrowserContextOptions) {
+  if (email) return login(browser, email, screen);
+  const context = await browser.newContext({ baseURL: pilotTarget().baseURL, ...screen });
   const page = await context.newPage();
   await page.goto("/login");
   return page;

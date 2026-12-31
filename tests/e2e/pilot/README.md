@@ -18,7 +18,7 @@ GitHub quality runs `scripts/ops/pilot-ci.sh` only for the full route. The scrip
 
 ## Checks that go beyond "the page opens" (audit 2026-12)
 
-- `ui-sweep.spec.ts` opens every page each role reaches, on a computer and on a 390×844 phone, and reports buttons with no click handler, placeholder copy (「即将上线」「后续版本」…), pages wider than the phone and controls covered by another element (`tests/e2e/infra/ui-checks.ts`).
+- `ui-sweep.spec.ts` opens every page each role reaches, on a computer, a 390×844 phone and an upright 820×1180 tablet, and reports buttons with no click handler, placeholder copy (「即将上线」「后续版本」…), pages wider than the screen and controls covered by another element (`tests/e2e/infra/ui-checks.ts`).
 - `metric-reconciliation.spec.ts` builds one class's grades and compares the numbers on the teacher dashboard, task page, task insights and course analytics with the database.
 - `tests/ui-placeholder-text.test.ts` (vitest) finds placeholder copy in the source, including toasts and hidden tabs.
 

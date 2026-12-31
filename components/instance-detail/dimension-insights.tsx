@@ -222,7 +222,7 @@ export function DimensionInsights({ data }: { data: InsightsData }) {
                             className={`rounded-lg px-3 py-2 text-sm ${fromStudent ? "ml-6 bg-blue-50" : "mr-6 bg-muted"}`}
                           >
                             <p className="mb-0.5 text-xs font-medium text-muted-foreground">{fromStudent ? "学生" : "AI"}</p>
-                            <p className="whitespace-pre-wrap">{msg.text}</p>
+                            <p className="whitespace-pre-wrap wrap-anywhere">{msg.text}</p>
                           </div>
                         );
                       })}
