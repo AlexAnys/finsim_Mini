@@ -354,7 +354,7 @@ describe("学情汇总去标识", () => {
     expect(result.commonIssues[0].relatedCriterion).toBe("需求澄清");
   });
 
-  it("旧缓存中非干预、非证据学生也要脱敏，教学建议只对应实际发送的学生", async () => {
+  it("共性问题点到、但排不进前 15 名干预名单的学生，发出时脱敏，老师看到的仍是姓名；没发出过的代号不点名", async () => {
     mk(prisma.analysisReport.findFirst).mockResolvedValue({
       id: "cached", createdAt: new Date(), scopeSummary: {
         generatedAt: new Date().toISOString(), highlights: [], commonIssues: [{
@@ -370,7 +370,7 @@ describe("学情汇总去标识", () => {
         studentId, studentName: name, reason: "low_score", selectedScore: i, className: "测试班",
       })),
     });
-    const goal = { point: "学生S02", evidence: "学生S01和学生S17 EV01" };
+    const goal = { point: "学生S02", evidence: "学生S01、学生S17和学生S16 EV01" };
     answerWith({
       knowledgeGoals: [goal], skillGoals: [goal], pedagogyAdvice: [{ method: goal.point, evidence: goal.evidence }],
       focusGroups: [{
@@ -395,8 +395,7 @@ describe("学情汇总去标识", () => {
     expect(result.source).toBe("fresh");
     expect(result.focusGroups[0]).toMatchObject({ studentIds: [ids[1]], group: name, action: name });
     expect(result.knowledgeGoals[0].point).toBe(name);
-    expect(result.knowledgeGoals[0].evidence).toContain(`${name}和某学生`);
-    expect(JSON.stringify(result)).not.toContain(rosterName);
+    expect(result.knowledgeGoals[0].evidence).toContain(`${name}、${rosterName}和某学生`);
     expect(result.skillGoals[0].point).toBe(name);
     expect(result.pedagogyAdvice[0].method).toBe(name);
     expect(result.nextSteps[0].step).toBe(name);

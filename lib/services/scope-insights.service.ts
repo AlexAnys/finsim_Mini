@@ -781,13 +781,8 @@ async function buildScopeTeachingAdviceFresh(
     ...simulation.highlights,
     ...simulation.commonIssues.flatMap((issue) => issue.evidence ?? []),
   ];
-  const session = createDeidSession([
-    ...knownStudents.map((row) => ({ id: row.studentId, name: row.studentName })),
-    ...simulationStudents,
-  ]);
-  // 名册只用于去标识，不让模型通过猜测代号点名这 15 人以外的学生。
-  const allowedIds = new Set(interventionsTop.map((row) => row.studentId));
-  const restore = (text: string) => stripRefCodes(session.restore(text, allowedIds));
+  const roster = [...knownStudents.map((row) => ({ id: row.studentId, name: row.studentName })), ...simulationStudents];
+  const session = createDeidSession(roster);
 
   const promptInput = {
     scope: {
@@ -839,12 +834,15 @@ async function buildScopeTeachingAdviceFresh(
     nextSteps: z.array(z.object({ step: z.string(), evidence: z.string() })),
   });
 
-  const builtAdvice = buildScopeInsightsAdvicePrompt({
-    promptInputJson: JSON.stringify(promptInput, null, 2),
-  });
+  const promptInputJson = JSON.stringify(promptInput, null, 2);
+  const builtAdvice = buildScopeInsightsAdvicePrompt({ promptInputJson });
   const systemPrompt = builtAdvice.systemPrompt;
   const userPrompt = builtAdvice.userPrompt;
 
+  // 发出去过的代号（干预名单和共性问题里的）都换回姓名，AI 猜的不点名；关注名单只认干预名单里的人
+  const sentIds = new Set(roster.map(({ id }) => id).filter((id) => promptInputJson.includes(session.aliasOf(id))));
+  const restore = (text: string) => stripRefCodes(session.restore(text, sentIds));
+  const listedIds = new Set(interventionsTop.map((row) => row.studentId));
   const restoreGoal = (goal: AdviceKnowledgeGoal) => ({
     point: restore(goal.point), evidence: restore(goal.evidence),
   });
@@ -866,7 +864,7 @@ async function buildScopeTeachingAdviceFresh(
         evidence: restore(group.evidence),
         studentIds: [...new Set(group.studentAliases
           .map((alias) => session.resolve(alias))
-          .filter((id): id is string => id !== null && allowedIds.has(id)))],
+          .filter((id): id is string => id !== null && listedIds.has(id)))],
       })),
       nextSteps: ai.nextSteps.slice(0, 4).map((row) => ({
         step: restore(row.step), evidence: restore(row.evidence),
