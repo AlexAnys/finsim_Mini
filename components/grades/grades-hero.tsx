@@ -64,7 +64,7 @@ export function GradesHero({ header, byType }: GradesHeroProps) {
               "radial-gradient(circle, var(--fs-accent) 0%, transparent 70%)",
           }}
         />
-        <div className="text-[11px] font-semibold uppercase tracking-[0.15em] opacity-70">
+        <div className="text-xs font-semibold uppercase tracking-[0.15em] opacity-70">
           本学期平均
         </div>
         <div className="mt-2 flex items-baseline gap-1.5">
@@ -115,11 +115,11 @@ export function GradesHero({ header, byType }: GradesHeroProps) {
                   {b.avgPercent != null ? "百分制" : ""}
                 </span>
               </div>
-              <div className="mt-1.5 text-[11.5px] text-ink-4">
+              <div className="mt-1.5 text-xs text-ink-4">
                 {b.releasedCount} 次已公布
               </div>
               <MiniBars percents={b.recentPercents} toneClass={tone.bar} />
-              <div className="mt-1 text-[10px] tracking-[0.05em] text-ink-5">
+              <div className="mt-1 text-xs tracking-[0.05em] text-ink-4">
                 近 5 次
               </div>
             </div>

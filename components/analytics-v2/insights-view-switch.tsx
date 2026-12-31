@@ -20,7 +20,7 @@ export function InsightsViewSwitch({ active }: { active: InsightsView }) {
           href={view.href}
           aria-current={active === view.key ? "page" : undefined}
           className={cn(
-            "rounded-md px-3 py-1 font-medium transition-colors",
+            "touch-target inline-flex items-center rounded-md px-3 py-1 font-medium transition-colors",
             active === view.key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
           )}
         >

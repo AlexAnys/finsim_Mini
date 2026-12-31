@@ -81,7 +81,7 @@ export function LoginForm() {
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="block">
-          <div className="mb-1.5 text-[11.5px] font-semibold text-[rgba(16,24,39,0.7)]">
+          <div className="mb-1.5 text-xs font-semibold text-text-main/80">
             邮箱
           </div>
           <input
@@ -97,10 +97,10 @@ export function LoginForm() {
 
         <label className="block">
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[11.5px] font-semibold text-[rgba(16,24,39,0.7)]">
+            <span className="text-xs font-semibold text-text-main/80">
               密码
             </span>
-            <span className="text-[11px] text-[rgba(107,114,128,0.8)]">
+            <span className="text-xs text-text-muted">
               忘记密码？请联系管理员
             </span>
           </div>
@@ -144,7 +144,7 @@ export function LoginForm() {
 
       <div className="my-6 flex items-center gap-2.5">
         <div className="h-px flex-1 bg-[var(--line-soft)]" />
-        <span className="text-[11px] text-[rgba(107,114,128,0.72)]">或</span>
+        <span className="text-xs text-text-muted">或</span>
         <div className="h-px flex-1 bg-[var(--line-soft)]" />
       </div>
 
@@ -152,24 +152,24 @@ export function LoginForm() {
         还没有账号？{" "}
         <Link
           href="/register"
-          className="font-medium text-[var(--brand-indigo)] underline-offset-4 transition hover:text-[var(--brand-blue)] hover:underline"
+          className="touch-target inline-flex items-center font-medium text-brand-indigo underline-offset-4 transition hover:text-[var(--brand-blue)] hover:underline"
         >
           立即注册
         </Link>
       </p>
 
-      <div className="mt-7 text-center text-[11px] leading-relaxed text-[rgba(107,114,128,0.78)]">
+      <div className="mt-4 text-center text-xs leading-relaxed text-text-muted">
         登录即代表你同意{" "}
         <a
           href="#terms"
-          className="text-[rgba(16,24,39,0.62)] underline-offset-4 hover:text-[var(--brand-blue)] hover:underline"
+          className="touch-target inline-flex items-center text-text-main/75 underline-offset-4 hover:text-[var(--brand-blue)] hover:underline"
         >
           使用条款
         </a>{" "}
         与{" "}
         <a
           href="#privacy"
-          className="text-[rgba(16,24,39,0.62)] underline-offset-4 hover:text-[var(--brand-blue)] hover:underline"
+          className="touch-target inline-flex items-center text-text-main/75 underline-offset-4 hover:text-[var(--brand-blue)] hover:underline"
         >
           隐私政策
         </a>

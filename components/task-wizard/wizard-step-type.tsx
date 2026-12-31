@@ -65,7 +65,7 @@ export function WizardStepType({ taskType, onChange }: WizardStepTypeProps) {
                 {meta.stats.map((s) => (
                   <li
                     key={s}
-                    className="flex items-center gap-1.5 py-0.5 text-[11.5px] text-ink-3"
+                    className="flex items-center gap-1.5 py-0.5 text-xs text-ink-3"
                   >
                     <span
                       className={cn(
@@ -77,7 +77,7 @@ export function WizardStepType({ taskType, onChange }: WizardStepTypeProps) {
                   </li>
                 ))}
               </ul>
-              <div className="mt-auto inline-flex items-center gap-1 self-start rounded-md bg-paper-alt px-2.5 py-1.5 text-[11px] text-ink-4">
+              <div className="mt-auto inline-flex items-center gap-1 self-start rounded-md bg-paper-alt px-2.5 py-1.5 text-xs text-ink-4">
                 <Clock className="size-3" /> {meta.time}
               </div>
             </button>
@@ -85,7 +85,7 @@ export function WizardStepType({ taskType, onChange }: WizardStepTypeProps) {
         })}
       </div>
 
-      <div className="rounded-lg bg-paper-alt px-3.5 py-3 text-[11.5px] leading-[1.5] text-ink-4">
+      <div className="rounded-lg bg-paper-alt px-3.5 py-3 text-xs leading-[1.5] text-ink-4">
         <b className="text-ink-3">提示</b>
         ：选中后可以在下一步开始填详情。类型确定后不建议再改（配置结构会重置）。
       </div>

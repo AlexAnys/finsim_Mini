@@ -88,7 +88,7 @@ export default function AdminFeaturesPage() {
   return (
     <div className="mx-auto max-w-[1280px] space-y-5 px-4 pb-10 pt-2 lg:px-6">
       <header>
-        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em] text-ink-3">
           <FlaskConical className="size-3.5" />
           试做功能
         </div>

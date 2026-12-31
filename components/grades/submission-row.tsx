@@ -110,14 +110,14 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
       <div className={`min-w-0 ${pending ? "col-span-2" : ""}`}>
         <div className="mb-1 flex items-center gap-1.5">
           <span
-            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${tone.chip}`}
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-medium ${tone.chip}`}
           >
             <TypeIcon className="size-3" aria-hidden="true" />
             {tone.label}
           </span>
           {row.courseName && (
             <span
-              className={`truncate rounded-sm px-1.5 py-0.5 font-mono text-[10.5px] font-medium ${tagClass}`}
+              className={`truncate rounded-sm px-1.5 py-0.5 font-mono text-xs font-medium ${tagClass}`}
             >
               {row.courseName}
             </span>
@@ -137,7 +137,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
       {!pending && <div className="text-right">
         {check ? (
           <span
-            className="inline-block rounded-md border border-line bg-surface px-2 py-0.5 text-[10.5px] font-medium text-ink-3"
+            className="inline-block rounded-md border border-line bg-surface px-2 py-0.5 text-xs font-medium text-ink-3"
             data-testid="grade-row-unchecked"
           >
             待核实
@@ -149,7 +149,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
             >
               {row.score}
             </div>
-            <div className="mt-1 font-mono text-[10px] text-ink-5">
+            <div className="mt-1 font-mono text-xs text-ink-4">
               / {row.maxScore}
             </div>
           </>
@@ -160,7 +160,7 @@ export function SubmissionRow({ row, selected, onSelect, trendDelta, check = nul
       <div className="flex items-center justify-end gap-1.5">
         {showTrend && trendLabel && (
           <span
-            className={`font-mono text-[11.5px] font-semibold ${trendUp ? "text-success" : "text-danger"}`}
+            className={`font-mono text-xs font-semibold ${trendUp ? "text-success" : "text-danger"}`}
             data-testid="grade-row-trend"
           >
             {trendLabel}

@@ -60,7 +60,7 @@ export function ActivityFeed({ items }: ActivityFeedProps) {
                       {normScore}%
                     </span>
                   )}
-                  <div className="mt-0.5 text-[11px] text-ink-5">
+                  <div className="mt-0.5 text-xs text-ink-4">
                     {a.time ? relativeTimeFromNow(a.time) : ""}
                   </div>
                 </div>

@@ -331,7 +331,7 @@ export default function StudentCourseDetailPage() {
           <p className="text-sm text-ink-4">暂无课程内容</p>
         </div>
       ) : (
-        <div className="mt-7 grid gap-7 lg:grid-cols-[220px_minmax(0,1fr)_280px]">
+        <div className="mt-7 grid gap-7 md:grid-cols-[12rem_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_280px]">
           <ChapterNav
             items={chapterNavItems}
             activeId={activeChapterId}
@@ -340,9 +340,9 @@ export default function StudentCourseDetailPage() {
 
           <div className="min-w-0 space-y-4">
             {activeChapterAggregate && (
-              <header className="mb-4 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                <div>
-                  <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+              <header className="mb-4 flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end md:justify-between">
+                <div className="min-w-0 wrap-anywhere">
+                  <div className="mb-1 text-xs font-semibold uppercase tracking-[0.15em] text-ink-4">
                     第 {activeChapterAggregate.order + 1} 章 · 本章内容
                   </div>
                   <h2 className="text-[22px] font-semibold tracking-[-0.01em] text-ink">
@@ -377,9 +377,11 @@ export default function StudentCourseDetailPage() {
             )}
           </div>
 
-          <aside className="space-y-4">
+          <aside className="grid content-start items-start gap-4 md:max-xl:col-span-2 md:max-xl:grid-cols-2">
             <TeacherCard name={teacherName} titleLine="任课教师" />
-            <MasterySection items={masteryItems} />
+            <section className="min-w-0">
+              <MasterySection items={masteryItems} />
+            </section>
           </aside>
         </div>
       )}

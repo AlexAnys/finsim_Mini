@@ -24,7 +24,7 @@ export function RunnerMetaPill({
         : "1px solid transparent";
   return (
     <div
-      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px]"
+      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs"
       style={{ background: bg, border, color: "rgba(255,255,255,0.85)" }}
     >
       {children}
@@ -88,7 +88,7 @@ export function RunnerMetaProgress({
           style={{ width: `${pct}%`, background: "var(--fs-quiz)" }}
         />
       </div>
-      <div className="flex items-center justify-between gap-3 text-[10.5px] text-white/60">
+      <div className="flex items-center justify-between gap-3 text-xs text-brand-fg/60">
         <span>
           已作答{" "}
           <span className="fs-num font-semibold text-white">{current}</span> /{" "}

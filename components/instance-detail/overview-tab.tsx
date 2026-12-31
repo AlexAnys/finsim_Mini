@@ -85,7 +85,7 @@ export function OverviewTab({
               const safePct = Math.max(0, Math.min(1, f.pct));
               return (
                 <div key={f.key}>
-                  <div className="text-[11px] font-medium uppercase tracking-[0.8px] text-ink-5">
+                  <div className="text-xs font-medium uppercase tracking-[0.8px] text-ink-4">
                     {f.label}
                   </div>
                   <div className="mt-1 text-[26px] font-bold tabular-nums tracking-[-0.02em] text-ink md:text-[28px]">
@@ -102,7 +102,7 @@ export function OverviewTab({
                       style={{ width: `${safePct * 100}%` }}
                     />
                   </div>
-                  <div className="mt-1.5 text-[11px] text-ink-4">{f.sub}</div>
+                  <div className="mt-1.5 text-xs text-ink-4">{f.sub}</div>
                 </div>
               );
             })}
@@ -141,7 +141,7 @@ export function OverviewTab({
         {/* 需要你处理 */}
         <section className="rounded-xl border border-line bg-surface p-[18px] border-l-[3px] border-l-warn">
           <div className="text-[13px] font-semibold text-ink">需要你处理</div>
-          <p className="mt-0.5 mb-3 text-[11.5px] text-ink-4">
+          <p className="mt-0.5 mb-3 text-xs text-ink-4">
             打开页面先看这里
           </p>
 
@@ -169,7 +169,7 @@ export function OverviewTab({
                     <div className="text-xs font-semibold text-ink-2">
                       {unsubmitted} 名学生未提交
                     </div>
-                    <div className="mt-0.5 text-[11px] text-ink-5">
+                    <div className="mt-0.5 text-xs text-ink-4">
                       {countdown.text}
                     </div>
                   </div>
@@ -187,7 +187,7 @@ export function OverviewTab({
                     <div className="text-xs font-semibold text-ink-2">
                       {toHandle} 份等你批改
                     </div>
-                    <div className="mt-0.5 text-[11px] text-ink-5">
+                    <div className="mt-0.5 text-xs text-ink-4">
                       {[failed > 0 && `AI 没批成 ${failed} 份`, review > 0 && `需复核 ${review} 份`, withdrawn > 0 && `撤销了批改 ${withdrawn} 份`].filter(Boolean).join("，")}
                     </div>
                   </div>
@@ -205,7 +205,7 @@ export function OverviewTab({
                     <div className="text-xs font-semibold text-ink-2">
                       {running} 份 AI 还在批改
                     </div>
-                    <div className="mt-0.5 text-[11px] text-ink-5">
+                    <div className="mt-0.5 text-xs text-ink-4">
                       不用你动手，批完会自动出分
                     </div>
                   </div>
@@ -220,7 +220,7 @@ export function OverviewTab({
                     <div className="text-xs font-semibold text-ink-2">
                       AI 洞察已就绪
                     </div>
-                    <div className="mt-0.5 text-[11px] text-ink-5">
+                    <div className="mt-0.5 text-xs text-ink-4">
                       共 {graded} 名学生已出分
                     </div>
                   </div>
@@ -247,7 +247,7 @@ export function OverviewTab({
           >
             {countdown.text}
           </div>
-          <dl className="mt-3 space-y-1.5 text-[11.5px] text-ink-4">
+          <dl className="mt-3 space-y-1.5 text-xs text-ink-4">
             <div className="flex items-center gap-2">
               <Calendar className="size-3" />
               <dt>截止</dt>

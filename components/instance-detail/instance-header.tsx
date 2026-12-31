@@ -158,7 +158,7 @@ function EditableTitle({
           type="button"
           aria-label="编辑标题"
           onClick={startEdit}
-          className="inline-flex size-7 items-center justify-center rounded text-ink-5 hover:bg-paper-alt hover:text-ink-3"
+          className="touch-target inline-flex size-7 items-center justify-center rounded text-ink-4 hover:bg-paper-alt hover:text-ink-3"
         >
           <Pencil className="size-3.5" />
         </button>
@@ -254,8 +254,8 @@ export function InstanceHeader({
   return (
     <div className="bg-surface border-b border-line px-6 pt-5 md:px-10 md:pt-[18px]">
       {/* Breadcrumb */}
-      <nav className="mb-2 text-[11.5px] text-ink-5">
-        <Link href="/teacher/courses" className="hover:text-ink-3">
+      <nav className="mb-2 text-xs text-ink-4 wrap-anywhere">
+        <Link href="/teacher/courses" className="touch-target inline-flex max-w-full items-center hover:text-ink-3">
           课程管理
         </Link>
         {instance.course?.title && (
@@ -263,14 +263,14 @@ export function InstanceHeader({
             <span className="mx-[5px] opacity-50">/</span>
             <Link
               href={`/teacher/courses/${instance.course.id}`}
-              className="hover:text-ink-3"
+              className="touch-target inline-flex max-w-full items-center hover:text-ink-3"
             >
               {instance.course.title}
             </Link>
           </>
         )}
         <span className="mx-[5px] opacity-50">/</span>
-        <Link href="/teacher/tasks?tab=published" className="hover:text-ink-3">
+        <Link href="/teacher/tasks?tab=published" className="touch-target inline-flex max-w-full items-center hover:text-ink-3">
           已发布的任务
         </Link>
         <span className="mx-[5px] opacity-50">/</span>
@@ -278,21 +278,21 @@ export function InstanceHeader({
       </nav>
 
       {/* Title + meta + actions */}
-      <div className="flex flex-col items-start justify-between gap-4 mb-4 md:flex-row md:gap-5">
-        <div className="min-w-0 flex-1">
+      <div className="mb-4 flex flex-col items-start justify-between gap-4 md:flex-row md:flex-wrap md:gap-5">
+        <div className="min-w-0 flex-1 wrap-anywhere md:basis-72">
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             <span
-              className={`rounded px-2 py-[3px] text-[10.5px] font-bold tracking-[1px] ${typeCls}`}
+              className={`rounded px-2 py-[3px] text-xs font-bold tracking-[1px] ${typeCls}`}
             >
               {typeBadge}
             </span>
             <span
-              className={`rounded px-2 py-[3px] text-[10.5px] font-semibold ${statusCls}`}
+              className={`rounded px-2 py-[3px] text-xs font-semibold ${statusCls}`}
             >
               {statusLabel}
             </span>
             {sectionMeta.length > 0 && (
-              <span className="text-[11.5px] text-ink-5">
+              <span className="text-xs text-ink-4">
                 {sectionMeta.join(" · ")}
               </span>
             )}
@@ -312,7 +312,7 @@ export function InstanceHeader({
                 type="button"
                 aria-label="改截止时间"
                 onClick={onDueEdit}
-                className="inline-flex size-6 items-center justify-center rounded text-ink-5 hover:bg-paper-alt hover:text-ink-3"
+                className="touch-target inline-flex size-6 items-center justify-center rounded text-ink-4 hover:bg-paper-alt hover:text-ink-3"
               >
                 <Pencil className="size-3" />
               </button>

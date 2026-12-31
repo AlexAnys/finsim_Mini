@@ -25,7 +25,7 @@ export function StudyBuddyList({
   onNewClick,
 }: StudyBuddyListProps) {
   return (
-    <aside className="flex w-full shrink-0 flex-col border-r border-line bg-surface lg:w-[340px]">
+    <aside className="flex w-full shrink-0 flex-col border-r border-line bg-surface md:max-lg:max-h-[40dvh] lg:w-72 xl:w-[340px]">
       {/* Header */}
       <div className="border-b border-line px-5 pb-4 pt-5">
         <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -48,7 +48,7 @@ export function StudyBuddyList({
       </div>
 
       {/* Section label */}
-      <div className="px-4 pb-2 pt-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-5">
+      <div className="px-4 pb-2 pt-3 text-xs font-semibold uppercase tracking-[0.08em] text-ink-4">
         最近对话（{posts.length}）
       </div>
 

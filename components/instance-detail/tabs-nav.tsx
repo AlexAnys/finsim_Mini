@@ -58,7 +58,7 @@ export function InstanceTabsNav({ value, onChange, submittedCount }: InstanceTab
             {tab.count != null && (
               <span
                 className={[
-                  "rounded px-1.5 py-0 text-[10.5px] font-semibold tabular-nums",
+                  "rounded px-1.5 py-0 text-xs font-semibold tabular-nums",
                   active ? "bg-brand text-brand-fg" : "bg-paper-alt text-ink-5",
                 ].join(" ")}
               >
@@ -68,7 +68,7 @@ export function InstanceTabsNav({ value, onChange, submittedCount }: InstanceTab
             {tab.badge && (
               <span
                 className={[
-                  "rounded px-1.5 py-0 text-[9.5px] font-bold tracking-[0.5px]",
+                  "rounded px-1.5 py-0 text-xs font-bold tracking-[0.5px]",
                   active ? "bg-brand text-brand-fg" : "bg-sim-soft text-sim",
                 ].join(" ")}
               >

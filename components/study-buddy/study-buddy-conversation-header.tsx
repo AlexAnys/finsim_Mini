@@ -44,29 +44,29 @@ export function StudyBuddyConversationHeader({
     post.mode === "socratic" ? "引导式（Socratic）" : "直接回答";
 
   return (
-    <header className="border-b border-line bg-paper px-6 pb-4 pt-5 lg:px-8">
+    <header className="border-b border-line bg-paper px-6 pb-4 pt-5 wrap-anywhere lg:px-8">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span
-          className={`rounded-sm px-2 py-0.5 font-mono text-[11px] font-semibold ${tagClass}`}
+          className={`rounded-sm px-2 py-0.5 font-mono text-xs font-semibold ${tagClass}`}
         >
           {courseLabel}
         </span>
         {taskLabel && (
-          <span className="text-[11.5px] text-ink-4">· {taskLabel}</span>
+          <span className="text-xs text-ink-4">· {taskLabel}</span>
         )}
         <span
-          className={`rounded-sm border px-1.5 py-[1px] text-[10.5px] font-medium ${modeChipClass}`}
+          className={`rounded-sm border px-1.5 py-[1px] text-xs font-medium ${modeChipClass}`}
         >
           {modeLabel}
         </span>
         {post.anonymous && (
-          <span className="rounded-sm border border-line bg-paper px-1.5 py-[1px] text-[10.5px] font-medium text-ink-4">
+          <span className="rounded-sm border border-line bg-paper px-1.5 py-[1px] text-xs font-medium text-ink-4">
             匿名
           </span>
         )}
       </div>
       <div className="flex items-start justify-between gap-3">
-        <h2 className="text-[18px] font-bold leading-snug tracking-[-0.005em] text-ink">
+        <h2 className="min-w-0 text-[18px] font-bold leading-snug tracking-[-0.005em] text-ink">
           {post.title}
         </h2>
         {onDelete && (
@@ -74,7 +74,7 @@ export function StudyBuddyConversationHeader({
             type="button"
             onClick={() => onDelete(post.id, post.title)}
             disabled={deleting}
-            className="shrink-0 rounded-md p-1.5 text-ink-5 hover:bg-paper-alt hover:text-destructive disabled:opacity-50"
+            className="touch-target grid shrink-0 place-items-center rounded-md p-1.5 text-ink-4 hover:bg-paper-alt hover:text-destructive disabled:opacity-50"
             aria-label="删除问题"
             title="删除问题（不可恢复）"
           >

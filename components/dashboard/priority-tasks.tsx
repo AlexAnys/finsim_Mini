@@ -131,7 +131,7 @@ export function PriorityTasks({ tasks }: PriorityTasksProps) {
               type="button"
               onClick={() => setFilter(item.key)}
               className={cn(
-                "rounded-full border px-2.5 py-1 text-[11.5px] transition-colors",
+                "touch-target rounded-full border px-2.5 py-1 text-xs transition-colors",
                 filter === item.key
                   ? "border-brand bg-brand-soft text-brand"
                   : "border-line bg-surface text-ink-4 hover:bg-surface-tint",
@@ -202,18 +202,18 @@ function TaskRow({ task }: { task: PriorityTask }) {
         >
           <Icon className={cn("size-4", cfg.fg)} />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 wrap-anywhere">
           <div className="mb-0.5 flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline" className={cn("px-1.5 py-0 text-[10.5px]", cfg.chip)}>
+            <Badge variant="outline" className={cn("px-1.5 py-0 text-xs", cfg.chip)}>
               {cfg.label}
             </Badge>
-            <Badge variant="secondary" className="bg-paper-alt px-1.5 py-0 text-[10.5px] text-ink-3">
+            <Badge variant="secondary" className="bg-paper-alt px-1.5 py-0 text-xs text-ink-3">
               {STATUS_LABELS[task.studentStatus]}
             </Badge>
             {isLate && (
               <Badge
                 variant="secondary"
-                className="bg-warn-soft px-1.5 py-0 text-[10.5px] text-warn"
+                className="bg-warn-soft px-1.5 py-0 text-xs text-warn"
               >
                 迟交扣 20%
               </Badge>
@@ -222,7 +222,7 @@ function TaskRow({ task }: { task: PriorityTask }) {
               <Badge
                 variant="secondary"
                 className={cn(
-                  "gap-1 px-1.5 py-0 text-[10.5px]",
+                  "gap-1 px-1.5 py-0 text-xs",
                   dueInfo.isUrgent || isLate
                     ? "bg-warn-soft text-warn"
                     : "bg-paper-alt text-ink-3",
@@ -236,7 +236,7 @@ function TaskRow({ task }: { task: PriorityTask }) {
           <div className="text-[13.5px] font-semibold leading-snug text-ink">
             {task.taskName}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-ink-3">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink-3">
             {metaParts.map((part, index) => (
               <span key={`${task.id}-${part}-${index}`} className={index === 0 ? "font-medium text-brand" : ""}>
                 {index > 0 && <span className="mr-1.5 text-ink-5">·</span>}

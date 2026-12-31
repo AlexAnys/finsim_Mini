@@ -44,8 +44,8 @@ export function GreetingHero({
   const greeting = greetingWord();
 
   return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-      <div>
+    <div className="grid gap-4 @4xl/dashboard:grid-cols-[minmax(0,1fr)_auto] @4xl/dashboard:items-end">
+      <div className="min-w-0 wrap-anywhere">
         <div className="text-[13px] text-ink-4">{dateLine}</div>
         <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.02em] text-ink">
           {greeting}，{name}
@@ -65,7 +65,7 @@ export function GreetingHero({
           </div>
         )}
       </div>
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-end">
+      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {accessory}
         <div className="flex flex-shrink-0 items-center gap-2">
           <Button variant="secondary" size="sm" asChild>

@@ -116,9 +116,9 @@ function SidebarContent({
         <Wordmark size={28} />
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 px-3 pt-1">
-        <div className="px-2.5 pb-2 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-5">
+      {/* 常驻侧栏在账户上方为固定的「反馈」留一行，菜单过长时只滚动菜单。 */}
+      <nav className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 lg:mb-20">
+        <div className="px-2.5 pb-2 text-xs font-semibold uppercase tracking-[0.1em] text-ink-4">
           {getSectionLabel(role)}
         </div>
         {navItems.map((item) => {
@@ -133,7 +133,7 @@ function SidebarContent({
                 href={href}
                 onClick={onNavigate}
                 className={cn(
-                  "relative mb-0.5 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
+                  "relative mb-0.5 flex items-center any-pointer-coarse:min-h-11 gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
                   isActive
                     ? "bg-brand-soft text-brand font-semibold"
                     : "text-ink-3 hover:bg-paper hover:text-ink-2"
@@ -166,7 +166,7 @@ function SidebarContent({
             href="/settings"
             onClick={onNavigate}
             title="账户设置"
-            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md hover:bg-paper"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md any-pointer-coarse:min-h-11 hover:bg-paper"
           >
             <Avatar size="default" className="size-8">
               <AvatarFallback className="bg-brand text-[13px] font-semibold text-brand-fg">
@@ -177,7 +177,7 @@ function SidebarContent({
               <p className="truncate text-[12.5px] font-semibold text-ink-2">
                 {displayName || "用户"}
               </p>
-              <p className="truncate text-[11px] text-ink-4">
+              <p className="truncate text-xs text-ink-4">
                 {getRoleLabel(role)} · 账户设置
               </p>
             </div>
@@ -217,7 +217,7 @@ export function Sidebar({ initialRole, initialName }: SidebarProps = {}) {
       <div className="fixed top-0 left-0 right-0 z-40 flex h-14 items-center border-b border-line bg-paper px-4 lg:hidden">
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="打开菜单">
+            <Button variant="ghost" size="icon" className="any-pointer-coarse:size-11" aria-label="打开菜单">
               <Menu className="size-5" />
             </Button>
           </SheetTrigger>

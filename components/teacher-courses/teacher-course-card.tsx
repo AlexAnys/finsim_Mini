@@ -63,11 +63,11 @@ export function TeacherCourseCard({ data: c, onArchive }: TeacherCourseCardProps
       {/* Header */}
       <div className="border-b border-line-2 px-5 pt-[18px] pb-3.5">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 wrap-anywhere">
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
               {c.courseCode && (
                 <span
-                  className="fs-num rounded px-2 py-[2px] text-[11px] font-semibold"
+                  className="fs-num rounded px-2 py-[2px] text-xs font-semibold"
                   style={{ backgroundColor: tc.bg, color: tc.fg }}
                 >
                   {c.courseCode}
@@ -77,7 +77,7 @@ export function TeacherCourseCard({ data: c, onArchive }: TeacherCourseCardProps
                 c.classNames.map((n, i) => (
                   <span
                     key={`${n}-${i}`}
-                    className="inline-flex items-center gap-1 rounded bg-paper-alt px-2 py-[2px] text-[11px] text-ink-3"
+                    className="inline-flex items-center gap-1 rounded bg-paper-alt px-2 py-[2px] text-xs text-ink-3"
                   >
                     <Users className="size-[10px]" />
                     {n}
@@ -107,7 +107,7 @@ export function TeacherCourseCard({ data: c, onArchive }: TeacherCourseCardProps
                         : `${t.name}（协讲）`
                     }
                     className={cn(
-                      "grid size-7 place-items-center rounded-full border text-[11px] font-semibold ring-2 ring-surface",
+                      "grid size-7 place-items-center rounded-full border text-xs font-semibold ring-2 ring-surface",
                       t.isCreator
                         ? "border-brand/30"
                         : "border-line",
@@ -119,7 +119,7 @@ export function TeacherCourseCard({ data: c, onArchive }: TeacherCourseCardProps
                 );
               })}
               {overflow > 0 && (
-                <div className="grid size-7 place-items-center rounded-full border border-line bg-paper-alt text-[10.5px] font-medium text-ink-4 ring-2 ring-surface">
+                <div className="grid size-7 place-items-center rounded-full border border-line bg-paper-alt text-xs font-medium text-ink-4 ring-2 ring-surface">
                   +{overflow}
                 </div>
               )}
@@ -214,7 +214,7 @@ function Stat({
 }) {
   return (
     <div className="px-4 py-3">
-      <div className="text-[10.5px] font-medium uppercase tracking-wider text-ink-5">
+      <div className="text-xs font-medium uppercase tracking-wider text-ink-4">
         {label}
       </div>
       <div
@@ -225,7 +225,7 @@ function Stat({
       >
         {value}
       </div>
-      <div className="mt-0.5 text-[10.5px] text-ink-4">{sub}</div>
+      <div className="mt-0.5 text-xs text-ink-4">{sub}</div>
     </div>
   );
 }

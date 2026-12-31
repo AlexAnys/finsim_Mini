@@ -236,7 +236,7 @@ function TrailingLineChart({
   if (Math.max(primaryCount, secondaryCount) < 2) {
     return (
       <div
-        className={`flex h-full items-center justify-center text-[10px] text-muted-foreground ${className ?? ""}`}
+        className={`flex h-full items-center justify-center text-xs text-muted-foreground ${className ?? ""}`}
         aria-label="过去任务趋势 · 暂无趋势"
       >
         暂无趋势
@@ -261,7 +261,7 @@ function TrailingLineChart({
       <div className="min-h-[1px] min-w-[1px] flex-1">
         <InternalLineChart data={data} focus={focus} />
       </div>
-      <div className="flex h-3 items-center justify-end gap-2 text-[9px] leading-none text-muted-foreground">
+      <div className="flex h-3 items-center justify-end gap-2 text-xs leading-none text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <span className="h-1.5 w-1.5 rounded-full bg-brand" />
           {primaryLabel}
@@ -286,7 +286,7 @@ function TrailingPendingList({
   if (items.length === 0) {
     return (
       <div
-        className={`flex h-full items-center justify-center rounded-md bg-muted/30 px-2 text-[10px] text-muted-foreground ${className ?? ""}`}
+        className={`flex h-full items-center justify-center rounded-md bg-muted/30 px-2 text-xs text-muted-foreground ${className ?? ""}`}
         aria-label="暂无待发布任务"
       >
         暂无待发布
@@ -306,7 +306,7 @@ function TrailingPendingList({
         return (
           <li
             key={item.id}
-            className="truncate text-[11px] leading-tight"
+            className="truncate text-xs leading-tight"
             title={`${item.title} · 截止已过 ${days} 天`}
           >
             <span className="font-medium">{item.title}</span>
@@ -331,7 +331,7 @@ function TrailingRiskList({
   if (total === 0) {
     return (
       <div
-        className={`flex h-full items-center justify-center rounded-md bg-muted/30 px-2 text-[10px] text-muted-foreground ${className ?? ""}`}
+        className={`flex h-full items-center justify-center rounded-md bg-muted/30 px-2 text-xs text-muted-foreground ${className ?? ""}`}
         aria-label="暂无风险样本"
       >
         暂无风险样本
@@ -349,25 +349,25 @@ function TrailingRiskList({
       {visibleChapters.map((c) => (
         <li
           key={`ch-${c.chapterId}`}
-          className="flex min-w-0 items-center text-[10px] leading-[1.15]"
+          className="flex min-w-0 items-center text-xs leading-[1.15]"
           title={`章节 ${c.title}`}
         >
-          <span className="mr-1 shrink-0 rounded bg-destructive/10 px-1 text-[9px] text-destructive">章</span>
+          <span className="mr-1 shrink-0 rounded bg-destructive/10 px-1 text-xs text-destructive">章</span>
           <span className="min-w-0 truncate">{c.title}</span>
         </li>
       ))}
       {visibleStudents.map((s) => (
         <li
           key={`st-${s.studentId}`}
-          className="flex min-w-0 items-center text-[10px] leading-[1.15]"
+          className="flex min-w-0 items-center text-xs leading-[1.15]"
           title={`学生 ${s.name}`}
         >
-          <span className="mr-1 shrink-0 rounded bg-amber-100 px-1 text-[9px] text-amber-800">生</span>
+          <span className="mr-1 shrink-0 rounded bg-warn-soft px-1 text-xs text-ink-3">生</span>
           <span className="min-w-0 truncate">{s.name}</span>
         </li>
       ))}
       {total > visibleTotal && (
-        <li className="truncate text-[9.5px] leading-[1.1] text-muted-foreground">
+        <li className="truncate text-xs leading-[1.1] text-muted-foreground">
           + 更多 {total - visibleTotal}
         </li>
       )}

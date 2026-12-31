@@ -228,7 +228,7 @@ export default function ScoreDistributionChart({
       <CardHeader className="grid shrink-0 grid-cols-1 items-center gap-2 px-3 pb-1">
         <CardTitle className="text-sm font-medium leading-5">
           学生成绩分布
-          <span className="ml-2 text-[10px] font-normal text-muted-foreground">
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
             {totalStudents} 名学生 · {scopeLabel}
           </span>
         </CardTitle>
@@ -253,10 +253,10 @@ export default function ScoreDistributionChart({
               if (v === "single" || v === "multi") persistMode(v);
             }}
           >
-            <ToggleGroupItem value="single" aria-label="单班级" className="text-[11px] px-2">
+            <ToggleGroupItem value="single" aria-label="单班级" className="text-xs px-2">
               单班级
             </ToggleGroupItem>
-            <ToggleGroupItem value="multi" aria-label="多班级对比" className="text-[11px] px-2">
+            <ToggleGroupItem value="multi" aria-label="多班级对比" className="text-xs px-2">
               多班对比
             </ToggleGroupItem>
           </ToggleGroup>
@@ -264,7 +264,7 @@ export default function ScoreDistributionChart({
             <button
               type="button"
               onClick={() => view && onViewAll(view.bins)}
-              className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap"
+              className="touch-target inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground whitespace-nowrap"
             >
               详情 <ArrowRight className="size-3" />
             </button>
@@ -296,7 +296,7 @@ export default function ScoreDistributionChart({
                   tickLine={false}
                   axisLine={false}
                   tickMargin={6}
-                  className="text-[10px]"
+                  className="text-xs"
                 />
                 <YAxis
                   allowDecimals={false}
@@ -304,7 +304,7 @@ export default function ScoreDistributionChart({
                   axisLine={false}
                   tickMargin={4}
                   width={24}
-                  className="text-[10px]"
+                  className="text-xs"
                 />
                 <ChartTooltip
                   cursor={{ fill: "var(--color-muted)", opacity: 0.4 }}
@@ -357,7 +357,7 @@ export default function ScoreDistributionChart({
                     <LabelList
                       dataKey="__single__"
                       position="top"
-                      className="fill-foreground text-[10px]"
+                      className="fill-foreground text-xs"
                       formatter={(v) => { const n = Number(v); return n > 0 ? String(n) : ""; }}
                     />
                   </Bar>
@@ -377,7 +377,7 @@ export default function ScoreDistributionChart({
                       <LabelList
                         dataKey={c.id}
                         position="top"
-                        className="fill-foreground text-[10px]"
+                        className="fill-foreground text-xs"
                         formatter={(v) => { const n = Number(v); return n > 0 ? String(n) : ""; }}
                       />
                     </Bar>
@@ -407,7 +407,7 @@ function EmptyPanel({
         <Icon className="size-4 text-muted-foreground" />
       </div>
       <p className="text-xs font-medium">{title}</p>
-      <p className="max-w-[240px] text-[11px] leading-4 text-muted-foreground">{description}</p>
+      <p className="max-w-[240px] text-xs leading-4 text-muted-foreground">{description}</p>
     </div>
   );
 }

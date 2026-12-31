@@ -61,7 +61,7 @@ export function TeachingAdviceBlock({
           <CardTitle className="text-sm font-medium truncate">
             AI 教学建议
             {generatedLabel && (
-              <span className="ml-2 text-[10px] font-normal text-muted-foreground">
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
                 {sourceLabel} · {generatedLabel}
               </span>
             )}
@@ -71,7 +71,7 @@ export function TeachingAdviceBlock({
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 gap-1 px-2 text-[11px]"
+            className="h-7 gap-1 px-2 text-xs"
             onClick={onRefresh}
             disabled={refreshing || loading}
           >
@@ -84,7 +84,7 @@ export function TeachingAdviceBlock({
           </Button>
         )}
         {data?.notice && (
-          <div className="col-span-2 mt-1 flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50/50 px-2 py-1 text-[10px] text-amber-800">
+          <div className="col-span-2 mt-1 flex items-start gap-1.5 rounded-md border border-warn/40 bg-warn-soft px-2 py-1 text-xs text-ink-3">
             <AlertCircle className="mt-0.5 size-3 shrink-0" />
             <span>{data.notice}</span>
           </div>
@@ -150,13 +150,13 @@ export function TeachingAdviceBlock({
                           <Badge
                             key={`${name}-${idx}`}
                             variant="outline"
-                            className="rounded-md text-[10px]"
+                            className="rounded-md text-xs"
                           >
                             {name}
                           </Badge>
                         ))}
                         {studentNames.length > 6 && (
-                          <span className="text-[10px] text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             ...等 {studentNames.length - 6} 人
                           </span>
                         )}
@@ -229,13 +229,13 @@ function ColumnCard({
           <Icon className={cn("size-3.5", iconClass)} />
           <span>{title}</span>
         </div>
-        <Badge variant="outline" className="rounded-md text-[10px]">
+        <Badge variant="outline" className="rounded-md text-xs">
           {count}
         </Badge>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
         {count === 0 ? (
-          <div className="rounded-md border border-dashed py-3 text-center text-[11px] text-muted-foreground">
+          <div className="rounded-md border border-dashed py-3 text-center text-xs text-muted-foreground">
             暂无相关建议
           </div>
         ) : (
@@ -278,12 +278,12 @@ function ColumnList<T>({
             className="rounded-md border bg-background px-2 py-1.5"
           >
             <div className="flex items-start justify-between gap-1">
-              <p className="text-[11px] leading-4 font-medium">{renderPrimary(item)}</p>
+              <p className="text-xs leading-4 font-medium">{renderPrimary(item)}</p>
               <button
                 type="button"
                 onClick={() => toggle(idx)}
                 aria-expanded={isExpanded}
-                className="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+                className="touch-target flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
               >
                 <ChevronDown
                   className={cn("size-3 transition-transform", isExpanded && "rotate-180")}
@@ -292,12 +292,12 @@ function ColumnList<T>({
               </button>
             </div>
             {renderSub && (
-              <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">
+              <p className="mt-0.5 text-xs leading-4 text-muted-foreground">
                 {renderSub(item)}
               </p>
             )}
             {isExpanded && (
-              <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
+              <p className="mt-1 text-xs leading-4 text-muted-foreground">
                 {renderEvidence(item)}
               </p>
             )}
@@ -342,7 +342,7 @@ function EmptyPanel({
         <Icon className="size-4 text-muted-foreground" />
       </div>
       <p className="text-xs font-medium">{title}</p>
-      <p className="max-w-[240px] text-[11px] leading-4 text-muted-foreground">{description}</p>
+      <p className="max-w-[240px] text-xs leading-4 text-muted-foreground">{description}</p>
     </div>
   );
 }

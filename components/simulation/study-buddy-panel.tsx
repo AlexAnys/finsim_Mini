@@ -513,7 +513,7 @@ export function StudyBuddyPanel({
                 <Switch
                   checked={anonymous}
                   onCheckedChange={setAnonymous}
-                  className="scale-75"
+                  className="scale-75 any-pointer-coarse:scale-100"
                 />
                 <Label className="text-xs">匿名提问</Label>
               </div>

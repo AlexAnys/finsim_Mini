@@ -64,7 +64,7 @@ function KpiCell({
   const body = (
       <CardContent className="p-4">
         <div className="mb-2 flex items-center justify-between">
-          <div className="text-[11.5px] font-medium text-ink-4">{label}</div>
+          <div className="text-xs font-medium text-ink-4">{label}</div>
           <div
             className={cn(
               "grid size-6 place-items-center rounded-md",
@@ -84,7 +84,7 @@ function KpiCell({
             {value}
           </div>
           {delta && (
-            <span className="fs-num text-[11px] font-semibold text-success">
+            <span className="fs-num text-xs font-semibold text-success">
               {delta}
             </span>
           )}
@@ -92,7 +92,7 @@ function KpiCell({
             <TrendingUp className="size-[11px] text-success" />
           )}
         </div>
-        {sub && <div className="mt-1 text-[11px] text-ink-4">{sub}</div>}
+        {sub && <div className="mt-1 text-xs text-ink-4">{sub}</div>}
       </CardContent>
   );
   return (
@@ -144,7 +144,7 @@ export function KpiStrip({ data, onReviewClick }: { data: KpiStripData; onReview
             <button
               type="button"
               aria-label="完成率口径说明"
-              className="inline-flex size-3.5 items-center justify-center rounded-full text-ink-4 hover:text-ink-3"
+              className="touch-target inline-flex size-3.5 items-center justify-center rounded-full text-ink-4 hover:text-ink-3"
             >
               <Info className="size-3" />
             </button>

@@ -7,7 +7,7 @@ import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
 
 const toggleGroupVariants = cva(
-  "group/toggle-group flex w-fit items-center rounded-md border bg-background p-0.5",
+  "group/toggle-group flex w-fit any-pointer-coarse:min-h-11 items-center rounded-md border bg-background p-0.5",
   {
     variants: {
       size: {
@@ -48,7 +48,7 @@ function ToggleGroup({
 }
 
 const toggleGroupItemVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-sm px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-brand/10 data-[state=on]:text-brand",
+  "touch-target inline-flex items-center justify-center gap-1.5 rounded-sm px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-brand/10 data-[state=on]:text-brand",
   {
     variants: {
       size: {

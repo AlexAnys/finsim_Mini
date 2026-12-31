@@ -117,7 +117,7 @@ export function PerformanceChart({
           >
             <SelectTrigger
               size="sm"
-              className="h-7 min-w-[140px] text-xs"
+              className="h-7 min-w-[140px] max-w-full text-xs"
               aria-label="按课程筛选班级表现"
             >
               <SelectValue placeholder="全部课程" />
@@ -134,7 +134,7 @@ export function PerformanceChart({
           <div
             role="radiogroup"
             aria-label="时间维度"
-            className="flex items-center gap-1 text-[11.5px]"
+            className="flex items-center gap-1 text-xs"
           >
             {(
               [
@@ -152,7 +152,7 @@ export function PerformanceChart({
                   aria-checked={active}
                   onClick={() => setTimeWindow(opt.value)}
                   className={cn(
-                    "rounded-md px-2 py-[3px] font-medium transition-colors",
+                    "touch-target rounded-md px-2 py-[3px] text-xs font-medium transition-colors",
                     active
                       ? "bg-ink-2 text-[var(--fs-primary-fg)]"
                       : "text-ink-4 hover:text-ink-2",
@@ -170,7 +170,7 @@ export function PerformanceChart({
         <CardContent className="grid gap-6 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
           {/* Left: per-class summary */}
           <div>
-            <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-4">
+            <div className="text-xs font-medium uppercase tracking-[0.1em] text-ink-4">
               平均得分趋势（百分制）
             </div>
             {!isMulti ? (
@@ -266,7 +266,7 @@ export function PerformanceChart({
 
           {/* Right: weekly trend chart */}
           <div className="md:border-l md:border-line md:pl-6">
-            <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-ink-4">
+            <div className="text-xs font-medium uppercase tracking-[0.1em] text-ink-4">
               8 周提交量 & 均分
             </div>
 
@@ -348,12 +348,12 @@ export function PerformanceChart({
                     />
                   ))}
                 </svg>
-                <div className="fs-num mt-1 flex justify-between text-[10.5px] text-ink-5">
+                <div className="fs-num mt-1 flex justify-between text-xs text-ink-4">
                   {weeklyTrend.map((p) => (
                     <span key={p.weekLabel}>{p.weekLabel}</span>
                   ))}
                 </div>
-                <div className="mt-2.5 flex gap-4 text-[11.5px] text-ink-4">
+                <div className="mt-2.5 flex flex-wrap gap-4 text-xs text-ink-4">
                   <div className="flex items-center gap-1.5">
                     <div className="h-[2px] w-[10px] bg-brand" /> 班级均分（百分制）
                   </div>
@@ -423,12 +423,12 @@ export function PerformanceChart({
                     </g>
                   ))}
                 </svg>
-                <div className="fs-num mt-1 flex justify-between text-[10.5px] text-ink-5">
+                <div className="fs-num mt-1 flex justify-between text-xs text-ink-4">
                   {multiChart.weekLabels.map((lbl) => (
                     <span key={lbl}>{lbl}</span>
                   ))}
                 </div>
-                <div className="mt-2.5 flex flex-wrap gap-3 text-[11.5px] text-ink-4">
+                <div className="mt-2.5 flex flex-wrap gap-3 text-xs text-ink-4">
                   {courseClassWeekly.slice(0, 5).map((s, i) => {
                     const token = getSeriesToken(i);
                     return (

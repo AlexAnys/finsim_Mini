@@ -72,7 +72,7 @@ export function StudyBuddyComposer({
           rows={1}
           className="block w-full resize-none border-none bg-transparent px-1.5 py-1 text-[13.5px] leading-[1.55] text-ink-2 placeholder:text-ink-5 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
         />
-        <div className="mt-2 flex items-center gap-2 border-t border-line-2 pt-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line-2 pt-2">
           {/* 模式 segmented control（只读展示当前对话模式） */}
           <div className="inline-flex gap-0.5 rounded-md bg-paper p-0.5">
             {MODES.map((m) => {
@@ -81,7 +81,7 @@ export function StudyBuddyComposer({
                 <span
                   key={m.key}
                   aria-current={active ? "true" : undefined}
-                  className={`inline-flex h-6 items-center rounded-[5px] px-2.5 text-[11.5px] ${
+                  className={`inline-flex h-6 items-center rounded-[5px] px-2.5 text-xs ${
                     active
                       ? "bg-surface font-semibold text-ink-2 shadow-fs"
                       : "font-medium text-ink-4"
@@ -94,7 +94,7 @@ export function StudyBuddyComposer({
           </div>
 
           {/* 匿名只读 indicator */}
-          <div className="flex items-center gap-1.5 text-[11px] text-ink-5">
+          <div className="flex items-center gap-1.5 text-xs text-ink-4">
             <span
               aria-hidden="true"
               className={`grid size-3 place-items-center rounded-[3px] border ${
@@ -115,7 +115,7 @@ export function StudyBuddyComposer({
             type="button"
             onClick={onSend}
             disabled={sendDisabled}
-            className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-[12px] font-semibold text-brand-fg transition-colors hover:bg-brand-lift disabled:cursor-not-allowed disabled:opacity-50"
+            className="touch-target ml-auto inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-[12px] font-semibold text-brand-fg transition-colors hover:bg-brand-lift disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSending ? (
               <>
@@ -126,7 +126,7 @@ export function StudyBuddyComposer({
               <>
                 <Sparkles className="size-3" aria-hidden="true" />
                 发送
-                <span className="ml-0.5 font-mono text-[10.5px] opacity-70">
+                <span className="ml-0.5 font-mono text-xs opacity-70">
                   ⌘↵
                 </span>
               </>
@@ -134,7 +134,7 @@ export function StudyBuddyComposer({
           </button>
         </div>
       </div>
-      <p className="mt-2 text-center text-[11px] text-ink-5">
+      <p className="mt-2 text-center text-xs text-ink-4">
         AI 回复仅作学习引导，重要概念请以教材和教师讲解为准。
       </p>
     </div>

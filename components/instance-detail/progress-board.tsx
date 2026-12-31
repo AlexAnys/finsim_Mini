@@ -76,7 +76,7 @@ export function ProgressBoard({
   return (
     <div className="space-y-3" data-testid="progress-board">
       {/* 窄屏：分段切换四组 */}
-      <div role="tablist" aria-label="处理进度分组" className="grid grid-cols-4 gap-1 rounded-lg bg-paper-alt p-1 lg:hidden">
+      <div role="tablist" aria-label="处理进度分组" className="grid grid-cols-4 gap-1 rounded-lg bg-paper-alt p-1 xl:hidden">
         {PROGRESS_GROUPS.map((g) => {
           const selected = active === g.key;
           return (
@@ -92,13 +92,13 @@ export function ProgressBoard({
               }`}
             >
               {g.label}
-              <span className="font-mono text-[11px] tabular-nums text-ink-5">{groups[g.key].length}</span>
+              <span className="font-mono text-xs tabular-nums text-ink-4">{groups[g.key].length}</span>
             </button>
           );
         })}
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-4">
+      <div className="grid gap-3 xl:grid-cols-4">
         {PROGRESS_GROUPS.map((g, index) => {
           const list = groups[g.key];
           const gradable = g.key === "unscored" ? list.filter(isGradableNow) : [];
@@ -109,13 +109,13 @@ export function ProgressBoard({
               id={`progress-group-${g.key}`}
               aria-labelledby={`progress-group-${g.key}-title`}
               data-testid={`progress-group-${g.key}`}
-              className={`${active === g.key ? "flex" : "hidden"} min-w-0 flex-col overflow-hidden rounded-xl bg-surface lg:flex ${
+              className={`${active === g.key ? "flex" : "hidden"} min-w-0 flex-col overflow-hidden rounded-xl bg-surface xl:flex ${
                 highlight ? "border-2 border-brand shadow-fs" : "border border-line"
               }`}
             >
               <header className="flex items-center gap-2 border-b border-line-2 px-3.5 py-2.5" title={g.hint}>
                 <span
-                  className="grid size-5 shrink-0 place-items-center rounded-full border border-line font-mono text-[11px] font-semibold text-ink-3"
+                  className="grid size-5 shrink-0 place-items-center rounded-full border border-line font-mono text-xs font-semibold text-ink-3"
                   aria-hidden="true"
                 >
                   {index + 1}
@@ -154,10 +154,10 @@ export function ProgressBoard({
                       开始批改（{gradable.length} 份）
                     </Button>
                   ) : (
-                    <p className="text-[11.5px] text-ink-5">{list.length > 0 ? "AI 正在批改的会自动出分，不用重复批改" : "没有待出分的提交"}</p>
+                    <p className="text-xs text-ink-4">{list.length > 0 ? "AI 正在批改的会自动出分，不用重复批改" : "没有待出分的提交"}</p>
                   ))}
                 {g.key === "review" && (
-                  <p className="flex items-center gap-1.5 text-[11.5px] text-ink-4">
+                  <p className="flex items-center gap-1.5 text-xs text-ink-4">
                     <Lock className="size-3 shrink-0" aria-hidden="true" />
                     评分前不会进入可公布
                   </p>
@@ -165,7 +165,7 @@ export function ProgressBoard({
                 {g.key === "releasable" &&
                   (onReleaseGroup && plan.ids.length > 0 ? (
                     <>
-                      <p className="mb-2 text-[11.5px] leading-snug text-ink-3" data-testid="release-scope">
+                      <p className="mb-2 text-xs leading-snug text-ink-3" data-testid="release-scope">
                         只发给本组：
                         {rosterNames.slice(0, MAX_ROSTER_NAMES).join("、")}
                         {rosterNames.length > MAX_ROSTER_NAMES ? ` 等 ${rosterNames.length} 人` : ""}
@@ -176,15 +176,15 @@ export function ProgressBoard({
                       </Button>
                     </>
                   ) : (
-                    plan.heldBack === 0 && <p className="text-[11.5px] text-ink-5">没有可以公布的提交</p>
+                    plan.heldBack === 0 && <p className="text-xs text-ink-4">没有可以公布的提交</p>
                   ))}
                 {g.key === "releasable" && plan.heldBack > 0 && (
-                  <p className="mt-1.5 text-[11.5px] leading-snug text-warn first:mt-0" title={HELD_BACK_REASON} data-testid="held-back-note">
+                  <p className="mt-1.5 text-xs leading-snug text-warn first:mt-0" title={HELD_BACK_REASON} data-testid="held-back-note">
                     {plan.ids.length > 0 ? "另有 " : ""}
                     {heldBackNote(plan.heldBack)}
                   </p>
                 )}
-                {g.key === "released" && <p className="text-[11.5px] text-ink-4">学生已能看到分数与 AI 评语</p>}
+                {g.key === "released" && <p className="text-xs text-ink-4">学生已能看到分数与 AI 评语</p>}
               </footer>
             </section>
           );
@@ -230,7 +230,7 @@ function ProgressCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="truncate text-[13px] font-semibold text-ink">{row.studentName}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-5">
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-4">
             <span className="tabular-nums">{formatTime(row.submittedAt)}</span>
             {group === "review" && row.aiScore != null && <span>· AI 初判 {row.aiScore}</span>}
             {group === "releasable" && row.releaseSuppressed && (
@@ -248,7 +248,7 @@ function ProgressCard({
               </Button>
             )}
             {row.status === "grading" && status && (
-              <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${status.cls}`}>
+              <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ${status.cls}`}>
                 <Loader2 className="size-3 animate-spin" aria-hidden="true" />
                 {status.label}
               </span>
@@ -267,11 +267,11 @@ function ProgressCard({
             ) : (
               <span className="text-[15px] font-bold text-ink">
                 {row.score}
-                <span className="ml-0.5 text-[11px] font-medium text-ink-5">/{row.maxScore ?? 100}</span>
+                <span className="ml-0.5 text-xs font-medium text-ink-4">/{row.maxScore ?? 100}</span>
               </span>
             )}
             {row.aiScore != null && (
-              <div className={`text-[10.5px] ${diff != null && Math.abs(diff) > 5 ? "text-warn" : "text-ink-5"}`}>
+              <div className={`text-xs ${diff != null && Math.abs(diff) > 5 ? "text-warn" : "text-ink-4"}`}>
                 AI {row.aiScore} · 分差 {diff == null ? 0 : `${diff > 0 ? "+" : ""}${diff}`}
               </div>
             )}
@@ -280,22 +280,22 @@ function ProgressCard({
       </div>
 
       {group === "unscored" && row.status === "failed" && (
-        <div className="mt-1.5 flex items-center gap-2 text-[11.5px]">
+        <div className="mt-1.5 flex items-center gap-2 text-xs">
           <span className={`rounded px-1.5 py-px font-medium ${UNSCORED_STATUS.failed.cls}`}>批改失败</span>
-          <button type="button" onClick={() => onOpenGrading(row.id)} className="text-ink-3 underline-offset-2 hover:text-brand hover:underline">
+          <button type="button" onClick={() => onOpenGrading(row.id)} className="touch-target text-ink-3 underline-offset-2 hover:text-brand hover:underline">
             手动批改
           </button>
         </div>
       )}
       {group === "unscored" && row.status === "grading" && (
-        <p className="mt-1 text-[11px] text-ink-5">AI 正在批改，完成后自动出分</p>
+        <p className="mt-1 text-xs text-ink-4">AI 正在批改，完成后自动出分</p>
       )}
 
       {group === "review" && (
         <>
           {row.reviewReason && (
             <p
-              className="mt-1.5 flex items-start gap-1 rounded-md bg-warn-soft px-2 py-1.5 text-[11.5px] leading-snug text-warn"
+              className="mt-1.5 flex items-start gap-1 rounded-md bg-warn-soft px-2 py-1.5 text-xs leading-snug text-warn"
               title={row.reviewReason}
             >
               <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
@@ -320,7 +320,7 @@ function ProgressCard({
               type="button"
               onClick={() => onRelease(row.id, false)}
               disabled={releasing}
-              className="text-[11.5px] text-ink-4 hover:text-danger disabled:opacity-50"
+              className="touch-target text-xs text-ink-4 hover:text-danger disabled:opacity-50"
             >
               撤回公布
             </button>

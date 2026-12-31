@@ -273,13 +273,13 @@ export function FeedbackButton() {
           className={cn(
             // AC8: pointer-events-auto 覆盖 radix Dialog 打开时 body 上的 pointer-events:none
             // （FAB 是 body 直接子级会继承），配合 z-[60]>遮罩 z-50 → 弹窗上方仍可点。
-            "pointer-events-auto fixed right-5 z-[60] h-11 gap-1.5 rounded-full px-4 shadow-lg shadow-black/15",
-            // 有侧边栏的页面在 lg 以下有手机顶栏，模拟对话页在 md 以下有底栏：那时由它们提供入口
-            isSimPage ? "top-16 hidden md:inline-flex" : "bottom-5 hidden lg:inline-flex",
+            "pointer-events-auto fixed z-[60] h-11 gap-1.5 rounded-full px-4 shadow-lg shadow-black/15",
+            // 常驻侧栏的账户上方预留一行，避免挡住正文右侧操作。窄屏入口仍在顶栏或模拟底栏。
+            isSimPage ? "top-16 right-5 hidden md:inline-flex" : "bottom-24 left-5 hidden lg:inline-flex",
             // 页面自己的顶栏里有「反馈」（模拟对话）：不再悬浮
             "[body:has([data-feedback-entry])_&]:hidden",
-            // 批改抽屉（靠右，宽 1000px）的「保存 & 下一份」也在右下角：打开时把按钮挪到左下角，抽屉左边放不下就先收起
-            "[body:has([data-grading-drawer])_&]:right-auto [body:has([data-grading-drawer])_&]:left-5 max-[1150px]:[body:has([data-grading-drawer])_&]:hidden",
+            // 批改抽屉左边放不下时先收起
+            "max-[1150px]:[body:has([data-grading-drawer])_&]:hidden",
           )}
         >
           {opening ? <Loader2 className="size-[18px] animate-spin" /> : <MessageSquarePlus className="size-[18px]" />}
@@ -362,7 +362,7 @@ export function FeedbackButton() {
 
             {/* AC11：可选点选元素 */}
             <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-paper-alt px-3 py-2">
-              <div className="min-w-0 text-[11.5px] text-ink-4">
+              <div className="min-w-0 text-xs text-ink-4">
                 {picked ? (
                   <span className="flex items-center gap-1.5 text-ink-3">
                     <MousePointerClick className="size-3.5 shrink-0 text-brand" />
@@ -376,18 +376,18 @@ export function FeedbackButton() {
                 <button
                   type="button"
                   onClick={() => (setPicked(null), setPickedEl(null))}
-                  className="shrink-0 text-[11.5px] text-ink-4 underline hover:text-ink-3"
+                  className="shrink-0 text-xs text-ink-4 underline hover:text-ink-3"
                 >
                   清除
                 </button>
               ) : (
-                <Button type="button" variant="outline" size="sm" className="h-7 shrink-0 px-2 text-[11.5px]" onClick={startPicking}>
+                <Button type="button" variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={startPicking}>
                   <MousePointerClick className="size-3.5" /> 点选元素
                 </Button>
               )}
             </div>
 
-            <p className="flex items-center gap-1.5 text-[11.5px] text-ink-4">
+            <p className="flex items-center gap-1.5 text-xs text-ink-4">
               {shotReason === "too_large" ? (
                 <>
                   <CameraOff className="size-3.5" /> 截图过大已省略，其余信息照常提交

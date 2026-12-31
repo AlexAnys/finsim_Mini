@@ -20,8 +20,8 @@ interface ChapterNavProps {
 
 export function ChapterNav({ items, activeId, onSelect }: ChapterNavProps) {
   return (
-    <nav aria-label="章节导航" className="lg:sticky lg:top-[70px]">
-      <div className="mb-2.5 px-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-4">
+    <nav aria-label="章节导航" className="self-start md:sticky md:top-18 md:max-h-[calc(100dvh-5rem)] md:overflow-y-auto">
+      <div className="mb-2.5 px-1 text-xs font-semibold uppercase tracking-[0.1em] text-ink-4">
         课程章节
       </div>
       <ul className="space-y-0.5">
@@ -33,7 +33,7 @@ export function ChapterNav({ items, activeId, onSelect }: ChapterNavProps) {
                 type="button"
                 onClick={() => onSelect(c.id)}
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
+                  "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left wrap-anywhere transition-colors",
                   isActive
                     ? "bg-brand-soft text-brand"
                     : "text-ink-3 hover:bg-paper",
@@ -41,7 +41,7 @@ export function ChapterNav({ items, activeId, onSelect }: ChapterNavProps) {
               >
                 <span
                   className={cn(
-                    "grid size-5 shrink-0 place-items-center rounded-full text-[10.5px] font-semibold",
+                    "grid size-5 shrink-0 place-items-center rounded-full text-xs font-semibold",
                     c.status === "done" &&
                       "bg-success text-white",
                     c.status === "active" &&

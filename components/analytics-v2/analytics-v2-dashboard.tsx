@@ -659,19 +659,19 @@ export function AnalyticsV2Dashboard() {
             <KpiRow diagnosis={diagnosis} onKpiClick={handleKpiClick} />
           </div>
 
-          {/* 主体两行布局：
+          {/* 宽屏两行布局，窄屏图表独占一行：
               row1 = 学生成绩分布 (1/3) + 任务表现 (2/3)
               row2 = AI 教学建议（整行） */}
-          <div className="grid flex-1 grid-cols-1 gap-3 lg:grid-cols-3 lg:grid-rows-[minmax(350px,1fr)_minmax(350px,1fr)]">
+          <div className="grid flex-1 grid-cols-1 gap-3 xl:grid-cols-3 xl:grid-rows-[minmax(350px,1fr)_minmax(350px,1fr)]">
             {/* row 1 */}
-            <div className="flex min-h-[350px] flex-col lg:col-span-1 lg:row-start-1">
+            <div className="flex min-h-[350px] flex-col xl:col-span-1 xl:row-start-1">
               <ScoreDistributionChart
                 distribution={diagnosis.scoreDistribution}
                 onBinClick={handleBinClick}
                 onViewAll={handleViewAllScores}
               />
             </div>
-            <div className="flex min-h-[350px] flex-col lg:col-span-2 lg:row-start-1">
+            <div className="flex min-h-[350px] flex-col xl:col-span-2 xl:row-start-1">
               <TaskPerformanceBlock
                 data={scopeInsights.simulation}
                 loading={scopeInsightsLoading && !scopeInsights.simulation}
@@ -685,7 +685,7 @@ export function AnalyticsV2Dashboard() {
             </div>
 
             {/* row 2 */}
-            <div className="flex min-h-[350px] flex-col lg:col-span-3 lg:row-start-2">
+            <div className="flex min-h-[350px] flex-col xl:col-span-3 xl:row-start-2">
               <TeachingAdviceBlock
                 data={scopeInsights.teachingAdvice}
                 loading={scopeInsightsLoading && !scopeInsights.teachingAdvice}
@@ -748,10 +748,10 @@ function DataQualityCollapsible({
         <div className="flex items-center gap-2">
           <AlertCircle className="size-3.5 text-amber-700" />
           <span className="text-xs font-medium">数据质量提示</span>
-          <Badge variant="outline" className="rounded-md border-amber-300 bg-background text-[10px]">
+          <Badge variant="outline" className="rounded-md border-warn/40 bg-background text-xs">
             {flags.length} 项
           </Badge>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             严重 {criticalCount} · 需核对 {warningCount} · 信息 {flags.length - criticalCount - warningCount}
           </span>
         </div>
@@ -772,20 +772,20 @@ function DataQualityCollapsible({
                 title={flag.detail}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 truncate text-[11px] font-medium">{flag.title}</div>
+                  <div className="min-w-0 truncate text-xs font-medium">{flag.title}</div>
                   <Badge
                     variant={flag.severity === "critical" ? "destructive" : "outline"}
-                    className="shrink-0 rounded-md text-[10px]"
+                    className="shrink-0 rounded-md text-xs"
                   >
                     {dataQualitySeverityLabel(flag.severity)}
                   </Badge>
                 </div>
-                <div className="mt-0.5 line-clamp-2 text-[10px] leading-4 text-muted-foreground">
+                <div className="mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground">
                   {flag.entityLabel ? `${flag.entityLabel}：` : ""}
                   {flag.detail}
                 </div>
                 {flag.rawValue && (
-                  <div className="mt-0.5 text-[10px] text-amber-700">原始值：{flag.rawValue}</div>
+                  <div className="mt-0.5 text-xs text-ink-3">原始值：{flag.rawValue}</div>
                 )}
               </div>
             ))}
@@ -799,7 +799,7 @@ function DataQualityCollapsible({
 function InsightsSkeleton() {
   return (
     <div className="flex flex-col gap-3 flex-1 min-h-0" aria-busy="true" aria-label="正在生成诊断">
-      <div className="grid gap-3 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-4 shrink-0">
+      <div className="grid gap-3 sm:grid-cols-1 md:grid-cols-2 xl:grid-cols-4 shrink-0">
         {Array.from({ length: 4 }).map((_, i) => (
           <div
             key={i}
@@ -807,7 +807,7 @@ function InsightsSkeleton() {
           />
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3 flex-1 min-h-0">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-3 flex-1 min-h-0">
         {Array.from({ length: 3 }).map((_, i) => (
           <div
             key={i}

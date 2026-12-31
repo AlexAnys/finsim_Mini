@@ -120,21 +120,21 @@ export function TaskRow({ task, hideCourse = false }: { task: TaskItem; hideCour
         <div className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-paper-alt">
           <Icon className="size-4 text-ink-3" />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 wrap-anywhere">
           <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline" className="text-[10.5px]">
+            <Badge variant="outline" className="text-xs">
               {typeLabel}
             </Badge>
-            <Badge variant="secondary" className="bg-paper-alt text-[10.5px] text-ink-3">
+            <Badge variant="secondary" className="bg-paper-alt text-xs text-ink-3">
               {statusLabel}
             </Badge>
             {isClosed && (
-              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-[10.5px] text-amber-800">
+              <Badge variant="outline" className="border-warn/40 bg-warn-soft text-xs text-ink-3">
                 已结束
               </Badge>
             )}
             {task.studentStatus === "overdue" && !isClosed && (
-              <Badge variant="secondary" className="bg-warn-soft text-[10.5px] text-warn">
+              <Badge variant="secondary" className="bg-warn-soft text-xs text-warn">
                 迟交扣 20%
               </Badge>
             )}
@@ -142,7 +142,7 @@ export function TaskRow({ task, hideCourse = false }: { task: TaskItem; hideCour
               <Badge
                 variant="secondary"
                 className={cn(
-                  "gap-1 text-[10.5px]",
+                  "gap-1 text-xs",
                   due.isUrgent ? "bg-warn-soft text-warn" : "bg-paper-alt text-ink-3",
                 )}
               >
@@ -155,7 +155,7 @@ export function TaskRow({ task, hideCourse = false }: { task: TaskItem; hideCour
             {taskName}
           </div>
           {metaParts.length > 0 && (
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-ink-4">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-ink-4">
               {metaParts.map((p, i) => (
                 <span key={`${task.id}-${i}`} className={i === 0 && !hideCourse ? "font-medium text-brand" : ""}>
                   {i > 0 && <span className="mr-1.5 text-ink-5">·</span>}

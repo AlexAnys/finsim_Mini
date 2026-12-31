@@ -259,13 +259,14 @@ export function CourseInstancesTab({
           </CardContent>
         </Card>
       ) : (
-        <Card>
-          <Table>
+        <Card className="@container">
+          {/* 课程页还可能有目录栏。让名称换行，给日期和操作保留空间。 */}
+          <Table className="min-w-2xl @max-4xl:text-[13px] @max-4xl:[&_th]:px-1.5 @max-4xl:[&_td]:px-1.5">
             <TableHeader>
               <TableRow>
                 <TableHead>标题</TableHead>
                 <TableHead>用的是哪个任务</TableHead>
-                <TableHead>班级</TableHead>
+                <TableHead className="min-w-24">班级</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>截止日期</TableHead>
                 <TableHead>提交数</TableHead>
@@ -275,18 +276,18 @@ export function CourseInstancesTab({
             <TableBody>
               {filtered.map((inst) => (
                 <TableRow key={inst.id}>
-                  <TableCell className="font-medium">{inst.title}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <div className="flex items-center gap-1">
+                  <TableCell className="font-medium text-balance whitespace-normal wrap-anywhere">{inst.title}</TableCell>
+                  <TableCell className="whitespace-normal text-muted-foreground">
+                    <div className="flex flex-col items-start gap-1 @4xl:flex-row @4xl:items-center">
                       <Badge variant="outline" className="text-xs">
                         {taskTypeLabels[inst.task.taskType] || inst.task.taskType}
                       </Badge>
-                      <span className="max-w-[120px] truncate">
+                      <span className="min-w-0 text-balance wrap-anywhere">
                         {inst.task.taskName}
                       </span>
                     </div>
                   </TableCell>
-                  <TableCell>{inst.class.name}</TableCell>
+                  <TableCell className="text-balance whitespace-normal wrap-anywhere">{inst.class.name}</TableCell>
                   <TableCell>
                     <Badge variant={statusVariant[inst.status] || "outline"}>
                       {statusLabels[inst.status] || inst.status}
@@ -297,7 +298,7 @@ export function CourseInstancesTab({
                   </TableCell>
                   <TableCell>{inst._count.submissions}</TableCell>
                   <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-1">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
                       <Button variant="ghost" size="sm" asChild>
                         <Link href={`/teacher/instances/${inst.id}`}>
                           <ExternalLink className="size-3 mr-1" />

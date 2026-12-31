@@ -64,7 +64,7 @@ export function AnnouncementSummary({
                   >
                     {a.title}
                   </div>
-                  <div className="mt-1 flex items-center gap-1.5 text-[11px] text-ink-4">
+                  <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-4">
                     <span
                       className="font-medium"
                       style={{ color: tc.fg }}

@@ -167,8 +167,8 @@ export function StudyBuddyNewPostDialog({
               aria-pressed={isGeneralMode}
               className={
                 isGeneralMode
-                  ? "rounded-md px-3 py-1.5 text-[12.5px] font-medium bg-brand text-brand-fg"
-                  : "rounded-md px-3 py-1.5 text-[12.5px] font-medium text-ink-3 hover:bg-paper"
+                  ? "touch-target rounded-md px-3 py-1.5 text-[12.5px] font-medium bg-brand text-brand-fg"
+                  : "touch-target rounded-md px-3 py-1.5 text-[12.5px] font-medium text-ink-3 hover:bg-paper"
               }
             >
               通用提问
@@ -179,8 +179,8 @@ export function StudyBuddyNewPostDialog({
               aria-pressed={!isGeneralMode}
               className={
                 !isGeneralMode
-                  ? "rounded-md px-3 py-1.5 text-[12.5px] font-medium bg-brand text-brand-fg"
-                  : "rounded-md px-3 py-1.5 text-[12.5px] font-medium text-ink-3 hover:bg-paper"
+                  ? "touch-target rounded-md px-3 py-1.5 text-[12.5px] font-medium bg-brand text-brand-fg"
+                  : "touch-target rounded-md px-3 py-1.5 text-[12.5px] font-medium text-ink-3 hover:bg-paper"
               }
             >
               任务相关
@@ -209,7 +209,7 @@ export function StudyBuddyNewPostDialog({
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-[11.5px] leading-relaxed text-ink-4">
+              <p className="text-xs leading-relaxed text-ink-4">
                 选了课程，老师可以在「学生提问」管理页看到这条提问；不选则仅你自己可见。
               </p>
             </div>
@@ -299,7 +299,7 @@ export function StudyBuddyNewPostDialog({
                 })}
               </SelectContent>
             </Select>
-            <p className="text-[11.5px] leading-relaxed text-ink-4">
+            <p className="text-xs leading-relaxed text-ink-4">
               学习伙伴会根据所选任务的课程上下文回答问题。
             </p>
           </div>
@@ -361,7 +361,7 @@ export function StudyBuddyNewPostDialog({
                     >
                       {m.label}
                     </div>
-                    <div className="mt-0.5 text-[11.5px] leading-relaxed text-ink-4">
+                    <div className="mt-0.5 text-xs leading-relaxed text-ink-4">
                       {m.desc}
                     </div>
                   </button>
@@ -376,7 +376,7 @@ export function StudyBuddyNewPostDialog({
               <div className="text-[12.5px] font-medium text-ink-2">
                 匿名提问
               </div>
-              <div className="text-[11.5px] text-ink-4">
+              <div className="text-xs text-ink-4">
                 教师汇总不会显示你的姓名
               </div>
             </div>

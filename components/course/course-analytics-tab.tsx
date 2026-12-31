@@ -530,15 +530,15 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
               <TableBody>
                 {chapterDiagnostics.map((summary) => (
                   <TableRow key={summary.key}>
-                    <TableCell className="whitespace-nowrap font-medium">
+                    <TableCell className="min-w-24 font-medium whitespace-normal wrap-anywhere">
                       {summary.chapterTitle}
                     </TableCell>
-                    <TableCell className="min-w-36">
+                    <TableCell className="min-w-36 whitespace-normal wrap-anywhere">
                       <div className="flex flex-col gap-1">
                         <span>{summary.sectionTitle}</span>
                         <div className="flex flex-wrap gap-1">
                           {Object.entries(summary.byType).map(([type, count]) => (
-                            <Badge key={type} variant="outline" className="text-[11px]">
+                            <Badge key={type} variant="outline" className="text-xs">
                               {taskTypeLabels[type] || type} {count}
                             </Badge>
                           ))}
@@ -553,7 +553,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                     </TableCell>
                     <TableCell className="text-right">
                       {summary.abnormalCount > 0 ? (
-                        <Badge variant="secondary" className="text-[11px]">
+                        <Badge variant="secondary" className="text-xs">
                           需核对 {summary.abnormalCount}
                         </Badge>
                       ) : (
@@ -583,7 +583,7 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
               <Card key={stat.instanceId}>
                 <button
                   type="button"
-                  className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-muted/50 transition-colors rounded-xl"
+                  className="flex w-full flex-wrap items-center gap-3 rounded-xl px-4 py-3 text-left transition-colors hover:bg-muted/50"
                   onClick={() => toggleTask(stat.instanceId)}
                 >
                   {isExpanded ? (
@@ -591,10 +591,10 @@ export function CourseAnalyticsTab({ courseId }: CourseAnalyticsTabProps) {
                   ) : (
                     <ChevronRight className="size-4 text-muted-foreground shrink-0" />
                   )}
-                  <span className="font-medium text-sm flex-1 truncate">
+                  <span className="min-w-0 flex-1 basis-32 text-sm font-medium wrap-anywhere">
                     {stat.title}
                   </span>
-                  <span className="hidden text-xs text-muted-foreground lg:inline">
+                  <span className="hidden max-w-full text-xs wrap-anywhere text-muted-foreground lg:inline">
                     {stat.chapterTitle} · {stat.sectionTitle}
                   </span>
                   <Badge variant="outline" className="text-xs shrink-0">

@@ -172,9 +172,9 @@ export default function AdminUsagePage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-5 px-4 pb-10 pt-2 lg:px-6">
+    <div className="mx-auto max-w-[1280px] space-y-5 pb-10 pt-2 max-md:px-4 xl:px-6">
       <header className="space-y-1">
-        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em] text-ink-4">
           <BarChart3 className="size-3.5" />
           功能使用
         </div>
@@ -182,7 +182,7 @@ export default function AdminUsagePage() {
         <p className="text-[13px] text-ink-4">
           只记谁在什么时候用了哪个功能，不记作答和对话内容，只有管理员能看。同一个人 30 分钟内反复打开只算一次。
           试做功能的开放范围在
-          <Link href="/admin/features" className="mx-1 text-brand hover:underline">
+          <Link href="/admin/features" className="touch-target mx-1 inline-flex items-center text-brand hover:underline">
             试做功能
           </Link>
           里改。
@@ -269,8 +269,8 @@ export default function AdminUsagePage() {
                 <CardContent className="space-y-2 py-4">
                   <h2 className="text-[15px] font-semibold text-ink">{AREA_LABEL[area]}的功能</h2>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[720px] text-left text-[13px]">
-                      <thead className="text-ink-4">
+                    <table className="w-full min-w-xl text-left text-[13px] wrap-anywhere">
+                      <thead className="whitespace-nowrap text-ink-4">
                         <tr>
                           <th className="py-1 pr-4 font-normal">功能</th>
                           <th className="py-1 pr-4 font-normal">用过的人</th>
@@ -296,18 +296,18 @@ export default function AdminUsagePage() {
                                 </td>
                                 <td className="py-2 pr-4">
                                   {f.people.total === 0 ? (
-                                    <span className="text-ink-5">这段时间没人用</span>
+                                    <span className="whitespace-nowrap text-ink-4">这段时间没人用</span>
                                   ) : (
                                     <>
                                       <b className="text-ink">{f.people.total}</b>
-                                      <div className="text-[12px] text-ink-4">{peopleText(f.people)}</div>
+                                      <div className="text-xs text-balance break-keep text-ink-4">{peopleText(f.people)}</div>
                                     </>
                                   )}
                                 </td>
                                 <td className="py-2 pr-4">{f.opens || "—"}</td>
                                 <td className="py-2 pr-4 text-ink-3">{actionText(f, f.actionLabels)}</td>
                                 <td className="py-2 pr-4">{f.feedback || "—"}</td>
-                                <td className="py-2 pr-4 text-ink-4">{formatTime(f.lastAt)}</td>
+                                <td className="py-2 pr-4 whitespace-nowrap text-ink-4">{formatTime(f.lastAt)}</td>
                                 <td className="py-2 text-right">
                                   {f.people.total > 0 && (
                                     <Button size="xs" variant="ghost" onClick={() => void togglePeople(f.key)}>
@@ -361,8 +361,8 @@ export default function AdminUsagePage() {
                 <p className="text-[13px] text-ink-4">这段时间没有 AI 调用。</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[640px] text-left text-[13px]">
-                    <thead className="text-ink-4">
+                  <table className="w-full min-w-xl text-left text-[13px]">
+                    <thead className="whitespace-nowrap text-ink-4">
                       <tr>
                         <th className="py-1 pr-4 font-normal">用途</th>
                         <th className="py-1 pr-4 font-normal">用在</th>

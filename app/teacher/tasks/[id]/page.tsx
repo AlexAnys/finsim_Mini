@@ -584,20 +584,20 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
 
       {/* Breadcrumb */}
       <div className="flex items-center gap-1 text-sm text-muted-foreground">
-        <Link href="/teacher/tasks" className="hover:text-foreground">
+        <Link href="/teacher/tasks" className="touch-target inline-flex shrink-0 items-center hover:text-foreground">
           任务管理
         </Link>
         <ChevronRight className="size-4" />
-        <span className="text-foreground">{task.taskName}</span>
+        <span className="text-foreground wrap-anywhere">{task.taskName}</span>
       </div>
 
       {/* Header：手机上按钮换到下一行，不把整页撑宽（审计 2-6） */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-4">
-          <div className="flex size-12 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
             <Icon className="size-6" />
           </div>
-          <div>
+          <div className="min-w-0 wrap-anywhere">
             {editing && wholeTask ? (
               <Input
                 value={editName}
@@ -607,7 +607,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
             ) : (
               <h1 className="text-2xl font-bold">{task.taskName}</h1>
             )}
-            <div className="mt-1 flex items-center gap-2">
+            <div className="mt-1 flex flex-wrap items-center gap-2">
               <Badge variant="secondary">
                 {taskTypeLabels[task.taskType] || task.taskType}
               </Badge>
@@ -709,7 +709,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
             {canEdit && task.simulationConfig &&
               `${["资产配置", task.simulationConfig.studentCard && "学生作答卡", task.simulationConfig.teachingPlan && "新教学模式"].filter(Boolean).join("、")}发布以后不能改。`}
             学生看到的标题和截止时间在
-            <Link href={`/teacher/instances/${classCopy.id}`} className="text-brand underline">班级页</Link>
+            <Link href={`/teacher/instances/${classCopy.id}`} className="touch-target inline-flex items-center text-brand underline">班级页</Link>
             改。
           </p>
         </div>
@@ -1053,9 +1053,9 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
                       .sort((a, b) => a.order - b.order)
                       .map((c) => (
                         <TableRow key={c.id}>
-                          <TableCell className="font-medium">{c.name}</TableCell>
+                          <TableCell className="min-w-20 font-medium whitespace-normal wrap-anywhere">{c.name}</TableCell>
                           <TableCell>{c.maxPoints}</TableCell>
-                          <TableCell className="text-muted-foreground">
+                          <TableCell className="whitespace-normal wrap-anywhere text-muted-foreground">
                             {c.description || "-"}
                           </TableCell>
                         </TableRow>
@@ -1490,7 +1490,7 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
       {/* Task Instances */}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>已发布到班级</CardTitle>
             <Button variant="outline" size="sm" asChild>
               <Link href="/teacher/tasks?tab=published">
@@ -1517,8 +1517,8 @@ function TaskDetailView({ wantedClass }: { wantedClass: string | null }) {
               <TableBody>
                 {task.taskInstances.map((ti) => (
                   <TableRow key={ti.id}>
-                    <TableCell className="font-medium">{ti.title}</TableCell>
-                    <TableCell>{ti.class.name}</TableCell>
+                    <TableCell className="min-w-28 font-medium whitespace-normal wrap-anywhere">{ti.title}</TableCell>
+                    <TableCell className="min-w-24 whitespace-normal wrap-anywhere">{ti.class.name}</TableCell>
                     <TableCell>
                       <Badge variant={statusVariant[ti.status] || "outline"}>
                         {statusLabels[ti.status] || ti.status}

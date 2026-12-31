@@ -1447,7 +1447,7 @@ export function SimulationRunner({
         <button
           type="button"
           aria-label="更多操作"
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[12px] font-semibold transition hover:opacity-90"
+          className="touch-target inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-[12px] font-semibold transition hover:opacity-90"
           style={{ background: "transparent", color: "rgba(255,255,255,0.85)", border: "1px solid rgba(255,255,255,0.2)" }}
         >
           <MoreHorizontal size={13} />
@@ -1480,9 +1480,9 @@ export function SimulationRunner({
         subtitle={isPreview ? "模拟对话 · 预览模式" : teaching ? (assessment ? "模拟对话 · 考核" : "模拟对话 · 练习") : "模拟对话"}
         metaSlots={
           <>
-            {interviewer ? <span className="text-[11.5px] text-white/80">AI 访谈</span> : <MoodMeter activeIndex={moodInfo.bandIndex} label={moodInfo.label} tone={moodInfo.tone} />}
+            {interviewer ? <span className="text-xs text-brand-fg/80">AI 访谈</span> : <MoodMeter activeIndex={moodInfo.bandIndex} label={moodInfo.label} tone={moodInfo.tone} />}
             <div
-              className="flex items-center gap-3 pl-3 text-[11.5px] text-white/80"
+              className="flex items-center gap-3 pl-3 text-xs text-brand-fg/80"
               style={{ borderLeft: "1px solid rgba(255,255,255,0.15)" }}
             >
               <span className="inline-flex items-center gap-1.5">
@@ -1522,7 +1522,7 @@ export function SimulationRunner({
       )}
 
       {/* 3-column body — 1024px 起 3 列；手机和平板 (<lg) 只显示当前 mobileTab：平板上三列会把中间的对话挤到不足 200px */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left rail · lg+ 280px；窄屏非 info tab 时隐藏 */}
         <SimLeftRail
           scenario={scenario}
@@ -1614,7 +1614,7 @@ export function SimulationRunner({
         {!assessment && <button
           type="button"
           onClick={() => setBuddyOpen(!buddyOpen)}
-          className="flex w-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium"
+          className="flex w-14 flex-col items-center justify-center gap-0.5 text-xs font-medium"
           style={{ color: buddyOpen ? "var(--fs-primary)" : "var(--fs-ink-3)", borderLeft: "1px solid var(--fs-line)" }}
         >
           <Bot className="size-4" />
@@ -1623,7 +1623,7 @@ export function SimulationRunner({
         <button
           type="button"
           onClick={openFeedback}
-          className="flex w-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium"
+          className="flex w-14 flex-col items-center justify-center gap-0.5 text-xs font-medium"
           style={{ color: "var(--fs-ink-3)" }}
         >
           <MessageSquarePlus className="size-4" />
@@ -1728,7 +1728,7 @@ function TopbarEntry({ icon: Icon, label, className, ...props }: { icon: LucideI
       type="button"
       aria-label={label}
       title={label}
-      className={cn("hidden items-center gap-1 rounded-md border border-white/20 px-2 py-1.5 text-[12px] font-semibold text-white/85 transition hover:opacity-90 aria-expanded:bg-white/15 lg:inline-flex", className)}
+      className={cn("touch-target hidden items-center gap-1 rounded-md border border-brand-fg/20 px-2 py-1.5 text-[12px] font-semibold text-white/85 transition hover:opacity-90 aria-expanded:bg-white/15 lg:inline-flex", className)}
       {...props}
     >
       <Icon size={13} />
@@ -1760,7 +1760,7 @@ function MoodMeter({
       style={{ background: "rgba(255,255,255,0.08)" }}
       aria-label={`客户情绪 ${label}`}
     >
-      <span className="text-[10.5px] font-semibold tracking-[1px] text-white/60">
+      <span className="text-xs font-semibold tracking-[1px] text-brand-fg/60">
         客户情绪
       </span>
       <span className="flex gap-[2px]" aria-hidden>
@@ -1783,7 +1783,7 @@ function MoodMeter({
         })}
       </span>
       <span
-        className="text-[11.5px] font-semibold"
+        className="text-xs font-semibold"
         style={{ color: accent }}
       >
         {label}
@@ -1818,13 +1818,13 @@ function SimLeftRail({
           style={{ borderBottom: "1px solid var(--fs-line-2)" }}
         >
           <div
-            className="mb-2.5 text-[10.5px] font-semibold uppercase tracking-[1px]"
+            className="mb-2.5 text-xs font-semibold uppercase tracking-[1px]"
             style={{ color: "var(--fs-ink-5)" }}
           >
             背景情景
           </div>
           <p
-            className="whitespace-pre-wrap text-[12.5px] leading-[1.6]"
+            className="whitespace-pre-wrap wrap-anywhere text-[12.5px] leading-[1.6]"
             style={{ color: "var(--fs-ink-3)" }}
           >
             {scenario}
@@ -1839,13 +1839,13 @@ function SimLeftRail({
           >
             <div className="mb-2.5 flex items-center justify-between">
               <div
-                className="text-[10.5px] font-semibold uppercase tracking-[1px]"
+                className="text-xs font-semibold uppercase tracking-[1px]"
                 style={{ color: "var(--fs-ink-5)" }}
               >
                 对话目标
               </div>
               <span
-                className="fs-num text-[10.5px]"
+                className="fs-num text-xs"
                 style={{ color: "var(--fs-ink-5)" }}
               >
                 {requirements.length} 条
@@ -1879,7 +1879,7 @@ function SimLeftRail({
         {/* Rubric reference */}
         <div className="px-[18px] py-4">
           <div
-            className="mb-2.5 text-[10.5px] font-semibold uppercase tracking-[1px]"
+            className="mb-2.5 text-xs font-semibold uppercase tracking-[1px]"
             style={{ color: "var(--fs-ink-5)" }}
           >
             评分对照
@@ -1900,7 +1900,7 @@ function SimLeftRail({
                 {c.label}
               </span>
               <span
-                className="fs-num text-[11px]"
+                className="fs-num text-xs"
                 style={{ color: "var(--fs-ink-5)" }}
               >
                 {c.maxScore} 分
@@ -1908,7 +1908,7 @@ function SimLeftRail({
             </div>
           ))}
           <div
-            className="mt-2.5 rounded-md px-2.5 py-2 text-[11px] leading-[1.5]"
+            className="mt-2.5 rounded-md px-2.5 py-2 text-xs leading-[1.5]"
             style={{ background: "var(--fs-bg-alt)", color: "var(--fs-ink-4)" }}
           >
             <Sparkles
@@ -2216,7 +2216,7 @@ function SimChat({
           <div className="flex flex-col gap-4 px-4 py-4 xl:px-10 xl:py-6">
             {/* Scene callout */}
             <div
-              className="rounded-[10px] px-4 py-3 text-center text-[12px] leading-[1.6]"
+              className="rounded-[10px] px-4 py-3 text-center text-xs leading-[1.6] wrap-anywhere"
               style={{
                 background: "var(--fs-surface)",
                 border: "1px dashed var(--fs-line)",
@@ -2224,7 +2224,7 @@ function SimChat({
               }}
             >
               <span
-                className="mr-1.5 rounded-[3px] px-2 py-0.5 text-[10px] font-bold tracking-[1px]"
+                className="mr-1.5 rounded-[3px] px-2 py-0.5 text-xs font-bold tracking-[1px]"
                 style={{ background: "var(--fs-ink)", color: "#fff" }}
               >
                 场景
@@ -2304,7 +2304,7 @@ function SimChat({
             style={{ borderTop: "1px solid var(--fs-line-2)" }}
           >
             <div
-              className="fs-num text-[11px]"
+              className="fs-num text-xs"
               style={{ color: "var(--fs-ink-5)" }}
             >
               字数{" "}
@@ -2317,7 +2317,7 @@ function SimChat({
                 type="button"
                 onClick={handleSpeechToText}
                 disabled={isSending || disabled || listening || transcribing}
-                className="inline-flex items-center gap-1 rounded-[7px] px-3 py-[7px] text-[12px] font-semibold transition disabled:cursor-not-allowed"
+                className="touch-target inline-flex items-center gap-1 rounded-[7px] px-3 py-[7px] text-[12px] font-semibold transition disabled:cursor-not-allowed"
                 style={{
                   background: listening || recording || transcribing ? "var(--fs-sim-soft)" : "var(--fs-bg-alt)",
                   color: listening || recording || transcribing ? "var(--fs-sim)" : "var(--fs-ink-4)",
@@ -2335,7 +2335,7 @@ function SimChat({
                 type="button"
                 onClick={onSend}
                 disabled={!inputValue.trim() || isSending || disabled}
-                className="inline-flex items-center gap-1 rounded-[7px] px-[18px] py-[7px] text-[12.5px] font-semibold transition disabled:cursor-not-allowed"
+                className="touch-target inline-flex items-center gap-1 rounded-[7px] px-[18px] py-[7px] text-[12.5px] font-semibold transition disabled:cursor-not-allowed"
                 style={{
                   background: inputValue.trim() && !isSending && !disabled
                     ? "var(--fs-primary)"
@@ -2395,26 +2395,25 @@ function SimMsg({
         {isAI ? (interviewer ? "访" : "客") : "我"}
       </div>
       <div
-        className={`flex max-w-[70%] flex-col ${isAI ? "items-start" : "items-end"}`}
+        className={`flex min-w-0 max-w-[70%] flex-col wrap-anywhere ${isAI ? "items-start" : "items-end"}`}
       >
         <div
           className={`mb-1 flex items-center gap-2 ${isAI ? "" : "flex-row-reverse"}`}
         >
           <span
-            className="text-[11.5px] font-semibold"
+            className="text-xs font-semibold"
             style={{ color: "var(--fs-ink-3)" }}
           >
             {isAI ? (interviewer ? "访谈者" : "客户") : interviewer ? "你" : "你（理财顾问）"}
           </span>
           <span
-            className="fs-num text-[10.5px]"
-            style={{ color: "var(--fs-ink-5)" }}
+            className="fs-num text-xs text-ink-4"
           >
             {time}
           </span>
         </div>
         <div
-          className="px-3.5 py-2.5 text-[13.5px] leading-[1.7]"
+          className="max-w-full px-3.5 py-2.5 text-[13.5px] leading-[1.7]"
           style={{
             borderRadius: isAI ? "4px 14px 14px 14px" : "14px 4px 14px 14px",
             background: isAI ? "var(--fs-surface)" : "var(--fs-ink)",
@@ -2429,7 +2428,7 @@ function SimMsg({
         {/* Mood chip below AI message */}
         {moodInfo && (
           <div
-            className="mt-1.5 inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[10.5px] font-medium"
+            className="mt-1.5 inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-medium"
             style={{
               background:
                 moodInfo.tone === "good"
@@ -2460,7 +2459,7 @@ function SimMsg({
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11.5px] font-medium"
+                  className="touch-target inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium"
                   style={{ border: "1px solid var(--fs-line)", background: "var(--fs-surface)", color: "var(--fs-primary)" }}
                 >
                   <Quote className="size-3" aria-hidden="true" />
@@ -2489,7 +2488,7 @@ function SimMsg({
         {/* PR-7B: Socratic hint from learning buddy — surfaced when student perf low or off-track */}
         {isAI && m.hint && (
           <div
-            className="mt-1.5 flex items-center gap-1.5 rounded-r-md px-2.5 py-1.5 text-[11px]"
+            className="mt-1.5 flex items-center gap-1.5 rounded-r-md px-2.5 py-1.5 text-xs"
             style={{
               background: "var(--fs-sim-soft)",
               borderLeft: "3px solid var(--fs-sim)",
@@ -2529,7 +2528,7 @@ function SimRightPanel({
   if (allocations.length === 0) {
     return (
       <aside
-        className={`w-full shrink-0 flex-col lg:w-[320px] ${className ?? "flex"}`}
+        className={`min-h-0 w-full shrink-0 flex-col lg:w-[320px] ${className ?? "flex"}`}
         style={{
           background: "var(--fs-surface)",
           borderLeft: "1px solid var(--fs-line)",
@@ -2571,7 +2570,7 @@ function SimRightPanel({
 
   return (
     <aside
-      className={`w-full shrink-0 flex-col lg:w-[320px] ${className ?? "flex"}`}
+      className={`min-h-0 w-full shrink-0 flex-col lg:w-[320px] ${className ?? "flex"}`}
       style={{
         background: "var(--fs-surface)",
         borderLeft: "1px solid var(--fs-line)",
@@ -2579,7 +2578,7 @@ function SimRightPanel({
     >
       {/* Header */}
       <div
-        className="flex items-center justify-between px-[18px] py-3.5"
+        className="flex shrink-0 items-center justify-between gap-2 px-[18px] py-3.5"
         style={{ borderBottom: "1px solid var(--fs-line-2)" }}
       >
         <div>
@@ -2590,14 +2589,13 @@ function SimRightPanel({
             为客户配资产
           </div>
           <div
-            className="mt-0.5 text-[11px]"
-            style={{ color: "var(--fs-ink-5)" }}
+            className="mt-0.5 text-xs text-balance text-ink-4"
           >
             调整后可「提交给客户」，听听客户的反馈
           </div>
         </div>
         <span
-          className="fs-num rounded-[4px] px-2 py-0.5 text-[10.5px] font-bold tracking-[0.5px]"
+          className="fs-num shrink-0 rounded px-2 py-0.5 text-xs font-bold tracking-[0.5px]"
           style={{
             background: balanced ? "var(--fs-success-soft)" : "var(--fs-warn-soft)",
             color: balanced ? "var(--fs-success-deep)" : "var(--fs-warn)",
@@ -2607,7 +2605,7 @@ function SimRightPanel({
         </span>
       </div>
 
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         {/* Donut */}
         <div
           className="px-[18px] py-[18px]"
@@ -2633,7 +2631,7 @@ function SimRightPanel({
 
       {/* Footer actions */}
       <div
-        className="px-[18px] py-3"
+        className="shrink-0 px-[18px] py-3"
         style={{
           borderTop: "1px solid var(--fs-line-2)",
           background: "var(--fs-bg-alt)",
@@ -2641,7 +2639,7 @@ function SimRightPanel({
       >
         {snapshots.length > 0 && (
           <div
-            className="mb-2 rounded-md px-2.5 py-1.5 text-[11px] leading-[1.45]"
+            className="mb-2 rounded-md px-2.5 py-1.5 text-xs leading-[1.45]"
             style={{
               background: "var(--fs-success-soft)",
               border: "1px solid var(--fs-line)",
@@ -2649,13 +2647,13 @@ function SimRightPanel({
             }}
           >
             <b>已向客户提交 {snapshots.length} 次配置</b>
-            <span className="ml-1.5 text-[10.5px] opacity-80">
+            <span className="ml-1.5 text-xs opacity-80">
               最近：第 {snapshots[snapshots.length - 1].turn} 轮
             </span>
           </div>
         )}
         <div
-          className="mb-2.5 rounded-md px-2.5 py-2 text-[11px] leading-[1.5]"
+          className="mb-2.5 rounded-md px-2.5 py-2 text-xs leading-[1.5]"
           style={{
             background: "var(--fs-surface)",
             border: "1px solid var(--fs-line)",
@@ -2670,7 +2668,7 @@ function SimRightPanel({
             type="button"
             onClick={onReset}
             disabled={disabled}
-            className="flex-1 rounded-md py-2 text-[11.5px] font-medium transition disabled:opacity-50"
+            className="touch-target flex-1 rounded-md py-2 text-xs font-medium transition disabled:opacity-50"
             style={{
               background: "var(--fs-surface)",
               border: "1px solid var(--fs-line)",
@@ -2683,7 +2681,7 @@ function SimRightPanel({
             type="button"
             onClick={onSubmit}
             disabled={disabled || submitCount >= maxSubmissions}
-            className="inline-flex flex-1 items-center justify-center gap-1 rounded-md py-2 text-[11.5px] font-semibold transition disabled:opacity-50"
+            className="touch-target inline-flex flex-1 items-center justify-center gap-1 rounded-md py-2 text-xs font-semibold transition disabled:opacity-50"
             style={{ background: "var(--fs-ink)", color: "#fff" }}
           >
             <Check size={11} />
@@ -2709,8 +2707,8 @@ function SimSlider({
   onChange: (v: number) => void;
 }) {
   return (
-    <div className="mb-3.5">
-      <div className="mb-1.5 flex items-center justify-between">
+    <div className="mb-3.5 last:mb-0 any-pointer-coarse:mb-1.5">
+      <div className="mb-1.5 flex items-center justify-between gap-2 wrap-anywhere any-pointer-coarse:mb-0">
         <div className="flex items-center gap-1.5">
           <span
             className="block h-2 w-2 shrink-0 rounded-[2px]"
@@ -2738,9 +2736,9 @@ function SimSlider({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(+e.target.value)}
-        className="h-[5px] w-full cursor-pointer appearance-none rounded-[3px] outline-none disabled:cursor-not-allowed"
+        className="h-[5px] w-full cursor-pointer appearance-none rounded-[3px] bg-transparent bg-[length:100%_5px] bg-center bg-no-repeat outline-none disabled:cursor-not-allowed any-pointer-coarse:block any-pointer-coarse:h-9"
         style={{
-          background: `linear-gradient(to right, ${color} 0%, ${color} ${value}%, var(--fs-line-2) ${value}%, var(--fs-line-2) 100%)`,
+          backgroundImage: `linear-gradient(to right, ${color} 0%, ${color} ${value}%, var(--fs-line-2) ${value}%, var(--fs-line-2) 100%)`,
         }}
         aria-label={`${label} 配比`}
       />
@@ -2799,17 +2797,17 @@ function SimDonut({
         <circle cx={cx} cy={cy} r={32} fill="var(--fs-surface)" />
         <text
           x={cx}
-          y={cy - 2}
-          fontSize="10.5"
-          fill="var(--fs-ink-5)"
+          y={cy - 4}
+          fontSize="16"
+          fill="var(--fs-ink-4)"
           textAnchor="middle"
         >
           当前
         </text>
         <text
           x={cx}
-          y={cy + 12}
-          fontSize="14"
+          y={cy + 15}
+          fontSize="16"
           fontWeight="700"
           fill="var(--fs-ink)"
           textAnchor="middle"
@@ -2818,11 +2816,11 @@ function SimDonut({
           {totalSum}%
         </text>
       </svg>
-      <div className="flex flex-1 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         {items.map((a, i) => (
           <div
             key={i}
-            className="flex items-center gap-1.5 text-[10.5px]"
+            className="flex items-center gap-1.5 text-xs"
           >
             <span
               className="block h-2 w-2 shrink-0 rounded-[2px]"

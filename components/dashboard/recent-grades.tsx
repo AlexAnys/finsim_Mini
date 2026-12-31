@@ -66,7 +66,7 @@ export function RecentGrades({ items }: RecentGradesProps) {
         <h2 className="text-[15px] font-semibold text-ink-2">最近成绩</h2>
         <Link
           href="/grades"
-          className="text-xs text-brand transition-colors hover:text-brand-deep"
+          className="touch-target inline-flex items-center text-xs text-brand transition-colors hover:text-brand-deep"
         >
           查看全部 →
         </Link>
@@ -108,7 +108,7 @@ export function RecentGrades({ items }: RecentGradesProps) {
                 <div className="min-w-0 flex-1 truncate text-[13.5px] text-ink-2">
                   {r.taskName}
                 </div>
-                <div className="fs-num hidden w-16 shrink-0 text-right text-[11.5px] text-ink-4 md:block">
+                <div className="fs-num hidden w-16 shrink-0 text-right text-xs text-ink-4 md:block">
                   {formatDate(r.date)}
                 </div>
                 {isReleased ? (

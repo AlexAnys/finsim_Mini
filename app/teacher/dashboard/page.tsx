@@ -292,7 +292,7 @@ export default function TeacherDashboardPage() {
   const todayClassCount = upcomingSlots.filter((s) => s.isToday).length;
 
   return (
-    <div className="mx-auto max-w-[1320px] space-y-6">
+    <div className="@container/dashboard mx-auto max-w-[1320px] space-y-6">
       <TeacherGreetingHeader
         dateLine={dateLine}
         todayClassCount={todayClassCount}
@@ -309,7 +309,7 @@ export default function TeacherDashboardPage() {
         onReleased={() => setReloadKey((k) => k + 1)}
       />
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-5 @4xl/dashboard:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">
           <AttentionList
             items={taskTimelineItems}
@@ -331,7 +331,7 @@ export default function TeacherDashboardPage() {
           <WeakInstances items={weakInstances} />
         </div>
 
-        <div className="flex flex-col gap-5">
+        <div className="grid content-start gap-5 md:grid-cols-2 @4xl/dashboard:grid-cols-1">
           <TodaySchedule slots={upcomingSlots} />
           <ActivityFeed items={activityItems} />
         </div>

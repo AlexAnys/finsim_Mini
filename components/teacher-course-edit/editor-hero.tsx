@@ -63,7 +63,7 @@ export function EditorHero({
 }: EditorHeroProps) {
   return (
     <div
-      className="relative -mx-6 -mt-6 overflow-hidden px-6 pt-7 pb-9 text-white md:px-10"
+      className="relative -mx-6 -mt-6 overflow-hidden px-6 pt-7 pb-9 text-brand-fg wrap-anywhere md:px-10"
       style={{
         background:
           "linear-gradient(135deg, var(--fs-primary) 0%, var(--fs-primary-deep) 100%)",
@@ -93,14 +93,14 @@ export function EditorHero({
 
       {/* Breadcrumb */}
       <div className="mb-2 text-xs" style={{ color: "var(--fs-accent-soft)" }}>
-        <Link href="/teacher/courses" className="opacity-70 hover:opacity-100">
+        <Link href="/teacher/courses" className="touch-target inline-flex items-center opacity-80 hover:opacity-100">
           课程管理
         </Link>{" "}
         / <span className="opacity-90">{courseTitle}</span>
       </div>
 
-      <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0 flex-1">
+      <div className="grid items-end gap-x-6 gap-y-4 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0 xl:row-span-2">
           <div className="flex items-start gap-3">
             <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-white/10">
               <BookOpen className="size-[18px]" />
@@ -140,7 +140,7 @@ export function EditorHero({
                     <button
                       type="button"
                       onClick={() => onRemoveClass(cc.classId)}
-                      className="ml-1 text-white/60 hover:text-white"
+                      className="touch-target ml-1 text-brand-fg/80 hover:text-brand-fg"
                       aria-label="移除班级"
                     >
                       ×
@@ -152,12 +152,11 @@ export function EditorHero({
             <button
               type="button"
               onClick={onAddClass}
-              className="inline-flex items-center gap-1 rounded bg-white/5 px-2 py-[3px] text-[11px] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              className="inline-flex items-center gap-1 rounded bg-brand-fg/5 px-2 py-[3px] text-xs text-brand-fg/80 transition-colors hover:bg-brand-fg/10 hover:text-brand-fg any-pointer-coarse:min-h-9"
             >
               <Plus className="size-3" />
               添加班级
             </button>
-            <span className="mx-1 text-white/30">·</span>
             {semesterBadge}
           </div>
 
@@ -165,14 +164,14 @@ export function EditorHero({
           {teachers.length > 0 && (
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
               <CalendarDays className="size-[11px] text-white/50" />
-              <span className="text-[11.5px] text-white/60">协作教师：</span>
+              <span className="text-xs text-brand-fg/80">协作教师：</span>
               {teachers.map((t) => (
                 <Badge key={t.id}>
                   {t.teacher.name}
                   <button
                     type="button"
                     onClick={() => onRemoveTeacher(t.teacherId)}
-                    className="ml-1 text-white/60 hover:text-white"
+                    className="touch-target ml-1 text-brand-fg/80 hover:text-brand-fg"
                     aria-label="移除协作教师"
                   >
                     ×
@@ -183,9 +182,9 @@ export function EditorHero({
           )}
         </div>
 
-        <div className="shrink-0 md:text-right">
+        <div className="md:text-right">
           <div
-            className="mb-1.5 text-[11px] uppercase tracking-[0.1em]"
+            className="mb-1.5 text-xs uppercase tracking-[0.1em]"
             style={{ color: "var(--fs-accent-soft)" }}
           >
             课程概览
@@ -200,70 +199,70 @@ export function EditorHero({
             </span>
             <span className="text-xs text-white/50">节</span>
           </div>
-          <div className="mt-1 text-[11.5px] text-white/70">
+          <div className="mt-1 text-xs text-brand-fg/80">
             {counts.totalTasks} 项任务
             {counts.publishedTasks > 0 && (
               <> · 已发布 {counts.publishedTasks}</>
             )}
           </div>
-          <div className="mt-3 flex flex-wrap gap-2 md:justify-end">
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-white/20 bg-white/5 text-white hover:bg-white/15 hover:text-white"
-              onClick={onUploadSyllabus}
-            >
-              <Upload className="size-[12px]" />
-              上传大纲
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-white/20 bg-white/5 text-white hover:bg-white/15 hover:text-white"
-              onClick={onEditCourse}
-            >
-              <Pencil className="size-[12px]" />
-              编辑课程
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="border-white/20 bg-white/5 text-white hover:bg-white/15 hover:text-white"
-              onClick={onAddTeacher}
-            >
-              <Users className="size-[12px]" />
-              协作教师
-            </Button>
-            <Button
-              size="sm"
-              className="bg-[var(--fs-accent)] text-[var(--fs-primary-fg)] hover:bg-[var(--fs-accent)]/90"
-              onClick={onAddChapter}
-            >
-              <Plus className="size-[12px]" />
-              添加章节
-            </Button>
-            {onDeleteCourse && (
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-label="更多操作"
-                    className="border-white/20 bg-white/5 text-white hover:bg-white/15 hover:text-white"
-                  >
-                    <MoreHorizontal className="size-[12px]" />
-                    更多
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem variant="destructive" onSelect={onDeleteCourse}>
-                    <Trash2 className="size-4" />
-                    删除课程
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </div>
+        </div>
+        <div className="flex flex-wrap gap-2 md:col-span-2 md:justify-end xl:col-span-1">
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-brand-fg/20 bg-brand-fg/5 text-brand-fg hover:bg-brand-fg/15 hover:text-brand-fg"
+            onClick={onUploadSyllabus}
+          >
+            <Upload className="size-[12px]" />
+            上传大纲
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-brand-fg/20 bg-brand-fg/5 text-brand-fg hover:bg-brand-fg/15 hover:text-brand-fg"
+            onClick={onEditCourse}
+          >
+            <Pencil className="size-[12px]" />
+            编辑课程
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-brand-fg/20 bg-brand-fg/5 text-brand-fg hover:bg-brand-fg/15 hover:text-brand-fg"
+            onClick={onAddTeacher}
+          >
+            <Users className="size-[12px]" />
+            协作教师
+          </Button>
+          <Button
+            size="sm"
+            className="bg-[var(--fs-accent)] text-[var(--fs-primary-fg)] hover:bg-[var(--fs-accent)]/90"
+            onClick={onAddChapter}
+          >
+            <Plus className="size-[12px]" />
+            添加章节
+          </Button>
+          {onDeleteCourse && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label="更多操作"
+                  className="border-brand-fg/20 bg-brand-fg/5 text-brand-fg hover:bg-brand-fg/15 hover:text-brand-fg"
+                >
+                  <MoreHorizontal className="size-[12px]" />
+                  更多
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onSelect={onDeleteCourse}>
+                  <Trash2 className="size-4" />
+                  删除课程
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
     </div>
@@ -272,7 +271,7 @@ export function EditorHero({
 
 function Badge({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-[3px] text-[11px] text-white/90">
+    <span className="inline-flex items-center gap-1 rounded bg-brand-fg/10 px-2 py-[3px] text-xs text-brand-fg/90">
       {children}
     </span>
   );

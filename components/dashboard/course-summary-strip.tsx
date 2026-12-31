@@ -33,7 +33,7 @@ export function CourseSummaryStrip({ items }: CourseSummaryStripProps) {
             i >= 2 && "border-t border-line md:border-t-0",
           )}
         >
-          <div className="text-[11.5px] tracking-wide text-ink-4">
+          <div className="text-xs tracking-wide text-ink-4">
             {k.label}
           </div>
           <div className="mt-1.5 flex items-baseline gap-0.5">
@@ -47,7 +47,7 @@ export function CourseSummaryStrip({ items }: CourseSummaryStripProps) {
           {k.sub && (
             <div
               className={cn(
-                "mt-1 text-[11.5px]",
+                "mt-1 text-xs",
                 SUB_TONE[k.tone ?? "default"],
               )}
             >

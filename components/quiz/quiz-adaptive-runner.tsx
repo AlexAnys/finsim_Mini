@@ -542,14 +542,14 @@ export function QuizAdaptiveRunner({
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-[15px] leading-snug">
+            <CardTitle className="text-[15px] leading-snug wrap-anywhere">
               {currentQuestion.prompt}
             </CardTitle>
             <Badge variant="outline" className="shrink-0">
               {currentQuestion.points} 分
             </Badge>
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-ink-5">
+          <div className="flex items-center gap-1.5 text-xs text-ink-4">
             <BookOpen className="size-3" />
             {currentQuestion.type === "single_choice" && "单选题"}
             {currentQuestion.type === "multiple_choice" && "多选题"}
@@ -567,8 +567,8 @@ export function QuizAdaptiveRunner({
             >
               {currentQuestion.options.map((o) => (
                 <div key={o.label} className="flex items-center gap-2">
-                  <RadioGroupItem value={o.label} id={`opt-${o.label}`} />
-                  <Label htmlFor={`opt-${o.label}`} className="cursor-pointer">
+                  <RadioGroupItem className="touch-hitbox" value={o.label} id={`opt-${o.label}`} />
+                  <Label htmlFor={`opt-${o.label}`} className="touch-target flex-1 cursor-pointer leading-relaxed wrap-anywhere">
                     {currentQuestion.type === "true_false" ? o.content || o.label : `${o.label}. ${o.content}`}
                   </Label>
                 </div>
@@ -583,6 +583,7 @@ export function QuizAdaptiveRunner({
                 return (
                   <div key={o.label} className="flex items-center gap-2">
                     <Checkbox
+                      className="touch-hitbox"
                       id={`mc-${o.label}`}
                       disabled={checking}
                       checked={checked}
@@ -591,7 +592,7 @@ export function QuizAdaptiveRunner({
                         else setCurrentAnswer(arr.filter((a) => a !== o.label));
                       }}
                     />
-                    <Label htmlFor={`mc-${o.label}`} className="cursor-pointer">
+                    <Label htmlFor={`mc-${o.label}`} className="touch-target flex-1 cursor-pointer leading-relaxed wrap-anywhere">
                       {o.label}. {o.content}
                     </Label>
                   </div>

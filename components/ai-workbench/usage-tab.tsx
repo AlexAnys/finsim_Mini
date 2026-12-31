@@ -143,7 +143,7 @@ export function UsageTab() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.15em] text-ochre">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.15em] text-ink-3">
             <Sparkles className="size-3.5" />
             AI 使用记录
           </div>
@@ -172,14 +172,14 @@ export function UsageTab() {
         ) : !data || data.aggregateByFeature.length === 0 ? (
           <p className="text-[13px] text-ink-4">暂无聚合数据</p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Card className="bg-brand-soft/40">
               <CardHeader className="pb-1">
                 <CardTitle className="text-[12.5px] font-medium text-ink-3">本期总估算成本</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="fs-num text-[20px] font-semibold text-brand">{fmtCost(totalCost)}</div>
-                <div className="mt-1 text-[11px] text-ink-4">
+                <div className="mt-1 text-xs text-ink-4">
                   共 {data.aggregateByFeature.reduce((s, r) => s + r.count, 0)} 次成功调用
                 </div>
               </CardContent>
@@ -193,11 +193,11 @@ export function UsageTab() {
                 </CardHeader>
                 <CardContent>
                   <div className="fs-num text-[18px] font-semibold text-ink">{fmtCost(agg.totalCostUSD)}</div>
-                  <div className="mt-1 text-[11px] text-ink-4">
+                  <div className="mt-1 text-xs text-ink-4">
                     {agg.count} 次 · 输入 {fmtTokens(agg.totalInputTokens)} · 输出 {fmtTokens(agg.totalOutputTokens)}
                   </div>
                   {agg.runsWithoutCost > 0 && (
-                    <div className="mt-0.5 text-[10.5px] text-ink-5">
+                    <div className="mt-0.5 text-xs text-ink-4">
                       {agg.runsWithoutCost} 次成本未估算（模型不在价目表）
                     </div>
                   )}
@@ -214,7 +214,7 @@ export function UsageTab() {
           <div className="flex items-center gap-2 text-[12px]">
             <label className="text-ink-4">功能筛选：</label>
             <select
-              className="rounded-md border border-line-2 bg-paper px-2 py-1 text-[12px]"
+              className="rounded-md border border-line-2 bg-paper px-2 py-1 text-xs any-pointer-coarse:h-9"
               value={featureFilter}
               onChange={(e) => setFeatureFilter(e.target.value)}
             >
@@ -240,16 +240,16 @@ export function UsageTab() {
               <Card key={r.id} className="overflow-hidden">
                 <CardContent className="space-y-1.5 py-3">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="text-[10.5px]">
+                    <Badge variant="outline" className="text-xs">
                       {FEATURE_LABEL[r.feature] ?? r.feature}
                     </Badge>
-                    <Badge variant="secondary" className="text-[10.5px]">
+                    <Badge variant="secondary" className="text-xs">
                       {r.provider}:{r.model}
                     </Badge>
-                    <Badge variant={STATUS_VARIANT[r.status] ?? "outline"} className="text-[10.5px]">
+                    <Badge variant={STATUS_VARIANT[r.status] ?? "outline"} className="text-xs">
                       {STATUS_LABEL[r.status] ?? r.status}
                     </Badge>
-                    <span className="ml-auto text-[11px] text-ink-4">
+                    <span className="ml-auto text-xs text-ink-4">
                       {new Date(r.createdAt).toLocaleString("zh-CN")}
                     </span>
                   </div>
@@ -263,14 +263,14 @@ export function UsageTab() {
                     <span>成本 {fmtCost(r.costEstUSD)}</span>
                   </div>
                   {r.error && (
-                    <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-[11.5px] leading-relaxed text-destructive">
+                    <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs leading-relaxed text-destructive">
                       失败原因：{briefAiError(r.error)}
                     </div>
                   )}
                 </CardContent>
               </Card>
             ))}
-            <div className="text-[11px] text-ink-5">共 {data.total} 条记录</div>
+            <div className="text-xs text-ink-4">共 {data.total} 条记录</div>
           </div>
         )}
       </section>

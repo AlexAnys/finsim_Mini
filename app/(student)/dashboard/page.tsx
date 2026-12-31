@@ -465,7 +465,7 @@ export default function StudentDashboardPage() {
     : undefined;
 
   return (
-    <div className="mx-auto max-w-[1280px] space-y-6">
+    <div className="@container/dashboard mx-auto max-w-[1280px] space-y-6">
       <GreetingHero
         name={displayName}
         dateLine={dateLine}
@@ -474,7 +474,7 @@ export default function StudentDashboardPage() {
         accessory={<AiBuddyCallout compact />}
       />
 
-      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
         <KpiStatCard
           label="本周待办"
           value={kpi.pending}
@@ -514,13 +514,13 @@ export default function StudentDashboardPage() {
         />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-5 @4xl/dashboard:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-6">
           <PriorityTasks tasks={priorityTasks} />
           <RecentGrades items={recentGrades} />
         </div>
 
-        <div className="flex flex-col gap-5">
+        <div className="grid content-start gap-5 md:grid-cols-2 @4xl/dashboard:grid-cols-1">
           <AnnouncementSummary
             items={announcementItems}
             unreadCount={unreadAnnouncementCount}

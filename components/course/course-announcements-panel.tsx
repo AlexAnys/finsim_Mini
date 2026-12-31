@@ -158,11 +158,11 @@ export function CourseAnnouncementsPanel({ courseId }: { courseId: string }) {
               <CardHeader className="pb-1 pt-3 px-4">
                 <CardTitle className="text-sm flex items-center gap-2">
                   {ann.title}
-                  <Badge variant="outline" className="text-[10px]">
+                  <Badge variant="outline" className="text-xs">
                     {ann.status === "published" ? "已发布" : ann.status}
                   </Badge>
                 </CardTitle>
-                <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   {ann.creator?.name && <span>{ann.creator.name}</span>}
                   <span>{new Date(ann.createdAt).toLocaleString("zh-CN")}</span>
                 </div>

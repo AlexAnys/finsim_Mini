@@ -149,7 +149,7 @@ export default function SettingsPage() {
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <Label>邮箱</Label>
-                <Badge variant="outline" className="rounded-md text-[11px]">
+                <Badge variant="outline" className="rounded-md text-xs">
                   邮箱只读
                 </Badge>
               </div>

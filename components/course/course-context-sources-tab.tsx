@@ -570,7 +570,7 @@ export function CourseContextSourcesTab({
                 <Layers className="size-3.5 text-brand" />
                 上下文边界
               </div>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-ink-4">
+              <p className="mt-1 text-xs leading-relaxed text-ink-4">
                 课程级素材适合课程大纲；章节/小节素材适合知识点、教案和例题；按任务定位上传时会挂到任务所在小节。
               </p>
             </div>
@@ -579,7 +579,7 @@ export function CourseContextSourcesTab({
                 <ListChecks className="size-3.5 text-brand" />
                 使用位置
               </div>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-ink-4">
+              <p className="mt-1 text-xs leading-relaxed text-ink-4">
                 任务向导的 AI 草稿和学生学习伙伴都会读取这些素材；确定性统计与成绩不会由素材直接改写。
               </p>
             </div>

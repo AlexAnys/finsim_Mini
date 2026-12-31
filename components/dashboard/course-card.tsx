@@ -48,21 +48,21 @@ export function CourseCard({ data: c }: CourseCardProps) {
           style={{ backgroundColor: tc.fg, opacity: 0.9 }}
         />
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 wrap-anywhere">
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
               {c.courseCode && (
                 <span
-                  className="fs-num rounded px-2 py-[2px] text-[11px] font-semibold"
+                  className="fs-num rounded px-2 py-[2px] text-xs font-semibold"
                   style={{ backgroundColor: tc.bg, color: tc.fg }}
                 >
                   {c.courseCode}
                 </span>
               )}
               {c.classNames.length > 0 && (
-                <span className="text-[11px] text-ink-5">·</span>
+                <span className="text-xs text-ink-4">·</span>
               )}
               {c.classNames.map((n, i) => (
-                <span key={`${n}-${i}`} className="text-[11.5px] text-ink-4">
+                <span key={`${n}-${i}`} className="text-xs text-ink-4">
                   {n}
                 </span>
               ))}
@@ -128,7 +128,7 @@ export function CourseCard({ data: c }: CourseCardProps) {
       {/* Next lesson + stats + CTA */}
       <div className="flex items-center gap-3.5 px-5 pt-3.5 pb-4">
         <div className="min-w-0 flex-1">
-          <div className="mb-1 text-[10.5px] font-medium uppercase tracking-wider text-ink-5">
+          <div className="mb-1 text-xs font-medium uppercase tracking-wider text-ink-4">
             {isDone ? "结课任务" : "下次课"}
           </div>
           {c.nextLesson ? (
@@ -139,7 +139,7 @@ export function CourseCard({ data: c }: CourseCardProps) {
                   {c.nextLesson.title}
                 </span>
               </div>
-              <div className="mt-0.5 pl-[21px] text-[11.5px] text-ink-4">
+              <div className="mt-0.5 pl-[21px] text-xs text-ink-4">
                 {c.nextLesson.date}
                 {c.nextLesson.classroom && ` · ${c.nextLesson.classroom}`}
               </div>
@@ -151,18 +151,18 @@ export function CourseCard({ data: c }: CourseCardProps) {
 
         <div className="hidden shrink-0 gap-3.5 pr-1 md:flex">
           <div className="text-right">
-            <div className="text-[10px] uppercase tracking-wider text-ink-5">
+            <div className="text-xs uppercase tracking-wider text-ink-4">
               任务
             </div>
             <div className="fs-num text-[14px] font-semibold text-ink">
               {c.submittedCount}
-              <span className="text-[11.5px] font-normal text-ink-4">
+              <span className="text-xs font-normal text-ink-4">
                 /{c.totalTasks}
               </span>
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[10px] uppercase tracking-wider text-ink-5">
+            <div className="text-xs uppercase tracking-wider text-ink-4">
               均分（百分制）
             </div>
             <div className="fs-num text-[14px] font-semibold text-ink">
