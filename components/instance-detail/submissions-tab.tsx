@@ -596,7 +596,8 @@ export function SubmissionsTab({
               ) : useVirtual ? (
                 <div
                   ref={scrollerRef}
-                  className="max-h-[640px] overflow-y-auto"
+                  // contain: strict 不按内容算高，要写死高度，只写最大高度就塌成 0；超过 50 行才走这里，总比 640 高
+                  className="h-[640px] overflow-y-auto"
                   style={{ contain: "strict" }}
                 >
                   <div

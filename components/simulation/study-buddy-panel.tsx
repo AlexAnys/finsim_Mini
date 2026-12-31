@@ -610,7 +610,7 @@ export function StudyBuddyPanel({
                       }`}
                     >
                       <div
-                        className={`max-w-[85%] rounded-xl px-3 py-2 text-xs ${
+                        className={`max-w-[85%] rounded-xl px-3 py-2 text-xs wrap-anywhere ${
                           msg.role === "student"
                             ? "bg-primary text-primary-foreground rounded-br-sm"
                             : "bg-muted rounded-bl-sm"

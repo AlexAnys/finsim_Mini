@@ -55,7 +55,7 @@ export function StudyBuddyMessageBubble({
       </div>
 
       {/* Bubble */}
-      <div className="min-w-0 max-w-[72%]">
+      <div className="min-w-0 max-w-[72%] wrap-anywhere">
         <div
           className={`mb-1 flex items-center gap-2 ${
             isUser ? "flex-row-reverse" : "flex-row"
