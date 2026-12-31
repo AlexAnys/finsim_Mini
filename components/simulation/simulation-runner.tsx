@@ -2395,7 +2395,7 @@ function SimMsg({
         {isAI ? (interviewer ? "访" : "客") : "我"}
       </div>
       <div
-        className={`flex max-w-[70%] flex-col ${isAI ? "items-start" : "items-end"}`}
+        className={`flex max-w-[70%] flex-col wrap-anywhere ${isAI ? "items-start" : "items-end"}`}
       >
         <div
           className={`mb-1 flex items-center gap-2 ${isAI ? "" : "flex-row-reverse"}`}
@@ -2607,7 +2607,8 @@ function SimRightPanel({
         </span>
       </div>
 
-      <ScrollArea className="flex-1">
+      {/* 不加 min-h-0，配置项一多就不会自己滚，而是把下面的「提交给客户」挤出屏幕 */}
+      <ScrollArea className="min-h-0 flex-1">
         {/* Donut */}
         <div
           className="px-[18px] py-[18px]"

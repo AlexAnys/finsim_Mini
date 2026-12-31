@@ -806,7 +806,7 @@ function AnswerPanel({ detail }: { detail: SubmissionDetail }) {
               className={`flex ${isStudent ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[85%] rounded-lg px-3 py-2 text-[12.5px] leading-relaxed ${
+                className={`max-w-[85%] rounded-lg px-3 py-2 text-[12.5px] leading-relaxed wrap-anywhere ${
                   isStudent
                     ? "bg-brand text-brand-fg"
                     : mark

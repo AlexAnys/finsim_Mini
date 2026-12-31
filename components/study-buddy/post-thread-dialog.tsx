@@ -195,7 +195,7 @@ function ThreadBubble({
           <span className="font-medium text-ink-3">{authorName}</span>
           {timestamp && <span>{safeFormatTime(timestamp)}</span>}
         </div>
-        <p className="whitespace-pre-wrap rounded-md border border-line bg-surface px-3 py-2 text-[13px] leading-relaxed text-ink-2">
+        <p className="whitespace-pre-wrap wrap-anywhere rounded-md border border-line bg-surface px-3 py-2 text-[13px] leading-relaxed text-ink-2">
           {content}
         </p>
       </div>

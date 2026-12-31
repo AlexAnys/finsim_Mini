@@ -276,7 +276,7 @@ export function EvaluationView({
                   }`}
                 >
                   <div
-                    className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${
+                    className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm wrap-anywhere ${
                       msg.role === "student"
                         ? "bg-primary text-primary-foreground rounded-br-md"
                         : "bg-muted rounded-bl-md"

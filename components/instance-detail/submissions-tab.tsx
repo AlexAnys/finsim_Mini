@@ -27,7 +27,8 @@ const VIRTUALIZE_THRESHOLD = 50;
 const ROW_HEIGHT = 64;
 const TABLE_GRID_COLS =
   "grid-cols-[40px_minmax(180px,1.6fr)_100px_120px_80px_80px_120px_120px_180px]";
-const TABLE_MIN_WIDTH = "min-w-[940px]";
+// 上面各列、间距和左边距合计 1132px，再留滚动条的宽；比这窄，分批显示的行会自己横滚，和表头错开
+const TABLE_MIN_WIDTH = "min-w-[1152px]";
 
 const statusBadge: Record<string, { label: string; cls: string }> = {
   submitted: { label: "待批改", cls: "bg-paper-alt text-ink-3" },
@@ -596,7 +597,8 @@ export function SubmissionsTab({
               ) : useVirtual ? (
                 <div
                   ref={scrollerRef}
-                  className="max-h-[640px] overflow-y-auto"
+                  // contain: strict 不按内容算高，要写死高度，只写最大高度就塌成 0；超过 50 行才走这里，总比 640 高
+                  className="h-[640px] overflow-y-auto"
                   style={{ contain: "strict" }}
                 >
                   <div
