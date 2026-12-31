@@ -19,7 +19,6 @@ export interface AiRunListItem {
   outputTokens: number | null;
   costEstUSD: number | null;
   latencyMs: number | null;
-  summary: string | null;
   error: string | null;
   createdAt: Date;
   userId: string;
@@ -81,7 +80,6 @@ export async function listAiRuns(
       outputTokens: r.outputTokens,
       costEstUSD: r.costEstUSD != null ? Number(r.costEstUSD) : null,
       latencyMs: r.latencyMs,
-      summary: r.summary,
       error: r.error,
       createdAt: r.createdAt,
       userId: r.userId,

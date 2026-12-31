@@ -1,3 +1,4 @@
+import { extname } from "path";
 import { withAiDeadline } from "./ai-deadline-context";
 import { captureAiRuns, summarizeAiRuns } from "./ai-run-context";
 import { answerLabels, answerText } from "@/lib/utils/task-quiz-options";
@@ -580,12 +581,14 @@ async function gradeSubjective(submission: SubmissionFull, releasedAt: Date | nu
   let extractedText = submission.subjectiveSubmission.extractedText || "";
   if (submission.subjectiveSubmission.attachments?.length) {
     const documents: string[] = [];
-    for (const attachment of submission.subjectiveSubmission.attachments) {
-      const extracted = await extractDocumentText({ buffer: await readStoredFile(attachment.filePath), fileName: attachment.fileName, mimeType: attachment.contentType });
+    for (const [index, attachment] of submission.subjectiveSubmission.attachments.entries()) {
+      // 文件名常带姓名学号，表格还会把它写进正文，所以发给 AI 的只叫「附件1」；后缀留着认格式
+      const fileName = `附件${index + 1}${extname(attachment.fileName)}`;
+      const extracted = await extractDocumentText({ buffer: await readStoredFile(attachment.filePath), fileName, mimeType: attachment.contentType });
       if (extracted.status !== "ready" || !extracted.text.trim() || extracted.warnings.some(w => w.includes("已截取"))) {
         throw new Error("ATTACHMENT_EXTRACTION_INCOMPLETE");
       }
-      documents.push(`附件：${attachment.fileName}\n${extracted.text}`);
+      documents.push(`${fileName}\n${extracted.text}`);
     }
     extractedText = documents.join("\n\n");
     if (extractedText.length > 120000) throw new Error("ATTACHMENT_EXTRACTION_INCOMPLETE");

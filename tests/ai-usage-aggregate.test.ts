@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/db/prisma", () => ({
-  prisma: { aiRun: { groupBy: vi.fn(), findMany: vi.fn() } },
+  prisma: { aiRun: { groupBy: vi.fn(), findMany: vi.fn(), count: vi.fn() } },
 }));
 
 import { prisma } from "@/lib/db/prisma";
-import { aggregateAiUsageByFeature } from "@/lib/services/ai-usage.service";
+import { aggregateAiUsageByFeature, listAiRuns } from "@/lib/services/ai-usage.service";
 
 const groupBy = prisma.aiRun.groupBy as unknown as ReturnType<typeof vi.fn>;
 
@@ -39,5 +39,15 @@ describe("aggregateAiUsageByFeature", () => {
     expect(result).toEqual([
       { feature: "quizGrade", count: 4, totalInputTokens: 0, totalOutputTokens: 0, totalCostUSD: 0, runsWithoutCost: 4 },
     ]);
+  });
+});
+
+describe("listAiRuns", () => {
+  it("以前的记录里留着提示词开头，列表不再带出来", async () => {
+    vi.mocked(prisma.aiRun.findMany).mockResolvedValue([{ id: "run", summary: "旧提示词里学生的话", error: "故障诊断" }] as never);
+    vi.mocked(prisma.aiRun.count).mockResolvedValue(1);
+    const { items } = await listAiRuns({});
+    expect(items[0]).toMatchObject({ id: "run", error: "故障诊断" });
+    expect(JSON.stringify(items)).not.toContain("旧提示词");
   });
 });

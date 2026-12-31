@@ -235,8 +235,6 @@ async function createAiRun(input: {
         promptVersion: input.promptVersion ?? "v1",
         promptHash,
         inputSize: input.systemPrompt.length + input.userPrompt.length,
-        // AI 留痕（Unit 11）：summary 用 userPrompt 前 200 字（明文，方便老师审计而非对哈希）。
-        summary: input.userPrompt.slice(0, 200),
         metadata: {
           ...(input.metadata ?? {}),
           ...aiRunBusinessMetadata(),
@@ -300,8 +298,6 @@ async function finishAiRun(
     error?: unknown;
     /** Vercel AI SDK 的 usage.inputTokens / outputTokens；缺失视为 null */
     usage?: { inputTokens?: number; outputTokens?: number } | null;
-    /** AiRun.summary 用：原始 userPrompt 前 200 字（明文，方便审计）*/
-    userPromptForSummary?: string;
     /** AiRun.model — 估算成本用 */
     model?: string;
   },
@@ -314,9 +310,6 @@ async function finishAiRun(
       data.model != null && inputTokens != null && outputTokens != null
         ? estimateCostUSD(data.model, inputTokens, outputTokens)
         : null;
-    const summary = data.userPromptForSummary
-      ? data.userPromptForSummary.slice(0, 200)
-      : undefined;
     captureAiRunFinished(runId, { status: data.status, inputTokens, outputTokens, costEstUSD });
     await prisma.aiRun.update({
       where: { id: runId },
@@ -328,7 +321,6 @@ async function finishAiRun(
         inputTokens,
         outputTokens,
         costEstUSD,
-        ...(summary !== undefined ? { summary } : {}),
       },
     });
   } catch {

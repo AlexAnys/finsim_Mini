@@ -1,3 +1,4 @@
+import { createDeidSession, refCode, stripRefCodes } from "@/lib/ai/deidentify";
 import { getCurrentWeekNumber, isSlotActiveForWeek } from "@/lib/utils/schedule-dates";
 import { beijingDate } from "@/lib/utils/beijing-date";
 import { courseClassLabel } from "@/lib/utils/teacher-courses-transforms";
@@ -169,11 +170,40 @@ export interface PromptInput {
   }>;
 }
 
-export function buildWeeklyInsightPrompt(input: PromptInput): {
-  systemPrompt: string;
-  userPrompt: string;
-} {
-  const { systemPrompt, userPrompt } = buildWeeklyInsightPromptRegistry({ ...input, statistics: weeklyStatistics(input.submissions) });
+function prepareWeeklyInsight(input: PromptInput) {
+  const session = createDeidSession(input.submissions.map((s) => ({ id: s.studentId, name: s.studentName })));
+  const statistics = weeklyStatistics(input.submissions);
+  const prompt = buildWeeklyInsightPromptRegistry({
+    ...input,
+    submissions: input.submissions.map((row, index) => ({
+      classId: row.classId,
+      className: row.className,
+      courseId: row.courseId,
+      courseTitle: row.courseTitle,
+      taskType: row.taskType,
+      score: row.score,
+      maxScore: row.maxScore,
+      submissionAlias: refCode("SUB", index, input.submissions.length),
+      studentAlias: session.aliasOf(row.studentId),
+      taskName: session.sanitize(row.taskName),
+      chapterTitle: row.chapterTitle && session.sanitize(row.chapterTitle),
+      sectionTitle: row.sectionTitle && session.sanitize(row.sectionTitle),
+      feedback: session.sanitize(row.feedback, row.studentId),
+      conceptTags: row.conceptTags.map((tag) => session.sanitize(tag, row.studentId)),
+    })),
+    statistics: {
+      ...statistics,
+      weakConceptsByCourse: statistics.weakConceptsByCourse.map((course) => ({
+        ...course,
+        concepts: course.concepts.map(({ tag, errorRate }) => ({ tag: session.sanitize(tag), errorRate })),
+      })),
+    },
+  });
+  return { prompt, statistics, session };
+}
+
+export function buildWeeklyInsightPrompt(input: PromptInput) {
+  const { systemPrompt, userPrompt } = prepareWeeklyInsight(input).prompt;
   return { systemPrompt, userPrompt };
 }
 
@@ -351,7 +381,7 @@ export async function generateWeeklyInsight(
         taskType: s.task.taskType,
         score: s.score !== null ? Number(s.score) : null,
         maxScore: s.maxScore !== null ? Number(s.maxScore) : null,
-        feedback: feedback.slice(0, 400),
+        feedback,
         conceptTags,
       };
     }),
@@ -388,7 +418,8 @@ export async function generateWeeklyInsight(
   }
 
   // 5) 调 AI（包计时 + 读 provider/model 写入 meta，供 modal footer 展示）
-  const { systemPrompt, userPrompt } = buildWeeklyInsightPrompt(promptInput);
+  const { prompt: { systemPrompt, userPrompt }, statistics, session } = prepareWeeklyInsight(promptInput);
+  const restore = (text: string) => stripRefCodes(session.restore(text));
 
   let payload: WeeklyInsightPayload;
   let aiSucceeded = true;
@@ -417,18 +448,22 @@ export async function generateWeeklyInsight(
     outputTokens = usage?.outputTokens ?? null;
     costEstUSD = usage?.costEstUSD ?? null;
     payload = {
-      ...weeklyStatistics(promptInput.submissions),
+      ...statistics,
       upcomingClassRecommendations: ai.upcomingClassRecommendations.filter((recommendation) =>
         promptInput.upcomingSlots.some((slot) => slot.scheduleSlotId === recommendation.scheduleSlotId && slot.date === recommendation.date)
-      ).map((recommendation) => ({ ...recommendation, courseTitle: promptInput.upcomingSlots.find((slot) => slot.scheduleSlotId === recommendation.scheduleSlotId)!.courseTitle })),
-      highlightSummary: ai.highlightSummary,
+      ).map((recommendation) => ({
+        ...recommendation,
+        courseTitle: promptInput.upcomingSlots.find((slot) => slot.scheduleSlotId === recommendation.scheduleSlotId)!.courseTitle,
+        recommendation: restore(recommendation.recommendation),
+      })),
+      highlightSummary: restore(ai.highlightSummary),
     };
   } catch (err) {
     aiSucceeded = false;
     durationMs = Date.now() - aiStartedAt;
     console.error("[weekly-insight] AI 聚合失败，保留程序统计：", err);
     payload = {
-      ...weeklyStatistics(promptInput.submissions),
+      ...statistics,
       upcomingClassRecommendations: [],
       highlightSummary: classifyAiErrorSummary(err),
       aiUnavailable: true,

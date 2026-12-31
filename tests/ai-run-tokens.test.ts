@@ -32,8 +32,8 @@ beforeEach(() => {
   process.env.DEEPSEEK_API_KEY = "test-key";
 });
 
-describe("AiRun tokens + summary persistence (Unit 11)", () => {
-  it("createAiRun writes summary as userPrompt's first 200 chars (明文)", async () => {
+describe("AiRun tokens persistence (Unit 11)", () => {
+  it("createAiRun 记下提示词版本和总长度，不存提示词原文", async () => {
     mk(prisma.aiRun.create).mockResolvedValue({ id: "run-1" });
     mk(prisma.aiRun.update).mockResolvedValue({});
     mk(generateText).mockResolvedValue({
@@ -46,9 +46,11 @@ describe("AiRun tokens + summary persistence (Unit 11)", () => {
     await aiGenerateText("weeklyInsight", "u1", "sys", userPrompt);
 
     const createCall = mk(prisma.aiRun.create).mock.calls[0]?.[0];
-    expect(createCall?.data?.summary).toBeDefined();
-    expect(createCall?.data?.summary.length).toBe(200);
-    expect(createCall?.data?.summary).toBe(userPrompt.slice(0, 200));
+    expect(createCall.data).toMatchObject({ promptVersion: "v1", inputSize: "sys".length + userPrompt.length });
+    for (const { data } of [createCall, mk(prisma.aiRun.update).mock.calls[0][0]]) {
+      expect(data).not.toHaveProperty("summary");
+      expect(JSON.stringify(data)).not.toContain("周课表");
+    }
   });
 
   it("finishAiRun persists inputTokens + outputTokens + costEstUSD on success", async () => {
