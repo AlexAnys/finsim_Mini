@@ -402,7 +402,7 @@ export function QuizAdaptiveRunner({
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <CheckCircle className="size-4 text-success" />
-                测验已提交
+                {isPreview ? "测验预览结束" : "测验已提交"}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">

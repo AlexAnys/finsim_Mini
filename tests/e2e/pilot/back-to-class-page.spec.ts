@@ -129,6 +129,7 @@ test("a teacher who finishes previewing an adaptive quiz is told it was a previe
   await teacher.getByRole("button", { name: "提交答卷", exact: true }).click();
   await expect(teacher.getByText("预览已完成")).toBeVisible();
   await expect(teacher.getByText("已提交，等待成绩公布")).toHaveCount(0);
+  await expect(teacher.getByText("测验已提交")).toHaveCount(0);
   await expect(teacher.getByRole("button", { name: "查看成绩", exact: true })).toHaveCount(0);
   await leave(teacher);
   await expect(teacher, "after the preview").toHaveURL(classPage(instance.id));
