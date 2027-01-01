@@ -831,7 +831,8 @@ async function buildScopeTeachingAdviceFresh(
       学生: session.aliasOf(row.studentId),
       班级: row.className,
       原因: INTERVENTION_REASON_LABELS[row.reason],
-      "得分率（%）": roundedOrNone(row.selectedScore),
+      // 没交的没有分，不写「得分率无」
+      ...(row.reason !== "not_submitted" && { "得分率（%）": roundedOrNone(row.selectedScore) }),
     })),
   };
 
