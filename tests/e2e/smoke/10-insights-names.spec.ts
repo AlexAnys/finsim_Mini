@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, test, type APIResponse } from "@playwright/test";
 import { apiLoginAs, cleanupPublishedTaskAndInstance, getOwnClassId } from "./_setup";
 
-/** 四种学情分析发给 AI 的是学生代号。用真 AI 各跑一次：老师看到的要换回姓名、不留代号，建议不为空。只在换名的代码、这几种提示词或模型变了时才跑，不然不调 AI。 */
+/** 四种学情分析发给 AI 的是学生代号。用真 AI 各跑一次：老师看到的要换回姓名、不留代号、不出现英文字段名，建议不为空。只在换名的代码、这几种提示词或模型变了时才跑，不然不调 AI。 */
 const WATCHED = ["lib/ai/deidentify.ts", ...["insights-aggregate", "scope-insights", "weekly-insight"].map((name) => `lib/ai/prompts/${name}.ts`), ":(glob)lib/ai/text-model*"];
 const changed = () => execFileSync("git", ["diff", "--name-only", "origin/main...HEAD", "--", ...WATCHED], { encoding: "utf8" }).trim();
 
@@ -13,6 +13,8 @@ const SAMPLES = [
 ] as const;
 /** 没换回来的代号；「张三、02」是「学生S01、02」只换回了头一个 */
 const LEFTOVER = /(?<![A-Za-z\d])S\s?\d+|SUB\s?\d|EV\s?\d|[、和及]\s?0\d/i;
+/** 发给 AI 的数据里的英文名被原样写给了老师，如「studentInterventionsTop 显示…因 not_submitted」「score 为 null」 */
+const FIELD_NAME = /(?<![A-Za-z\d_])(?:[a-z]{2,}(?:[A-Z][a-z\d]*)+|[a-z]+(?:_[a-z\d]+)+|null|undefined)(?![A-Za-z\d_])/;
 
 async function data<T>(response: APIResponse): Promise<T> {
   const body = await response.json().catch(() => ({}));
@@ -87,6 +89,7 @@ test("smoke-10 学情分析换得回学生姓名，不留代号", async ({ baseU
     for (const [kind, texts] of Object.entries(written)) {
       expect(texts.filter((text) => text.trim()), `${kind}不为空`).not.toEqual([]);
       expect(texts.filter((text) => LEFTOVER.test(text)), `${kind}里没换回来的代号`).toEqual([]);
+      expect(texts.filter((text) => FIELD_NAME.test(text)), `${kind}里的英文字段名`).toEqual([]);
     }
     for (const list of [advice.knowledgeGoals, advice.pedagogyAdvice, advice.focusGroups, advice.nextSteps, weekly.upcomingClassRecommendations]) expect(list.length).toBeGreaterThan(0);
     // 文字里换回了姓名，教学建议的名单也对得上人

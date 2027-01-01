@@ -32,12 +32,13 @@ export interface ScopeInsightsAdviceOpts {
   promptInputJson: string;
 }
 
-export const SCOPE_INSIGHTS_ADVICE_PROMPT_VERSION = "v3";
+export const SCOPE_INSIGHTS_ADVICE_PROMPT_VERSION = "v4";
 
 export const buildScopeInsightsAdvicePrompt: PromptBuilder<ScopeInsightsAdviceOpts> = (opts) => {
   const systemPrompt =
     "你是中高职金融课程的资深教学顾问。基于教师当前班级 / 课程的学情数据，给出本周教学建议。" +
     "每条 evidence 必须直接引用输入数据中的具体数字、学生代号或章节名（不能笼统）。" +
+    "引用时用输入数据里的中文说法（如「完成率 40%」「需关注的学生」），不要写英文字段名或 JSON 键名。" +
     "中文输出，简明扼要，不要重复输入数据。" +
     "knowledgeGoals 是认知 / 概念层目标（如\"理解风险收益权衡\"）；skillGoals 是能力 / 操作层目标（如\"能完成需求澄清问询、撰写理财建议\"）；二者必须分开输出。" +
     "studentAliases 只填输入数据里出现过的学生代号。" +

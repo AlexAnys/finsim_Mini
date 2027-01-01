@@ -61,7 +61,7 @@ it("任务洞察、共性问题及后续建议的 SDK 请求和调用记录都�
     const [{ data }] = vi.mocked(prisma.aiRun.create).mock.calls[i];
     expect(sent).toContain(["SUB01", "EV01", "学生S01还需提问"][i]);
     expect(sent).toContain("学生S01");
-    expect(data).toMatchObject({ promptVersion: ["v3", "v2", "v3"][i], metadata: [
+    expect(data).toMatchObject({ promptVersion: ["v3", "v2", "v4"][i], metadata: [
       { tool: "taskInsights", taskInstanceId: "i" }, { tool: "commonIssues", courseId: "course" }, { tool: "teachingAdvice", courseId: "course" },
     ][i] });
     expect(data).not.toHaveProperty("summary");
