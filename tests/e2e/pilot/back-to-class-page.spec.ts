@@ -87,10 +87,12 @@ test("finishing a quiz that shows its answers leaves a way back, for the preview
   await teacher.getByRole("button", { name: "预览学生视角", exact: true }).click();
   await student.goto("/dashboard");
   await student.goto(`/tasks/${instance.id}`);
-  for (const [page, finish, home] of [[teacher, "完成预览", classPage(instance.id)], [student, "提交答卷", /\/dashboard$/]] as const) {
+  for (const [page, finish, home, grades] of [[teacher, "完成预览", classPage(instance.id), 0], [student, "提交答卷", /\/dashboard$/, 1]] as const) {
     await page.getByRole("radio", { name: /分散风险/ }).check();
     await page.getByRole("button", { name: finish, exact: true }).click();
-    await expect(page.getByRole("button", { name: "查看成绩", exact: true })).toBeVisible();
+    await expect(page.getByText(page === teacher ? "预览已完成" : "已提交，等待成绩公布")).toBeVisible();
+    // 「查看成绩」去的是学生成绩页，老师预览时不给
+    await expect(page.getByRole("button", { name: "查看成绩", exact: true }), finish).toHaveCount(grades);
     await leave(page);
     await expect(page, finish).toHaveURL(home);
   }
@@ -108,6 +110,27 @@ test("a student who hands in an adaptive quiz goes back to where it was opened f
   }
   await student.getByRole("button", { name: "提交答卷", exact: true }).click();
   await expect(student.getByText("测验已提交")).toBeVisible();
+  await expect(student.getByRole("button", { name: "查看成绩", exact: true })).toBeVisible();
   await leave(student);
   await expect(student, "after handing in").toHaveURL(/\/dashboard$/);
+});
+
+test("a teacher who finishes previewing an adaptive quiz is told it was a preview and not sent to the student grades page", async ({ pilot }) => {
+  const { teacher } = pilot;
+  const instance = await createPublished(pilot, quiz("adaptive"));
+  await teacher.goto(`/teacher/instances/${instance.id}`);
+  await teacher.getByRole("button", { name: "预览学生视角", exact: true }).click();
+  await expect(teacher).toHaveURL(/preview=true$/);
+  for (let i = 0; i < 2; i++) {
+    await teacher.getByRole("radio", { name: /分散风险/ }).check();
+    await teacher.getByRole("button", { name: "提交本题", exact: true }).click();
+    if (i === 0) await expect(teacher.getByText(/第 2 题/)).toBeVisible();
+  }
+  await teacher.getByRole("button", { name: "提交答卷", exact: true }).click();
+  await expect(teacher.getByText("预览已完成")).toBeVisible();
+  await expect(teacher.getByText("已提交，等待成绩公布")).toHaveCount(0);
+  await expect(teacher.getByText("测验已提交")).toHaveCount(0);
+  await expect(teacher.getByRole("button", { name: "查看成绩", exact: true })).toHaveCount(0);
+  await leave(teacher);
+  await expect(teacher, "after the preview").toHaveURL(classPage(instance.id));
 });

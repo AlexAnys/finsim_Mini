@@ -4,9 +4,8 @@ import { Card, CardContent } from "@/components/ui/card";
 
 interface SubmissionProcessingCardProps {
   title: string;
-  /** 教师预览时换成预览的说法 */
-  label?: string;
-  description?: string;
+  /** 教师预览：换成预览的说法，也不给去学生成绩页的按钮 */
+  preview?: boolean;
   onBack: () => void;
   onViewGrades?: () => void;
 }
@@ -17,11 +16,14 @@ interface SubmissionProcessingCardProps {
  */
 export function SubmissionProcessingCard({
   title,
-  label = "已提交，等待成绩公布",
-  description = "你的答案已经保存。成绩公布后，你可以在「我的成绩」中查看分数和反馈。",
+  preview = false,
   onBack,
   onViewGrades,
 }: SubmissionProcessingCardProps) {
+  const label = preview ? "预览已完成" : "已提交，等待成绩公布";
+  const description = preview
+    ? "这是教师预览，不会生成学生提交或批改记录。"
+    : "你的答案已经保存。成绩公布后，你可以在「我的成绩」中查看分数和反馈。";
   return (
     <div className="flex h-full items-center justify-center p-6">
       <Card className="w-full max-w-md border-line bg-surface shadow-fs">
@@ -40,7 +42,7 @@ export function SubmissionProcessingCard({
             <Button variant="outline" onClick={onBack}>
               返回任务
             </Button>
-            {onViewGrades && (
+            {onViewGrades && !preview && (
               <Button onClick={onViewGrades}>
                 查看成绩
               </Button>

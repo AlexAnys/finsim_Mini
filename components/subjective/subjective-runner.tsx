@@ -438,10 +438,7 @@ export function SubjectiveRunner({
     return (
       <SubmissionProcessingCard
         title={taskName}
-        label={isPreview ? "预览已完成" : undefined}
-        description={
-          isPreview ? "这是教师预览，不会生成学生提交或批改记录。" : undefined
-        }
+        preview={isPreview}
         onBack={() => leaveTask(router, taskInstanceId, isPreview)}
         onViewGrades={() => router.push("/grades")}
       />
