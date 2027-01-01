@@ -383,6 +383,18 @@ describe("学情汇总去标识", () => {
     const sent = sentPrompt();
     expect(sent).toContain("学生S17需要练习");
     expect(sent).not.toContain("学生S16");
+    // 发出去的数据用中文名称，AI 才不会把 studentInterventionsTop、low_score 这类英文名写给老师看
+    const [, , , user] = mk(aiGenerateJSON).mock.calls[0];
+    const input = JSON.parse(user.split("【输入数据】\n")[1].split("\n\n请输出")[0]);
+    const keys: string[] = [];
+    const walk = (value: unknown): void => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === "object") for (const [key, inner] of Object.entries(value)) { keys.push(key); walk(inner); }
+    };
+    walk(input);
+    expect(keys.filter((key) => /[A-Za-z]/.test(key))).toEqual([]);
+    expect(JSON.stringify(input)).not.toMatch(/low_score|not_submitted|declining|null/);
+    expect(input.需关注的学生[0]).toMatchObject({ 原因: "低掌握", "得分率（%）": 0 });
     expect(prisma.user.findMany).toHaveBeenCalledWith({
       where: { submissions: { some: {
         taskType: "simulation", taskInstance: {
