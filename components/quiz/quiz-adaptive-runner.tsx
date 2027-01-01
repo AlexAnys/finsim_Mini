@@ -4,7 +4,7 @@ import { submissionRequestId, finishSubmissionRequest, submissionRefusal } from 
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import { CheckCircle, AlertCircle, BookOpen, Loader2 } from "lucide-react";
+import { CheckCircle, BookOpen, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -112,7 +112,6 @@ export function QuizAdaptiveRunner({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [masteryReport, setMasteryReport] = useState<MasteryReport | null>(null);
-  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // 正在判这一题：简答题要等 AI 几秒，期间不能再点，否则一题会算两遍
   const [checking, setChecking] = useState(false);
@@ -161,10 +160,6 @@ export function QuizAdaptiveRunner({
           if (attemptIdRef.current && attemptIdRef.current !== data.data.attemptId) finishSubmissionRequest(userId, taskInstanceId);
           attemptIdRef.current = data.data.attemptId;
           localStorage.setItem(attemptKey, data.data.attemptId);
-        }
-        if (data.data.fallback === "fixed") {
-          setFallbackReason(data.data.reason);
-          return;
         }
         setHandedInBefore(data.data.handedInBefore === true);
         setNow(Date.now());
@@ -393,32 +388,6 @@ export function QuizAdaptiveRunner({
     }
   }
 
-  // -------- Render: fallback (旧任务无 tag) --------
-  if (fallbackReason) {
-    return (
-      <div className="flex h-full flex-col gap-4">
-        <RunnerTopbar
-          title={taskName}
-          subtitle={taskSubtitle ?? "测验"}
-          onBack={goBack}
-        />
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base text-warn">
-              <AlertCircle className="size-4" /> 知识点诊断暂未启用
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-ink-3">{fallbackReason}</p>
-            <Button onClick={() => router.push(`/tasks/${taskInstanceId}`)}>
-              返回任务详情
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
   // -------- Render: 完成（成绩+雷达） --------
   if (masteryReport) {
     if (submitted) {
@@ -439,6 +408,7 @@ export function QuizAdaptiveRunner({
             <CardContent className="space-y-3">
               <SubmissionProcessingCard
                 title="测验提交"
+                preview={isPreview}
                 onBack={goBack}
                 onViewGrades={() => router.push("/grades")}
               />
