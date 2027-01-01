@@ -693,6 +693,21 @@ async function normalizeIssueCriterionNames(
   }));
 }
 
+const INTERVENTION_REASON_LABELS = {
+  not_submitted: "未提交",
+  low_score: "低掌握",
+  declining: "退步",
+} as const;
+
+/** 没有数的写「无」，不让 AI 照抄 null */
+function roundedOrNone(value: number | null): number | "无" {
+  return value == null ? "无" : roundTo(value, 1);
+}
+
+function percentOrNone(rate: number | null): number | "无" {
+  return rate == null ? "无" : Math.round(rate * 100);
+}
+
 const TEACHING_ADVICE_FALLBACK_NOTICE = "AI 教学建议暂时没有生成成功，下面是按规则给出的固定建议，不是 AI 写的。请稍后点「重新生成」重试。";
 
 export async function getScopeTeachingAdvice(
@@ -784,38 +799,39 @@ async function buildScopeTeachingAdviceFresh(
   const roster = [...knownStudents.map((row) => ({ id: row.studentId, name: row.studentName })), ...simulationStudents];
   const session = createDeidSession(roster);
 
+  // 发给 AI 的数据用中文名称：它要在建议里引用数据，原样给英文字段名，老师就会看到「studentInterventionsTop 显示…」
   const promptInput = {
-    scope: {
-      courseTitle: diagnosis.scope.courseTitle,
-      classCount: diagnosis.scope.classIds.length,
+    范围: {
+      课程: diagnosis.scope.courseTitle,
+      班级数: diagnosis.scope.classIds.length,
     },
-    kpis: {
-      completionRate: diagnosis.kpis.completionRate,
-      avgNormalizedScore: diagnosis.kpis.avgNormalizedScore,
-      pendingReleaseCount: diagnosis.kpis.pendingReleaseCount,
-      riskChapterCount: riskChapters.length,
-      riskStudentCount: new Set(diagnosis.studentInterventions.map((i) => i.studentId)).size,
-      assignedStudents: diagnosis.kpis.assignedStudents,
-      submittedStudents: diagnosis.kpis.submittedStudents,
-      gradedStudents: diagnosis.kpis.gradedStudents,
+    整体情况: {
+      "完成率（%）": percentOrNone(diagnosis.kpis.completionRate),
+      "平均得分率（%）": roundedOrNone(diagnosis.kpis.avgNormalizedScore),
+      已过截止未公布份数: diagnosis.kpis.pendingReleaseCount,
+      风险章节数: riskChapters.length,
+      需关注学生数: new Set(diagnosis.studentInterventions.map((i) => i.studentId)).size,
+      应交人数: diagnosis.kpis.assignedStudents,
+      已交人数: diagnosis.kpis.submittedStudents,
+      已批改人数: diagnosis.kpis.gradedStudents,
     },
-    commonIssues: simulation.commonIssues.slice(0, 3).map((issue) => ({
-      title: session.sanitize(issue.title),
-      description: session.sanitize(issue.description),
-      relatedCriterion: session.sanitize(issue.relatedCriterion),
-      frequency: issue.frequency,
+    模拟对话共性问题: simulation.commonIssues.slice(0, 3).map((issue) => ({
+      问题: session.sanitize(issue.title),
+      说明: session.sanitize(issue.description),
+      评分维度: session.sanitize(issue.relatedCriterion),
+      涉及人数: issue.frequency,
     })),
-    riskChapters: riskChapters.slice(0, 5).map((chapter) => ({
-      title: session.sanitize(chapter.title),
-      completionRate: chapter.completionRate,
-      avgNormalizedScore: chapter.avgNormalizedScore,
-      instanceCount: chapter.instanceCount,
+    风险章节: riskChapters.slice(0, 5).map((chapter) => ({
+      章节: session.sanitize(chapter.title),
+      "完成率（%）": percentOrNone(chapter.completionRate),
+      "平均得分率（%）": roundedOrNone(chapter.avgNormalizedScore),
+      任务数: chapter.instanceCount,
     })),
-    studentInterventionsTop: interventionsTop.map((row) => ({
-      student: session.aliasOf(row.studentId),
-      class: row.className,
-      reason: row.reason,
-      score: row.selectedScore,
+    需关注的学生: interventionsTop.map((row) => ({
+      学生: session.aliasOf(row.studentId),
+      班级: row.className,
+      原因: INTERVENTION_REASON_LABELS[row.reason],
+      "得分率（%）": roundedOrNone(row.selectedScore),
     })),
   };
 
@@ -922,14 +938,9 @@ function buildFallbackAdvice(
     arr.push(row);
     groupedByReason.set(row.reason, arr);
   }
-  const reasonLabels: Record<string, string> = {
-    not_submitted: "未提交",
-    low_score: "低掌握",
-    declining: "退步",
-  };
   const focusGroups: AdviceFocusGroup[] = Array.from(groupedByReason.entries())
     .map(([reason, rows]) => ({
-      group: `${rows.length} 名${reasonLabels[reason] ?? reason}学生`,
+      group: `${rows.length} 名${INTERVENTION_REASON_LABELS[reason as keyof typeof INTERVENTION_REASON_LABELS] ?? reason}学生`,
       action:
         reason === "not_submitted"
           ? "课前点名 + 设定明确补交截止"
